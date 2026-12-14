@@ -1,7 +1,7 @@
 # Annexe 2 — Spécifications Techniques, Stockage Local-First & Distribution
 
 > **RÔLE DE CE FICHIER (ANNEXE DU FICHIER MAÎTRE `/regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md`) :**
-> Ce document formalise l'architecture technique modulaire, le moteur de stockage local décentralisé `SQLite-Wasm + OPFS`, le protocole différentiel `DeltaSync`, la double distribution hors-ligne (PWA + APK Android) et l'optimisation CPU/RAM/Batterie pour petits appareils.
+> Ce document formalise l'architecture technique modulaire, le moteur de stockage local décentralisé `SQLite-Wasm + OPFS`, le protocole différentiel `DeltaSync`, la distribution Multi-OS 100 % hors-ligne (PWA, Android, Apple iOS/iPadOS, Windows, macOS, Linux) et l'optimisation CPU/RAM/Batterie pour petits appareils.
 > **Gouvernance :** sans plafond global de lignes (`REGLES_EVOLUTIONS.md §1.3`). Lire intégralement toute section marquée `[Transversal]` applicable au contexte ainsi que chaque section dont la `Portée` correspond au besoin.
 
 ---
@@ -13,10 +13,11 @@
 - **3. Protocole Unifié de Synchronisation Différentielle : `DeltaSync`** — *Portée : journal canonique `sync_journal`, horloges logiques hybrides `HLC`, tombstones datés, fusion champ par champ, exclusion des index dérivés locaux et synchronisation multi-appareils*
   - 3.1. Transport 1 : Sans serveur (Drives virtuels / Android SAF) — *Portée : snapshots périodiques et fichiers de deltas séparés par appareil sur stockage virtuel*
   - 3.2. Transport 2 : Serveur externe optionnel (`PHP / MySQL`) — *Portée : API externe hébergée avec autorisation CORS pour GitHub Pages et mode hébergement managé*
-- **4. Distribution Multi-Plateformes 100 % Autonome Hors Réseau (Un Seul `dist/` pour Tous les Systèmes)** — *`[Transversal]` Portée : exécution sans réseau, chemins strictement relatifs `./`, absence de `COOP/COEP`, PWA universelle et emballages natifs mobiles & bureau*
-  - 4.1. Progressive Web App (PWA universelle) — *Portée : Service Worker `sw.js`, manifeste, contraintes d'hébergement statique/`< 10 Mo` et précache des notices HTML autonomes*
-  - 4.2. Emballages Mobiles Natifs : Android (`.apk` / `.aab`) & Apple iOS / iPadOS (`.ipa`) via `Capacitor` — *Portée : applications mobiles réinstallables hors-ligne, conservation des données, intégration `Documents/` & app *Fichiers*, ponts capteurs natifs Android/HealthKit et chaînes de build*
-  - 4.3. Emballages Bureau Natifs : Windows (`.exe` / `.msi`), macOS (`.dmg` / `.app`) & Linux (`.AppImage` / `.deb`) via `Tauri` — *Portée : coquille WebView système ultra-légère (`~5–10 Mo`), accès direct dossier local sans limites navigateur, notifications système et zéro duplication du code métier*
+- **4. Distribution Multi-Plateformes 100 % Autonome Hors Réseau *(Un Seul `dist/` — Installation & Réinstallation Sans Perte sur Tous les OS)*** — *`[Transversal]` Portée : exécution et installation/réinstallation sans réseau, préservation des données sur chaque OS, chemins relatifs `./`, absence de `COOP/COEP`, PWA, mobiles et bureau*
+  - 4.1. Progressive Web App (PWA universelle) — *Portée : Service Worker `sw.js`, précache intégral (`dist/` + `docs/*.html`), déploiement statique/local hors réseau et non-destruction lors des mises à jour*
+  - 4.2. Emballages Mobiles Natifs : Android (`.apk` / `.aab`) & Apple iOS / iPadOS (`.ipa`) via `Capacitor` — *Portée : installation/réinstallation hors-ligne sans perte (`hasFragileUserData`, `Documents/`, app *Fichiers* / iCloud Drive / Finder), ponts capteurs natifs Android/HealthKit et chaînes de build*
+  - 4.3. Emballages Bureau Natifs : Windows, macOS & Linux (`Tauri` + Variantes Hors-Ligne Intégrales & Mode Portable USB) — *Portée : installeurs légers + packs 100 % hors réseau (WebView2 Standalone, Portable `.zip` sans droits admin, `.dmg` universel, `.AppImage` sans FUSE, `.deb`/`.rpm`, `.flatpak` hors-ligne) et préservation des données à la réinstallation*
+  - 4.4. Matrice Universelle de Conformité « Installation / Réinstallation Hors-Réseau & Zéro Perte » — *Portée : garantie croisée de reprise à 100 % sur appareil vierge hors réseau (dossier `Cami-le-Carmalin/`, archive `.zip` + `.cami-license`) quel que soit l'OS*
 - **5. Stratégie d'Économie CPU, RAM & Batterie sur Petits Appareils** — *`[Transversal]` Portée : rendu virtualisé, gouverneur d'énergie `powerGovernor.ts`, allègement des médias audio/vidéo en OPFS et sobriété énergétique des capteurs*
 - **6. Cadre Standard des Modules Indépendants (« Briques ») & Templates d'Archétypes** — *`[Transversal]` Portée : Triptyque universel, renvoi vers les règles normatives (`REGLES_CONCEPTION_DEV.md §4`), application de référence États et catalogue ouvert des Briques modulaires*
   - 6.1. Règles générales de création de tout futur Module indépendant (`BriquePlugin`) — *Portée : renvoi en source unique vers `REGLES_CONCEPTION_DEV.md §4.2`*
@@ -119,30 +120,55 @@ Le moteur de synchronisation s'appuie exclusivement sur le journal canonique loc
 
 ---
 
-## 4. Distribution Multi-Plateformes 100 % Autonome Hors Réseau *(Un Seul `dist/` pour Tous les Systèmes)*
+## 4. Distribution Multi-Plateformes 100 % Autonome Hors Réseau *(Un Seul `dist/` — Installation & Réinstallation Sans Perte sur Tous les OS)*
 
-L'application garantit une utilisation et une réinstallation complètes même en mode avion sans connexion sur **l'ensemble des systèmes cibles**, sans jamais dupliquer le code métier : chaque emballage encapsule `100 %` du même build `dist/` et branche uniquement ses ponts système derrière `src/contracts/` :
+L'application garantit une **installation, une exécution et une réinstallation complètes sans connexion Internet et sans perte de données** sur **l'ensemble des systèmes et appareils cibles**, sans jamais dupliquer le code métier : chaque emballage encapsule `100 %` du même build `dist/` et branche uniquement ses ponts système derrière `src/contracts/`.
 
 ### 4.1. Progressive Web App (PWA universelle)
-- Fichier Service Worker pré-mis en cache (`public/sw.js`) couvrant 100 % des assets compilés dans `dist/` ainsi que les documentations HTML autonomes (`docs/mode-d-emploi.html` et futures notices), téléchargées et mises à jour automatiquement uniquement si nécessaire lors des mises à jour de l'application.
-- Manifeste PWA complet (`manifest.webmanifest`) permettant l'installation immédiate sans store sur **tous les OS** (Android, Apple iOS/iPadOS Safari *« Sur l'écran d'accueil »*, macOS Safari *« Ajouter au Dock »*, Windows & Linux Chrome/Edge/Brave).
-- Chemins strictement relatifs (`base: './'` dans `vite.config.ts`), interdiction d'en-têtes `COOP/COEP` (préservation OAuth2 sur hébergement statique) et respect de la limite Git `< 10 Mo` par fichier. *(En phase commerciale, prévoir un dépôt privé servi via Cloudflare Pages / Netlify / hébergeur dédié plutôt qu'un dépôt GitHub Pages public.)*
+- **Autonomie & précache intégral :** Service Worker (`public/sw.js`) pré-mettant en cache `100 %` des assets compilés de `dist/` ainsi que les documentations HTML autonomes (`docs/mode-d-emploi.html` et futures notices), téléchargées et mises à jour uniquement lors des nouvelles versions.
+- **Installation multi-OS sans store & mode intranet hors réseau :** manifeste `manifest.webmanifest` permettant l'installation sur Android, Apple iOS/iPadOS Safari (*« Sur l'écran d'accueil »*), macOS Safari (*« Ajouter au Dock »*), Windows & Linux Chrome/Edge/Brave ; l'archive statique `dist_pret_a_heberger/` peut également être servie en **réseau local / NAS / poste isolé sans Internet** grâce aux chemins strictement relatifs (`base: './'`, zéro CDN, zéro `COOP/COEP`, fichiers `< 10 Mo`). *(En phase commerciale, hébergement statique dédié sur dépôt privé.)*
+- **Réinstallation / mise à jour sans perte :** `navigator.storage.persist()` contre l'éviction automatique, mise à jour `sw.js` strictement non destructive (aucune purge OPFS au renouvellement de version), complétée par la reprise en un clic depuis le dossier externe `Cami-le-Carmalin/` (`DeltaSync`) ou une archive `cami_v2_backup_*.zip` si l'utilisateur vide manuellement les données de son navigateur.
 
 ### 4.2. Emballages Mobiles Natifs : Android (`.apk` / `.aab`) & Apple iOS / iPadOS (`.ipa`) via `Capacitor`
-- **Android (`.apk` direct & `.aab` Play Store) :**
-  - Protection anti-désinstallation accidentelle : drapeau `android:hasFragileUserData="true"` dans le manifeste Android pour conserver les données internes en cas de manipulation involontaire.
-  - Stockage externe visible : copies de sauvegarde automatiques dans `Documents/Cami-le-Carmalin` (par défaut v2, Option B validée, avec détection automatique en lecture seule de l'ancien dossier `Documents/Mes-agendas_autonomes` à la migration).
-  - Double chaîne de compilation avec clé de signature unique (`keystore.jks`) partagée : workflow GitHub Actions (`.github/workflows/build-android-apk.yml`) et script local `npm run build:apk` (`scripts/buildAndroidApk.ts`) dans `dist_apk/`.
+- **Android (`.apk` hors-ligne direct & `.aab` Play Store) :**
+  - *Installation 100 % hors réseau :* le fichier **`.apk` autonome** (installable directement par câble USB, carte SD ou transfert local sans Play Store ni connexion) embarque `100 %` de `dist/` ; le **`.aab`** assure la diffusion Play Store.
+  - *Réinstallation sans perte :* drapeau `android:hasFragileUserData="true"` dans le manifeste Android (proposition explicite de conserver les données internes en cas de désinstallation) **+** copies de sauvegarde externes automatiques hors bac à sable dans `Documents/Cami-le-Carmalin/` (Option B validée, avec détection en lecture seule de l'ancien dossier `Documents/Mes-agendas_autonomes` à la migration).
+  - *Double chaîne de compilation :* clé de signature unique (`keystore.jks`) partagée entre GitHub Actions (`.github/workflows/build-android-apk.yml`) et script local `npm run build:apk` (`scripts/buildAndroidApk.ts`) dans `dist_apk/`.
 - **Apple iOS / iPadOS (`.ipa` via projet Xcode `Capacitor`) :**
-  - Corollaire natif Apple partageant le même projet `Capacitor` et `100 %` du `dist/` : accès natif aux sauvegardes visibles via l'application système **Fichiers** / **iCloud Drive** (`UIFileSharingEnabled` & `LSSupportsOpeningDocumentsInPlace`), notifications locales natives et pont capteurs natifs (**`HealthKit` / `CoreMotion`**, GPS, baromètre, NFC) sur le même `SensorAdapterContract`.
-  - *Spécificités de distribution Apple à anticiper en Phase 7 (`Jalon E.6`/`E.8`) :* signature Apple Developer (compilation sur macOS / Xcode ou runner macOS CI) pour diffusion via **App Store**, **TestFlight** ou distribution alternative UE ; compatibilité facturation in-app Apple (`StoreKit`) garantie nativement par le découplage d'`EntitlementGate` (`§11`), tandis que la PWA Safari reste toujours disponible sans store.
+  - *Autonomie hors réseau & installation :* le bundle **`.ipa`** embarque `100 %` de `dist/` et s'appuie sur `WKWebView` natif d'iOS/iPadOS (zéro ressource distante requise au lancement ni à l'usage). Compte tenu des règles de signature Apple, l'installation ou réinstallation initiale passe par **App Store**, **TestFlight**, **distribution alternative UE** ou **installation locale signée depuis un Mac via Xcode / Apple Configurator** (hors réseau Internet sur le téléphone), tandis que la PWA Safari reste toujours disponible sans store.
+  - *Réinstallation sans perte :* activation des clés `UIFileSharingEnabled` et `LSSupportsOpeningDocumentsInPlace` pour exposer les sauvegardes externes dans l'app système **Fichiers** et/ou **iCloud Drive** (`Cami-le-Carmalin/`), compatible en plus avec les **sauvegardes locales chiffrées Mac/PC (Finder / iTunes)** ; une suppression puis réinstallation de l'`.ipa` permet ainsi de restaurer `100 %` des Carnets, médias et licence hors réseau.
+  - *Capteurs & facturation Apple :* pont capteurs natifs (**`HealthKit` / `CoreMotion`**, GPS, baromètre, NFC) sur le même `SensorAdapterContract`, et compatibilité facturation in-app Apple (`StoreKit`) garantie par le découplage d'`EntitlementGate` (`§11`).
 
-### 4.3. Emballages Bureau Natifs : Windows, macOS & Linux (`Tauri` / WebView système léger)
-- **Corollaire bureau léger (alternative sans lourdeur Electron) :** pour les utilisateurs sur ordinateur souhaitant un véritable logiciel installable hors navigateur (double-clic, accès direct aux dossiers du disque sans restrictions FSA navigateur, sauvegardes automatiques silencieuses, notifications bureau natives), emballage du même `dist/` via **`Tauri`** (WebView système natif : binaire `~5–10 Mo` et RAM minimale, contre `~120 Mo` avec Electron) :
-  - **Windows :** installeur `.msi` / `.exe` (et version portable) ;
-  - **macOS :** image `.dmg` / paquet `.app` universel (`Apple Silicon` + `Intel`) ;
-  - **Linux :** paquet autonome `.AppImage` / `.deb` (et `.flatpak` optionnel).
-- **Pont unifié (`NativeDesktopBridge`) :** expose les accès fichiers locaux, notifications et périphériques derrière les mêmes contrats de `src/contracts/` que la PWA et `Capacitor`.
+### 4.3. Emballages Bureau Natifs : Windows, macOS & Linux (`Tauri` + Variantes Hors-Ligne Intégrales & Mode Portable USB)
+Pour les utilisateurs sur ordinateur souhaitant un véritable logiciel natif installable, réinstallable et transportable **sans Internet** (accès direct aux dossiers du disque sans restrictions FSA navigateur, sauvegardes silencieuses, notifications système), le même `dist/` est emballé via **`Tauri`** (WebView système natif léger, contre `~120 Mo` avec Electron), complété par des **variantes hors-ligne intégrales et portables** couvrant tous les cas de postes isolés :
+- **Windows (`.exe` NSIS / `.msi` + Pack Hors-Ligne Intégral + Mode Portable `.zip`) :**
+  1. *Installeur standard léger (`~8 Mo`, `.exe` / `.msi`) :* adapté à Windows 11 (où Edge WebView2 est préinstallé) et aux postes Windows 10 déjà à jour ;
+  2. *Pack « Installation Hors-Ligne Intégrale » (`~130 Mo`, `.exe` / `.msi` avec **WebView2 Standalone / Fixed Version** embarqué) :* garantit une installation et une réinstallation **100 % sans Internet** même sur un PC Windows 10 vierge ou d'entreprise coupé du réseau ;
+  3. *Version « Portable » (`.zip` sur clé USB, zéro droit administrateur) :* exécutable sans installation système ; la présence d'un fichier marqueur `portable.flag` stocke automatiquement base SQLite, médias et configuration dans un sous-dossier `./data/` à côté de l'exécutable ;
+  4. *Réinstallation sans perte (corollaire Windows de `hasFragileUserData`) :* le script NSIS/MSI **conserve toujours par défaut** `%APPDATA%\Cami-le-Carmalin\` et le dossier externe `Documents\Cami-le-Carmalin\` lors d'une mise à jour par-dessus ou d'une désinstallation (case *« Conserver mes Carnets et sauvegardes »* cochée par défaut) ; en mode Portable, remplacer l'exécutable laisse `./data/` intact.
+- **macOS (`.dmg` / `.app` universel `Apple Silicon` + `Intel`) :**
+  1. *Installation 100 % hors réseau native :* l'image disque **`.dmg`** universelle (glisser-déposer dans `/Applications`) ne nécessite aucun téléchargement à l'installation (`WKWebView` natif macOS, `~8–12 Mo`) ;
+  2. *Réinstallation sans perte :* remplacer ou supprimer `/Applications/Cami le Carmalin.app` ne touche jamais les données stockées dans `~/Library/Application Support/Cami-le-Carmalin/` ni le dossier externe `~/Documents/Cami-le-Carmalin/`.
+- **Linux (`.AppImage`, `.deb`, `.rpm` + Bundle `.flatpak` hors-ligne) :**
+  1. *`.AppImage` autonome (clé USB, zéro droit administrateur) :* compilée sur une base LTS ancienne pour compatibilité `glibc` large, avec support explicite de l'exécution **sans `libfuse2`** (`--appimage-extract-and-run` pour Ubuntu 22.04/24.04+ hors réseau) et mode Portable optionnel via `portable.flag` (`./data/`) ;
+  2. *Paquets système `.deb` (Debian/Ubuntu/Mint) et `.rpm` (Fedora/SUSE)* pour intégration bureau classique ;
+  3. *Bundle **`.flatpak` hors-ligne** (optionnel) :* embarque son runtime `WebKitGTK` pour garantir une installation zéro dépendance même sur une machine Linux totalement déconnectée d'Internet ;
+  4. *Réinstallation sans perte :* séparation stricte entre les binaires et les données utilisateur dans `~/.local/share/cami-le-carmalin/` (standard XDG) et `~/Documents/Cami-le-Carmalin/`, jamais supprimées lors d'une mise à jour (`apt remove`, `dnf remove` ou remplacement de l'`.AppImage`).
+- **Pont unifié (`NativeDesktopBridge`) :** expose les accès fichiers locaux, notifications bureau, impression et périphériques derrière les mêmes contrats de `src/contracts/` que la PWA et `Capacitor`.
+
+### 4.4. Matrice Universelle de Conformité « Installation / Réinstallation Hors-Réseau & Zéro Perte »
+Chaque plateforme supportée doit satisfaire les **3 invariants communs** résumés ci-dessous :
+
+| Plateforme | Formats d'installation 100 % hors réseau | Préservation des données à la désinstallation / réinstallation | Reprise universelle sur appareil vierge hors réseau |
+| :--- | :--- | :--- | :--- |
+| **PWA (Web tous OS)** | `sw.js` précache complet + archive statique `dist_pret_a_heberger/` (serveur local possible) | `storage.persist()`, mise à jour `sw.js` non destructive + dossier externe `DeltaSync` | Reconnexion dossier `Cami-le-Carmalin/` ou import `cami_v2_backup_*.zip` + `.cami-license` |
+| **Android (`Capacitor`)** | **`.apk` autonome** (USB/SD sans store) + `.aab` Play Store | `android:hasFragileUserData="true"` + `Documents/Cami-le-Carmalin/` | Détection auto `Documents/Cami-le-Carmalin/` ou import `.zip` + `.cami-license` |
+| **Apple iOS / iPadOS (`Capacitor`)** | **`.ipa` autonome** (`WKWebView` natif ; App Store / TestFlight / Mac Xcode ou Configurator) | App *Fichiers* (`UIFileSharingEnabled`) / iCloud Drive `Cami-le-Carmalin/` + sauvegarde Finder/iTunes | Reconnexion dossier *Fichiers* / iCloud Drive ou import `.zip` + `.cami-license` |
+| **Windows (`Tauri`)** | `.exe`/`.msi` léger + **Pack Hors-Ligne WebView2 Standalone** + **Portable `.zip`** (USB sans admin) | NSIS/MSI conserve `%APPDATA%\Cami-le-Carmalin\` & `Documents\Cami-le-Carmalin\` (coché par défaut) ; `./data/` intact en Portable | Détection auto dossier local ou import `.zip` + `.cami-license` |
+| **macOS (`Tauri`)** | **`.dmg` / `.app` universel** (`Apple Silicon` + `Intel`, `WKWebView` natif) | `~/Library/Application Support/Cami-le-Carmalin/` & `~/Documents/Cami-le-Carmalin/` jamais effacés par remplacement `.app` | Détection auto dossier local ou import `.zip` + `.cami-license` |
+| **Linux (`Tauri`)** | **`.AppImage`** (base LTS + `--appimage-extract-and-run` sans FUSE) + `.deb`/`.rpm` + **`.flatpak` hors-ligne** | `~/.local/share/cami-le-carmalin/` (XDG) & `~/Documents/Cami-le-Carmalin/` préservés ; `./data/` intact en Portable | Détection auto dossier local ou import `.zip` + `.cami-license` |
+
+**Invariant de portabilité totale de la licence et des données :** toute réinstallation ou migration d'un système vers un autre *(ex. Windows Portable ➔ Linux AppImage ➔ Android `.apk` ➔ iPad `.ipa`)* reste 100 % opérationnelle **sans aucune connexion Internet** grâce au format canonique universel (`DeltaSync` / `cami_v2_backup_*.zip`) et au fichier de licence signé hors-ligne `.cami-license` (`Ed25519`, `§11`).
 
 ---
 
