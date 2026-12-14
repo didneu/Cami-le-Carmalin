@@ -149,8 +149,8 @@ export function checkWorkspaceVersionConsistency(rootDir: string = ROOT_DIR): {
     name?: string;
     description?: string;
   };
-  if (meta.name !== 'Cami le Carmalin' && meta.name !== 'Liste de tâches') {
-    errors.push(`metadata.json "name" inattendu ("${meta.name}").`);
+  if (meta.name !== 'Cami le Carmalin') {
+    errors.push(`metadata.json "name" doit être strictement "Cami le Carmalin" (actuel : "${meta.name}").`);
   }
   if (!(meta.description || '').includes(`v${version}`)) {
     errors.push(`metadata.json "description" ne mentionne pas v${version}.`);
