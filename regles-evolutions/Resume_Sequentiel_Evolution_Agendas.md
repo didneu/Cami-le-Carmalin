@@ -43,7 +43,7 @@
 - **Jalon S.4 (Volet Développeur) :** Finitions utilisateur *(🔒 clos et archivé sur v1.8.0.8 — gelé pour toute retouche cosmétique sur l'ancienne UI suite à la stratégie de bascule `v1 ➔ Remix`, strictement réservé aux éventuels bogues bloquants)*.
 
 ### Ce qu'il manque pour finaliser cette étape
-**L'Étape 0 (`Figeage et sanctuarisation de la v1.8.0.8 comme Référentiel d'Or`) est `🔒 VERROUILLÉE` (`13/12/2026`). L'Étape 1 complète (`Phases 1A à 1D`) est entièrement accomplie (`14/12/2026`) : Phase 1A `🔒 VERROUILLÉE`, Phase 1B `🔒 VERROUILLÉE`, Phase 1C `🔒 VERROUILLÉE` et Phase 1D accomplie en 3 micro-sous-lots `1D.1`–`1D.3` (spécifications techniques, clôture des jalons S.1–S.4, option B dossier externe `'Cami-le-Carmalin'`, et synchronisation des synthèses). La prochaine étape opérationnelle est l'Étape 2 : Définition du Look & Feel, Design Tokens CSS natif, 6 primitives UI et verrouillage officiel de `REGLES_UI.md`.**
+**L'Étape 0 (`Figeage et sanctuarisation de la v1.8.0.8 comme Référentiel d'Or`) est `🔒 VERROUILLÉE` (`13/12/2026`). L'Étape 1 complète (`Phases 1A à 1D`) est officiellement validée et `🔒 VERROUILLÉE` (`14/12/2026`) : Phases 1A, 1B, 1C et 1D `🔒 VERROUILLÉES` (archivage v1, bascule règles & garde-fou mécanique, spécifications techniques, clôture des jalons S.1–S.4, Option B dossier externe `'Cami-le-Carmalin'` et synchronisation des synthèses). La prochaine étape opérationnelle (en attente d'ordre explicite) est l'Étape 2 : Définition du Look & Feel, Design Tokens CSS natif, 6 primitives UI et verrouillage officiel de `REGLES_UI.md`.**
 
 ---
 

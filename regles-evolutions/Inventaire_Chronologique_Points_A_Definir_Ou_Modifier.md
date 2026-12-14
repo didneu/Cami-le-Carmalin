@@ -33,7 +33,7 @@
 2. **`[FAIT 🔒]` — Bascule officielle des règles permanentes du dépôt *(Phase `1C` — 14/12/2026)* :** `/REGLES_PROJET.md` basculé avec succès pour intégrer `REGLES_CONCEPTION_DEV.md`, l'identité `"Cami le Carmalin"`, `v2.0.0.0`, les plafonds modulaires (`150` à `400/600` lignes), `index.html < 150` lignes, TypeScript pur sans framework, CSS natif `src/theme/` sans Tailwind et micro-cache visuel `<= 3` clés.
 3. **`[FAIT 🔒]` — Refonte de la carte d'architecture et dédoublonnage sans perte des règles Android *(Phase `1C` — 14/12/2026)* :** transfert intégral des 6 règles d'accès Google Drive virtuel / Android SAF dans `REGLES_CONCEPTION_DEV.md §5.1` et mise en place de la carte d'architecture v2 (`/ARCHITECTURE_MAP.md`) avec ses pointeurs d'extraction vers `/reference_historique_v1/`.
 4. **`[FAIT 🔒]` — Nouveau garde-fou mécanique automatisé & mise en conformité de la coquille *(Phase `1C` — 14/12/2026)* :** `src/__tests__/architectureGuard.test.ts` v2 posé et validé avec ses auto-tests unitaires synthétiques (DAG 6 compartiments, plafonds, interdiction des couleurs codées en dur hors `src/theme/`, zéro donnée métier dans `localStorage`, zéro `eval()`/`new Function()`, Tables des matières enrichies), relié aux scripts `package.json`, avec thème coquille déporté dans `src/theme/shell.css`.
-5. **`[FAIT]` — Nettoyage sécurisé des références héritées de la `v1` dans `/regles-evolutions/` *(Phase `1D` — Sous-lots `1D.1` à `1D.3`)* :**
+5. **`[FAIT 🔒]` — Nettoyage sécurisé des références héritées de la `v1` dans `/regles-evolutions/` *(Phase `1D 🔒 VERROUILLÉE` le `14/12/2026` — Sous-lots `1D.1` à `1D.3`)* :**
    - *Sous-lot `1D.1` :* dans `Inventaire_Elements_Codes_En_Dur_Et_Parametrage.md`, `ANNEXE_1` et `ANNEXE_2`, conversion de tous les anciens chemins et identifiants `v1` (`AppState.parametres`, `#modal-*`, `src/storageEngine.ts`, `STORAGE_SCHEMA_VERSION '1.7.1.7'`) en pointeurs d'extraction `/reference_historique_v1/...` + cibles `v2` (`spaces`, `src/data-engine/`, `src/ui-kit/`), sans aucune perte de formule ni de règle métier.
    - *Sous-lot `1D.2` :* dans `ANNEXE_3` et le présent Inventaire, archivage propre des jalons `S.1`–`S.4` clos sur `v1.8.0.8`, alignement partout sur `E.1`–`E.7` et enregistrement de l'Option B sur le dossier externe.
    - *Sous-lot `1D.3` :* synchronisation atomique des 5+1 documents de synthèse sans altération normative de `REGLES_UI.md`, et préparation de l'ordre du jour opérationnel de l'Étape 2.
@@ -152,7 +152,7 @@
 *Points d'organisation et de validation jalonnant l'ensemble du projet.*
 
 1. **`[À compléter]` — Verrouillages formels de phases restant à prononcer :**
-   - verrouillage de l'**Étape 1** (Phases `1A`, `1B`, `1C` `🔒 VERROUILLÉES`, `1D` achevée en attente de verrouillage officiel de l'Étape 1 complète) ;
+   - ~~verrouillage de l'**Étape 1**~~ — **`[FAIT 🔒]` Étape 1 complète (`Phases 1A, 1B, 1C, 1D`) officiellement verrouillée le `14/12/2026`** ;
    - verrouillage des règles visuelles **`REGLES_UI.md`** (fin de l'Étape 2) ;
    - verrouillage de la **Phase 4 — Spécifications techniques** (après validation du schéma SQL DDL et des contrats TypeScript `src/contracts/`) ;
    - verrouillage de la **Phase 5 — Feuille de route consolidée** (`Paliers 3A–3C` + `Jalon E.7`) ;
