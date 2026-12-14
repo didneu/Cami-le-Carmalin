@@ -139,7 +139,7 @@ Chaque élément peut adopter l'un des 4 régimes temporels ci-dessous, quel que
 - Intégration de l'API navigateur native `BarcodeDetector` (avec repli local Wasm léger) pour lire les codes ISBN / EAN via la caméra sans connexion internet et pré-remplir les fiches d'inventaire.
 
 ### 3.6. Séparation « Statuts système » / 1er Module indépendant « États personnalisés »
-- **Socle permanent des 7 Statuts système (hors modules) :** présents en permanence dans tous les Carnets avec gestion complète conservée dans `#modal-parametres` : **`Activé`** *(ex-`Active`)*, **`Nouveau`** *(création vocale micro)*, **`En attente`**, **`Bloqué`** *(ex-`Blocage`)*, **`Reporté`**, **`Terminé`**, **`Supprimé`**. Aucun repli si un élément est créé directement à `Terminé` ou `Supprimé` ; les occurrences récurrentes conservent toujours le statut présent de l'élément source (statut avant cochage lors de la complétion).
+- **Socle permanent des 7 Statuts système (hors modules) :** présents en permanence dans tous les Carnets avec gestion complète dans les Paramètres du Carnet (en référence historique `v1` dans `/reference_historique_v1/src/ui/modals/settingsAndRefTablesModal.ts` et `#modal-parametres`, désormais gérée via `spaces` et `src/ui-kit/`) : **`Activé`** *(ex-`Active`)*, **`Nouveau`** *(création vocale micro)*, **`En attente`**, **`Bloqué`** *(ex-`Blocage`)*, **`Reporté`**, **`Terminé`**, **`Supprimé`**. Aucun repli si un élément est créé directement à `Terminé` ou `Supprimé` ; les occurrences récurrentes conservent toujours le statut présent de l'élément source (statut avant cochage lors de la complétion).
 - **1er Module indépendant sélectionnable « États personnalisés » (`Sélection de modules`) :**
   - *Usage universel et liberté totale :* étapes d'avancement ou états matériels (`cassé`, `réparable`, `disparu`, `neuf`, `emballé`, etc.) — **aucun état n'est verrouillé**.
   - *Modèles prêts à l'emploi + Modèle `Vierge` :* Standard, Achats & Ventes entre particuliers, Prêts & Locations, État matériel & Entretien, et un modèle **`Vierge`** enrichissable de zéro ; double confirmation avant modification/fusion/suppression si un modèle existait déjà.
@@ -246,7 +246,7 @@ Pour résoudre le rattachement multicritères sans jargon complexe ni double com
 ## 6. Personnalisation Guidée des Thèmes & Occurrences Récurrentes (`Lot E.2.2` différé)
 
 *Différé au Palier `3C` de la nouvelle implantation ([`ANNEXE_3 §2`](./ANNEXE_3_FEUILLE_DE_ROUTE_JALONS.md)) :*
-- **Adaptation guidée des thèmes (`🎨 Thèmes de couleurs` / `menu-themes`) :** choix d'une **teinte d'accentuation / dominante** par thème (`Sombre`, `Clair`, `Léger`) avec dérivation automatique des fonds/bordures et garantie stricte de lisibilité WCAG AA (`REGLES_UI.md §2.2`), plus bouton *« Couleurs d'origine »*.
+- **Adaptation guidée des thèmes (*🎨 Thèmes de couleurs*, en référence historique `v1` via `#menu-themes`) :** choix d'une **teinte d'accentuation / dominante** par thème (`Sombre`, `Clair`, `Léger`) avec dérivation automatique des fonds/bordures et garantie stricte de lisibilité WCAG AA (`REGLES_UI.md §2.2`), plus bouton *« Couleurs d'origine »*.
 - **Couleur des occurrences d'éléments récurrents :** personnalisation libre **mémorisée séparément pour chaque thème** (`--color-recurrence-text`, `-border`, `-bg`), avec adaptation du contraste et réinitialisation en un clic.
 - **Portée & Persistance durable :** réglage global à l'application (homogène entre Carnets), conservé en table persistante et synchronisée (hors `localStorage` volatile) pour survivre aux mises à jour comme à la suppression/réinstallation de l'application.
 
@@ -257,20 +257,20 @@ Pour résoudre le rattachement multicritères sans jargon complexe ni double com
 Conformément à la directive de simplicité et de fiabilité (`REGLES_EVOLUTIONS.md §1.5`), ce **lot précurseur verrouillé** — **reporté pour intégration directe au `Palier 3B`** de la nouvelle implantation ([`Strategie_Reimplantation_FromScratch_Mere_Declarative.md §4.1`](./Strategie_Reimplantation_FromScratch_Mere_Declarative.md)) — couvre deux volets complémentaires :
 
 ### 7.1. Volet A — Champ `Email` intégré en dur dans l'Annuaire des Personnes
-- **Périmètre :** ajout complet de la saisie, de l'affichage et de la conservation du champ `email` (déjà prévu dans le type `Personne` sans rupture de schéma `STORAGE_SCHEMA_VERSION`) :
-  - modale `#modal-personnes` : champ `<input type="email" id="personne-form-email">` avec validation douce non bloquante si format invalide, colonne **Email** dans le tableau des acteurs, réinitialisation propre sur « Vider » ;
-  - persistance des brouillons non enregistrés (`formDraftPersistenceUi.ts`) incluant `email` ;
-  - restitution lisible sur la fiche imprimable d'acteur (`generatePersonFicheInnerHtml`) lorsque l'email est renseigné.
+- **Périmètre :** ajout complet de la saisie, de l'affichage et de la conservation du champ `email` (prévu dans le contrat `Contact` / entités transversales de `spaces`, compatible avec l'historique `v1` `STORAGE_SCHEMA_VERSION '1.7.1.7'`) :
+  - formulaire Annuaire des Personnes (en référence historique `v1` dans `/reference_historique_v1/src/ui/modals/settingsAndRefTablesModal.ts` et `#modal-personnes`, généré via `src/ui-kit/` en `v2`) : champ email avec validation douce non bloquante si format invalide, colonne **Email** dans le tableau des contacts et réinitialisation propre sur « Vider » ;
+  - persistance des brouillons non enregistrés (en référence `v1` dans `/reference_historique_v1/src/ui/core/formDraftPersistenceUi.ts`, gérée dans `spaces` en `v2`) incluant `email` ;
+  - restitution lisible sur la fiche imprimable de contact (en référence `v1` `generatePersonFicheInnerHtml` dans `/reference_historique_v1/src/ui/core/printAndSpreadsheetUi.ts`, générée via `src/renderer/` en `v2`) lorsque l'email est renseigné.
 
 ### 7.2. Volet B — Passerelle Universelle d'Éléments vers Agendas Externes (`.ics`)
 - **Principe sans API & compatibilité multi-fournisseurs :** génération 100 % locale et hors-ligne d'un fichier universel iCalendar (`.ics`, RFC 5545) importable dans Google Calendar, Apple Calendrier, Outlook, Thunderbird, Nextcloud, Proton Calendar, etc., **sans connexion API ni authentification supplémentaire**.
 - **Sémantique côté agenda récepteur (Google / Apple / Outlook) & Mode hors-ligne :**
   - chaque élément exporté génère un événement `VEVENT` (compatible tous agendas externes, car Google Calendar importe les `.ics` uniquement comme événements et non dans Google Tasks) ;
   - si des destinataires (`ATTENDEE`) sont inclus, l'agenda récepteur de l'utilisateur les détecte automatiquement lors de l'import ; en mode avion ou hors-ligne, l'import local dans l'agenda s'effectue normalement et l'envoi réel des courriels d'invitation aux tiers est différé/proposé par le client agenda dès le retour du réseau.
-- **Points d'entrée uniques (zéro texte visible, icône dédiée `73B`, `>= 44×44 px`, infobulle `title`) :**
-  1. barre collante bleue de sélection multiple (`#selection-action-bar`, bouton `#btn-bulk-calendar-transfer`, à l'exclusion de `#modal-bulk-edit`) ;
-  2. pied de la modale d'édition d'un élément (`#modal-element`, bouton `#btn-element-calendar-transfer`).
-- **Contenu & Ergonomie de la modale dédiée (`#modal-calendar-transfer`) :**
+- **Points d'entrée uniques (zéro texte visible, icône vectorielle Clay 3D dédiée `73B`, `>= 44×44 px`, infobulle `title`) :**
+  1. barre d'action de sélection multiple (en référence historique `v1` `#selection-action-bar` / `#btn-bulk-calendar-transfer`, intégrée dans la barre de sélection `src/ui-kit/`) ;
+  2. pied du dialogue d'édition d'un élément (en référence historique `v1` `#modal-element` / `#btn-element-calendar-transfer`, intégré dans le dialogue d'édition `src/ui-kit/`).
+- **Contenu & Ergonomie du dialogue dédié au transfert (en référence `v1` `#modal-calendar-transfer`, intégré en dialogue `src/ui-kit/` et module `calendarTransferGateway.ts` au Palier `3B`) :**
   - *Résumé & éléments sans date :* décompte clair des éléments sélectionnés ; si certains n'ont pas de `date_prevue`, choix simple entre **Ignorer les éléments sans date** (par défaut) ou **Appliquer une date de repli**.
   - *Options de texte séparées (**toutes deux décochées par défaut**) :*
     - `[ ] Inclure la description` ;
@@ -279,7 +279,7 @@ Conformément à la directive de simplicité et de fiabilité (`REGLES_EVOLUTION
   - *Destinataires & Listes enregistrées (optionnel) :*
     - liste à cocher des contacts de l'Annuaire disposant d'un email (avec indication discrète si d'autres contacts n'ont pas encore d'email) ;
     - champ libre multi-adresses (plusieurs emails séparés par un espace, tolérant virgule/point-virgule) ;
-    - **Listes enregistrées réutilisables et modifiables** (sélecteur + Enregistrer/Mettre à jour, Renommer, Supprimer) mémorisées dans `AppState.parametres` (sans écraser une liste tant que l'utilisateur ne valide pas la mise à jour).
+    - **Listes enregistrées réutilisables et modifiables** (sélecteur + Enregistrer/Mettre à jour, Renommer, Supprimer) mémorisées dans `spaces` (configuration du Carnet / `shared_catalogs`, en schéma `v1` `AppState.parametres.calendar_transfer_config` ; sans écraser une liste tant que l'utilisateur ne valide pas la mise à jour).
   - *Strictement 2 actions de sortie fiables (suppression des modes fragiles `mailto:` et écriture SAF) :*
     1. **Télécharger le fichier (.ics)** *(bouton principal, toujours affiché, 100 % hors-ligne)* ;
     2. **Partager le fichier (.ics)** *(bouton secondaire, affiché uniquement lorsque l'appareil supporte `navigator.canShare({ files })`, masqué sinon selon `REGLES_UI.md §1.3`)*.

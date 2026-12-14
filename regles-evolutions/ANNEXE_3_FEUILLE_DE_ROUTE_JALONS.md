@@ -1,7 +1,7 @@
 # Annexe 3 — Feuille de Route Détaillée des Jalons & Découpage
 
 > **RÔLE DE CE FICHIER (ANNEXE DU FICHIER MAÎTRE `/regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md`) :**
-> Ce document définit la séquence logique stricte de réalisation des grands jalons cohérents (Phase 1 d'assainissement préalable et Jalons d'évolution E.1 à E.6 de la Phase 5), leurs livrables associés et les règles de calibrage des lots.
+> Ce document définit la séquence logique stricte de réalisation des grands jalons cohérents (Phase 1 d'assainissement préalable et Jalons d'évolution E.1 à E.7 de la Phase 5), leurs livrables associés et les règles de calibrage des lots.
 > **Gouvernance :** sans plafond global de lignes (`REGLES_EVOLUTIONS.md §1.3`). Lire intégralement toute section marquée `[Transversal]` applicable au contexte ainsi que chaque section dont la `Portée` correspond au besoin.
 
 ---
@@ -29,21 +29,21 @@
 
 ## 1. Phase 1 — Jalons d'Assainissement Préalable (« Socle Sain »)
 
-Avant de lancer le développement des nouveaux archétypes de Carnets, le socle existant est audité et allégé :
+Avant de lancer le développement des nouveaux archétypes de Carnets, le socle existant a été audité et allégé :
 
 ### Jalon S.1 : Audit & Assainissement du Domaine Métier Pur (`src/domain/`)
 - **Objectifs :** Détection et résolution des bogues résiduels sur les calculs de dates, récurrences et arborescences WBS.
 - **Livrables :**
   - Correction des cas limites identifiés sur les fins de mois et années bissextiles.
   - Couverture systématique par tests automatisés de non-régression dans `src/__tests__/`.
-- **Statut :** `🔒 Gelé sur v1.8.0.8 (Étape 0 verrouillée le 13/12/2026 — suites de non-régression reprises en Paliers 3A/3B)`.
+- **Statut :** `🔒 Clos et archivé sur v1.8.0.8 (Étape 0 verrouillée le 13/12/2026 — suites de non-régression de dates et récurrences transplantées depuis /reference_historique_v1/src/__tests__/datesAndRecurrence.test.ts reprises en Paliers 3A/3B)`.
 
 ### Jalon S.2 : Audit Stockage, Synchronisation & Robustesse Virtual SAF
 - **Objectifs :** Vérification des écritures atomiques, gestion des conflits multi-appareils et résilience en cas de coupure réseau.
 - **Livrables :**
   - Validation des flux FSA / SAF avec le test d'intégration `storageConnection.test.ts`.
   - Contrôle de l'absence de régression sur le coffre-fort chiffré (`PBKDF2 / AES-GCM`).
-- **Statut :** `🔒 Gelé sur v1.8.0.8 (Étape 0 verrouillée le 13/12/2026 — repris par la transplantation SAF/Coffre du Palier 3A)`.
+- **Statut :** `🔒 Clos et archivé sur v1.8.0.8 (Étape 0 verrouillée le 13/12/2026 — repris par la transplantation SAF et coffre du Palier 3A depuis /reference_historique_v1/src/__tests__/storageConnection.test.ts et storageVault.test.ts)`.
 
 ### Jalon S.3 : Élagage des Options Grisées & Factorisation Vectorielle *(Option 1 validée)*
 - **Objectifs :** Élimination du code mort ou factice (« Zéro bouton grisé pour développement ultérieur »).
@@ -51,12 +51,12 @@ Avant de lancer le développement des nouveaux archétypes de Carnets, le socle 
   - Retrait du code et du DOM des boutons/onglets grisés non actifs (*Statistiques & Vélocité*, *Multi-utilisateurs*, *Pomodoro*, *WBS réflexif*, *Verrouillage collaboratif*, *Local Universel*, *WebDAV* et boutons *Google Sheets · En validation*).
   - Masquage propre de l'UI (sans bouton grisé) avec préservation en coulisses du socle **Serveur PHP** et du **Coffre-fort chiffré PIN (`PBKDF2 / AES-GCM`)**.
   - Factorisation des symboles vectoriels SVG via `<symbol>` (`✅ fait en v1.8.0.6`) et suppression de `jsPDF` + des 2 entrées PDF obsolètes (`menu-doc-cdc`, `menu-doc-shots`, `✅ fait en v1.8.0.8`).
-- **Statut :** `🔒 Gelé sur v1.8.0.8 (la coquille vierge < 150 l. de la Mère Déclarative élimine nativement tout HTML mort)`.
+- **Statut :** `🔒 Clos et archivé sur v1.8.0.8 (la coquille vierge < 150 l. de la Mère Déclarative élimine nativement tout HTML mort)`.
 
 ### Jalon S.4 : Finitions Utilisateur, Ajustements Visuels & Derniers Ajouts ou Retraits Ciblés *(Volet Développeur)*
 - **Objectifs :** Stabiliser une base agréable et exempte de bogue bloquant avant d'engager les grandes évolutions structurelles.
 - **Périmètre & Exécution :** Les fignolages et retouches cosmétiques sur l'ancienne UI sont **officiellement gelés** en vue du passage vers la nouvelle architecture (bascule décrite dans [`Strategie_Reimplantation_FromScratch_Mere_Declarative.md`](./Strategie_Reimplantation_FromScratch_Mere_Declarative.md)). Le Jalon `S.4` est strictement circonscrit à la résolution des éventuels bogues bloquants résiduels signalés sur l'existant.
-- **Statut :** `🔒 Gelé pour les retouches d'interface (Étape 0 verrouillée le 13/12/2026 ; réservé aux seuls éventuels bogues bloquants)`.
+- **Statut :** `🔒 Clos et archivé sur v1.8.0.8 (Étape 0 verrouillée le 13/12/2026 ; les retouches d'interface sur l'ancienne UI sont closes suite à la bascule vers le nouveau dépôt Remix)`.
 
 ---
 
@@ -76,8 +76,8 @@ L'ordre logique de succession des paliers et jalons garantit que chaque brique r
 ### Lot Précurseur (reporté au `Palier 3B`) : Annuaire Email (`Lot A`) & Passerelle Universelle `.ics` (`Lot B`)
 - **Positionnement :** spécification verrouillée sans rupture de schéma (`1.7.1.7`), faisant suite à l'achèvement complet du module `États personnalisés` (**`11/11 ✅` + correctif « Zéro Trace » achevé**) et **reportée pour intégration directe dans le Palier `3B`** afin de préserver un gel propre de la `v1.8.0.8`.
 - **Contenu :**
-  - *Lot A (en dur dans l'Annuaire) :* saisie, validation douce, colonne tableau, persistance brouillon et fiche imprimable du champ `email` des acteurs (`#modal-personnes`).
-  - *Lot B (Passerelle `.ics` RFC 5545) :* module domaine `calendarTransferGateway.ts` + modale `calendarTransferModal.ts` + icône dédiée `73B` (`#selection-action-bar` et `#modal-element`), options description/notes décochées par défaut, destinataires multi-emails & listes enregistrées dans `spaces` (`shared_catalogs` / configuration du Carnet), actions strictes Télécharger `.ics` + Partager `.ics` (si supporté).
+  - *Lot A (en dur dans l'Annuaire) :* saisie, validation douce, colonne tableau, persistance brouillon et fiche imprimable du champ `email` des contacts (en référence historique `v1` dans `#modal-personnes`, généré via `src/ui-kit/` et `spaces` en `v2`).
+  - *Lot B (Passerelle `.ics` RFC 5545) :* module domaine `src/compute/calendarTransferGateway.ts` + dialogue de transfert `src/ui-kit/` + icône vectorielle Clay 3D dédiée `73B` (en référence historique `v1` dans `#selection-action-bar` et `#modal-element`), options description/notes décochées par défaut, destinataires multi-emails & listes enregistrées dans `spaces` (`shared_catalogs` / configuration du Carnet), actions strictes Télécharger `.ics` + Partager `.ics` (si supporté).
 - **Référence de prompts :** séquence initiale conservée dans `Invitations-agenda-ICS-Nouveaux_Prompts.md` *(archivée dans `/reference_historique_v1/` en Phase `1B`, à réadapter aux modules neufs lors du `Palier 3B`)*.
 
 ### Jalon E.1 : Socle Technique, Application Mère Déclarative & Premier Module Satellite

@@ -37,13 +37,13 @@
 ## 1. Phase 1 — Assainissement préalable du socle existant (« Socle sain »)
 
 ### Déjà prévu au plan d'action (Annexe 3 §1)
-- **Jalon S.1 :** Audit et correction des cas limites de calculs dans le domaine pur (`src/domain/` : dates ISO/FR, calculs de fin de mois et années bissextiles, récurrences cycliques, compteurs et arborescence hiérarchique WBS) avec pose de tests automatisés de non-régression.
-- **Jalon S.2 :** Audit et renforcement du moteur de stockage et de synchronisation (`src/storage/`), contrôle de robustesse du coffre-fort chiffré (`PBKDF2 / AES-GCM`), vérification des écritures atomiques et des flux virtuels Android SAF / FSA.
-- **Jalon S.3 :** *(Option 1 validée)* Élagage du code mort et retrait du DOM des boutons/onglets factices, masquage propre sans bouton grisé en préservant en coulisses le socle Serveur PHP et le Coffre PIN. *(Sous-lot `<symbol>` accompli en `v1.8.0.6` ; suppression de `jsPDF` et des 2 entrées PDF obsolètes accomplie en `v1.8.0.8`.)*
-- **Jalon S.4 (Volet Développeur) :** Finitions utilisateur *(gelé pour toute retouche cosmétique sur l'ancienne UI suite à la stratégie de bascule `v1 ➔ Remix`, strictement réservé aux éventuels bogues bloquants)*.
+- **Jalon S.1 :** Audit et correction des cas limites de calculs dans le domaine pur (`src/domain/` : dates ISO/FR, calculs de fin de mois et années bissextiles, récurrences cycliques, compteurs et arborescence hiérarchique WBS) avec pose de tests automatisés de non-régression. *[🔒 Clos et archivé sur v1.8.0.8, suites de tests transplantées depuis `/reference_historique_v1/src/__tests__/`]*
+- **Jalon S.2 :** Audit et renforcement du moteur de stockage et de synchronisation (`src/storage/`), contrôle de robustesse du coffre-fort chiffré (`PBKDF2 / AES-GCM`), vérification des écritures atomiques et des flux virtuels Android SAF / FSA. *[🔒 Clos et archivé sur v1.8.0.8, transplantation SAF/coffre depuis `/reference_historique_v1/`]*
+- **Jalon S.3 :** *(Option 1 validée)* Élagage du code mort et retrait du DOM des boutons/onglets factices, masquage propre sans bouton grisé en préservant en coulisses le socle Serveur PHP et le Coffre PIN. *(Sous-lot `<symbol>` accompli en `v1.8.0.6` ; suppression de `jsPDF` et des 2 entrées PDF obsolètes accomplie en `v1.8.0.8` ; 🔒 clos et archivé sur v1.8.0.8).*
+- **Jalon S.4 (Volet Développeur) :** Finitions utilisateur *(🔒 clos et archivé sur v1.8.0.8 — gelé pour toute retouche cosmétique sur l'ancienne UI suite à la stratégie de bascule `v1 ➔ Remix`, strictement réservé aux éventuels bogues bloquants)*.
 
 ### Ce qu'il manque pour finaliser cette étape
-**L'Étape 0 (`Figeage et sanctuarisation de la v1.8.0.8 comme Référentiel d'Or`) est `🔒 VERROUILLÉE` (`13/12/2026`). La Phase 1A (`Duplication, nouveau dépôt GitHub et ouverture du projet Remix`) et la Phase 1B (`Archivage historique dans /reference_historique_v1/, coquille neuve TypeScript pur DOM natif sans framework, identité v2.0.0.0 et nom "Cami le Carmalin"`) sont officiellement achevées et `🔒 VERROUILLÉES` (`14/12/2026`). Il ne reste plus pour finaliser l'Étape 1 que de dérouler la Phase 1C (`Étape 1b` — adaptation des règles `/REGLES_PROJET.md`, `/ARCHITECTURE_MAP.md` et garde-fou mécanique) puis la Phase 1D (`Révision documentaire en 3 micro-sous-lots` avec arbitrage du dossier externe), chacune selon un protocole sécurisé en 2 temps (proposition sans modification puis accord explicite préalable du développeur, [`Strategie §4.2`](./Strategie_Reimplantation_FromScratch_Mere_Declarative.md)).**
+**L'Étape 0 (`Figeage et sanctuarisation de la v1.8.0.8 comme Référentiel d'Or`) est `🔒 VERROUILLÉE` (`13/12/2026`). L'Étape 1 complète (`Phases 1A à 1D`) est entièrement accomplie (`14/12/2026`) : Phase 1A `🔒 VERROUILLÉE`, Phase 1B `🔒 VERROUILLÉE`, Phase 1C `🔒 VERROUILLÉE` et Phase 1D accomplie en 3 micro-sous-lots `1D.1`–`1D.3` (spécifications techniques, clôture des jalons S.1–S.4, option B dossier externe `'Cami-le-Carmalin'`, et synchronisation des synthèses). La prochaine étape opérationnelle est l'Étape 2 : Définition du Look & Feel, Design Tokens CSS natif, 6 primitives UI et verrouillage officiel de `REGLES_UI.md`.**
 
 ---
 
@@ -60,7 +60,7 @@
   6. *Biens mixtes (Voilier / Locatif) :* **Poste unique comptable** + **Étiquettes/Biens héritées** sans double comptage, rendement locatif net ($\text{Recettes} - \text{Charges}$) et couverture des charges ;
   7. *Patrimoine & Simulateur :* 4 poches, **quote-part `%`**, **suivi unitaire `Quantité × Valeur`** hors-ligne et **simulateur pluriannuel « Et si ? »** (1–10 ans) non destructif ;
   8. *Dettes & Apports entre amis :* calcul journalier exact ($C \times t \times \frac{j}{365}$), amortissement, supplément, multi-prêteurs, apports en nature (barèmes, abattements, Annuaire) ;
-  9. *Découplage progressif :* migration validée des **26 paramètres** codés en dur/locaux vers `AppState.parametres` (`spaces` — configuration du Carnet & `app_global_preferences` en cible) avec rétrocompatibilité totale ;
+  9. *Découplage progressif :* migration validée des **26 paramètres** codés en dur/locaux vers le registre déclaratif du Magasin Canonique `spaces` (configuration du Carnet & `app_global_preferences`) avec rétrocompatibilité totale ;
   10. *Arbitrage stratégique vers la Mère Déclarative from scratch (`12/12/2026`), Magasin Canonique (`Option 2`), Micro-Noyau Strict (`Option B`) & Création Libre Mode Simple / Mode Expert (`13/12/2026`) :* bascule officielle vers une (ré)implantation propre via Remix AI Studio en sanctuarisant la `v1.8.0.8` dans `/reference_historique_v1/` selon le protocole en 4 étapes détaillé dans [`Strategie_Reimplantation_FromScratch_Mere_Declarative.md`](./Strategie_Reimplantation_FromScratch_Mere_Declarative.md), adossée au Magasin Canonique Indépendant (`ANNEXE_2 §2`), au Micro-Noyau Strict (`ANNEXE_2 §1`) et aux **6 prises extensibles Jour 1** (`ANNEXE_2 §10`).
 
 ### Ce qu'il manque pour finaliser cette étape
@@ -111,7 +111,7 @@
 ## 6. Phase 6 — Découpage en lots du jalon actif
 
 ### Déjà prévu au plan d'action (Pipeline §2.6)
-- Découpage séquentiel du jalon actif (de E.1 à E.6) en petits lots autonomes, bornés et sans cycle (`Domaine ➔ Stockage ➔ Interface ➔ Impressions/Exports & Tests`).
+- Découpage séquentiel du jalon actif (`Paliers 3A–3C` et jalons `E.1` à `E.7`) en petits lots autonomes, bornés et sans cycle (`Domaine ➔ Stockage ➔ Interface ➔ Impressions/Exports & Tests`).
 - Respect des règles de calibrage légères : 1 seule couche DAG, 1 à 3 fichiers cibles et max 350–400 lignes modifiées par étape.
 
 ### Ce qu'il manque pour finaliser cette étape

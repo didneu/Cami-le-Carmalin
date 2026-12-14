@@ -108,7 +108,7 @@ Le moteur de synchronisation s'appuie exclusivement sur le journal canonique loc
 - Adapté aux utilisateurs sans hébergement web (Google Drive, OneDrive, dossier partagé local, carte SD).
 - **Zéro conflit multi-appareils :** chaque appareil écrit exclusivement dans son propre fichier de deltas incrémental (`deltas/dev_<id_appareil>.jsonl` en mode append-only).
 - **Snapshots consolidés :** création périodique d'archives compactes (`base_active.pack` et `archive_YYYY.pack`) permettant de restaurer l'intégralité d'un Carnet sur un nouvel appareil sans rejouer des millions de deltas.
-- **Compatibilité Android SAF :** utilisation exclusive des primitives défensives de `src/storageEngine.ts` (`readSafCompatibleBytes`, `openSafCompatibleWritable`) surmontant les limitations du framework SAF d'Android.
+- **Compatibilité Android SAF :** utilisation exclusive des primitives défensives SAF (transplantées depuis `/reference_historique_v1/src/storage/connection/idbAndConnectionHelpers.ts` et `.../ioAndSync/localAdapters.ts` vers `src/data-engine/`, régies en source unique par [`REGLES_CONCEPTION_DEV.md §5.1`](./REGLES_CONCEPTION_DEV.md)) surmontant les limitations du framework SAF d'Android.
 
 ### 3.2. Transport 2 : Serveur externe optionnel (`PHP / MySQL`)
 - Pour les utilisateurs disposant d'un hébergement mutualisé ou dédié.
@@ -128,7 +128,7 @@ L'application garantit une utilisation et une réinstallation complètes même e
 
 ### 4.2. Encapsulation Android `.apk` autonome (`Capacitor`)
 - Protection anti-désinstallation accidentelle : drapeau `android:hasFragileUserData="true"` dans le manifeste Android pour conserver les données internes en cas de manipulation involontaire.
-- Stockage externe visible : copies de sauvegarde automatiques dans `Documents/Mes-agendas_autonomes`.
+- Stockage externe visible : copies de sauvegarde automatiques dans `Documents/Cami-le-Carmalin` (par défaut v2, Option B validée, avec détection automatique en lecture seule de l'ancien dossier `Documents/Mes-agendas_autonomes` à la migration).
 - Double chaîne de compilation avec clé de signature unique (`keystore.jks`) partagée :
   1. *Automatique en ligne :* workflow gratuit GitHub Actions (`.github/workflows/build-android-apk.yml`) publiant l'`.apk` signé dans GitHub Releases.
   2. *Sur votre PC en 1 commande :* script `npm run build:apk` (`scripts/buildAndroidApk.ts`) générant le fichier `.apk` dans `dist_apk/` (exclu de Git).
@@ -146,7 +146,7 @@ L'application garantit une utilisation et une réinstallation complètes même e
 
 ## 6. Cadre Standard des Modules Indépendants (« Briques ») & Templates d'Archétypes
 
-Afin de préserver la légèreté du code, l'indépendance totale des données et la liberté pour chaque utilisateur d'activer uniquement les outils utiles à son Carnet, chaque Template et chaque Carnet repose sur un **Triptyque Universel** indissociable — **1. Schéma déclaratif** *(modèle d'origine + surcharges utilisateur stockés dans `spaces`)*, **2. Briques Modulaires actives** *(`enabled_modules` sélectionnables dans `#modal-modules-selection`)*, **3. Projections canoniques cloisonnées** *(enregistrements `records` rattachés par `owner_carnet_id`, liens typés `links`, facettes isolées `facets.<brique_id>` et index locaux `derived_indexes`)* — complété par les contrats ci-dessous.
+Afin de préserver la légèreté du code, l'indépendance totale des données et la liberté pour chaque utilisateur d'activer uniquement les outils utiles à son Carnet, chaque Template et chaque Carnet repose sur un **Triptyque Universel** indissociable — **1. Schéma déclaratif** *(modèle d'origine + surcharges utilisateur stockés dans `spaces`)*, **2. Briques Modulaires actives** *(`enabled_modules` sélectionnables dans la modale de sélection de modules, en référence `v1` `#modal-modules-selection`, gérée par `src/ui-kit/`)*, **3. Projections canoniques cloisonnées** *(enregistrements `records` rattachés par `owner_carnet_id`, liens typés `links`, facettes isolées `facets.<brique_id>` et index locaux `derived_indexes`)* — complété par les contrats ci-dessous.
 
 ### 6.1. Règles générales de création de tout futur Module indépendant (`BriquePlugin`)
 - **Source unique de vérité :** l'ensemble des règles normatives impératives de création, de cycle `mount()`/`unmount()` « Zéro Trace », de purge chirurgicale `Option B`, de transfert inter-Carnets (`detecterUsageDansDonnees` & `preparerDestinationAvantTransfert`), d'audit pré-récupération des anciens Carnets, de confidentialité par défaut et de gestion des presets est consigné dans **[`REGLES_CONCEPTION_DEV.md §4.2`](./REGLES_CONCEPTION_DEV.md)**.
@@ -155,12 +155,12 @@ Afin de préserver la légèreté du code, l'indépendance totale des données e
 - **Source unique de vérité :** l'ensemble des règles normatives d'unicité métier, d'assemblage déclaratif JSON (`CarnetBlueprint`/`CarnetInstance`), de notice particulière obligatoire et d'isolation du module de migration historique `carnet1LegacyMigrator.ts` est consigné dans **[`REGLES_CONCEPTION_DEV.md §4.3`](./REGLES_CONCEPTION_DEV.md)**.
 
 ### 6.3. Application au 1er Module Indépendant (« États personnalisés »)
-- **Séparation socle / module :**
-  - **Socle permanent (hors modules) :** les **7 Statuts système verrouillés** (`Activé`, `Nouveau`, `En attente`, `Bloqué`, `Reporté`, `Terminé`, `Supprimé`), leur table `refTables.statuts`, leur gestion complète dans `#modal-parametres`, le critère de couleur et les statuts de départ/récurrence demeurent toujours actifs.
-  - **1er Module indépendant (`etats_personnalises`) :** gère exclusivement la table libre `refTables.etats` (modèles prêts à l'emploi + modèle `Vierge`), les champs optionnels `AgendaElement.etat` / `etatId`, les réglages `enabled_modules` / `etats_template_id`, le bouton dédié dans `#modal-parametres`, la nouvelle modale autonome `#modal-etats`, le sélecteur dans l'éditeur d'élément et le badge `.badge-element-etat` affiché juste à gauche de `.badge-element-status`.
+- **Séparation socle / module (en référence comportementale `v1` `/reference_historique_v1/src/domain/modulesAndStates.ts` & `.../etatsManagerModal.ts`) :**
+  - **Socle permanent (hors modules) :** les **7 Statuts système verrouillés** (`Activé`, `Nouveau`, `En attente`, `Bloqué`, `Reporté`, `Terminé`, `Supprimé`), leur gestion dans les paramètres du Carnet (en référence historique `v1` `refTables.statuts` et `#modal-parametres`), le critère de couleur et les statuts de départ/récurrence demeurent toujours actifs.
+  - **1er Module indépendant (`etats_personnalises`, Brique E dans `src/briques/etats/`) :** gère exclusivement la table libre d'états dans `spaces` et `facets.etats` (modèles prêts à l'emploi + modèle `Vierge`), les champs d'états personnalisés, les réglages `enabled_modules`, la modale autonome (en référence `v1` `#modal-etats`, générée par `src/ui-kit/`), le sélecteur dans l'éditeur et le badge affiché juste à gauche du badge de statut système.
 - **Cycle de vie et rétrocompatibilité :**
-  - *Agendas existants :* migration douce vers `Activé`/`Bloqué` sans doublon ; module activé si des libellés non système existaient déjà (migrés vers `refTables.etats`), désactivé sinon.
-  - *Désactivation / Changement de modèle :* **double confirmation** obligatoire avant purge complète des données d'états (`etats`, `etat`, `etatId`) ou fusion/écrasement d'un modèle existant.
+  - *Agendas existants :* migration douce vers `Activé`/`Bloqué` sans doublon ; module activé si des libellés non système existaient déjà (migrés vers `facets.etats`), désactivé sinon.
+  - *Désactivation / Changement de modèle :* **double confirmation** obligatoire avant purge complète « Zéro Trace » (`Option B`) des données d'états dans `facets.etats` ou fusion/écrasement d'un modèle existant.
   - *Propriétés financières :* `solde_du`, `gratuit`, acomptes et intérêts restent portés par les briques financières des archétypes concernés, totalement découplés de ce module.
 
 ### 6.4. Regroupement n°2 — Cartographie par Briques Fonctionnelles Architecturales (`56 templates ⇄ 10 Briques`)
@@ -180,8 +180,8 @@ Afin d'éviter 56 développements isolés, chaque archétype de l'`ANNEXE_1 §1`
 
 ## 7. Persistance Durable des Préférences de Thèmes & Couleurs (`Lot E.2.2`)
 
-- **Existant :** le thème actif (`AppState.parametres.theme`) est déjà sauvegardé dans la table `parametres` de chaque Carnet (JSON / `.zip`), et non dans le seul `localStorage`.
-- **Évolution prévue (`Lot E.2.2`, différé au `Palier 3C`) :** les réglages globaux de teinte d'accentuation et de couleur des occurrences d'éléments récurrents (stockés **par thème**) sont enregistrés dans la section globale synchronisée **`app_global_preferences`** de `spaces` (`ANNEXE_2 §2`, + `index_agendas.json` en schéma v1, archives `.zip` et dossier Drive/SAF), garantissant leur conservation après mise à jour comme après suppression/réinstallation de l'application.
+- **Existant & Migration :** en référence historique `v1`, le thème actif (`AppState.parametres.theme`) était sauvegardé dans la table `parametres` de chaque agenda (repris sans perte par `carnet1LegacyMigrator.ts`) ; sur le socle `v2`, il réside dans `spaces` (`app_global_preferences`) avec micro-cache visuel anti-flash `<= 3` clés dans `localStorage`.
+- **Évolution prévue (`Lot E.2.2`, différé au `Palier 3C`) :** les réglages globaux de teinte d'accentuation et de couleur des occurrences d'éléments récurrents (stockés **par thème**) sont enregistrés dans la section globale synchronisée **`app_global_preferences`** de `spaces` (`ANNEXE_2 §2`, archives `.zip` et dossier Drive/SAF `'Cami-le-Carmalin'`), garantissant leur conservation après mise à jour comme après suppression/réinstallation de l'application.
 
 ---
 
@@ -195,16 +195,16 @@ Afin d'éviter 56 développements isolés, chaque archétype de l'`ANNEXE_1 §1`
 
 ## 9. Architecture Technique — Passerelle Universelle `.ics` & Presets Destinataires
 
-Conformément au cadre modulaire (`§6`) et à la règle de légèreté du graphe DAG (`src/domain/ ➔ src/storage/ ➔ src/ui/`), la passerelle `.ics` (**reportée au `Palier 3B`** de la nouvelle implantation, à adapter aux modules neufs de la Mère Déclarative) est isolée en deux sous-modules courts (`< 400` lignes chacun) sans aucune dépendance externe :
+Conformément au cadre modulaire (`§6`) et à la règle de légèreté du DAG `v2` (`src/contracts/ ➔ src/compute/ ➔ src/ui-kit/` & `spaces`), la passerelle `.ics` (**reportée au `Palier 3B`** de la nouvelle implantation, transplantée depuis `/reference_historique_v1/Invitations-agenda-ICS-Nouveaux_Prompts.md` vers les modules neufs de la Mère Déclarative) est isolée en deux sous-modules courts (`< 400` lignes chacun) sans aucune dépendance externe :
 
-- **Domaine pur (`src/domain/calendarTransferGateway.ts`, `< 400 l.`) :**
-  - *Contrats TypeScript extensibles :* `CalendarTransferRecipientPreset` (`{ id, name, personIds, freeEmails }`) et `CalendarTransferConfig` (`{ defaultIncludeDescription, defaultIncludeNotes, savedRecipientPresets, futureMapping? }`) rattachés à `Parametres.calendar_transfer_config` (champ optionnel, **zéro changement de `STORAGE_SCHEMA_VERSION`** `'1.7.1.7'`, et stockés dans `spaces` — `shared_catalogs` / configuration du Carnet — sur le socle `v2`). Le modèle est prêt à accueillir ultérieurement les champs personnalisés et les 4 régimes temporels (`E.3` : horaire strict, journée, multi-jours, intemporel) ainsi que `VTODO`/`VALARM` sans exposer aucun contrôle grisé prématuré dans l'UI actuelle.
+- **Domaine pur (`src/compute/calendarTransferGateway.ts`, `< 400 l.`) :**
+  - *Contrats TypeScript extensibles :* `CalendarTransferRecipientPreset` (`{ id, name, personIds, freeEmails }`) et `CalendarTransferConfig` (`{ defaultIncludeDescription, defaultIncludeNotes, savedRecipientPresets, futureMapping? }`) stockés dans `spaces` (configuration du Carnet / `shared_catalogs`, compatible avec le schéma historique `v1` `STORAGE_SCHEMA_VERSION '1.7.1.7'`). Le modèle est prêt à accueillir ultérieurement les champs personnalisés et les 4 régimes temporels (`E.3` : horaire strict, journée, multi-jours, intemporel) ainsi que `VTODO`/`VALARM` sans exposer aucun contrôle grisé prématuré dans l'UI actuelle.
   - *Conformité stricte RFC 5545 :* fins de ligne `\r\n`, pliage à **75 octets UTF-8** (sûr sur accents et emojis), échappement `\\` / `\,` / `\;` / `\n`, `UID` déterministe (`${agendaId}-el-${id_element}` ou suffixe occurrence virtuelle pour éviter les doublons à la réimportation Google Calendar), `DTEND;VALUE=DATE` exclusif (`date + 1 jour`), `ATTENDEE;CN=...;RSVP=TRUE:mailto:...`.
   - *Helpers purs testables :* parsing multi-emails (séparateur espace, tolérance virgule/point-virgule) avec validation et dédoublonnage insensible à la casse, concaténation avec séparateur `────────────────────`, CRUD immuable des presets de destinataires et parseur défensif 100 % rétrocompatible avec les anciens agendas JSON/ZIP.
-- **Interface & Câblage UI (`src/ui/modals/calendarTransferModal.ts`, `< 400 l.`) :**
-  - *Composant vectoriel dédié :* ajout de l'icône Clay 3D satinée `'73B'` dans `src/ui/core/clay3dIcons.ts` (carte cyan/turquoise + flèche diagonale d'envoi sortant, distincte de `'38B'`/`'42B'`, zéro emoji ni grille calendrier), rendue en bouton icône-seul (`>= 44×44 px`, `title` + `aria-label`, zéro `scale()`) dans `#selection-action-bar` et `#modal-element`.
-  - *Isolation & économie :* `#btn-element-calendar-transfer` et `#btn-bulk-calendar-transfer` sont câblés directement depuis `calendarTransferModal.ts`, évitant toute surcharge des contrôleurs d'édition et respectant le plafond de `src/ui/bootstrapApp.ts` (`< 950` lignes en v1, `REGLES_PROJET.md §2.2`).
-  - *Persistance synchronisée :* les listes enregistrées de destinataires sont conservées en stockage synchronisé (`spaces` — `shared_catalogs` / configuration du Carnet — en cible v2 ; `AppState.parametres.calendar_transfer_config` en schéma v1), jamais en `localStorage` volatile.
+- **Interface & Câblage UI (`src/ui-kit/` & modale dédiée, `< 400 l.`) :**
+  - *Composant vectoriel dédié :* intégration de l'icône Clay 3D satinée `'73B'` (carte cyan/turquoise + flèche diagonale d'envoi sortant, transplantée depuis `/reference_historique_v1/src/ui/core/clay3dIcons.ts`, distincte de `'38B'`/`'42B'`, zéro emoji ni grille calendrier), rendue en bouton icône-seul (`>= 44×44 px`, `title` + `aria-label`, zéro `scale()`) dans la barre de sélection d'éléments et la fiche d'édition.
+  - *Isolation & économie :* les déclencheurs de transfert sont câblés directement depuis le composant de transfert `src/ui-kit/`, évitant toute surcharge du point d'entrée et respectant les plafonds modulaires (`<= 400` lignes).
+  - *Persistance synchronisée :* les listes enregistrées de destinataires sont conservées en stockage synchronisé dans `spaces` (configuration du Carnet / `shared_catalogs` en cible v2 ; `AppState.parametres.calendar_transfer_config` en schéma v1), jamais en `localStorage` volatile.
 
 ---
 
