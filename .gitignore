@@ -1,0 +1,42 @@
+# Dépendances
+node_modules/
+
+# Sorties de compilation
+dist/
+build/
+dev-dist/
+dist_apk/
+*.apk
+dist_pret_a_heberger/
+
+# Catalogues lourds & icônes
+public/icones_catalogue/
+
+# Fichiers volumineux (> 10 Mo non supportés par l'API GitHub)
+*.pdf
+
+# Documents de travail et prompts de conception archivés
+public/assets/
+
+# Fichiers d'environnement & secrets
+.env*
+!.env.example
+*.jks
+*.keystore
+
+# Fichiers et répertoires de cache & artefacts
+.cache/
+.vite/
+*.tsbuildinfo
+.npm/
+.aistudio/
+
+# Logs et rapports
+*.log
+npm-debug.log*
+coverage/
+.playwright-cli/
+
+# Fichiers système
+.DS_Store
+Thumbs.db
