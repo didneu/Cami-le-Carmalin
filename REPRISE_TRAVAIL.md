@@ -1,7 +1,7 @@
 # Point de Reprise Automatique (Anti-Interruption)
 
 - **STATUT :** `INACTIF`
-- **TÂCHE EN COURS :** Aucune (Phase 1B achevée, en attente du Push développeur).
+- **TÂCHE EN COURS :** Aucune (Phases 1A et 1B verrouillées, en attente du lancement de la Phase 1C).
 - **ÉTAPES ACCOMPLIES [x] :**
   - [x] Déplacement de l'ancien `src/` (84 fichiers) et de l'ancien `index.html` vers `/reference_historique_v1/`.
   - [x] Archivage des anciens prompts et configuration (`Module-Etats-personalisés-Nouveaux_Prompts.md`, `Invitations-agenda-ICS-Nouveaux_Prompts.md`, `firebase-applet-config.json`).

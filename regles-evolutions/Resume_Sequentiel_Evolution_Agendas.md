@@ -43,7 +43,7 @@
 - **Jalon S.4 (Volet Développeur) :** Finitions utilisateur *(gelé pour toute retouche cosmétique sur l'ancienne UI suite à la stratégie de bascule `v1 ➔ Remix`, strictement réservé aux éventuels bogues bloquants)*.
 
 ### Ce qu'il manque pour finaliser cette étape
-**L'Étape 0 (`Figeage et sanctuarisation de la v1.8.0.8 comme Référentiel d'Or`, `275/275` tests, `/REPRISE_TRAVAIL.md` `INACTIF`) est officiellement validée et verrouillée (`🔒 VERROUILLÉE` le `13/12/2026`), et le plan chronologique détaillé de l'Étape 1 (`Phases 1A–1D`, démarrage `v2.0.0.0`, `"name": "Cami le Carmalin"`) est consigné dans [`Strategie_Reimplantation_FromScratch_Mere_Declarative.md §4.2`](./Strategie_Reimplantation_FromScratch_Mere_Declarative.md). Il ne reste plus qu'à lancer la Phase `1A` (dernier Push v1, nouveau dépôt GitHub vide et Remix AI Studio) pour exécuter l'Étape 1.**
+**L'Étape 0 (`Figeage et sanctuarisation de la v1.8.0.8 comme Référentiel d'Or`) est `🔒 VERROUILLÉE` (`13/12/2026`). La Phase 1A (`Duplication, nouveau dépôt GitHub et ouverture du projet Remix`) et la Phase 1B (`Archivage historique dans /reference_historique_v1/, coquille neuve TypeScript pur DOM natif sans framework, identité v2.0.0.0 et nom "Cami le Carmalin"`) sont officiellement achevées et `🔒 VERROUILLÉES` (`14/12/2026`). Il ne reste plus pour finaliser l'Étape 1 que de dérouler la Phase 1C (`Étape 1b` — protocole d'adaptation des règles `/REGLES_PROJET.md` et `/ARCHITECTURE_MAP.md` soumis à accord explicite préalable du développeur) puis la Phase 1D (`Révision documentaire et purge des références v1 obsolètes`).**
 
 ---
 
