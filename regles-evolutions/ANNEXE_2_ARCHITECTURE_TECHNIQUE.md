@@ -29,6 +29,14 @@
 - **9. Architecture Technique — Passerelle Universelle `.ics` & Presets Destinataires** — *Portée : modules `calendarTransferGateway.ts`, `calendarTransferModal.ts`, générateur RFC 5545 et stockage des listes d'emails*
 - **10. Socle Extensible Jour 1 — 7 Prises Architecturales (Création Libre, Multi-Médias Audio, Capteurs Multi-OS, Mode « Expert » & Droits d'Étages)** — *`[Transversal]` Portée : 7 prises architecturales (`Étape 3` / `Palier 3A`), contrats `FieldDefinition`/`SavedViewConfig`/`UserBlueprint`/`UserModuleDefinition`/`FormulaAstNode`/`SensorAdapterContract`/`EntitlementContract`, `derived_field_values`, `media_blobs` multi-médias, ponts natifs multi-OS et sandbox AST sans `eval()` dans `ComputeWorker`*
 - **11. Architecture de Distribution par Étages, Licences Hors-Ligne (`Ed25519`) & Services Managés (`Jalon E.8`)** — *`[Transversal]` Portée : contrôle par capacités atomiques `EntitlementGate`, vérification cryptographique asymétrique `Ed25519` hors-ligne, jeton dans `spaces`, essai `30` jours, période de grâce, mode Lecture seule garanti sur downgrade, simulateur développeur et découplage facturation/stores/hébergement managé*
+- **12. Spécification Détaillée du Socle — Atelier `2B` (`✅ Stabilisé — 14/12/2026`, réouvrable)** — *`[Transversal]` Portée : DDL SQL exact des 5 structures canoniques + `local_device_kv` (Portée 2), 8 fichiers `src/contracts/` (`0` octet runtime), protocole détaillé `DeltaSync` + `api_sync.php`, 3 garde-fous OPFS, périmètre cryptographique `vault_scope` + récupération Option 2 (Clé de Secours + indice), Corbeille/seuil d'alerte/GC/jauge disque, mise à jour PWA `sw.js`, fuseaux IANA & `DST`, rapport diagnostic anonymisé et conventions `src/i18n/fr.json`*
+  - 12.1. Schéma SQL complet (DDL exact `SQLite-Wasm + OPFS` & politique de migrations)
+  - 12.2. Architecture et contrats TypeScript purs (`src/contracts/`, `0` octet runtime)
+  - 12.3. Protocole détaillé `DeltaSync`, fusion `HLC`, compaction & contrat `api_sync.php`
+  - 12.4. Scénarios exacts des 3 garde-fous `SQLite-Wasm + OPFS` & reprise sur incident
+  - 12.5. Périmètre cryptographique (`vault_scope` `AES-GCM-256`), verrouillage auto & récupération Option 2
+  - 12.6. Cycle de vie Corbeille (`Supprimé`), avertissement de seuil, GC médias orphelins & jauge disque
+  - 12.7. Mise à jour PWA (`sw.js`), Fuseaux horaires IANA / `DST`, Diagnostic local anonymisé & `src/i18n/fr.json`
 
 ---
 
@@ -79,7 +87,7 @@ L'application abandonne à la fois le stockage brut en `localStorage`/JSON monol
      - les **Modèles personnels (`kind = 'user_blueprint'`)** créés en Mode Simple ou Expert, et les **Modules déclaratifs utilisateur (`kind = 'user_module'`)** créés en Mode Expert (`§10`) ;
      - les **catalogues transversaux partagés (`kind = 'shared_catalog'`)** *(référentiels de rôles, catégories communes, devises, presets `.ics`, barèmes d'apports en nature)* ;
      - les **préférences globales d'application et d'appareils (`kind = 'app_global_preferences'`)** *(thème actif, personnalisations de teintes et couleurs de récurrences par thème `Lot E.2.2`, profils d'affichage par format d'appareil sur Apple iOS/macOS, Windows, Linux et Android, options de synchro, consentements capteurs par appareil et métadonnées du coffre chiffré `PBKDF2 / AES-GCM`)*. **Exception micro-cache anti-flash (`localStorage`) :** au maximum `3` clés purement visuelles et jetables (`theme`, teinte d'accentuation `Lot E.2.2`, densité d'affichage) sont autorisées en miroir synchrone au démarrage pour éviter tout flash avant l'éveil de `DataWorker`, et sont **systématiquement resynchronisées depuis `app_global_preferences`** dès que SQLite répond ; zéro donnée métier ni identifiant dans `localStorage`.
-  4. **`derived_indexes` *(index matériels et vues de performance 100 % locaux, jetables et reconstructibles)* :** index SQL spécialisés (`FTS5` plein texte, tables/index projetés pour les balances financières en centimes `INTEGER`, calendriers multi-Carnets, filtres de briques actives, et table générique **`derived_field_values`** indexant les champs personnalisés filtrables/triables et les résultats pré-calculés des futures formules Expert) recalculés automatiquement en local sur l'appareil depuis `records` et `links`, **jamais synchronisés**, garantissant vitesse maximale (`< 5 ms`) et zéro dérive entre appareils.
+  4. **`derived_indexes` & état local non synchronisé *(index matériels, vues de performance et réglages locaux Portée 2 — 100 % locaux, jamais synchronisés)* :** index SQL spécialisés (`FTS5` plein texte strictement hors `vault_scope`, projections financières en centimes `INTEGER`, calendriers multi-Carnets, filtres de briques actives, table générique **`derived_field_values`** indexant les champs personnalisés et futurs champs calculés) recalculés automatiquement en local depuis `records` et `links`, accompagnés de la table locale dédiée **`local_device_kv`** (Portée 2 *Appareil courant* : `device_id`, densité, curseurs `DeltaSync`, consentements capteurs, rappels corbeille, erreurs anonymisées et simulateur dev — laissant `spaces` 100 % synchronisable sans exception, voir `§12.1`), garantissant vitesse maximale (`< 5 ms`) et zéro dérive entre appareils.
   5. **`sync_journal` & `media_blobs` *(journal canonique d'opérations & magasin binaire multi-médias hors-ligne)* :**
      - **`sync_journal` :** journal immuable d'opérations atomiques estampillées par **Horloge Logique Hybride (`HLC`)** et agnostique du code applicatif, servant de source unique au moteur `DeltaSync` pour la réplication multi-appareils ;
      - **`media_blobs` :** métadonnées universelles (`id` UUIDv7, `sha256`, `media_kind` `'image' | 'audio' | 'video' | 'document'`, `mime_type`, `byte_size`, `duration_ms`, `thumbnail_blob_id`, `vault_scope`) pointant vers les binaires bruts complets et vignettes légères (`~10 Ko`) conservés **strictement hors SQLite** dans l'OPFS / dossier virtuel SAF `medias/`, répliqués en tant que fichiers binaires indépendants.
@@ -296,9 +304,236 @@ Conformément aux règles normatives de [`REGLES_CONCEPTION_DEV.md §5.2`](./REG
      - **Essai gratuit `30` jours :** jeton d'essai local horodaté sans carte bancaire ;
      - **Abonnement :** rafraîchissement silencieux optionnel (`GET /api/license/refresh`) quand le réseau passe, protégé par une **période de grâce hors-ligne** (ex. `+14 jours`) avant passage en mode Lecture seule.
 3. **Persistance multi-appareils dans le Magasin Canonique :**
-   - Le jeton signé réside dans `spaces` (`kind = 'app_global_preferences'`, clé `license_token`) et se synchronise automatiquement entre les appareils personnels de l'utilisateur via `DeltaSync`, tandis que l'état local d'appareil (simulation dev, cache de vérification) reste en Portée 2 (*Appareil courant*).
+   - Le jeton signé réside dans `spaces` (`kind = 'app_global_preferences'`, clé `license_token`) et se synchronise automatiquement entre les appareils personnels de l'utilisateur via `DeltaSync`, tandis que l'état local d'appareil (simulation dev, cache de vérification) reste en Portée 2 (*Appareil courant*, `local_device_kv`, `§12.1`).
 4. **Infrastructure externe découplée (déployée en 3 temps lors de la Phase 7 du `Jalon E.8`) :**
    - *Temps 1 (Vente directe légère) :* prestataire *Merchant of Record* (Lemon Squeezy / Paddle — gestion automatique TVA & factures UE/monde) ou Stripe + micro-webhook sécurisé (Cloudflare Worker ou script PHP) signant et envoyant la licence `Ed25519` ;
    - *Temps 2 (Stores mobiles optionnels) :* adaptateur de reçu Apple `StoreKit` / Google Play Billing émettant le même format de droits vers `EntitlementGate` sans toucher au code métier ;
-   - *Temps 3 (Hébergement Cloud `DeltaSync` managé) :* le script `api_sync.php` (`§3.2`) vérifie directement le droit `service:managed_sync` porté par la licence signée pour ouvrir le stockage managé chiffré.
+   - *Temps 3 (Hébergement Cloud `DeltaSync` managé) :* le script `api_sync.php` (`§3.2` & `§12.3`) vérifie directement le droit `service:managed_sync` porté par la licence signée pour ouvrir le stockage managé chiffré.
+
+---
+
+## 12. Spécification Détaillée du Socle — Atelier `2B` (`✅ Stabilisé — 14/12/2026`, réouvrable)
+
+> **STATUT :** Point de Stabilisation **`✅ Stabilisé (14/12/2026)`** clôturant l'**Étape 2 allégée** *(Phase 4 Socle — réouvrable à tout moment)* et couvrant intégralement les `10` points du Groupe 3 de l'[`Inventaire chronologique`](./Inventaire_Chronologique_Points_A_Definir_Ou_Modifier.md). Les règles normatives transversales restent en source unique dans [`REGLES_CONCEPTION_DEV.md`](./REGLES_CONCEPTION_DEV.md) et [`REGLES_UI.md`](./REGLES_UI.md).
+
+### 12.1. Schéma SQL complet (DDL exact `SQLite-Wasm + OPFS` & politique de migrations)
+
+Toutes les tables sont initialisées dans `DataWorker` (`opfs-sahpool`, `PRAGMA journal_mode = WAL`, `PRAGMA foreign_keys = OFF` afin de tolérer l'arrivée hors ordre des deltas multi-appareils tout en vérifiant la cohérence applicative). Les poignées de dossiers externes (`FileSystemDirectoryHandle` / `writable_file_v1:*`) demeurent dans `IndexedDB` (`STORE_FSA_HANDLES`, conforme [`REGLES_CONCEPTION_DEV.md §5.1`](./REGLES_CONCEPTION_DEV.md)).
+
+```sql
+-- Structure 1 : Entités métier, arborescence WBS et entités transversales (owner_carnet_id IS NULL)
+CREATE TABLE IF NOT EXISTS records (
+  id                TEXT PRIMARY KEY,              -- UUIDv7
+  owner_carnet_id   TEXT,                          -- NULL = entité transversale partagée (Annuaire, référentiels)
+  parent_id         TEXT,                          -- Arborescence WBS illimitée
+  kind              TEXT NOT NULL DEFAULT 'element',
+  rank_key          TEXT NOT NULL DEFAULT 'a0',    -- Index fractionnaire lexicographique (drag & drop sans conflit)
+  title             TEXT NOT NULL DEFAULT '',      -- '' si vault_scope IS NOT NULL
+  time_mode         TEXT NOT NULL DEFAULT 'none'
+                    CHECK (time_mode IN ('none','date_only','floating','zoned')),
+  start_local       TEXT,                          -- YYYY-MM-DD ou YYYY-MM-DDTHH:mm:ss
+  end_local         TEXT,
+  start_tz          TEXT,                          -- Fuseau IANA (ex. 'Europe/Paris') si time_mode = 'zoned'
+  end_tz            TEXT,
+  start_utc_ms      INTEGER,                       -- Clé B-Tree UTC pour tri/collisions (< 5 ms)
+  end_utc_ms        INTEGER,
+  status_code       TEXT NOT NULL DEFAULT 'active'
+                    CHECK (status_code IN ('active','nouveau','en_attente','bloque','reporte','termine','supprime')),
+  priority_code     TEXT NOT NULL DEFAULT 'normale'
+                    CHECK (priority_code IN ('normale','important','urgent','critique','super')),
+  facets_json       TEXT NOT NULL DEFAULT '{}',    -- Cloisonné : facets.<brique_id>, facets.custom, facets.u_<uuid>
+  field_hlc_json    TEXT NOT NULL DEFAULT '{}',    -- Horloges HLC par champ / sous-clé de facette
+  vault_scope       TEXT,                          -- NULL si en clair ; sinon ID du coffre AES-GCM-256
+  encrypted_payload TEXT,                          -- Enveloppe AES-GCM { alg, iv, ct, key_id } si chiffré
+  schema_version    INTEGER NOT NULL DEFAULT 1,
+  created_at_ms     INTEGER NOT NULL,
+  hlc_updated       TEXT NOT NULL,
+  trashed_at_ms     INTEGER,                       -- Horodatage entrée Corbeille (statut 'supprime', restaurable)
+  deleted_at        TEXT                           -- Tombstone HLC de purge définitive (DeltaSync)
+);
+CREATE INDEX IF NOT EXISTS idx_records_carnet_start  ON records(owner_carnet_id, deleted_at, start_utc_ms);
+CREATE INDEX IF NOT EXISTS idx_records_carnet_parent ON records(owner_carnet_id, parent_id, rank_key);
+CREATE INDEX IF NOT EXISTS idx_records_carnet_status ON records(owner_carnet_id, status_code, trashed_at_ms);
+CREATE INDEX IF NOT EXISTS idx_records_global_start  ON records(start_utc_ms) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_records_hlc           ON records(hlc_updated);
+
+-- Structure 2 : Graphe relationnel inter-entités et inter-Carnets sans duplication
+CREATE TABLE IF NOT EXISTS links (
+  id              TEXT PRIMARY KEY,                -- UUIDv7
+  source_id       TEXT NOT NULL,
+  target_id       TEXT NOT NULL,
+  relation_type   TEXT NOT NULL,
+  meta_json       TEXT NOT NULL DEFAULT '{}',
+  schema_version  INTEGER NOT NULL DEFAULT 1,
+  hlc_updated     TEXT NOT NULL,
+  deleted_at      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_links_source ON links(source_id, relation_type) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_links_target ON links(target_id, relation_type) WHERE deleted_at IS NULL;
+
+-- Structure 3 : Registre déclaratif 100 % synchronisable (Portées 1, 3 et 4)
+CREATE TABLE IF NOT EXISTS spaces (
+  id              TEXT PRIMARY KEY,                -- UUIDv7 (ou singleton 'app_global_preferences')
+  kind            TEXT NOT NULL
+                  CHECK (kind IN ('carnet','user_blueprint','user_module','shared_catalog','app_global_preferences')),
+  name            TEXT NOT NULL,
+  template_id     TEXT,
+  payload_json    TEXT NOT NULL DEFAULT '{}',      -- Config déclarative, enabled_modules, custom_fields, license_token, vault_keys
+  field_hlc_json  TEXT NOT NULL DEFAULT '{}',
+  schema_version  INTEGER NOT NULL DEFAULT 1,
+  hlc_updated     TEXT NOT NULL,
+  deleted_at      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_spaces_kind ON spaces(kind) WHERE deleted_at IS NULL;
+
+-- Structure 4 : Index locaux reconstructibles & état local Portée 2 (100 % locaux, jamais dans sync_journal)
+CREATE TABLE IF NOT EXISTS local_device_kv (
+  key            TEXT PRIMARY KEY,                 -- device_id, density, sync_cursors, sensor_consents, trash_snooze, dev_tier_sim, diag_errors
+  value_json     TEXT NOT NULL,
+  updated_at_ms  INTEGER NOT NULL
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS derived_fts USING fts5(
+  record_id UNINDEXED,
+  owner_carnet_id UNINDEXED,
+  title,
+  body_text,
+  tokenize = 'unicode61 remove_diacritics 2'
+); -- Strictement alimenté pour vault_scope IS NULL AND deleted_at IS NULL
+
+CREATE TABLE IF NOT EXISTS derived_field_values (
+  owner_carnet_id  TEXT NOT NULL,
+  field_key        TEXT NOT NULL,                  -- field_id UUIDv7 ou brique:prop
+  record_id        TEXT NOT NULL,
+  val_num          REAL,                           -- Décimaux / mesures capteurs
+  val_int          INTEGER,                        -- Montants exacts en centimes (money_cents) & entiers
+  val_text         TEXT,
+  val_date         TEXT,
+  PRIMARY KEY (owner_carnet_id, field_key, record_id)
+);
+CREATE INDEX IF NOT EXISTS idx_dfv_num  ON derived_field_values(owner_carnet_id, field_key, val_num);
+CREATE INDEX IF NOT EXISTS idx_dfv_int  ON derived_field_values(owner_carnet_id, field_key, val_int);
+CREATE INDEX IF NOT EXISTS idx_dfv_date ON derived_field_values(owner_carnet_id, field_key, val_date);
+
+-- Structure 5 : Journal canonique DeltaSync & métadonnées multi-médias hors SQLite
+CREATE TABLE IF NOT EXISTS sync_journal (
+  op_id           TEXT PRIMARY KEY,                -- UUIDv7
+  hlc             TEXT NOT NULL,
+  device_id       TEXT NOT NULL,
+  entity_table    TEXT NOT NULL CHECK (entity_table IN ('records','links','spaces','media_blobs')),
+  entity_id       TEXT NOT NULL,
+  op_kind         TEXT NOT NULL CHECK (op_kind IN ('upsert_fields','delete_tombstone','purge_brique_facet')),
+  patch_json      TEXT NOT NULL,                   -- Patch champ par champ + Unknown-Field Pass-Through
+  schema_version  INTEGER NOT NULL DEFAULT 1,
+  pushed_mask     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_sync_journal_hlc    ON sync_journal(hlc);
+CREATE INDEX IF NOT EXISTS idx_sync_journal_pushed ON sync_journal(pushed_mask, hlc);
+
+CREATE TABLE IF NOT EXISTS media_blobs (
+  id                 TEXT PRIMARY KEY,             -- UUIDv7
+  sha256             TEXT NOT NULL,
+  media_kind         TEXT NOT NULL CHECK (media_kind IN ('image','audio','video','document')),
+  mime_type          TEXT NOT NULL,
+  byte_size          INTEGER NOT NULL,
+  duration_ms        INTEGER,                      -- Audio / Vidéo
+  width              INTEGER,
+  height             INTEGER,
+  thumbnail_blob_id  TEXT,                         -- Vignette ~10 Ko (chiffrée aussi si vault_scope != NULL)
+  vault_scope        TEXT,
+  iv_b64             TEXT,                         -- IV AES-GCM propre au binaire si chiffré
+  storage_state      TEXT NOT NULL DEFAULT 'local_only'
+                     CHECK (storage_state IN ('local_only','synced','remote_stub','orphan_pending_gc')),
+  schema_version     INTEGER NOT NULL DEFAULT 1,
+  hlc_updated        TEXT NOT NULL,
+  deleted_at         TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_media_sha   ON media_blobs(sha256);
+CREATE INDEX IF NOT EXISTS idx_media_state ON media_blobs(storage_state, deleted_at);
+```
+
+- **Tables de projections locales additionnelles (Structure 4, alimentées paresseusement aux Étapes 4–5) :** `derived_calendar_occurrences` (occurrences développées de récurrences) et `derived_finance_rollup` (soldes en centimes `INTEGER`), toutes deux jetables, reconstruites localement et jamais synchronisées.
+- **Politique de versionnage interne (`schema_version` / migrations) :** `PRAGMA user_version` suit le numéro de schéma SQLite (démarrant à `1`). Avant toute migration de schéma `N ➔ N+1`, `DataWorker` exécute `PRAGMA quick_check`, écrit une copie de sécurité OPFS `cami_pre_migration_v<N>.sqlite` *(accessible via bouton `[ Restaurer copie OPFS pré-migration ]` de la Modale 2)*, applique la migration dans une transaction unique, puis journalise l'horodatage dans `local_device_kv`.
+
+### 12.2. Architecture et contrats TypeScript purs (`src/contracts/`, `0` octet runtime)
+
+Le compartiment `src/contracts/` est découpé en **7 sous-modules courts (`120–250` l. chacun) + 1 barrel `index.ts`** contenant **exclusivement `export type` et `export interface`** *(interdiction stricte des `enum` runtime et des constantes exécutables afin de garantir `0` octet dans le bundle produit)* :
+
+| Fichier | Contrats exportés (`export type` / `export interface`) |
+| :--- | :--- |
+| `src/contracts/core.ts` | `UUIDv7`, `HlcTimestamp`, `SchemaVersion`, `IsoLocalDateTime`, `TimeMode`, `SystemStatusCode`, `PriorityCode`, `ThemeId`, `DensityId`, `CarnetToneId`, `MediaKind`, `SettingsScopeId`. |
+| `src/contracts/store.ts` | `CanonicalRecord`, `CanonicalLink`, `CanonicalSpace`, `SpaceKind`, `SyncJournalEntry`, `MediaBlobMeta`, `DerivedFieldValue`, `LocalDeviceSettings`, `VaultKeyRing` (`pinEnvelope`, `recoveryEnvelope`, `pinHint?`), `VaultEnvelope`, `TrashPolicyConfig`. |
+| `src/contracts/extensibility.ts` | **6 premières prises Jour 1 :** `FieldDefinition`, `SavedViewConfig`, `UserBlueprint`, `UserModuleDefinition`, `FormulaAstNode`, `SensorAdapterContract` (`WebSensorBridge`, `NativeCapacitorSensorBridge`, `NativeDesktopBridge`). |
+| `src/contracts/entitlements.ts` | **7ᵉ prise Jour 1 :** `LicenseTier`, `CapabilityId`, `QuotaId`, `LicensePayload`, `EntitlementSnapshot`, `EntitlementGateContract`. |
+| `src/contracts/plugins.ts` | `BriquePlugin` (`required_capability?`, `mount()`, `unmount()`, `detecterUsageDansDonnees()`, `preparerDestinationAvantTransfert()`, `purgeZeroTrace()`), `ViewPlugin`, `CarnetBlueprint` (`required_capability?`), `CarnetInstanceConfig`, `FieldRegistryContract`. |
+| `src/contracts/commands.ts` | `CommandBusContract`, `AppCommand`, `UndoableTransaction` (opérations inversibles `do` / `undo`, pile `30` actions de session), `UndoHistorySnapshot`, `UiNotification`, `PermanentBannerState`. |
+| `src/contracts/workers.ts` | Enveloppes RPC typées `DataWorkerRequest`/`Response` (requêtes paginées `30–80` lignes), `ComputeWorkerRequest`/`Response`, `DeltaSyncStatus`, `OpfsGuardState`, `AnonymizedDiagnosticReport`, `I18nContract`. |
+| `src/contracts/index.ts` | Ré-exports `export type *` uniquement. |
+
+### 12.3. Protocole détaillé `DeltaSync`, fusion `HLC`, compaction & contrat `api_sync.php`
+
+- **Arborescence canonique du dossier externe (`Cami-le-Carmalin/`, Drives virtuels / Android SAF / dossier local) :**
+  - `manifest.json` : `{ format_version: 2, snapshot_hlc, active_pack, archive_packs[], last_compacted_at, min_compatible_app_version }` ;
+  - `snapshots/base_active.pack` et `snapshots/archive_YYYY.pack` : archives JSON compactées en `DeflateRaw` + empreinte `sha256` ;
+  - `deltas/dev_<device_id>.jsonl` : 1 opération `sync_journal` JSON par ligne, écrite en mode append-only exclusivement par l'appareil propriétaire (`device_id` UUIDv7 conservé dans `local_device_kv`) ;
+  - `medias/<sha256>.bin` & `medias/thumbs/<sha256>.bin` : fichiers binaires immuables dédupliqués par `sha256`, répliqués incrémentalement (uniquement les hashes absents du support distant, via les primitives SAF [`REGLES_CONCEPTION_DEV.md §5.1`](./REGLES_CONCEPTION_DEV.md)).
+- **Règles exactes de fusion champ par champ par `HLC` :**
+  - Format `HLC` lexicographique triable : `<epoch_ms_13digits_zero_padded>-<logical_counter_4hex>-<device_id_short>` ;
+  - *Niveau 1 (colonnes cœur)* : chaque colonne de `records` et `spaces` possède son horloge dans `field_hlc_json` ; un champ distant remplace le champ local si et seulement si `remote_hlc > local_hlc` ;
+  - *Niveau 2 (objets imbriqués `facets_json`)* : granularité par clé `facets.<brique_id>.<prop>` et `facets.custom.<field_id>` (une édition du titre sur PC et d'un État personnalisé sur smartphone fusionnent sans conflit) ; toute clé ou facette inconnue est conservée intacte (*« Unknown-Field Pass-Through »*) ;
+  - *Listes ordonnées* : positionnement par `rank_key` (Fractional Indexing) évitant les réécritures en cascade et les collisions multi-appareils lors d'un glisser-déposer ;
+  - *Opération `purge_brique_facet`* : estampillée `HLC`, supprime physiquement `facets.<brique_id>` sur tous les appareils lors d'une désinstallation confirmée `Option B` sans toucher aux autres facettes.
+- **Compaction `.pack` & fenêtre des tombstones :** compaction proposée/exécutée dès `>= 500` opérations cumulées ou `>= 512 Ko` de deltas ; les tombstones `deleted_at` sont conservés au moins **`180` jours** avant purge de compaction ; si un appareil reconnecté possède un curseur local plus ancien que `manifest.snapshot_hlc`, il recharge proprement `base_active.pack` puis ne rejoue que ses deltas postérieurs sans jamais ressusciter un élément purgé.
+- **Contrat HTTP/JSON du serveur optionnel `api_sync.php` (`PHP / MySQL`, CORS strict GitHub Pages) :**
+  - Authentification par en-tête `Authorization: Bearer <token>` ; en mode hébergement managé (`Jalon E.8`), vérification complémentaire de l'en-tête `X-Cami-License` pour la capacité `service:managed_sync` ;
+  - `GET /api_sync.php?action=status` ➔ `{ ok, server_time_ms, latest_hlc, snapshot_hlc, quota_used_bytes, quota_max_bytes }` ;
+  - `GET /api_sync.php?action=pull&since_hlc=<hlc>&limit=500` ➔ `{ ok, ops: SyncJournalEntry[], has_more, next_hlc, require_snapshot_reset }` ;
+  - `POST /api_sync.php?action=push` *(corps `{ device_id, ops[] }`, idempotent sur `op_id`)* ➔ `{ ok, accepted_op_ids[], latest_hlc }` ;
+  - `HEAD / GET / PUT /api_sync.php?action=media&sha256=<hash>` pour la réplication incrémentale des binaires `media_blobs`.
+
+### 12.4. Scénarios exacts des 3 garde-fous `SQLite-Wasm + OPFS` & reprise sur incident
+
+1. **Coordination multi-onglets (`navigator.locks` + `BroadcastChannel('cami_v2_opfs_bus')`) :** le pilote `opfs-sahpool` détenant un verrou exclusif `SyncAccessHandle` par origine, seul l'onglet leader ayant acquis le verrou `cami_v2_opfs_leader` ouvre SQLite. Tout second onglet bascule automatiquement en **mise en veille douce** *(zéro accès OPFS concurrent)* avec le **bandeau priorité 1** ([`REGLES_UI.md §5.4`](./REGLES_UI.md)) et le bouton `[ Basculer l'édition sur cet onglet ]` : au clic, envoi de `HANDOFF_REQUEST` ➔ le leader flush et ferme SQLite puis libère le lock et émet `HANDOFF_READY` ➔ le nouvel onglet acquiert le lock et ouvre la base en `< 150 ms` *(l'ancien leader passe proprement en veille)*.
+2. **Mode Privé / Incognito (`OPFS` indisponible ou refusé) :** ouverture en *« Session temporaire légère »* SQLite en RAM strictement plafonnée à **`12 Mo`** :
+   - refus propre du chargement massif des `media_blobs` lourds (`> 2 Mo`) ;
+   - alerte préventive à **`80 %` (`9,6 Mo`)** et blocage gracieux des nouvelles écritures lourdes à **`100 %` (`12 Mo`)** ;
+   - affichage permanent non masquable du **bandeau priorité 2** `[ Exporter (.zip) ]` / `[ Synchroniser ]` ;
+   - garde-fou **`beforeunload`** armé dès qu'au moins une mutation locale n'a pas été exportée ni synchronisée.
+3. **Auto-contrôle d'intégrité (`PRAGMA quick_check`) & Reprise guidée :** exécuté silencieusement à chaque ouverture de `DataWorker`. Si le résultat diffère de `'ok'`, blocage immédiat de toute écriture et de tout envoi `DeltaSync` *(protection absolue de la copie distante)*, puis affichage d'une alerte critique persistante guidant l'utilisateur entre : (a) restauration de la copie OPFS pré-migration la plus récente, (b) reconstruction propre depuis le dossier externe `DeltaSync` (`base_active.pack` + deltas), ou (c) import d'une archive `cami_v2_backup_*.zip`.
+
+### 12.5. Périmètre cryptographique (`vault_scope` `AES-GCM-256`), verrouillage auto & récupération Option 2
+
+- **Partitionnement clair / chiffré :**
+  - *Conservés en clair pour le routage, l'ordre et `DeltaSync` :* `id`, `owner_carnet_id`, `parent_id`, `kind`, `rank_key`, `status_code`, `vault_scope`, `schema_version`, `created_at_ms`, `hlc_updated`, `trashed_at_ms`, `deleted_at` ;
+  - *Chiffrés dans `encrypted_payload` (`AES-GCM-256`, IV aléatoire 96 bits unique par écriture) :* `title`, dates/heures sensibles (`start_local`, `end_local`, `start_tz`, `end_tz`, `start_utc_ms`, `end_utc_ms`) et `facets_json` ;
+  - *Médias chiffrés :* tout fichier `media_blobs` **et sa vignette** rattachés à un Carnet chiffré sont chiffrés individuellement en `AES-GCM-256` (`iv_b64` dédié) avant écriture OPFS / SAF / Drive.
+- **Double enveloppement (`Key Wrapping`) & Récupération grand public (Option 2 validée) :**
+  - Aucun compte ni PIN n'est imposé au premier démarrage *(profil facultatif Nom/E-mail modifiable dans l'Annuaire « Utilisateur »)* ;
+  - À l'activation d'un code PIN sur un Carnet sensible, une clé symétrique aléatoire interne (`DEK` 256 bits) est générée dans `ComputeWorker` et stockée dans `spaces.payload_json.vault_keys` sous **deux enveloppes indépendantes** :
+    1. `pinEnvelope` : `DEK` chiffrée par une clé dérivée du **PIN** (`PBKDF2-SHA256`, itérations paramétrables `100 000` par défaut) ;
+    2. `recoveryEnvelope` : `DEK` chiffrée par une **Clé de Secours aléatoire lisible de `24` caractères** *(ex. `CAMI-XXXX-XXXX-XXXX-XXXX-XXXX`)*, accompagnée d'un assistant de sauvegarde 100 % hors-ligne proposant : **Fiche de Secours HTML A4 imprimable**, export du fichier **`.key.json`** (Drive / USB / gestionnaire de mots de passe) et/ou ouverture pré-remplie du client mail (`mailto:` vers l'e-mail du profil) ;
+    3. `pinHint` *(facultatif)* : **indice personnel libre** *(jamais le PIN lui-même)* affiché en cas d'erreur de saisie.
+  - En cas d'oubli du PIN, la Clé de Secours (ou `.key.json`) déverrouille la `DEK` **100 % hors-ligne** et permet de ré-envelopper instantanément un nouveau PIN sans re-chiffrer les fiches ni perdre de données. En cas de perte simultanée du PIN et de la Clé de Secours, zéro porte dérobée : seule une réinitialisation propre du Carnet verrouillé reste possible *(les autres Carnets demeurent intacts)*.
+- **Recherche & Verrouillage automatique (Option A paramétrable) :**
+  - Aucune ligne `vault_scope IS NOT NULL` n'est jamais indexée dans `derived_fts` sur disque OPFS ; la recherche dans un Carnet chiffré déverrouillé s'exécute **strictement en mémoire RAM dans `DataWorker`**, immédiatement purgée au verrouillage ;
+  - Verrouillage automatique par défaut après **`15` minutes d'inactivité** et **`60` secondes de grâce lors du passage en arrière-plan (`visibilitychange`)** — ces deux durées sont **modifiables dans la Modale 1** *(Préférences générales & Synchronisation)*, complétées par un bouton manuel *« Verrouiller maintenant »*.
+
+### 12.6. Cycle de vie Corbeille (`Supprimé`), avertissement de seuil, GC médias orphelins & jauge disque
+
+- **Corbeille & Rétention (Option A enrichie) :** un élément supprimé passe à `status_code = 'supprime'` avec horodatage `trashed_at_ms` et reste restaurable en 1 clic depuis le double accès Corbeille ([`REGLES_UI.md §5.1 & §6.2`](./REGLES_UI.md)). Par défaut, la **conservation en Corbeille est illimitée** *(zéro purge silencieuse sur les Carnets rarement ouverts)*, avec délai automatique **optionnel** réglable par Carnet dans la Modale 3 (`Désactivé` par défaut, ou `30` / `60` / `90` jours). La purge définitive exige une **double confirmation** (`ConfirmDialog`) et écrit le tombstone `deleted_at`.
+- **Avertissement discret de seuil à l'ouverture d'un Carnet :** à l'ouverture d'un Carnet, `DataWorker` évalue en `< 1 ms` par simple agrégation SQL (`SUM(byte_size)` / `COUNT(*)`) le poids cumulé des médias rattachés à la Corbeille et des médias orphelins éligibles au nettoyage. Si ce volume dépasse le seuil paramétrable *(par défaut **`>= 50 Mo`** ou **`>= 200` éléments en Corbeille**)*, une notification non bloquante informe l'utilisateur avec accès direct vers la Corbeille / le Nettoyage et une action *« Me le rappeler dans 30 jours »* mémorisée dans `local_device_kv`.
+- **Nettoyage des médias orphelins (Garbage Collector) :** un fichier binaire `media_blobs` n'est jamais supprimé lors de la mise en Corbeille *(protection de `Undo` et de la restauration)*. Il devient éligible (`storage_state = 'orphan_pending_gc'`) puis est effacé physiquement d'OPFS et de la cible externe uniquement lorsqu'il n'est plus référencé par aucun `records` actif ou en Corbeille, absent de la pile `Undo` active et au-delà de la marge de sécurité post-tombstone *(ou sur déclenchement manuel confirmé depuis la Modale 2)*.
+- **Jauge d'espace disque (Modale 2 — Santé & Diagnostic) :** affiche la répartition claire `Base SQLite & index` · `Photos / Audios / Vidéos / Documents` · `Corbeille & médias orphelins récupérables`, complétée par `navigator.storage.estimate()` et le bouton `[ Nettoyer les médias orphelins ]`.
+
+### 12.7. Mise à jour PWA (`sw.js`), Fuseaux horaires IANA / `DST`, Diagnostic local anonymisé & `src/i18n/fr.json`
+
+- **Stratégie de mise à jour PWA (`sw.js`) sans interruption :** lorsqu'un nouveau Service Worker passe en état `waiting`, le noyau interroge `ModalStack` : tant qu'une modale de saisie ou un formulaire modifié (*dirty*) est ouvert, l'annonce est **différée** ; dès la fermeture, le **bandeau priorité 3** *« Nouvelle version prête »* + `[ Actualiser ]` ([`REGLES_UI.md §5.4`](./REGLES_UI.md)) déclenche `SKIP_WAITING` puis un rechargement propre sur `controllerchange` sans toucher aux données OPFS. Sur un appareil reconnecté après plusieurs mois hors-ligne, le précache versionné se met à jour atomiquement puis enchaîne `PRAGMA quick_check` ➔ copie OPFS pré-migration ➔ migrations SQL ➔ `DeltaSync`.
+- **Gestion des fuseaux horaires IANA & changements d'heure (`DST`) :**
+  - Les `4` valeurs de `records.time_mode` distinguent explicitement `'none'` *(intemporel)*, `'date_only'` *(journée / multi-jours `YYYY-MM-DD`)*, `'floating'` *(heure murale locale invariante en voyage, ex. routine ou médicament à `08:00`)* et `'zoned'` *(instant ancré à un fuseau IANA tel que `Europe/Paris` ou `America/New_York`, ex. vol ou visio internationale)* ;
+  - *Récurrences & passage heure d'été/hiver (`DST`, conforme RFC 5545) :* l'heure murale locale est toujours préservée ; une occurrence tombant dans l'heure inexistante du printemps *(ex. `02:30` en Europe)* est décalée de façon déterministe vers l'heure valide immédiatement suivante (`03:00` / `+1 h`), et une occurrence tombant dans l'heure doublée d'automne retient systématiquement la **première occurrence** *(avant recul d'horloge)*.
+- **Rapport de diagnostic technique local anonymisé (Modale 2) :** construit localement à la demande via une **liste blanche stricte** garantissant zéro donnée personnelle *(aucun titre, nom, e-mail, identifiant de Carnet ni chemin disque)* et zéro appel réseau : `app_version`, `db_schema_version`, `platform_os`, `browser_engine`, `storage_mode` (`opfs-sahpool` | `private_ram_12mb`), `storage_persisted`, `quota_usage_bytes` *(SQLite / Médias / Corbeille)*, `quick_check_status`, `sw_state`, `sync_transport_type` *(sans URL ni identifiant de compte)*, `counts` *(nb Carnets, éléments, liens, médias)* et les `20` derniers codes d'erreur techniques anonymisés — copiable en 1 clic ou téléchargeable en `.json`.
+- **Conventions du micro-dictionnaire français (`src/i18n/fr.json` & helper `t()`) :**
+  - Structure JSON plate à clés hiérarchiques en `snake_case` préfixées par domaine (`common.*`, `header.*`, `modal_global.*`, `modal_device.*`, `modal_carnet.*`, `modal_shared.*`, `status.*`, `banner.*`, `vault.*`, `trash.*`, `diagnostic.*`, `first_run.*`) garantissant mécaniquement le vocabulaire exclusif *« élément / sous-élément / Carnet / Calendriers »* ;
+  - Helper pur `t(key, params?)` (~30 lignes, zéro librairie externe) prenant en charge l'interpolation `{nom}`, les pluriels par suffixes `_zero` / `_one` / `_other` pilotés par `{count}`, et un repli sûr sur la clé brute en cas de clé absente *(vérifiable en test unitaire)*.
+
 
