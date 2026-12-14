@@ -8,10 +8,10 @@
 
 ## Table des matières
 
-- **1. Principes Cardinaux d'Ergonomie & Sobriété Visuelle** — *`[Transversal]` Portée : vocabulaire « élément / sous-élément » et « Carnet », écrans aérés, vignettes légères, zéro bouton grisé factice, zéro emoji corbeille `🗑️`, zéro zoom `scale()`, empreinte visuelle par Carnet et inspirations ergonomiques*
+- **1. Principes Cardinaux d'Ergonomie & Sobriété Visuelle** — *`[Transversal]` Portée : vocabulaire « élément / sous-élément » et « Carnet », écrans aérés, vignettes légères, zéro bouton grisé factice & affichage catalogue des étages tarifaires (Option A), zéro emoji corbeille `🗑️`, zéro zoom `scale()`, empreinte visuelle par Carnet et inspirations ergonomiques*
   - 1.1. Règle absolue de vocabulaire métier
-  - 1.2. Aération visuelle, divulgation progressive et vignettes légères
-  - 1.3. Interdiction des options et boutons grisés (« Zéro élément factice »)
+  - 1.2. Aération visuelle, divulgation progressive et médias légers
+  - 1.3. Interdiction des options grisées factices & Affichage « Catalogue uniquement » des Étages supérieurs (Option A)
   - 1.4. Invariants graphiques et vectoriels
   - 1.5. Empreinte visuelle par Carnet (`VisualSignature`)
   - 1.6. Inspirations ergonomiques de référence (Étape 2)
@@ -47,9 +47,10 @@
 - **Divulgation progressive (`Mode Simple` par défaut vs futur `Mode Expert`) :** les vues et formulaires présentent en premier plan les champs et actions essentiels (3 à 5 champs principaux adaptés au type de Carnet) ; la création simple de Carnets, Modèles personnels et champs utiles reste guidée en quelques clics sans jargon, tandis que les capacités créatives avancées (Studio de Carnet Expert, Modules déclaratifs, formules, règles) restent totalement masquées derrière l'activation volontaire du **Mode Expert** (uniquement une fois son jalon livré, `§1.3`).
 - **Affichage allégé des médias (Images, Audio, Vidéo, Documents) :** les listes, tableaux et galeries chargent et affichent exclusivement des vignettes optimisées (`loading="lazy"`) ou des badges compacts de durée/type (audio/document) ; le média original pleine résolution ou le flux audio/vidéo n'est chargé en mémoire qu'à la demande explicite lors de l'ouverture/lecture, avec libération immédiate à la fermeture [`ANNEXE_2_ARCHITECTURE_TECHNIQUE.md §5 & §10`](./ANNEXE_2_ARCHITECTURE_TECHNIQUE.md).
 
-### 1.3. Interdiction des options et boutons grisés (« Zéro élément factice »)
-- **Règle stricte :** interdiction absolue de livrer à l'utilisateur des boutons, icônes, options ou entrées de menu grisées avec mention « réservé pour développement ultérieur » (y compris tout interrupteur « Mode Expert » avant l'implémentation réelle de son jalon).
+### 1.3. Interdiction des options grisées factices & Affichage « Catalogue uniquement » des Étages supérieurs (Option A)
+- **Règle stricte anti-éléments factices :** interdiction absolue de livrer à l'utilisateur des boutons, icônes, options ou entrées de menu grisées avec mention « réservé pour développement ultérieur » (y compris tout interrupteur « Mode Expert » ou section « Offre & Licence » avant l'implémentation réelle de son jalon).
 - Toute commande affichée à l'écran doit être pleinement implémentée, testée et fonctionnelle sur l'appareil courant. En particulier, les boutons de capture micro/caméra ou d'acquisition automatique par capteur matériel (podomètre, GPS, NFC…) ne s'affichent **que si la capacité est détectée et supportée sur l'appareil courant**, avec repli transparent en saisie manuelle ou import local. Une fonctionnalité en cours de conception ou non finalisée ne doit pas apparaître dans le DOM.
+- **Distinction pour les étages tarifaires disponibles (`Jalon E.8`, Option A « Catalogue uniquement » validée) :** une fonctionnalité **déjà développée, testée et livrée** appartenant à un étage supérieur non encore débloqué reste **totalement absente des barres d'actions quotidiennes** (zéro cadenas intrusif, zéro harcèlement publicitaire). Elle est présentée proprement et uniquement aux **3 points de catalogue dédiés** — le *Sélecteur de Carnets*, la modale *Sélection de modules* et la section *« Mon offre, Licence & Services »* (Modale 1 *Préférences générales*) — accompagnée d'un badge discret d'étage (`Plus`, `Complet`, `Expert`) et d'une action claire *Découvrir / Essayer 30 jours / Débloquer*. En cas d'expiration ou de descente d'étage, un bandeau non bloquant rappelle que le Carnet concerné reste pleinement consultable et exportable en lecture seule.
 
 ### 1.4. Invariants graphiques et vectoriels
 - **Zéro caractère ou emoji corbeille `🗑️` :** utilise exclusivement l'icône vectorielle SVG `.trash-icon-svg`.
@@ -137,4 +138,4 @@ L'application supporte 4 thèmes officiels commutables via l'attribut racine `da
 - **Sélecteur d'archétypes en 2 onglets (`56` modèles) :** lors de la création d'un Carnet, les archétypes sont obligatoirement séparés en **2 onglets distincts** (*« Particuliers & Famille »* | *« Petites entreprises & Indépendants »*) accompagnés d'un champ de filtre rapide, évitant tout défilement excessif sur smartphone.
 
 ### 5.3. Écran d'Accueil au Premier Lancement (First-Run)
-- Lors du tout premier démarrage de l'application neuve (quand aucun Carnet n'existe encore), l'interface présente un Écran d'Accueil bienveillant et aéré : logo vectoriel officiel avec animation ludique douce au clic/survol, numéro de version de l'application, texte d'accueil chaleureux rappelant la gratuité et la vie privée 100 % hors réseau, et deux boutons d'action majeurs mis en valeur (`[ + Créer mon premier Carnet ]` et `[ 📥 Importer une sauvegarde v1 ou externe ]`).
+- Lors du tout premier démarrage de l'application neuve (quand aucun Carnet n'existe encore), l'interface présente un Écran d'Accueil bienveillant et aéré : logo vectoriel officiel avec animation ludique douce au clic/survol, numéro de version de l'application, texte d'accueil chaleureux rappelant l'offre de base gratuite à vie (sans publicité) et la vie privée 100 % hors réseau, et deux boutons d'action majeurs mis en valeur (`[ + Créer mon premier Carnet ]` et `[ 📥 Importer une sauvegarde v1 ou externe ]`).

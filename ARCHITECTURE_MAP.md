@@ -2,7 +2,7 @@
 
 > **RÈGLE IMPÉRATIVE PRÉALABLE :** Avant toute analyse, planification, génération de prompts (`Nouveaux_Prompts.md`) ou modification de fichier, **lis intégralement `/REGLES_PROJET.md` et `/REPRISE_TRAVAIL.md`** (`view_file`), ainsi que **`/regles-evolutions/REGLES_EVOLUTIONS.md`** et **`/regles-evolutions/REGLES_CONCEPTION_DEV.md`** dès que le Mode d'évolution ou toute conception/écriture de code est actif, et **`/regles-evolutions/REGLES_UI.md`** pour toute modification d'ergonomie, thèmes, modales ou styles.
 
-Ce guide synthétique cartographie la nouvelle architecture modulaire de **« Cami le Carmalin »** (coquille vierge `v2.0.0.0`, en attente des Paliers `3A ➔ 3B ➔ 3C ➔ E.7`) et conserve les pointeurs d'extraction exacts vers l'archive historique `v1.8.0.8`.
+Ce guide synthétique cartographie la nouvelle architecture modulaire de **« Cami le Carmalin »** (coquille vierge `v2.0.0.0`, en attente des `Étapes 2 ➔ 3 ➔ 4 ➔ 5 / E.1–E.8`) et conserve les pointeurs d'extraction exacts vers l'archive historique `v1.8.0.8`.
 
 ---
 
@@ -13,7 +13,7 @@ src/contracts/ (0 octet runtime)
   ➔ src/data-engine/ (DataWorker) & src/compute/ (ComputeWorker paresseux)
   ➔ src/kernel/ (< 15 %, aveugle aux Briques/Templates) & src/theme/ + src/ui-kit/ + src/i18n/
   ➔ src/renderer/ (UniversalRenderer + FieldRegistry)
-  ➔ src/views/ (import(), zéro import croisé) & src/briques/ (import(), zéro import croisé) & src/templates/ (56 JSON purs)
+  ➔ src/views/ (import(), zéro import croisé) & src/briques/ (catalogue ouvert import(), zéro import croisé) & src/templates/ (56+ JSON purs)
   ➔ src/appEntry.ts (point d'entrée unique)
 ```
 
@@ -31,13 +31,13 @@ src/contracts/ (0 octet runtime)
 | :--- | :--- | :--- |
 | **Point d'entrée & Thème coquille** | **Actif (Phase 1C)** | `src/appEntry.ts`, `src/theme/shell.css` |
 | **Tests socle & Garde-fou mécanique** | **Actif (Phase 1C)** | `src/__tests__/appShell.test.ts`, `src/__tests__/architectureGuard.test.ts` |
-| **`src/contracts/`** *(types purs `0` o)* | *Prévu Palier `3A`* | `FieldDefinition`, `SavedViewConfig`, `UserBlueprint`, `UserModuleDefinition`, `FormulaAstNode`, `SensorAdapterContract`, `BriquePlugin` |
-| **`src/data-engine/`** *(Worker n°1)* | *Prévu Palier `3A–3B`* | `DataWorker` (`SQLite-Wasm + OPFS` `opfs-sahpool`), 5 structures canoniques, `DeltaSync`, primitives SAF, OAuth2, `carnet1LegacyMigrator.ts` |
-| **`src/compute/`** *(Worker n°2)* | *Prévu Palier `3A–E.7`* | `ComputeWorker` paresseux (`0 Mo` au repos) : récurrences, finances centimes `INTEGER`, `PBKDF2/AES-GCM`, ZIP/XLSX, vignettes, futur `formulaEngine.ts` AST |
-| **`src/kernel/`** *(Micro-Noyau `< 15 %`)* | *Prévu Palier `3A`* | `CommandBus`, pile `Undo/Redo` (30 actions), slots UI, `mount()`/`unmount()`, micro-cache anti-flash `<= 3` clés |
-| **`src/theme/`, `src/ui-kit/`, `src/i18n/`** | *Prévu Étape 2 / `3A`* | Design Tokens CSS natif (4 thèmes WCAG AA), 6 primitives DOM pur, icônes Clay 3D `<symbol>`, `src/i18n/fr.json` (`t()`) |
-| **`src/renderer/` & `src/views/`** | *Prévu Palier `3A–3C`* | `UniversalRenderer`, `FieldRegistry`, Écran d'Accueil, vues autonomes `ViewPlugin` en `import()` |
-| **`src/briques/` & `src/templates/`** | *Prévu Palier `3B–3C`* | 10 Briques étanches en `import()` (`Brique E` dès `3B`) & 56 Templates JSON purs (`#1` dès `3B`, `#2–#56` en `3C`) |
+| **`src/contracts/`** *(types purs `0` o)* | *Prévu Étape `3`* | `FieldDefinition`, `SavedViewConfig`, `UserBlueprint`, `UserModuleDefinition`, `FormulaAstNode`, `SensorAdapterContract`, `EntitlementContract`, `BriquePlugin` |
+| **`src/data-engine/`** *(Worker n°1)* | *Prévu Étapes `3–4`* | `DataWorker` (`SQLite-Wasm + OPFS` `opfs-sahpool`), 5 structures canoniques, `DeltaSync`, primitives SAF, OAuth2, `carnet1LegacyMigrator.ts` |
+| **`src/compute/`** *(Worker n°2)* | *Prévu Étapes `3–5`* | `ComputeWorker` paresseux (`0 Mo` au repos) : récurrences, finances centimes `INTEGER`, `PBKDF2/AES-GCM`, `licenseCrypto.ts` (`Ed25519` en `E.8`), ZIP/XLSX, vignettes, futur `formulaEngine.ts` AST (`E.7`) |
+| **`src/kernel/`** *(Micro-Noyau `< 15 %`)* | *Prévu Étape `3`* | `CommandBus`, `EntitlementGate`, pile `Undo/Redo` (30 actions), slots UI, `mount()`/`unmount()`, micro-cache anti-flash `<= 3` clés |
+| **`src/theme/`, `src/ui-kit/`, `src/i18n/`** | *Prévu Étapes `2–3`* | Design Tokens CSS natif (4 thèmes WCAG AA), 6 primitives DOM pur, 4 modales de portée, icônes Clay 3D `<symbol>`, `src/i18n/fr.json` (`t()`) |
+| **`src/renderer/` & `src/views/`** | *Prévu Étapes `3–5`* | `UniversalRenderer`, `FieldRegistry`, Écran d'Accueil, vues autonomes `ViewPlugin` en `import()` |
+| **`src/briques/` & `src/templates/`** | *Prévu Étapes `4–5`* | Catalogue ouvert de Briques étanches en `import()` (`Brique E` dès `4.2`, `10` fondatrices + futures sans limite) & `56+` Templates JSON purs (`#1` dès `4.1`, `#2–#56+` en `Étape 5`) |
 
 ---
 

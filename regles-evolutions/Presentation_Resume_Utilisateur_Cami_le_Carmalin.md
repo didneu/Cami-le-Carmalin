@@ -7,21 +7,21 @@
 ## Table des matières
 
 - **1. Présentation courte de Cami le Carmalin** — *Portée : promesse de l'application, public visé et philosophie d'indépendance*
-- **2. Résumé de toutes les possibilités offertes** — *Portée : 56 Carnets prêts à l'emploi, création libre et champs utiles, organisation, vues, outils du quotidien, confidentialité et liberté hors-ligne*
+- **2. Résumé de toutes les possibilités offertes** — *Portée : 56 Carnets prêts à l'emploi, création libre et champs utiles, organisation, vues, outils du quotidien, offres à la carte, confidentialité et liberté hors-ligne sur tous vos appareils*
   - 2.1. 56 Carnets prêts à l'emploi pour la vie personnelle et les petites entreprises
   - 2.2. Vos propres Carnets sur-mesure, médias (y compris audio) et capteurs
   - 2.3. Une organisation claire, reliée et à votre rythme
   - 2.4. Des vues multiples et des outils concrets pour chaque domaine
-  - 2.5. Un futur Mode « Expert » pour imaginer sans limite
-  - 2.6. Confort visuel, confidentialité absolue et autonomie sans Internet
+  - 2.5. Une application évolutive par étages, avec essai gratuit 30 jours et services au choix
+  - 2.6. Confort visuel, confidentialité absolue et autonomie sans Internet sur tous vos appareils
 
 ---
 
 ## 1. Présentation courte de Cami le Carmalin
 
-**Cami le Carmalin** *(le **Car**net **Malin** à votre **Im**age — l'ami de vos journées, projets et activités)* est une application gratuite, légère et 100 % autonome, conçue aussi bien pour **Monsieur et Madame tout le monde** (vie quotidienne, famille, loisirs, budget, santé) que pour les **artisans, indépendants, associations et petites entreprises**.
+**Cami le Carmalin** *(le **Car**net **Malin** à votre **Im**age — l'ami de vos journées, projets et activités)* est une application légère, **gratuite à vie sur sa base essentielle** et **100 % autonome**, conçue aussi bien pour **Monsieur et Madame tout le monde** (vie quotidienne, famille, loisirs, budget, santé) que pour les **artisans, indépendants, associations et petites entreprises**.
 
-Son idée est simple : plutôt que d'installer dix applications différentes, payantes ou dépendantes d'un abonnement en ligne, **Cami réunit dans un même compagnon discret tous les Carnets dont vous avez besoin**. Vos informations restent chez vous, sur vos appareils, accessibles à tout moment même en mode avion, sans publicité ni compte imposé — et vous pouvez les retrouver sur votre téléphone, votre tablette et votre ordinateur.
+Son idée est simple : plutôt que d'installer dix applications différentes ou d'être captif d'un abonnement obligatoire en ligne, **Cami réunit dans un même compagnon discret tous les Carnets et outils modulaires dont vous avez besoin**. Vous commencez gratuitement sans aucune publicité, et vous pouvez ensuite débloquer à votre rythme les étages ou services qui vous sont utiles. Vos informations restent chez vous, sur vos appareils (téléphone Android ou Apple, tablette, ordinateur Windows, Mac ou Linux), accessibles même en mode avion.
 
 ---
 
@@ -37,12 +37,12 @@ Vous n'êtes jamais limité aux 56 modèles fournis :
 - **Créer votre propre Carnet en quelques clics :** partez d'un Carnet vierge ou adaptez un modèle existant, puis enregistrez sa structure comme **Modèle personnel** réutilisable autant de fois que vous voulez.
 - **Ajouter librement les champs qui vous sont utiles :** texte court ou notes longues, nombres avec unité (`kg`, `km`, `m²`…), montants exacts en euros/devises, dates et heures, cases à cocher, listes de choix colorées, étiquettes, notes en étoiles, liens vers un contact ou un autre Carnet.
 - **Joindre tous vos médias :** photos, **notes vocales et enregistrements audio**, courtes vidéos et documents (PDF, fiches, croquis), tous consultables sans connexion.
-- **Exploiter les capteurs de votre appareil :** selon ce que votre téléphone ou ordinateur propose (appareil photo, micro, position GPS, ou podomètre natif sur l'application Android pour suivre par exemple votre progression en nombre de pas sur une période), avec votre accord explicite et la possibilité de toujours saisir la valeur à la main sur les autres appareils.
+- **Exploiter les capteurs de votre appareil :** selon ce que votre téléphone, tablette ou ordinateur propose (appareil photo, micro, position GPS, ou podomètre natif sur les applications Android et Apple pour suivre par exemple votre progression en nombre de pas sur une période), avec votre accord explicite et la possibilité de toujours saisir la valeur à la main sur les autres appareils.
 
 ### 2.3. Une organisation claire, reliée et à votre rythme
 - **Éléments et sous-éléments sans limite :** découpez un projet, un chantier ou un voyage en étapes imbriquées aussi finement que nécessaire, avec 7 statuts clairs et récurrences souples (quotidiennes, mensuelles, annuelles ou sur compteur).
 - **4 façons de gérer le temps :** créneaux horaires précis, journées entières, périodes sur plusieurs jours ou fiches sans date (inventaires, idées, collections).
-- **Des outils à la carte sans encombrer l'écran :** activez uniquement les options utiles à chaque Carnet (par exemple des **États personnalisés** de suivi, la gestion de stock, les prêts ou les finances). Si vous retirez une option, elle disparaît proprement sans laisser aucune trace ni bouton inutile.
+- **Un catalogue évolutif d'outils à la carte sans encombrer l'écran :** activez uniquement les modules utiles à chaque Carnet (par exemple des **États personnalisés** de suivi, la gestion de stock, les prêts, les finances et bien d'autres outils appelés à s'enrichir au fil du temps). Si vous retirez une option, elle disparaît proprement sans laisser aucune trace ni bouton inutile.
 - **Des Carnets qui communiquent entre eux :** reliez un objet prêté à une personne, une dépense à un bien précis, une recette à votre liste de courses, ou convertissez une simple idée en projet ou en rendez-vous en un clic.
 
 ### 2.4. Des vues multiples et des outils concrets pour chaque domaine
@@ -54,10 +54,15 @@ Vous n'êtes jamais limité aux 56 modèles fournis :
   - **Finances personnelles & Patrimoine :** vision claire sans double comptage, rendement locatif net et **simulateur « Et si ? » sur 1 à 10 ans** pour tester un projet sans toucher à vos vrais comptes ;
   - **Comptes vacances entre amis :** partage équitable des frais, prise en compte des apports en nature (voiture, matériel, logement) et calcul exact au centime près des remboursements ou prêts amicaux.
 
-### 2.5. Un futur Mode « Expert » pour imaginer sans limite
-Plus tard, pour les utilisateurs curieux qui souhaitent aller encore plus loin sans alourdir l'usage quotidien, un **Mode « Expert » optionnel** permettra de concevoir des Carnets encore plus poussés (sections multiples, affichage conditionnel, plusieurs vues sauvegardées et compteurs de synthèse en en-tête), de créer ses **propres modules réutilisables**, d'ajouter des **formules de calcul automatiques** (sommes, moyennes, conditions, suivis sur une période) et de partager des modèles ou modules avec d'autres personnes en toute sécurité.
+### 2.5. Une application évolutive par étages, avec essai gratuit 30 jours et services au choix
+Tout est déjà prêt dans votre application, sans rien à réinstaller, et **vous choisissez librement votre niveau d'équipement** :
+- **Étage « Gratuit » (à vie, 0 €, sans publicité) :** tout le cœur complet de Cami, le *Carnet d'échéances*, 4 à 5 Carnets phares du quotidien et une présélection d'outils principaux (dont les *États personnalisés*), utilisables sans limite de durée ni de nombre de fiches.
+- **Étages « Plus » et « Complet » (achat unique sans abonnement obligatoire) :** pour ouvrir davantage de Carnets personnels, la création de vos propres modèles, les finances avancées ou l'intégralité des 56 Carnets (Particuliers + Artisans & Petites entreprises) et de tous les modules.
+- **Étage « Expert » (futur Mode Expert) :** pour les utilisateurs qui souhaitent concevoir des Carnets encore plus poussés (sections multiples, affichage conditionnel, plusieurs vues sauvegardées et compteurs de synthèse en en-tête), créer leurs **propres modules réutilisables**, ajouter des **formules de calcul automatiques** et partager leurs modèles en toute sécurité.
+- **Essai gratuit 30 jours & garantie « Zéro prise d'otage » :** testez librement les étages supérieurs pendant **30 jours sans carte bancaire**. Si vous revenez à l'étage gratuit, **aucune de vos données n'est jamais supprimée ni bloquée** : tout reste consultable, imprimable et exportable à vie.
+- **Services optionnels (gratuits ou payants, au choix) :** guides et entraide gratuits, installation et configuration clé en main, hébergement privé clé en main de votre synchronisation, création d'un Carnet sur-mesure ou accompagnement personnalisé — totalement indépendants de votre étage logiciel.
 
-### 2.6. Confort visuel, confidentialité absolue et autonomie sans Internet
-- **Interface apaisée et lisible :** 4 thèmes de couleurs très lisibles (dont le thème doux « Léger » et la personnalisation de vos teintes), annulation rapide en un clic en cas d'erreur, fiches imprimables propres et exports ouverts (HTML autonome, tableur Excel, archive complète).
+### 2.6. Confort visuel, confidentialité absolue et autonomie sans Internet sur tous vos appareils
+- **Interface apaisée et lisible :** 4 thèmes de couleurs très lisibles (dont le thème doux « Léger » et la personnalisation de vos teintes), zéro bouton cadenassé dans vos barres d'outils quotidiennes, annulation rapide en un clic en cas d'erreur, fiches imprimables propres et exports ouverts (HTML autonome, tableur Excel, archive complète).
 - **Vos données restent privées :** chiffrement par code PIN pour vos Carnets les plus personnels (santé, cadeaux, finances), zéro publicité, zéro pistage.
-- **100 % hors-ligne et multi-appareils :** fonctionne sans réseau sur ordinateur, smartphone et tablette (application Web installable ou application Android dédiée), avec synchronisation privée via votre propre espace Cloud (Google Drive, OneDrive, dossier local) ou votre propre hébergement.
+- **100 % hors-ligne et disponible sur tous vos systèmes :** fonctionne sans réseau en application Web installable (PWA) ou sous forme d'application installée dédiée pour **Android**, **Apple (iPhone, iPad, Mac)**, **Windows** et **Linux**, avec synchronisation privée via votre propre espace Cloud (Google Drive, OneDrive, iCloud Drive, dossier local) ou votre propre hébergement.
