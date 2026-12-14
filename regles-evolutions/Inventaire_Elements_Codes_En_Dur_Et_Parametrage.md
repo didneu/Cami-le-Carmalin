@@ -101,12 +101,13 @@
 
 ---
 
-## 3. Plan d'Intégration, Stockage Cible & Respect des Plafonds
+## 3. Plan d'Intégration, Stockage Cible (4 Portées) & Respect des Plafonds
 
-- **Section de rattachement dans la modale Paramètres (`PARAMETRES_MODAL_CONTROL_REGISTRY`) :**
-  En référence historique `v1`, ces contrôles enrichissaient les 6 sections thématiques de `/reference_historique_v1/src/ui/modals/settingsAndRefTablesModal.ts` ; dans la Mère Déclarative `v2`, ils s'intègrent dans la modale de configuration générale du Carnet et les préférences globales générées par `src/ui-kit/` et `UniversalRenderer`.
-- **Ventilation dans le Magasin Canonique de la Mère Déclarative ([`ANNEXE_2 §2`](./ANNEXE_2_ARCHITECTURE_TECHNIQUE.md)) :**
-  - *Paramètres propres à chaque Carnet (`spaces`, section configuration du Carnet) :* valeurs par défaut d'élément (`§2.1`), vues/démarrage (`§2.2`), plages horaires (`§2.3`), mise en page d'impression/export (`§2.4`) et options métier (`§2.6`).
-  - *Préférences globales d'application & d'appareils (`spaces`, section `app_global_preferences`) :* thème, personnalisations `Lot E.2.2`, dossier racine Drive/SAF (`'Cami-le-Carmalin'`), heartbeat de synchro, rotation `.zip`, itérations PBKDF2 (`§2.5`) et densité tactile par appareil.
-- **Normalisation défensive :**
-  Chaque paramètre dispose d'un parseur défensif (transplanté depuis `/reference_historique_v1/src/domain/filtersSearchAndSort.ts` vers `src/data-engine/`), garantissant que tout fichier d'ancien agenda `v1` continue de fonctionner sans aucune perte lors de la migration.
+- **Séparation native en 4 Modales dédiées par portée *(fin de la « méga-modale Paramètres » unique de la v1)* :**
+  En référence historique `v1`, ces contrôles étaient regroupés dans les 6 sections de l'unique modale `/reference_historique_v1/src/ui/modals/settingsAndRefTablesModal.ts`. Dès le Socle `v2` (`Atelier 2A` / `Tranche 3.1`), l'interface générée par `src/ui-kit/` et `UniversalRenderer` sépare strictement les paramètres selon **4 portées et 4 modales dédiées** :
+  1. **Portée Application globale** *(synchronisée multi-appareils — `spaces`, `kind = 'app_global_preferences'`)* ➔ **Modale « Préférences générales & Synchronisation »** : thème actif, personnalisations `Lot E.2.2`, dossier racine Drive/SAF (`'Cami-le-Carmalin'`), heartbeat de synchro, rotation `.zip` (`cami_v2_backup_*.zip`) et itérations PBKDF2 (`§2.5`).
+  2. **Portée Appareil courant** *(locale à cet appareil, jamais écrasée par un autre format d'écran lors d'une synchro)* ➔ **Modale « Réglages de cet appareil »** : densité tactile/affichage (smartphone/tablette/PC), connexion dossier local/SAF propre à cet appareil, consentements capteurs par appareil et mini-écran *Santé & Diagnostic local*.
+  3. **Portée Carnet actif** *(`spaces`, `kind = 'carnet'`)* ➔ **Modale « Réglages du Carnet »** : valeurs par défaut d'élément (`§2.1`), vues/démarrage (`§2.2`), plages horaires (`§2.3`), mise en page d'impression/export (`§2.4`), options métier (`§2.6`), 7 Statuts système et `Sélection de modules`.
+  4. **Portée Transversale partagée** *(`spaces`, `kind = 'shared_catalog'` + `records` `owner_carnet_id IS NULL`)* ➔ **Modales « Référentiels partagés »** : Annuaire des personnes (avec `email` en dur) et tables/listes partagées inter-Carnets.
+- **Normalisation défensive & Ventilation `v1 ➔ v2` :**
+  Chaque paramètre dispose d'un parseur défensif (transplanté depuis `/reference_historique_v1/src/domain/filtersSearchAndSort.ts` vers `src/data-engine/`). Lors de la reprise d'une archive `v1` (`carnet1LegacyMigrator.ts`, `Tranche 4.5`), les anciens réglages `AppState.parametres` v1 sont automatiquement ventilés sans perte vers leur portée cible v2 (global, appareil ou Carnet `#1`).
