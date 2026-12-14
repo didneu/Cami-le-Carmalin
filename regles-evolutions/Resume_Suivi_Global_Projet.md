@@ -1,6 +1,6 @@
 # Résumé du Suivi Global du Projet — « Cami le Carmalin » (Pipeline en 10 Phases & État d'Avancement)
 
-> **RÉFÉRENTIEL OFFICIEL : ** Ce document synthétise la feuille de route consolidée du projet « Cami le Carmalin » ordonnée selon le Pipeline officiel en 10 phases, retraçant précisément ce qui a déjà été accompli (**FAIT**) et ce qui reste à exécuter. *(Exempté de Table des matières au titre de [`REGLES_EVOLUTIONS.md §1.3`](./REGLES_EVOLUTIONS.md) en tant que sommaire global en 10 phases.)*
+> **RÉFÉRENTIEL OFFICIEL :** Ce document synthétise la feuille de route consolidée du projet « Cami le Carmalin » ordonnée selon le Pipeline officiel en 10 phases, retraçant précisément ce qui a déjà été accompli (**FAIT**) et ce qui reste à exécuter. *(Exempté de Table des matières au titre de [`REGLES_EVOLUTIONS.md §1.3`](./REGLES_EVOLUTIONS.md) en tant que sommaire global en 10 phases.)*
 
 ---
 
