@@ -43,7 +43,7 @@
 - **Jalon S.4 (Volet Développeur) :** Finitions utilisateur *(🔒 clos et archivé sur v1.8.0.8 — gelé pour toute retouche cosmétique sur l'ancienne UI suite à la stratégie de bascule `v1 ➔ Remix`, strictement réservé aux éventuels bogues bloquants)*.
 
 ### Ce qu'il manque pour finaliser cette étape
-**L'Étape 0 (`Figeage et sanctuarisation de la v1.8.0.8 comme Référentiel d'Or`) est `🔒 VERROUILLÉE` (`13/12/2026`). L'Étape 1 complète (`Phases 1A à 1D`) est officiellement validée et `🔒 VERROUILLÉE` (`14/12/2026`) : Phases 1A, 1B, 1C et 1D `🔒 VERROUILLÉES` (archivage v1, bascule règles & garde-fou mécanique, spécifications techniques, clôture des jalons S.1–S.4, Option B dossier externe `'Cami-le-Carmalin'` et synchronisation des synthèses). Suite à l'adoption du Mode Incrémental Utilisable (`14/12/2026`), la prochaine étape opérationnelle (en attente d'ordre explicite) est l'Étape 2 allégée : Atelier `2A` (Charte Socle UI Niveau 1 & 4 Modales de réglages par portée) puis Atelier `2B` (DDL SQL & Contrats TypeScript du Socle).**
+**L'Étape 0 (`v1.8.0.8 Référentiel d'Or`) et l'Étape 1 complète (`Phases 1A à 1D`) sont `🔒 VERROUILLÉES` (`13–14/12/2026`), et l'Atelier `2A` de l'Étape 2 allégée (`Charte Socle UI Niveau 1`, 4 thèmes WCAG AA dont `forest` sombre végétal, boutons 3D biseautés, 6 primitives, 4 modales par portée et double accès Corbeille) est `✅ Stabilisé` (`14/12/2026`). La prochaine étape opérationnelle (en attente d'ordre explicite) est l'Atelier `2B` (DDL SQL exact & Contrats TypeScript du Socle, dont `EntitlementContract`).**
 
 ---
 
@@ -104,7 +104,7 @@
   - *`Étape 5` (Croissance libre « 1 Morceau à la Fois » = Palier `3C` + Extensions `Jalon E.7` & `Jalon E.8`) :* chaque nouvelle Brique du catalogue ouvert (base `A`–`J` et futures), Vue, Template (`#2`–`#56`), `Lot E.2.2`, Création Libre Mode Simple, emballages Multi-OS Capacitor Android/Apple & Tauri Desktop (`E.6`), outil Mode Expert (`E.7`) ou **Distribution par Étages (`E.8` : `E.8.1` `Ed25519` + Essai 30 j + lecture seule non-otage, `E.8.2` UI *Mon offre, Licence & Services* + Option A Catalogue uniquement, `E.8.3` Pont paiement/webhook & services optionnels)** suit le cycle court en 4 temps (`Mini-cadrage Just-in-Time` ➔ `Mini-prompts & Code + Fixture d'Or + Zéro Trace` ➔ `Boucle ouverte Utilisation réelle ➔ retouches` ➔ `Mini-clôture ✅ Stabilisé réouvrable à tout moment` + Push GitHub).
 
 ### Ce qu'il manque pour finaliser cette étape
-**La feuille de route incrémentale adaptée (`Mode Incrémental Utilisable`, `.ics` en `4.6`, `4 portées`, `6 filets`, `Points de Stabilisation réouvrables` + **Arbitrage `n°21` : Distribution par Étages `E.8`, Emballages Multi-OS & Catalogue ouvert de Briques**) est intégrée dans la Stratégie, l'Annexe 3 et l'ensemble des documents de suivi (`14/12/2026`). Il reste à lancer l'Étape 2 allégée (`Ateliers 2A` puis `2B`) sur ordre explicite du développeur.**
+**La feuille de route incrémentale adaptée (`Mode Incrémental Utilisable`, `.ics` en `4.6`, `4 portées`, `6 filets`, `Points de Stabilisation réouvrables` + **Arbitrage `n°21` : Distribution par Étages `E.8`, Emballages Multi-OS & Catalogue ouvert de Briques**) est intégrée et l'Atelier `2A` (`REGLES_UI.md` Niveau 1) est `✅ Stabilisé` (`14/12/2026`). Il reste à lancer l'Atelier `2B` (DDL SQL exact & Contrats TypeScript du Socle) sur ordre explicite du développeur avant d'ouvrir l'Étape 3.**
 
 ---
 

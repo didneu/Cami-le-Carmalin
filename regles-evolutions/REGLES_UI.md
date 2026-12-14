@@ -2,40 +2,50 @@
 
 > **RÔLE DE CE FICHIER (APPELÉ DEPUIS `/REGLES_PROJET.md §2.0` ET `/regles-evolutions/REGLES_EVOLUTIONS.md §1.3`) :**
 > Ce document rassemble et formalise en source unique l'ensemble des règles d'ergonomie, de design visuel, de chartes graphiques, de gestion des modales, des menus, des poignées invisibles et des interactions tactiles/souris du projet *Cami le Carmalin* *(ex-Mes Agendas Autonomes)*.
+> **Structure en 2 niveaux (Mode Incrémental Utilisable) :**
+> - **Niveau 1 — Charte Socle UI (`Sections 1 à 6`) :** **`✅ Stabilisé — Atelier 2A (14/12/2026)`** *(Point de Stabilisation réouvrable à tout moment jusqu'au verrouillage final global ; socle normatif complet prêt pour l'Étape 3)*.
+> - **Niveau 2 — Extensions UI Vivantes (`Section 7`) :** enrichi et ajusté à l'usage durant les Étapes 4 et 5 (composants multi-médias riches, raccourcis avancés, gabarits des 6 familles d'écrans et sorties A4 / HTML spécialisées) après accord ponctuel du développeur.
 > **Gouvernance :** sans plafond global de lignes (`REGLES_EVOLUTIONS.md §1.3`). Lors de toute tâche touchant à un élément visuel, consulter cette table puis lire intégralement toute section marquée `[Transversal]` ainsi que chaque section dont la `Portée` correspond au composant modifié.
 
 ---
 
 ## Table des matières
 
-- **1. Principes Cardinaux d'Ergonomie & Sobriété Visuelle** — *`[Transversal]` Portée : vocabulaire « élément / sous-élément » et « Carnet », écrans aérés, vignettes légères, zéro bouton grisé factice & affichage catalogue des étages tarifaires (Option A), zéro emoji corbeille `🗑️`, zéro zoom `scale()`, empreinte visuelle par Carnet et inspirations ergonomiques*
+- **1. Principes Cardinaux d'Ergonomie & Sobriété Visuelle (Niveau 1 `✅ Stabilisé`)** — *`[Transversal]` Portée : vocabulaire « élément / sous-élément » et « Carnet », écrans aérés, vignettes légères, zéro bouton grisé factice & affichage catalogue des étages tarifaires (Option A), zéro emoji corbeille `🗑️`, zéro zoom `scale()`, empreinte visuelle par Carnet (`data-carnet-tone`) et inspirations ergonomiques*
   - 1.1. Règle absolue de vocabulaire métier
   - 1.2. Aération visuelle, divulgation progressive et médias légers
   - 1.3. Interdiction des options grisées factices & Affichage « Catalogue uniquement » des Étages supérieurs (Option A)
   - 1.4. Invariants graphiques et vectoriels
-  - 1.5. Empreinte visuelle par Carnet (`VisualSignature`)
+  - 1.5. Empreinte visuelle par Carnet (`VisualSignature` & 12 teintes nommées)
   - 1.6. Inspirations ergonomiques de référence (Étape 2)
-- **2. Thèmes Graphiques, Couleurs, Design Tokens & Primitives UI** — *`[Transversal]` Portée : 4 thèmes officiels (`dark`, `light`, `forest`, `leger`), contrastes WCAG AA du thème « Léger », accès unifié et couche unique `src/theme/` + `src/ui-kit/`*
-  - 2.1. Thèmes officiels supportés
-  - 2.2. Spécifications du Thème « Léger »
+- **2. Thèmes Graphiques, Design Tokens CSS Natifs, Densité, Couches & Primitives UI (Niveau 1 `✅ Stabilisé`)** — *`[Transversal]` Portée : 4 thèmes officiels (`dark`, `light`, `forest`, `leger`) avec ratios WCAG AA vérifiés, correspondance migration v1, boutons 3D biseautés WCAG AA, jetons des 7 Statuts verrouillés & 5 Priorités, typographie système hors-ligne, 3 profils de densité, hiérarchie `z-index`, micro-cache anti-flash `<= 3` clés, accessibilité socle, `@media print` A4 et 6 Primitives UI (`src/ui-kit/`)*
+  - 2.1. Thèmes officiels supportés & correspondance de migration `v1 ➔ v2`
+  - 2.2. Spécifications du Thème « Léger » & du Thème « Forêt »
   - 2.3. Accès unifié aux thèmes
-  - 2.4. Couche unique de Design Tokens CSS & 6 Primitives UI (`src/theme/` & `src/ui-kit/`)
-- **3. Modales, Formulaires & Notifications** — *Portée : structure des modales, bouton `×`, touche `Échap`, interdiction `window.alert`/`confirm`/`open`, erreurs persistantes, libellés, focus formulaires et bouton discret `Annuler` (`Undo/Redo`)*
-  - 3.1. Structure standardisée des modales
-  - 3.2. Proscription des boîtes système bloquantes
+  - 2.4. Catalogue officiel des Design Tokens CSS natifs (`src/theme/tokens.css`, WCAG AA vérifié)
+  - 2.5. Typographie, 3 profils de densité, couches `z-index`, micro-cache anti-flash, accessibilité socle & `@media print`
+  - 2.6. Spécification détaillée des 6 Primitives UI (`src/ui-kit/`) + Style 3D biseauté validé
+- **3. Modales, Formulaires, Confirmations & Notifications (Niveau 1 `✅ Stabilisé`)** — *`[Transversal]` Portée : pile multi-modales `ModalStack`, bouton `×`, touche `Échap`, `FocusTrap`, garde-fou formulaire modifié (`dirty`), interdiction `window.alert`/`confirm`/`open`, dialogues `ConfirmDialog` (simple & double confirmation), ergonomie des formulaires et `NotificationStack` (Info, Toast `Annuler` `6 s`, Erreurs critiques persistantes `×`)*
+  - 3.1. Structure standardisée des modales, pile `ModalStack` & protection anti-perte
+  - 3.2. Proscription des boîtes système bloquantes & `ConfirmDialog`
   - 3.3. Ergonomie des formulaires
-  - 3.4. Retour « Annuler / Rétablir » discret dans les notifications (`Undo / Redo` universel)
-- **4. Interactions Tactiles, Souris & Déplacement d'Éléments** — *Portée : poignées de déplacement invisibles, glisser-déposer naturel, cibles tactiles mobiles `44 × 44 px`, prévention des clics pendant le scroll*
+  - 3.4. Système unifié `NotificationStack` & retour « Annuler / Rétablir » (`Undo / Redo`)
+- **4. Interactions Tactiles, Souris & Déplacement d'Éléments (Niveau 1 `✅ Stabilisé`)** — *Portée : poignées de déplacement invisibles, glisser-déposer naturel, cibles tactiles mobiles `>= 44 × 44 px`, zones sûres `safe-area-inset` et prévention des clics pendant le scroll*
   - 4.1. Poignées de déplacement invisibles
-  - 4.2. Cibles tactiles et usage mobile
-- **5. Menus, En-Tête & Tiroirs de Navigation** — *Portée : en-tête respirant, découplage `#btn-header-auth` / `#header-sync-badge`, tiroirs repliables, sélecteur d'archétypes en 2 onglets et écran d'accueil au premier lancement*
-  - 5.1. En-tête respirant et découpé
-  - 5.2. Tiroirs et panneaux repliables
-  - 5.3. Écran d'Accueil au Premier Lancement (First-Run)
+  - 4.2. Cibles tactiles, zones sûres et usage mobile
+- **5. En-Tête Adaptatif, Menus, Écran d'Accueil, Bandeaux Permanents & États Vides (Niveau 1 `✅ Stabilisé`)** — *Portée : en-tête `1` ligne PC / `2` lignes smartphone, découplage `#btn-header-auth` / `#header-sync-badge`, tiroirs repliables, sélecteur d'archétypes en 2 onglets, Écran d'Accueil premier lancement, 4 bandeaux permanents hiérarchisés, accès Corbeille, états vides et chargement discret*
+  - 5.1. En-tête respirant et adaptatif (`1` ligne PC / `2` lignes smartphone)
+  - 5.2. Tiroirs, panneaux repliables & sélecteur d'archétypes en 2 onglets
+  - 5.3. Écran d'Accueil au Premier Lancement (`First-Run`)
+  - 5.4. Les 4 Bandeaux permanents hiérarchisés, États vides & Chargement discret
+- **6. Architecture des 4 Modales de Paramètres & Référentiels par Portée (Niveau 1 `✅ Stabilisé`)** — *`[Transversal]` Portée : fin de la « méga-modale » v1, badges explicites de portée, ventilation exhaustive des 26 paramètres + nouveaux réglages v2, mini-écran Santé & Diagnostic local + simulateur d'étages dev et double accès Corbeille*
+  - 6.1. Principe des 4 portées et badges visuels obligatoires
+  - 6.2. Découpage exact des 4 Modales & Ventilation des paramètres
+- **7. Extensions UI Vivantes (Niveau 2 — Enrichi à l'usage aux Étapes 4 et 5)** — *Portée : composants riches multi-médias audio/vidéo/documents, raccourcis clavier avancés, gabarits visuels des 6 familles d'écrans et sorties A4 / HTML spécialisées (ouvert jusqu'au verrouillage final)*
 
 ---
 
-## 1. Principes Cardinaux d'Ergonomie & Sobriété Visuelle
+## 1. Principes Cardinaux d'Ergonomie & Sobriété Visuelle (Niveau 1 `✅ Stabilisé`)
 
 ### 1.1. Règle absolue de vocabulaire métier
 - Emploie exclusivement les termes **« élément / sous-élément »** (jamais *« tâche / sous-tâche »*) dans l'intégralité des textes visibles de l'interface : libellés, boutons, titres de modales, infobulles, messages de confirmation, impressions et exports.
@@ -53,13 +63,14 @@
 - **Distinction pour les étages tarifaires disponibles (`Jalon E.8`, Option A « Catalogue uniquement » validée) :** une fonctionnalité **déjà développée, testée et livrée** appartenant à un étage supérieur non encore débloqué reste **totalement absente des barres d'actions quotidiennes** (zéro cadenas intrusif, zéro harcèlement publicitaire). Elle est présentée proprement et uniquement aux **3 points de catalogue dédiés** — le *Sélecteur de Carnets*, la modale *Sélection de modules* et la section *« Mon offre, Licence & Services »* (Modale 1 *Préférences générales*) — accompagnée d'un badge discret d'étage (`Plus`, `Complet`, `Expert`) et d'une action claire *Découvrir / Essayer 30 jours / Débloquer*. En cas d'expiration ou de descente d'étage, un bandeau non bloquant rappelle que le Carnet concerné reste pleinement consultable et exportable en lecture seule.
 
 ### 1.4. Invariants graphiques et vectoriels
-- **Zéro caractère ou emoji corbeille `🗑️` :** utilise exclusivement l'icône vectorielle SVG `.trash-icon-svg`.
-- **Aucun effet de grossissement `scale()` :** interdiction de tout effet d'agrandissement `scale()` au survol (`:hover`) ou au toucher sur les boutons, cartes ou éléments interactifs (à la seule exception ludique du logo `#brand-logo`).
-- Les retours visuels d'interaction s'effectuent par de légères variations de teinte d'arrière-plan, de bordure ou d'élévation d'ombre douce.
+- **Zéro caractère ou emoji corbeille `🗑️` :** utilise exclusivement l'icône vectorielle SVG `.trash-icon-svg` colorée via `--cami-danger`.
+- **Aucun effet de grossissement `scale()` :** interdiction de tout effet d'agrandissement `scale()` au survol (`:hover`) ou au toucher sur les boutons, cartes ou éléments interactifs (à la seule exception ludique du logo `#brand-logo`, automatiquement neutralisée sous `prefers-reduced-motion: reduce`).
+- Les retours visuels d'interaction s'effectuent par de légères variations de teinte d'arrière-plan, de bordure ou d'ombre biseautée/douce (`--cami-btn-3d-shadow-hover`, `--cami-btn-3d-shadow-active`).
 - **Icônes dédiées et distinctes :** chaque nouvelle commande ou brique reçoit une icône vectorielle Clay 3D visuellement distincte (jamais réutilisée à contre-emploi) avec infobulle explicite (`title` / `aria-label`) ; sur une barre déjà dense, un bouton icône seule (`§4.2`) peut être utilisé dès lors que le pictogramme et son infobulle restent immédiatement compréhensibles.
 
-### 1.5. Empreinte visuelle par Carnet (`VisualSignature`)
-- Chaque Carnet affirme son identité propre par un **liseré supérieur d'accentuation**, un **cartouche d'en-tête cliquable** `[ Icône Clay 3D + Nom ]` et un **tampon de contexte** rappelé dans chaque modale (`Nouvel élément ▸ [ Nom du Carnet ]`).
+### 1.5. Empreinte visuelle par Carnet (`VisualSignature` & 12 teintes nommées)
+- Chaque Carnet affirme son identité propre par un **liseré supérieur d'accentuation**, un **cartouche d'en-tête cliquable** `[ Icône Clay 3D + Nom ]` et un **tampon de contexte** rappelé dans chaque modale métier (`Nouvel élément ▸ [ Nom du Carnet ]`).
+- **Compatibilité stricte avec le garde-fou anti-couleurs en dur (`architectureGuard.test.ts`) :** aucune vue ni aucun contrôleur ne doit coder de couleur hexadécimale en dur ; la couleur d'identité d'un Carnet est stockée sous forme d'un identifiant symbolique de palette **`data-carnet-tone="1"` à `"12"`** résolu exclusivement par les variables `--cami-carnet-tone-1` à `--cami-carnet-tone-12` dans `src/theme/tokens.css` (adaptées automatiquement aux polarités sombres et claires).
 - Les vues temporelles associées s'intitulent **« Calendriers »** (le mot *Agenda* n'étant plus réservé par le système).
 
 ### 1.6. Inspirations ergonomiques de référence (Étape 2)
@@ -72,70 +83,162 @@ Pour la consolidation visuelle de la nouvelle interface, les références suivan
 
 ---
 
-## 2. Thèmes Graphiques, Couleurs, Design Tokens & Primitives UI
+## 2. Thèmes Graphiques, Design Tokens CSS Natifs, Densité, Couches & Primitives UI (Niveau 1 `✅ Stabilisé`)
 
-### 2.1. Thèmes officiels supportés
-L'application supporte 4 thèmes officiels commutables via l'attribut racine `data-theme` :
-1. **Sombre (`data-theme="dark"`) :** fond sombre profond, texte blanc/gris clair, contrastes reposants pour faible luminosité.
-2. **Clair (`data-theme="light"`) :** fond blanc/gris très clair classique, texte sombre.
-3. **Forêt (`data-theme="forest"`) :** tonalités végétales équilibrées, ardoise et verts doux.
-4. **Léger (`data-theme="leger"`) :** thème intermédiaire tempéré (« ni trop sombre, ni trop clair »).
+### 2.1. Thèmes officiels supportés & correspondance de migration `v1 ➔ v2`
+L'application supporte **4 thèmes officiels** commutables via l'attribut racine `data-theme` sur `<html>` :
+1. **Sombre (`data-theme="dark"`) :** fond nocturne profond, textes très lisibles, contrastes reposants pour faible luminosité (`color-scheme: dark`).
+2. **Clair (`data-theme="light"`) :** fond clair classique haute lisibilité, textes ardoise foncée (`color-scheme: light`).
+3. **Forêt (`data-theme="forest"`) :** palette **sombre végétale profonde** aux accents émeraude reposants (`color-scheme: dark`, validé en Atelier `2A`).
+4. **Léger (`data-theme="leger"`) :** thème intermédiaire tempéré (« ni trop sombre, ni trop clair », `color-scheme: light`).
+- **Migration transparente depuis la `v1` (`carnet1LegacyMigrator.ts`) :** les anciens identifiants `v1` sont automatiquement convertis sans perte : `sombre ➔ dark`, `clair ➔ light`, `leger ➔ leger` (tout identifiant inconnu retombe défensivement sur `dark`).
 
-### 2.2. Spécifications du Thème « Léger »
-- **Fonds tempérés :** palette pierre douce, lin et ardoise claire (`#dfe5ee` / `#edf1f7`) évitant l'éblouissement d'un fond blanc pur `#ffffff`.
-- **Contrastes et lisibilité des textes :** interdiction stricte des textes en blanc, jaune clair ou teintes délavées sur les fonds clairs. Tous les textes, libellés, compteurs et icônes textuelles doivent s'assombrir automatiquement (anthracite `#1e293b` ou ardoise soutenue `#334155`) pour assurer une lisibilité immédiate.
-- **Conformité aux contrastes WCAG AA :** ratio minimal de contraste de 4.5:1 pour le texte courant et de 3:1 pour les titres, grands textes et composants interactifs.
+### 2.2. Spécifications du Thème « Léger » & du Thème « Forêt »
+- **Thème « Léger » (`data-theme="leger"`) :**
+  - *Fonds tempérés :* palette pierre douce, lin et ardoise claire (`#dfe5ee` / `#edf1f7`) évitant l'éblouissement d'un fond blanc pur `#ffffff`.
+  - *Contrastes renforcés :* interdiction stricte des textes en blanc, jaune clair ou teintes délavées sur les fonds clairs ; tous les textes, libellés, compteurs et icônes textuelles s'assombrissent automatiquement (`#0f172a`, `#1e293b`, `#334155`) pour assurer des ratios `>= 8.4:1`.
+- **Thème « Forêt » (`data-theme="forest"`) :**
+  - *Fonds végétaux profonds :* surfaces sapin sombre (`#0d1a16` / `#142620` / `#1c332b`) sans saturation fatigante, bordures de contrôle lisibles (`#5b8273`, `>= 3.14:1`) et accent émeraude lumineux (`#34d399` en texte/focus, `#047857` en fond de bouton plein avec texte `#ffffff`).
+- **Conformité WCAG 2.1 AA universelle (les 4 thèmes) :** ratio minimal garanti **`>= 4.5:1`** pour tout texte courant et libellé de bouton (y compris aux **deux extrémités** de chaque dégradé 3D biseauté) et **`>= 3.0:1`** pour les bordures de champs interactifs (`--cami-border-strong`), anneaux de focus (`--cami-focus`) et grands titres.
 
 ### 2.3. Accès unifié aux thèmes
-- Tous les thèmes officiels doivent être accessibles de manière parfaitement homogène dans le sélecteur de thème de la modale de configuration générale, sans omission.
+- Les 4 thèmes officiels (`Sombre`, `Clair`, `Forêt`, `Léger`) sont accessibles de manière homogène dans la **Modale 1 (*Préférences générales & Synchronisation*)**, avec aperçu immédiat à la sélection et synchronisation dans `spaces` (`app_global_preferences`) + micro-cache anti-flash.
 
-### 2.4. Couche unique de Design Tokens en CSS natif pur & 6 Primitives UI (`src/theme/` & `src/ui-kit/`)
-- **CSS natif pur (`src/theme/*.css`, zéro Tailwind) & Zéro couleur codée en dur :** toutes les Vues (`src/views/`) et Briques (`src/briques/`) reposent sur du CSS natif et consomment exclusivement les **variables CSS sémantiques** centralisées dans `src/theme/` (`--cami-surface`, `--cami-ink`, `--cami-accent`, `--cami-border`, `--cami-space-*`, `--cami-radius-*`) — verrouillé par `architectureGuard.test.ts` — afin que les 4 thèmes, la personnalisation des teintes (`Lot E.2.2`), les contrastes WCAG AA, l'impression A4 (`@media print`), les exports HTML autonomes et les profils de densité multi-appareils s'appliquent automatiquement aux 56 Carnets.
-- **Micro-cache visuel anti-flash (`localStorage`, `<= 3` clés jetables) :** seules `theme`, la teinte d'accentuation (`Lot E.2.2`) et la densité d'affichage peuvent être lues en synchrone au démarrage pour prévenir tout flash visuel avant l'éveil de `DataWorker`, puis immédiatement resynchronisées depuis la source de vérité `spaces` (`app_global_preferences`).
-- **6 Primitives UI partagées en TypeScript pur + DOM natif (`src/ui-kit/`, `0` framework UI) :** Modale standardisée (avec croix `×` et pile `Échap`), Bouton (`>= 44 × 44 px`, zéro `scale()`), Champ de formulaire, Carte, Badge et Barre d'actions — toute duplication locale de ces contrôles dans une Vue ou une Brique est proscrite.
+### 2.4. Catalogue officiel des Design Tokens CSS natifs (`src/theme/tokens.css`, WCAG AA vérifié)
+- **CSS natif pur (`src/theme/*.css`, zéro Tailwind) & Zéro couleur codée en dur :** toutes les Vues (`src/views/`), Briques (`src/briques/`) et Primitives (`src/ui-kit/`) consomment exclusivement les variables CSS sémantiques préfixées **`--cami-*`** définies dans `src/theme/tokens.css` (verrouillé mécaniquement par `architectureGuard.test.ts`).
+- **Séparation structurelle WCAG AA :** les jetons distinguent systématiquement la couleur d'accentuation sur surface (`--cami-accent`) du couple fond/texte des boutons pleins (`--cami-accent-solid` / `--cami-accent-on-solid`), ainsi que les séparateurs subtils (`--cami-border`) des bordures de contrôles interactifs (`--cami-border-strong >= 3.0:1`).
+
+| Jeton sémantique (`src/theme/tokens.css`) | `dark` (Sombre) | `light` (Clair) | `forest` (Forêt) | `leger` (Léger) | Contraste vérifié |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `--cami-bg` *(fond de page)* | `#0b1120` | `#f8fafc` | `#0d1a16` | `#dfe5ee` | — |
+| `--cami-surface` *(cartes, modales)* | `#172033` | `#ffffff` | `#142620` | `#edf1f7` | — |
+| `--cami-surface-alt` *(survol, en-têtes)* | `#1e293b` | `#f1f5f9` | `#1c332b` | `#e2e8f0` | — |
+| `--cami-border` *(séparateur fin)* | `#334155` | `#cbd5e1` | `#2b473c` | `#b9c4d4` | décoratif |
+| `--cami-border-strong` *(champs/contrôles)* | `#64748b` | `#64748b` | `#5b8273` | `#64748b` | `3.07–4.76:1` ✅ |
+| `--cami-ink` *(texte principal)* | `#f8fafc` | `#0f172a` | `#f0f7f4` | `#0f172a` | `14.09–18.0:1` ✅ |
+| `--cami-ink-muted` *(texte secondaire)* | `#cbd5e1` | `#334155` | `#c6ddd3` | `#1e293b` | `10.35–12.91:1` ✅ |
+| `--cami-ink-subtle` *(aides, métadonnées)* | `#94a3b8` | `#475569` | `#95b8a9` | `#334155` | `5.71–9.13:1` ✅ |
+| `--cami-accent` *(liens, icônes actives)* | `#38bdf8` | `#1d4ed8` | `#34d399` | `#1d4ed8` | `5.91–8.23:1` ✅ |
+| `--cami-focus` *(anneau `:focus-visible`)* | `#38bdf8` | `#1d4ed8` | `#34d399` | `#1d4ed8` | `5.91–8.23:1` ✅ |
+| `--cami-accent-solid` / `on-solid` | `#0369a1` / `#ffffff` | `#1d4ed8` / `#ffffff` | `#047857` / `#ffffff` | `#1d4ed8` / `#ffffff` | `5.48–6.70:1` ✅ |
+| `--cami-success` / `solid` (`#fff`) | `#34d399` / `#047857` | `#15803d` / `#15803d` | `#4ade80` / `#15803d` | `#14532d` / `#065f46` | `5.02–9.08:1` ✅ |
+| `--cami-warning-bg` / `warning-ink` | `#451a03` / `#fde68a` | `#fef3c7` / `#78350f` | `#3d2305` / `#fde68a` | `#fef3c7` / `#78350f` | `8.15–12.03:1` ✅ |
+| `--cami-danger` / `solid` (`#fff`) | `#f87171` / `#b91c1c` | `#b91c1c` / `#b91c1c` | `#fca5a5` / `#b91c1c` | `#991b1b` / `#991b1b` | `5.88–8.33:1` ✅ |
+| `--cami-info` *(récurrence, bandeau info)* | `#60a5fa` | `#0369a1` | `#5eead4` | `#0e7490` | `4.73–10.69:1` ✅ |
+
+- **Jetons des 7 Statuts système verrouillés (`--cami-status-<id>-bg` / `-fg` / `-border`, vérifiés `6.38:1` à `12.52:1`) :**
+  - *Polarité sombre (`dark`, `forest`) :* `Activé` (`#0c4a6e` / `#bae6fd`), `Nouveau` (`#422006` / `#fef08a`), `En attente` (`#3b0764` / `#e9d5ff`), `Bloqué` (`#450a0a` / `#fecaca`), `Reporté` (`#431407` / `#fed7aa`), `Terminé` (`#052e16` / `#bbf7d0`), `Supprimé` (`#1e293b` / `#cbd5e1`).
+  - *Polarité claire (`light`, `leger`) :* `Activé` (`#e0f2fe` / `#075985`), `Nouveau` (`#fef3c7` / `#78350f`), `En attente` (`#f3e8ff` / `#581c87`), `Bloqué` (`#fee2e2` / `#991b1b`), `Reporté` (`#ffedd5` / `#9a3412`), `Terminé` (`#dcfce7` / `#14532d`), `Supprimé` (`#e2e8f0` / `#334155`).
+- **Jetons des 5 Priorités, Récurrence, WBS & 12 teintes de Carnet :**
+  - Jetons dédiés `--cami-prio-{normale,important,urgent,critique,super}-{bg,fg,border}`, `--cami-recurrence-{bg,fg,border}`, `--cami-tree-{branch,leaf}-{bg,border,fg}` et `--cami-carnet-tone-1` à `--cami-carnet-tone-12` (`VisualSignature`, `§1.5`).
+- **Jetons des boutons 3D biseautés validés (WCAG AA garanti en haut ET en bas de chaque dégradé, ratios vérifiés `5.02:1` à `17.85:1`) :**
+  - *`dark` :* `neutral` (`#3b4d68` ➔ `#253449`, texte `#f8fafc`), `primary` (`#0369a1` ➔ `#075985`, `#ffffff`), `success` (`#047857` ➔ `#065f46`, `#ffffff`), `danger` (`#c24124` ➔ `#991b1b`, `#ffffff`).
+  - *`light` :* `neutral` (`#ffffff` ➔ `#dfe7f2`, texte `#0f172a`), `primary` (`#1d4ed8` ➔ `#1e40af`, `#ffffff`), `success` (`#15803d` ➔ `#166534`, `#ffffff`), `danger` (`#b91c1c` ➔ `#991b1b`, `#ffffff`).
+  - *`forest` :* `neutral` (`#27473b` ➔ `#183028`, texte `#f0f7f4`), `primary` (`#047857` ➔ `#065f46`, `#ffffff`), `success` (`#15803d` ➔ `#14532d`, `#ffffff`), `danger` (`#b91c1c` ➔ `#991b1b`, `#ffffff`).
+  - *`leger` :* `neutral` (`#f1f5f9` ➔ `#cfd9e7`, texte `#0f172a`), `primary` (`#1d4ed8` ➔ `#1e3a8a`, `#ffffff`), `success` (`#047857` ➔ `#064e3b`, `#ffffff`), `danger` (`#b91c1c` ➔ `#7f1d1d`, `#ffffff`).
+  - Ombres biseautées dédiées : `--cami-btn-3d-shadow`, `--cami-btn-3d-shadow-hover`, `--cami-btn-3d-shadow-active` (enfoncement visuel au clic via `translateY(1px)` + ombre interne, **zéro `scale()`**).
+
+### 2.5. Typographie, 3 profils de densité, couches `z-index`, micro-cache anti-flash, accessibilité socle & `@media print`
+- **Typographie 100 % système hors-ligne (`0 Ko` de police distante) :** `--cami-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`, échelle `--cami-font-xs: 12px`, `--cami-font-sm: 13px`, `--cami-font-md: 14px`, `--cami-font-lg: 17px`, `--cami-font-xl: 22px`, `--cami-line-height: 1.45`.
+- **3 profils de densité par appareil (`data-density="compact" | "normal" | "comfort"`) :** stockés en **Portée Appareil courant** (jamais écrasés par la synchro d'un autre format d'écran), modifiant `--cami-space-1` à `--cami-space-6`, les marges internes des cartes/lignes et la hauteur des champs, tout en imposant un **plancher tactile absolu `>= 44 × 44 px`** sous `@media (pointer: coarse)`.
+- **Rayons & ombres de surfaces :** `--cami-radius-sm: 5px`, `--cami-radius-md: 8px`, `--cami-radius-lg: 12px`, `--cami-radius-full: 9999px` ; `--cami-shadow-sm`, `--cami-shadow-md`, `--cami-shadow-lg`.
+- **Hiérarchie stricte des couches `z-index` :**
+  - `--cami-z-base: 0` · `--cami-z-header: 100` · `--cami-z-drawer: 200` · `--cami-z-banner: 250` · `--cami-z-selection-bar: 300` · `--cami-z-modal-base: 400` *(pile dynamique `400 + index * 10`)* · `--cami-z-toast: 500` · `--cami-z-critical-alert: 600`.
+- **Micro-cache visuel anti-flash (`src/theme/visualBootCache.ts`, `<= 3` clés jetables dans `localStorage`) :** seules **`cami_v2_theme`**, **`cami_v2_accent`** (`Lot E.2.2`) et **`cami_v2_density`** sont lues de manière synchrone avant le premier affichage pour poser `data-theme` et `data-density` sans flash visuel, puis immédiatement resynchronisées depuis `spaces` (`app_global_preferences`) et le stockage appareil dès l'éveil de `DataWorker`.
+- **Accessibilité socle Niveau 1 :** anneau de focus clavier universel `:focus-visible { outline: 2px solid var(--cami-focus); outline-offset: 2px; }`, respect de `@media (prefers-reduced-motion: reduce)` dès le Socle (coupure des transitions et de l'animation `#brand-logo`), support du zoom texte `200 %` sans débordement horizontal, et respect des zones sûres `env(safe-area-inset-*)`.
+- **Socle d'impression A4 (`@media print`) :** dès `src/theme/print.css`, force fond `#ffffff`, encre `#000000`, bordures nettes, supprime les ombres 3D/dégradés coûteux en encre et masque automatiquement l'en-tête applicatif, les bandeaux permanents, les toasts, la barre de sélection et les boutons d'action.
+
+### 2.6. Spécification détaillée des 6 Primitives UI (`src/ui-kit/`) + Style 3D biseauté validé
+Toutes les primitives sont écrites en **TypeScript pur + DOM natif (`0` framework UI)** avec cycle `mount()` / `unmount()` strict et zéro duplication locale dans les Vues ou Briques :
+1. **`Modal` (`src/ui-kit/modal.ts`) :** conteneur standardisé raccordé à la pile `ModalStack` (`§3.1`), intégrant **badge de portée**, **tampon de contexte Carnet**, croix `×` (`.btn-modal-close`, `>= 44×44 px`), fermeture `Échap` / `backdrop`, `FocusTrap` et protection anti-perte sur formulaire modifié.
+2. **`Button` (`src/ui-kit/button.ts`) :** conserve officiellement le **style 3D biseauté** hérité de la `v1` (`--cami-btn-*-bg`, `--cami-btn-3d-shadow*`, dégradés WCAG AA vérifiés `§2.4`) dans les variantes `neutral`, `primary`, `success`, `danger`, `ghost` (pour actions secondaires de barre) et `icon-only` (`title` + `aria-label` obligatoires). États complets : repos, survol (variation teinte/ombre uniquement, **zéro `scale()`**), `:focus-visible`, actif (enfoncement biseauté), désactivé (`disabled`) et chargement (`aria-busy="true"`).
+3. **`Field` (`src/ui-kit/field.ts`) :** groupe de champ normalisé comprenant `<label for="...">`, marqueur discret si requis, contrôle natif (`text`, `textarea`, `number`, `date`, `time`, `select`, `checkbox`, `switch`) avec icône de sélecteur de date lisible sur les 4 thèmes, texte d'aide et zone d'erreur accessible (`aria-invalid="true"`, `aria-describedby`).
+4. **`Card` (`src/ui-kit/card.ts`) :** carte de surface (`--cami-surface`, `--cami-border`), variante interactive/sélectionnable (survol par teinte/bordure sans `scale()`), support du liseré `data-carnet-tone` et chargement différé des vignettes (`loading="lazy"`).
+5. **`Badge` (`src/ui-kit/badge.ts`) :** pastille sémantique déclinée en `status` (7 statuts système), `priority`, `state` (Brique `États personnalisés`, affiché **juste à gauche du badge de statut**), `recurrence`, `counter`, `scope` (badge de portée des 4 modales) et `tier` (`Plus`/`Complet`/`Expert`, strictement réservé aux 3 points catalogue en `Jalon E.8`).
+6. **`ActionBar` (`src/ui-kit/actionBar.ts`) :** barre horizontale souple (`flex-wrap`, zéro débordement horizontal sur mobile) dédiée aux barres d'outils de vue et à la barre flottante de sélection multiple (`--cami-z-selection-bar`, dégageant toujours la dernière ligne visible), avec boutons `>= 44×44 px` et icône corbeille SVG `.trash-icon-svg`.
 
 ---
 
-## 3. Modales, Formulaires & Notifications
+## 3. Modales, Formulaires, Confirmations & Notifications (Niveau 1 `✅ Stabilisé`)
 
-### 3.1. Structure standardisée des modales
-- Toute modale comporte un bandeau d'en-tête clair avec un titre explicite et un bouton de fermeture croix `×` (`.btn-modal-close`) positionné en haut à droite.
-- Fermeture fluide au clic sur l'arrière-plan translucide (`backdrop`) ou par appui sur la touche `Échap`, en préservant les données en cours ou en demandant confirmation si une saisie importante est non enregistrée.
+### 3.1. Structure standardisée des modales, pile `ModalStack` & protection anti-perte
+- Toute modale comporte un bandeau d'en-tête clair regroupant un **badge de portée** ou **tampon de contexte** (`Nouvel élément ▸ [ Nom du Carnet ]`), un titre explicite et un bouton de fermeture croix `×` (`.btn-modal-close`, `>= 44×44 px`) positionné en haut à droite.
+- **Pile multi-modales (`ModalStack`) & Accessibilité clavier :** plusieurs modales peuvent s'empiler proprement (ex. modale d'édition + sous-modale de confirmation ou sélection de contact), chaque niveau recevant `z-index = 400 + index * 10`. L'appui sur **`Échap`** ou le clic sur le `backdrop` ne ferme que le sommet de la pile. Un **`FocusTrap`** maintient la navigation `Tab` / `Shift+Tab` dans la modale active, le défilement de l'arrière-plan est bloqué et le focus revient automatiquement au bouton déclencheur à la fermeture.
+- **Protection contre les modifications non enregistrées (*dirty state*) :** si un formulaire a été modifié, toute tentative de fermeture déclenche la sous-modale interne `ConfirmDialog` (*« Des modifications ne sont pas enregistrées. Quitter quand même ? »*) sans jamais recourir à `window.confirm()`.
 
-### 3.2. Proscription des boîtes système bloquantes
+### 3.2. Proscription des boîtes système bloquantes & `ConfirmDialog`
 - **Interdiction formelle** de `window.alert()`, `window.confirm()` et `window.open()`.
-- Les erreurs et alertes critiques doivent être affichées sous forme de bannières ou de toasts visibles dans l'interface, et rester affichées jusqu'à leur fermeture manuelle par l'utilisateur.
+- **`ConfirmDialog` (`src/ui-kit/confirmDialog.ts`) :** primitive interne dédiée aux confirmations simples et aux **doubles confirmations obligatoires** (suppression définitive, changement de modèle d'États personnalisés, désactivation/purge chirurgicale `Option B` d'une brique, suppression d'un Carnet).
 
 ### 3.3. Ergonomie des formulaires
-- Les libellés sont positionnés de manière claire au-dessus ou à côté des champs.
-- Les états de focus, d'erreur et de validation sont visibles sans ambiguïté (bordure de couleur distincte, message d'explication textuel clair).
+- Les libellés sont positionnés de manière claire au-dessus ou à côté des champs, associés programmatiquement via `for` / `id`.
+- Les états de focus (`--cami-focus`), d'erreur (`--cami-danger` + message explicatif sous le champ) et de validation sont immédiatement lisibles sans reposer sur la seule couleur.
 
-### 3.4. Retour « Annuler / Rétablir » discret dans les notifications (`Undo / Redo` universel)
-- Toute action destructrice ou de réorganisation (suppression, déplacement hiérarchique WBS, édition en lot, conversion) affiche une notification toast sobre intégrant un bouton **`Annuler`** cliquable pendant quelques secondes, en complément des raccourcis clavier `Ctrl+Z` / `Ctrl+Y` branchés sur la pile transactionnelle du `CommandBus` (`ANNEXE_2 §1`, 30 actions de session).
+### 3.4. Système unifié `NotificationStack` & retour « Annuler / Rétablir » (`Undo / Redo`)
+Le composant `NotificationStack` (`src/ui-kit/notifications.ts`) gère **3 niveaux stricts** :
+1. **Information / Succès (`role="status"`, `aria-live="polite"`) :** toast sobre auto-fermant après `4 s` (avec croix `×`).
+2. **Action réversible `Undo / Redo` (`role="status"`) :** toute action destructrice ou de réorganisation (suppression, déplacement hiérarchique WBS, édition en lot, conversion) affiche un toast sobre avec bouton **`Annuler`** pendant **`6 s`** (minuterie mise en pause automatiquement au survol ou au focus clavier), en complément des raccourcis `Ctrl+Z` / `Ctrl+Y` branchés sur la pile transactionnelle du `CommandBus` (`ANNEXE_2 §1`, 30 actions de session).
+3. **Erreur critique / Alerte de stockage ou de synchro (`role="alert"`, `aria-live="assertive"`, `--cami-z-critical-alert`) :** **reste affiché en permanence jusqu'à fermeture manuelle explicite `×`** par l'utilisateur.
 
 ---
 
-## 4. Interactions Tactiles, Souris & Déplacement d'Éléments
+## 4. Interactions Tactiles, Souris & Déplacement d'Éléments (Niveau 1 `✅ Stabilisé`)
 
 ### 4.1. Poignées de déplacement invisibles
 - **Invisibilité des poignées à l'écran :** afin de préserver une interface propre, sobre et non encombrée, toutes les poignées visuelles de déplacement (drag handle, picots, icônes de drag) des éléments et objets doivent être rendues **invisibles**.
 - Le déplacement (glisser-déposer / réordonnancement) reste pleinement opérationnel et fluide, déclenché directement par la zone de l'élément au clic/toucher prolongé ou au glissement naturel, sans encombrer l'œil d'artefacts visuels permanents.
 
-### 4.2. Cibles tactiles et usage mobile
-- Les boutons, zones d'action et éléments cliquables doivent présenter une zone d'interaction minimale confortable (taille cible recommandée d'au moins `44 × 44 px` sur écran tactile) afin d'éviter tout clic accidentel sur smartphone.
+### 4.2. Cibles tactiles, zones sûres et usage mobile
+- Tous les boutons, cases, fermetures de modales et contrôles interactifs offrent une zone cliquable minimale de **`44 × 44 px`** sur écran tactile (`@media (pointer: coarse)`), y compris lorsque le profil de densité `compact` est actif.
+- L'en-tête, les tiroirs, les modales et la barre de sélection respectent les zones sûres mobiles (`env(safe-area-inset-top/bottom/left/right)`).
 - Prévention des déclenchements intempestifs lors du défilement tactile : gestion propre des seuils de mouvement (`touchmove` vs `tap`).
 
 ---
 
-## 5. Menus, En-Tête & Tiroirs de Navigation
+## 5. En-Tête Adaptatif, Menus, Écran d'Accueil, Bandeaux Permanents & États Vides (Niveau 1 `✅ Stabilisé`)
 
-### 5.1. En-tête respirant et découpé
-- L'en-tête principal de l'application est conçu pour rester discret et aéré (1 à 2 lignes de commandes au maximum au repos).
-- **Découplage strict :** séparation technique et visuelle totale entre le bouton d'authentification utilisateur (`#btn-header-auth`) et l'indicateur d'état de synchronisation (`#header-sync-badge`).
+### 5.1. En-tête respirant et adaptatif (`1` ligne PC / `2` lignes smartphone)
+- L'en-tête principal (`--cami-z-header`) reste sobre et respirant : **1 seule ligne sur PC/tablette large** et **2 lignes maximum sur smartphone (`<= 640 px`)**, sans troncature illisible du Carnet actif :
+  - *Zone principale (gauche) :* `#brand-logo` *(seule exception ludique `scale()` désactivée sous `prefers-reduced-motion`)* + bouton **Menu Principal `☰`** + **Cartouche cliquable du Carnet actif** (`VisualSignature` : liseré `data-carnet-tone`, icône Clay 3D, nom du Carnet, ouvrant le changement de Carnet ou ses *Réglages du Carnet*).
+  - *Zone d'état (droite, ou ligne 2 sur petit écran) :* **découplage technique et visuel strict** entre le bouton d'authentification utilisateur (`#btn-header-auth`) et l'indicateur d'état de synchronisation (`#header-sync-badge`).
+- **Double accès discret à la Corbeille (validé en Atelier `2A`) :** la Corbeille du Carnet actif est accessible à la fois depuis la **Modale 3 (*Réglages du Carnet actif ➔ Actions du Carnet*)** et via un **bouton discret dans la barre d'outils du Carnet** (icône `.trash-icon-svg` + compteur si non vide), sans encombrer l'en-tête principal.
 
-### 5.2. Tiroirs et panneaux repliables
-- Les filtres avancés, les critères de tri secondaires et les panneaux d'outils contextuels se logent dans des tiroirs repliables ou des volets latéraux qui ne s'ouvrent que sur sollicitation explicite de l'utilisateur, libérant ainsi l'espace central pour la vue principale.
+### 5.2. Tiroirs, panneaux repliables & sélecteur d'archétypes en 2 onglets
+- Les filtres avancés, les critères de tri secondaires et les panneaux d'outils contextuels se logent dans des tiroirs repliables (`--cami-z-drawer`) qui ne s'ouvrent que sur sollicitation explicite de l'utilisateur, libérant ainsi l'espace central pour la vue principale.
 - **Sélecteur d'archétypes en 2 onglets (`56` modèles) :** lors de la création d'un Carnet, les archétypes sont obligatoirement séparés en **2 onglets distincts** (*« Particuliers & Famille »* | *« Petites entreprises & Indépendants »*) accompagnés d'un champ de filtre rapide, évitant tout défilement excessif sur smartphone.
 
-### 5.3. Écran d'Accueil au Premier Lancement (First-Run)
-- Lors du tout premier démarrage de l'application neuve (quand aucun Carnet n'existe encore), l'interface présente un Écran d'Accueil bienveillant et aéré : logo vectoriel officiel avec animation ludique douce au clic/survol, numéro de version de l'application, texte d'accueil chaleureux rappelant l'offre de base gratuite à vie (sans publicité) et la vie privée 100 % hors réseau, et deux boutons d'action majeurs mis en valeur (`[ + Créer mon premier Carnet ]` et `[ 📥 Importer une sauvegarde v1 ou externe ]`).
+### 5.3. Écran d'Accueil au Premier Lancement (`First-Run`)
+- Lors du tout premier démarrage de l'application neuve (quand aucun Carnet n'existe encore), l'interface présente une carte centrale bienveillante et aérée : logo vectoriel officiel avec animation ludique douce (désactivée si `prefers-reduced-motion`), numéro de version (`APP_VERSION`), texte d'accueil chaleureux rappelant la base gratuite à vie (sans publicité, sans compte imposé) et la confidentialité 100 % hors réseau, **deux boutons d'action majeurs** (`[ + Créer mon premier Carnet ]` et `[ 📥 Importer une sauvegarde v1 ou externe ]`) et un lien discret vers la Documentation HTML autonome (`docs/*.html`, nouvel onglet).
+
+### 5.4. Les 4 Bandeaux permanents hiérarchisés, États vides & Chargement discret
+- **Bandeaux permanents (`--cami-z-banner`) :** affichés sobrement juste sous l'en-tête et ordonnés par priorité si plusieurs conditions coexistent :
+  1. **Reprise multi-onglets** *(priorité 1 — verrou OPFS tenu par un autre onglet)* : indique que l'édition est active dans un autre onglet + bouton `[ Basculer l'édition sur cet onglet ]` ;
+  2. **Mode Privé / Incognito** *(priorité 2 — session temporaire bornée `~10–15 Mo`, non masquable)* : rappelle la nature temporaire de la session + boutons directs `[ Exporter (.zip) ]` et `[ Synchroniser ]` ;
+  3. **Mise à jour PWA prête (`sw.js`)** *(priorité 3 — différé automatiquement tant qu'une modale de saisie est ouverte)* : *« Nouvelle version prête »* + bouton `[ Actualiser ]` + fermeture `×` ;
+  4. **Lecture seule post-expiration / rétrogradation (`Jalon E.8`, strictement absent du DOM tant que non livré)** *(priorité 4)* : rappelle que toutes les données restent consultables et exportables à vie + bouton `[ Voir mon offre ]`.
+- **États vides socle :** toute vue ou liste sans élément affiche une icône sobre, une phrase courte en français clair (*« Aucun élément dans ce Carnet pour l'instant »* ou *« Aucun élément ne correspond aux filtres actifs »*) et **1 bouton d'action principal** (*Créer un élément* ou *Réinitialiser les filtres*).
+- **Chargement discret :** pendant l'éveil initial de `DataWorker` ou une opération longue, un indicateur sobre (`role="progressbar"` ou squelette neutre respectant `prefers-reduced-motion`) évite tout saut de mise en page.
+
+---
+
+## 6. Architecture des 4 Modales de Paramètres & Référentiels par Portée (Niveau 1 `✅ Stabilisé`)
+
+### 6.1. Principe des 4 portées et badges visuels obligatoires
+En rupture avec la « méga-modale Paramètres » unique de la `v1`, l'ensemble des réglages et référentiels est séparé dès le Socle (`Étape 3`) en **4 modales autonomes selon leur portée réelle de stockage et de synchronisation**. Chaque modale affiche dans son en-tête un **badge `scope`** explicite indiquant immédiatement à l'utilisateur ce qui se synchronise entre ses appareils et ce qui reste local.
+
+### 6.2. Découpage exact des 4 Modales & Ventilation des paramètres
+
+| Modale & Portée de stockage | Badge `scope` en en-tête | Point d'accès | Contenu ventilé (26 paramètres [`Inventaire`](./Inventaire_Elements_Codes_En_Dur_Et_Parametrage.md) + réglages v2) |
+| :--- | :--- | :--- | :--- |
+| **Modale 1 — Préférences générales & Synchronisation**<br>*Portée Application globale (`spaces`, `kind = 'app_global_preferences'`)* | *Synchronisé sur tous vos appareils* | **Menu Principal `☰`** | Sélecteur des 4 thèmes (`dark`, `light`, `forest`, `leger`) · Nom du dossier racine externe (`root_folder_name = 'Cami-le-Carmalin'`) · Paramètres `DeltaSync` (Drive, OneDrive, serveur PHP CORS, `remote_sync_heartbeat_secondes`) · Rotation des sauvegardes `.zip` (`max_local_backups`) · Sécurité & coffre (`vault_pbkdf2_iterations`, délai verrouillage auto) · Bouton sauvegarde/restauration `.zip` complète.<br>*(Emplacements réservés mais strictement absents du DOM avant leur jalon : teintes `E.2.2`, interrupteur Mode Expert `E.7`, section « Mon offre, Licence & Services » `E.8`.)* |
+| **Modale 2 — Réglages de cet appareil & Diagnostic**<br>*Portée Appareil courant (local à l'appareil, jamais écrasé par la synchro)* | *Propre à cet appareil uniquement* | **Menu Principal `☰`** | Profil de densité (`compact` / `normal` / `comfort`) · Connexion dossier local / Android SAF propre à cet appareil · Consentements capteurs de cet appareil *(affichés uniquement si des capteurs sont disponibles et actifs)* · **Mini-écran Santé & Diagnostic local** : version applicative, état OPFS vs mode Privé, résultat `PRAGMA quick_check`, jauge espace disque (SQLite vs Médias), statut PWA `sw.js`, journal des dernières erreurs synchro anonymisées, boutons `[ Copier le rapport anonymisé ]`, `[ Exporter sauvegarde (.zip) ]`, `[ Restaurer copie OPFS pré-migration ]`, et **Simulateur d'étages** *(visible exclusivement en mode développement, absent en production avant `E.8`)*. |
+| **Modale 3 — Réglages du Carnet actif**<br>*Portée Carnet courant (`spaces`, `kind = 'carnet'`)* | *Propre au Carnet : `[Nom]`* | **Cartouche du Carnet actif** *(en-tête)* | Organisée en **5 sous-onglets courts** :<br>1. *Identité & Accueil* : nom, icône Clay 3D, teinte `data-carnet-tone`, régime temporel, `vue_par_defaut`, `hide_completed_par_defaut`, `hide_recurrences_par_defaut`, `allow_dnd_nesting_par_defaut`, `depliage_wbs_par_defaut` ;<br>2. *Saisie & Calendriers* : `default_element_priorite`, `default_element_statut`, `default_responsable_id`, `default_duree_prevue_minutes`, `max_medias_par_element`, `max_media_file_size_mo`, `media_thumbnail_resolution`, `heure_debut_journee`, `heure_fin_journee`, `pas_creneau_minutes`, `exclure_termines_capacite_jour` ;<br>3. *Impression, Exports & Métier* : `print_format_papier`, `print_orientation`, `print_marges_mm`, `print_inclure_photos`, `print_inclure_notes_longues`, `default_spreadsheet_format`, `devise_symbole`, `devise_position`, `base_calcul_interets`, `bareme_km_apport_nature`, `auto_report_echus_a_aujourdhui` ;<br>4. *Statuts & Modules* : gestion des **7 Statuts système verrouillés** + accès à **Sélection de modules…** ;<br>5. *Actions du Carnet* : accès à la **Corbeille** du Carnet, réaffichage de la notice particulière, export du Carnet, suppression du Carnet (double confirmation). |
+| **Modale 4 — Référentiels partagés**<br>*Portée Transversale (`spaces`, `kind = 'shared_catalog'` + `records` `owner_carnet_id IS NULL`)* | *Partagé entre tous vos Carnets* | **Menu Principal `☰`** | **Annuaire des personnes** (avec champ `email` intégré en dur dès la création, brouillon conservé, fiche imprimable) · **Listes et tables partagées inter-Carnets** (catégories, lieux, et listes de destinataires `.ics` dès `4.6`). |
+
+---
+
+## 7. Extensions UI Vivantes (Niveau 2 — Enrichi à l'usage aux Étapes 4 et 5)
+
+*Cette section n'est pas bloquante pour l'Étape 3 ; elle s'enrichit au fil de la boucle « Utilisation réelle ➔ retouches ➔ Mini-clôture `✅ Stabilisé` » durant les Étapes 4 et 5 (après accord ponctuel du développeur) :*
+- **Composants riches & accessibilité avancée :** ergonomie du lecteur/enregistreur de notes vocales audio, prévisualisation vidéos/documents, carte des raccourcis clavier bureau et annonces `aria-live` détaillées.
+- **Gabarits visuels des 6 familles d'écrans & sorties A4 / HTML spécialisées :** précisés juste avant chaque famille ajoutée (Liste/Calendriers `v1` dès l'Étape 4 ; Kanban, Compteurs `+1/-1`, Galeries, Matrices financières, sélecteur *Mes modèles*, personnalisation `Lot E.2.2`, Studio Mode Expert `E.7` et écrans Catalogue/Offre `E.8` en Étape 5).
