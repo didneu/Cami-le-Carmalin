@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Mes Agendas Autonomes",
-  "short_name": "Mes Agendas",
-  "description": "Mes Agendas Autonomes v1.8.0.8 — Application autonome multi-agendas (PWA installable hors-ligne, zéro dépendance externe) avec stockage JSON multi-modes, coffre-fort AES-GCM, sauvegardes ZIP, PDF, Excel et Google Sheets hybride.",
+  "name": "Cami le Carmalin",
+  "short_name": "Cami",
+  "description": "Cami le Carmalin v2.0.0.0 — Plateforme de Carnets universels multi-usages 100 % autonomes hors-ligne (PWA installable, zéro dépendance externe).",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

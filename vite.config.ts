@@ -2,23 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
-import { APP_VERSION } from './src/domain/datesAndIdentity.ts';
-import { buildUserManualHtml, USER_MANUAL_HTML_FILENAME } from './src/userManualHtml.ts';
+import { APP_VERSION } from './src/appEntry.ts';
 
 const APP_REVISION_ID = `v${APP_VERSION}`;
-
-function syncGeneratedDocsIfNeeded(rootDir: string): void {
-  const docsDir = path.resolve(rootDir, 'public', 'docs');
-  const manualPath = path.join(docsDir, USER_MANUAL_HTML_FILENAME);
-  const { html } = buildUserManualHtml();
-  if (fs.existsSync(manualPath)) {
-    const prev = fs.readFileSync(manualPath, 'utf8');
-    if (prev === html) return;
-  } else {
-    fs.mkdirSync(docsDir, { recursive: true });
-  }
-  fs.writeFileSync(manualPath, html, 'utf8');
-}
 
 let cachedRevisionStamp: {
   signature: string;
@@ -63,10 +49,6 @@ function computeWorkspaceRevisionStamp(rootDir: string): {
     }
   };
   walkSrcDir(srcDir, 'src');
-  collectFile(
-    path.resolve(rootDir, 'public', 'docs', USER_MANUAL_HTML_FILENAME),
-    `public/docs/${USER_MANUAL_HTML_FILENAME}`
-  );
 
   const signature = trackedFiles
     .map((f) => `${f.relLabel}:${Math.trunc(f.mtimeMs)}:${f.size}`)
@@ -108,23 +90,18 @@ function injectRevisionMetaTag(
 
 /**
  * Plugin Vite autonome PWA hors-ligne : estampille la révision déterministe dans `index.html` et `sw.js`,
- * neutralise toute référence CDN morte transitive dans les chunks JS, et produit `dist/` ainsi que
- * `dist_pret_a_heberger/` sans générer aucun fichier `.html` monolithique autonome.
+ * et produit `dist/` ainsi que `dist_pret_a_heberger/`.
  */
 function pwaOfflineBuildPlugin(): Plugin {
   const rootDir = import.meta.dirname;
   return {
-    name: 'mes-agendas-autonomes-pwa',
+    name: 'cami-le-carmalin-pwa',
     enforce: 'post',
-    buildStart() {
-      syncGeneratedDocsIfNeeded(rootDir);
-    },
     transformIndexHtml(html) {
       const stamp = computeWorkspaceRevisionStamp(rootDir);
       return injectRevisionMetaTag(html, stamp);
     },
     configureServer(server) {
-      syncGeneratedDocsIfNeeded(rootDir);
       let htmlProxyPrewarmPromise: Promise<void> | null = null;
       const ensureHtmlProxyWarmed = (): Promise<void> => {
         if (!htmlProxyPrewarmPromise) {
@@ -229,7 +206,7 @@ function pwaOfflineBuildPlugin(): Plugin {
       }
 
       const htaccessContent = [
-        '# Configuration Apache / LiteSpeed — Mes Agendas Autonomes',
+        '# Configuration Apache / LiteSpeed — Cami le Carmalin',
         'AddDefaultCharset UTF-8',
         'DirectoryIndex index.html',
         '',
@@ -248,7 +225,7 @@ function pwaOfflineBuildPlugin(): Plugin {
       ].join('\n');
       fs.writeFileSync(path.join(distDir, '.htaccess'), htaccessContent, 'utf-8');
 
-      // Miroir dans dist_pret_a_heberger/ (visible et inclus dans le ZIP de téléchargement AI Studio, contrairement à dist/)
+      // Miroir dans dist_pret_a_heberger/
       const hostReadyDir = path.resolve(rootDir, 'dist_pret_a_heberger');
       fs.rmSync(hostReadyDir, { recursive: true, force: true });
       fs.mkdirSync(hostReadyDir, { recursive: true });
@@ -268,7 +245,7 @@ export default defineConfig(() => {
     plugins: [pwaOfflineBuildPlugin()],
     optimizeDeps: {
       entries: [],
-      include: ['papaparse', 'rrule', 'xlsx'],
+      exclude: ['reference_historique_v1'],
     },
     build: {
       target: 'es2022',
@@ -277,10 +254,9 @@ export default defineConfig(() => {
       cssCodeSplit: false,
       modulePreload: false,
       rollupOptions: {
+        external: [/reference_historique_v1/],
         output: {
           format: 'es' as const,
-          compact: false,
-          indent: '  ',
         },
       },
     },
@@ -293,11 +269,10 @@ export default defineConfig(() => {
       port: 3000,
       host: '0.0.0.0',
       allowedHosts: true as const,
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      watch: {
+        ignored: ['**/reference_historique_v1/**', '**/dist/**', '**/dist_pret_a_heberger/**'],
+      },
     },
     preview: {
       port: Number(process.env.PORT) || 3000,

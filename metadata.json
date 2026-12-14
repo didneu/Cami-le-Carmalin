@@ -1,6 +1,6 @@
 {
   "name": "Cami le Carmalin",
-  "description": "Carnets en tous genres",
+  "description": "Cami le Carmalin v2.0.0.0 — Plateforme de Carnets universels multi-usages 100 % autonomes hors-ligne (PWA installable, zéro dépendance externe).",
   "requestFramePermissions": [
     "camera",
     "microphone"

@@ -24,5 +24,5 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "exclude": ["dist", "dist_pret_a_heberger"]
+  "exclude": ["dist", "dist_pret_a_heberger", "reference_historique_v1"]
 }
