@@ -29,9 +29,9 @@
   - 4.3. Comptes Vacances & Séjours entre Amis — *Portée : répartition équitable, dettes avec calcul d'intérêt journalier exact, remboursement anticipé et apports en nature*
 - **5. Les 9 Vues d'Interface Cibles, Écran d'Accueil & Gabarits d'Export** — *Portée : écran d'accueil au premier lancement, vues calendaires/listes/inventaires, impressions A4 et exports HTML autonome, `.xlsx`, `.zip`*
 - **6. Personnalisation Guidée des Thèmes & Occurrences Récurrentes (`Lot E.2.2`)** — *Portée : couleurs par teinte d'accentuation, contraste automatique et mémorisation des occurrences par thème*
-- **7. Spécification Fonctionnelle — Annuaire Email (`Lot A`) & Passerelle Universelle `.ics` (`Lot B`)** — *Portée : lot précurseur d'invitations et de transfert vers agendas externes sans API (reporté au `Palier 3B`)*
-  - 7.1. Volet A — Champ `Email` intégré en dur dans l'Annuaire — *Portée : saisie, validation douce, tableau, brouillons et fiche imprimable de `#modal-personnes`*
-  - 7.2. Volet B — Passerelle Universelle vers agendas externes (`.ics`) — *Portée : export RFC 5545, icône `73B`, notes décochées par défaut, listes de destinataires, Télécharger et Partager `.ics`*
+- **7. Spécification Fonctionnelle — 2 Annuaires Partagés (`Lot A`), Profil Utilisateur & Passerelle Universelle `.ics` Obligatoire (`Lot B`)** — *Portée : 2 Annuaires (Personnes physiques & Personnes morales, affiliations N-à-N multi-rôles, rôles vis-à-vis de l'utilisateur avec périmètre), profil utilisateur `.ics` dès le lancement, et passerelle `.ics` 100 % `VEVENT` (sans `VTODO`/Google Tasks) avec proposition groupée et option propre calendrier*
+  - 7.1. Volet A — 2 Annuaires Partagés (Personnes physiques & Personnes morales), Affiliations Multi-Rôles, Rôles vis-à-vis de l'Utilisateur & Profil Utilisateur
+  - 7.2. Volet B — Passerelle Universelle `.ics` Obligatoire vers Calendriers (100 % `VEVENT`, sans `VTODO` ni Google Tasks)
 - **8. Création Libre de Carnets, Champs Utiles (Médias & Capteurs) & Futur Mode « Expert »** — *Portée : séparation Mode Simple (version standard) vs Mode Expert (`Jalon E.7`), palette des 12 champs utiles, multi-médias dont audio, capteurs matériels PWA/APK et Studio de Modules & Formules déclaratifs*
   - 8.1. Mode « Simple » (version standard) : Carnets sur-mesure, Modèles personnels & 12 Champs utiles — *Portée : création guidée, 12 types de champs atomiques, choix simples d'affichages et sauvegarde en `UserBlueprint`*
   - 8.2. Mode « Expert » (`Jalon E.7`) : Studio de Carnet Avancé, Modules Déclaratifs & Formules sans code — *Portée : formulaires multi-sections/conditionnels, multi-vues nommées, compteurs KPI, `UserModuleDefinition`, formules/agrégations AST, règles bornées, gabarits HTML et partage JSON*
@@ -261,37 +261,43 @@ Pour résoudre le rattachement multicritères sans jargon complexe ni double com
 
 ---
 
-## 7. Spécification Fonctionnelle — Annuaire Email (Lot A) & Passerelle Universelle `.ics` (Lot B)
+## 7. Spécification Fonctionnelle — 2 Annuaires Partagés (Lot A), Profil Utilisateur & Passerelle Universelle `.ics` Obligatoire (Lot B)
 
-Conformément à la directive de simplicité et de fiabilité (`REGLES_EVOLUTIONS.md §1.5`), ce **lot précurseur verrouillé** — **reporté pour intégration directe au `Palier 3B`** de la nouvelle implantation ([`Strategie_Reimplantation_FromScratch_Mere_Declarative.md §4.1`](./Strategie_Reimplantation_FromScratch_Mere_Declarative.md)) — couvre deux volets complémentaires :
+Conformément à la directive de simplicité, de solutions universelles et de fiabilité (`REGLES_EVOLUTIONS.md §1.5`), ce volet — intégré comme **briques socles obligatoires (`alwaysActive: true`)** dans tous les Carnets — couvre les deux annuaires partagés, le profil utilisateur et la passerelle universelle `.ics` :
 
-### 7.1. Volet A — Champ `Email` intégré en dur dans l'Annuaire des Personnes
-- **Périmètre :** ajout complet de la saisie, de l'affichage et de la conservation du champ `email` (prévu dans le contrat `Contact` / entités transversales de `spaces`, compatible avec l'historique `v1` `STORAGE_SCHEMA_VERSION '1.7.1.7'`) :
-  - formulaire Annuaire des Personnes (en référence historique `v1` dans `/reference_historique_v1/src/ui/modals/settingsAndRefTablesModal.ts` et `#modal-personnes`, généré via `src/ui-kit/` en `v2`) : champ email avec validation douce non bloquante si format invalide, colonne **Email** dans le tableau des contacts et réinitialisation propre sur « Vider » ;
-  - persistance des brouillons non enregistrés (en référence `v1` dans `/reference_historique_v1/src/ui/core/formDraftPersistenceUi.ts`, gérée dans `spaces` en `v2`) incluant `email` ;
-  - restitution lisible sur la fiche imprimable de contact (en référence `v1` `generatePersonFicheInnerHtml` dans `/reference_historique_v1/src/ui/core/printAndSpreadsheetUi.ts`, générée via `src/renderer/` en `v2`) lorsque l'email est renseigné.
+### 7.1. Volet A — 2 Annuaires Partagés (*Personnes physiques* & *Personnes morales*), Affiliations Multi-Rôles, Rôles vis-à-vis de l'Utilisateur & Profil Utilisateur
+- **Scission en 2 annuaires dédiés (Modale 4 *Référentiels partagés*, divulgation progressive sans surcharge d'écran) :**
+  1. **Annuaire des Personnes physiques (`person_physical`) :**
+     - *Champs principaux visibles :* civilité, prénom, nom, surnom/nom d'usage, avatar, e-mail principal (validation douce non bloquante), téléphone mobile principal, étiquettes ;
+     - *Blocs repliables détaillés :* e-mails secondaires, téléphones typés (fixe/pro/perso), adresse postale structurée, sites web & messageries, date de naissance, langue préférée, coordonnées bancaires facultatives (IBAN/BIC), notes, pièces jointes ;
+     - *Bloc « Appartenances / Affiliations » :* rattachement à `0`, `1` ou `N` personnes morales avec **plusieurs rôles simultanés** par organisation (`roles[]`), service, e-mail pro, téléphone pro, indicateur principal/actif, dates début/fin et notes ;
+     - *Fiche imprimable & brouillon :* persistance des brouillons dans `local_device_kv` et restitution lisible en impression A4 / export HTML.
+  2. **Annuaire des Personnes morales (`person_legal`) :**
+     - *Champs principaux visibles :* raison sociale / nom d'usage, type d'entité (entreprise, association, administration, club, copropriété…), logo, e-mail générique, téléphone standard, site web, secteur/étiquettes ;
+     - *Blocs repliables détaillés :* adresse siège/facturation et adresses secondaires, forme juridique, identifiant légal/fiscal générique (ex. SIRET/SIREN), n° TVA, référence client/adhérent/contrat, IBAN/BIC, horaires d'ouverture, notes, pièces jointes ;
+     - *Bloc miroir « Contacts affiliés » :* affiche automatiquement toutes les personnes physiques rattachées avec leurs rôles multiples.
+- **Rôles vis-à-vis de l'utilisateur avec périmètre (sur Personnes physiques ET Personnes morales — `user_relations[]`) :**
+  - Chaque fiche (physique ou morale) peut porter `0`, `1` ou `N` relations qualifiant son rôle *par rapport à l'utilisateur* et son domaine concret (« de ceci ou de cela ») : ex. *Fournisseur · Matériel électrique*, *Sous-traitant · Plomberie*, *Contrôleur · Chaudière gaz*, *Partenaire · Voilier*, *Invité VIP · Mariage*, avec lien facultatif vers un Carnet précis (purgé « Zéro Trace » si ce Carnet est supprimé) et note courte.
+  - La liste des types de rôles est éditable par l'utilisateur et traduisible (`i18n`), et permet de filtrer les annuaires comme de pré-sélectionner rapidement des destinataires `.ics`.
+- **Profil Utilisateur dès le lancement (Modale 1 — facultatif, jamais bloquant) :**
+  - Permet de renseigner dès l'installation : Nom, E-mail principal, et **destination / e-mail pour son propre calendrier `.ics`** *(pré-rempli depuis l'e-mail principal par défaut, personnalisable, avec préférence d'ouverture locale vs envoi)* ; éditable également en ligne dans la modale `.ics` s'il n'est pas encore renseigné.
+- **Migration sans perte `v1 ➔ v2` (`carnet1LegacyMigrator.ts`) :** tout ancien contact v1 possédant un champ `entreprise` renseigné est automatiquement scindé sans perte en 1 `person_physical` + 1 `person_legal` + 1 lien `affiliation`.
 
-### 7.2. Volet B — Passerelle Universelle d'Éléments vers Agendas Externes (`.ics`)
-- **Principe sans API & compatibilité multi-fournisseurs :** génération 100 % locale et hors-ligne d'un fichier universel iCalendar (`.ics`, RFC 5545) importable dans Google Calendar, Apple Calendrier, Outlook, Thunderbird, Nextcloud, Proton Calendar, etc., **sans connexion API ni authentification supplémentaire**.
-- **Sémantique côté agenda récepteur (Google / Apple / Outlook) & Mode hors-ligne :**
-  - chaque élément exporté génère un événement `VEVENT` (compatible tous agendas externes, car Google Calendar importe les `.ics` uniquement comme événements et non dans Google Tasks) ;
-  - si des destinataires (`ATTENDEE`) sont inclus, l'agenda récepteur de l'utilisateur les détecte automatiquement lors de l'import ; en mode avion ou hors-ligne, l'import local dans l'agenda s'effectue normalement et l'envoi réel des courriels d'invitation aux tiers est différé/proposé par le client agenda dès le retour du réseau.
-- **Points d'entrée uniques (zéro texte visible, icône vectorielle Clay 3D dédiée `73B`, `>= 44×44 px`, infobulle `title`) :**
-  1. barre d'action de sélection multiple (en référence historique `v1` `#selection-action-bar` / `#btn-bulk-calendar-transfer`, intégrée dans la barre de sélection `src/ui-kit/`) ;
-  2. pied du dialogue d'édition d'un élément (en référence historique `v1` `#modal-element` / `#btn-element-calendar-transfer`, intégré dans le dialogue d'édition `src/ui-kit/`).
-- **Contenu & Ergonomie du dialogue dédié au transfert (en référence `v1` `#modal-calendar-transfer`, intégré en dialogue `src/ui-kit/` et module `calendarTransferGateway.ts` au Palier `3B`) :**
-  - *Résumé & éléments sans date :* décompte clair des éléments sélectionnés ; si certains n'ont pas de `date_prevue`, choix simple entre **Ignorer les éléments sans date** (par défaut) ou **Appliquer une date de repli**.
-  - *Options de texte séparées (**toutes deux décochées par défaut**) :*
-    - `[ ] Inclure la description` ;
-    - `[ ] Inclure les notes de suivi` ;
-    - *Règle de concaténation :* aucune cochée ➔ date + titre uniquement ; 1 cochée ➔ ce texte seul ; les 2 cochées ➔ `Description`, ligne de séparation `────────────────────`, `Notes de suivi`.
-  - *Destinataires & Listes enregistrées (optionnel) :*
-    - liste à cocher des contacts de l'Annuaire disposant d'un email (avec indication discrète si d'autres contacts n'ont pas encore d'email) ;
-    - champ libre multi-adresses (plusieurs emails séparés par un espace, tolérant virgule/point-virgule) ;
-    - **Listes enregistrées réutilisables et modifiables** (sélecteur + Enregistrer/Mettre à jour, Renommer, Supprimer) mémorisées dans `spaces` (configuration du Carnet / `shared_catalogs`, en schéma `v1` `AppState.parametres.calendar_transfer_config` ; sans écraser une liste tant que l'utilisateur ne valide pas la mise à jour).
-  - *Strictement 2 actions de sortie fiables (suppression des modes fragiles `mailto:` et écriture SAF) :*
-    1. **Télécharger le fichier (.ics)** *(bouton principal, toujours affiché, 100 % hors-ligne)* ;
-    2. **Partager le fichier (.ics)** *(bouton secondaire, affiché uniquement lorsque l'appareil supporte `navigator.canShare({ files })`, masqué sinon selon `REGLES_UI.md §1.3`)*.
+### 7.2. Volet B — Passerelle Universelle `.ics` Obligatoire vers Calendriers (100 % `VEVENT`, sans `VTODO` ni Google Tasks)
+- **Solution 100 % universelle (abandon définitif des listes de tâches `VTODO` et de Google Tasks) :** génération 100 % locale et hors-ligne d'un fichier iCalendar (`.ics`, RFC 5545) contenant **exclusivement des événements `VEVENT`**, importable universellement dans Google Calendar, Apple Calendrier, Outlook, Thunderbird, Nextcloud, Proton Calendar, etc., **sans connexion API ni compte tiers requis**.
+- **Brique socle obligatoire (`alwaysActive: true`) :** active dans 100 % des Carnets (y compris les Carnets intemporels) et masquée de la vue utilisateur de *Sélection de modules*.
+- **Proposition groupée modifiable si des informations calendaires manquent (ex. Carnet sans date ou sans heure) :**
+  - Si un ou plusieurs éléments sélectionnés n'ont pas de date ou d'horaire, le dialogue `.ics` affiche automatiquement une **proposition modifiable s'appliquant à tout le groupe sélectionné** : choix d'une date de repli proposée (ou exclusion des éléments sans date), choix **Journée entière** vs **Créneau horaire par défaut + durée**, avec dépliage optionnel pour ajuster individuellement un élément si besoin.
+  - Par défaut, ces dates/heures proposées servent **uniquement à la génération du `.ics`** sans modifier le Carnet ; une case optionnelle **décochée par défaut** (*« Enregistrer aussi ces dates/heures dans le Carnet »*) permet de les reporter si l'utilisateur le souhaite.
+- **Option « Inclure aussi mon propre calendrier » lors d'un envoi à des contacts :**
+  - Case à cocher **`☑ Inclure aussi mon propre calendrier`** (**cochée par défaut**) :
+    - *Cochée :* l'événement inclut la destination `.ics` du profil utilisateur (ajout en `ATTENDEE` si e-mail renseigné + ouverture/import ou copie vers son propre calendrier) ;
+    - *Décochée :* l'utilisateur n'est pas ajouté comme participant et le `.ics` est préparé uniquement pour partage/envoi aux contacts sélectionnés (ex. délégation sans présence personnelle requise).
+- **Points d'entrée & ergonomie du dialogue dédié (icône Clay 3D `73B`, `>= 44×44 px`) :**
+  - Accessible depuis la barre d'action (sélection multiple ou élément actif), le panneau `Outils` et la fiche d'édition ;
+  - *Options de texte séparées (**toutes deux décochées par défaut**) :* `[ ] Inclure la description` · `[ ] Inclure les notes de suivi` (concaténation avec séparateur `────────────────────` si les deux sont cochées) ;
+  - *Destinataires & Listes enregistrées :* sélection filtrable dans les 2 Annuaires (physiques, morales, par rôle vis-à-vis de l'utilisateur), champ libre multi-adresses (espace/virgule/point-virgule), et listes enregistrées modifiables dans `spaces` (jamais écrasées sans validation) ;
+  - *Strictement 2 actions de sortie fiables :* **Télécharger le fichier (.ics)** (toujours affiché, 100 % hors-ligne) et **Partager le fichier (.ics)** (affiché uniquement si `navigator.canShare({ files })` est supporté sur l'appareil).
 
 ---
 

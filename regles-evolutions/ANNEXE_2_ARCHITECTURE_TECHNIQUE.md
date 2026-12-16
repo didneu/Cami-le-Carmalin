@@ -26,10 +26,10 @@
   - 6.4. Regroupement n°2 — Socle Initial des 10 Briques Fondatrices (`A`–`J`) d'un Catalogue Ouvert Extensible — *Portée : cartographie de départ `56 templates ⇄ briques fondatrices`, extensible sans plafond à `N` briques natives*
 - **7. Persistance Durable des Préférences de Thèmes & Couleurs (`Lot E.2.2`)** — *Portée : table dédiée synchronisée résistant aux mises à jour pour teintes et couleurs de récurrences*
 - **8. Connecteurs Web Gratuits Non Figés & Notices HTML Autonomes par Archétype** — *Portée : requêtes optionnelles externes (recettes, plantes) avec repli hors-ligne et documentation HTML autonome*
-- **9. Architecture Technique — Passerelle Universelle `.ics` & Presets Destinataires** — *Portée : modules `calendarTransferGateway.ts`, `calendarTransferModal.ts`, générateur RFC 5545 et stockage des listes d'emails*
-- **10. Socle Extensible Jour 1 — 7 Prises Architecturales (Création Libre, Multi-Médias Audio, Capteurs Multi-OS, Mode « Expert » & Droits d'Étages)** — *`[Transversal]` Portée : 7 prises architecturales (`Étape 3` / `Palier 3A`), contrats `FieldDefinition`/`SavedViewConfig`/`UserBlueprint`/`UserModuleDefinition`/`FormulaAstNode`/`SensorAdapterContract`/`EntitlementContract`, `derived_field_values`, `media_blobs` multi-médias, ponts natifs multi-OS et sandbox AST sans `eval()` dans `ComputeWorker`*
+- **9. Architecture Technique — 2 Annuaires Partagés (`person_physical` / `person_legal`) & Passerelle Universelle `.ics` Obligatoire (100 % `VEVENT`)** — *Portée : modèle 0 table SQL supplémentaire (`records` + `links` `affiliation` + `user_relations[]`), `calendarTransferGateway.ts`, proposition groupée sans-date, option propre calendrier (`user_profile`) et presets destinataires*
+- **10. Socle Extensible Jour 1 — 8 Prises Architecturales *(Création Libre, Multi-Médias Audio, Capteurs Multi-OS, Mode « Expert », Droits d'Étages & Multi-Utilisateurs)*** — *`[Transversal]` Portée : 8 prises architecturales (`Étape 3` / `Palier 3A`), contrats `FieldDefinition`/`SavedViewConfig`/`UserBlueprint`/`UserModuleDefinition`/`FormulaAstNode`/`SensorAdapterContract`/`EntitlementContract`/`UserContextContract`, `DataDictionaryEntry`, `derived_field_values`, `media_blobs` multi-médias, ponts natifs multi-OS et sandbox AST sans `eval()` dans `ComputeWorker`*
 - **11. Architecture de Distribution par Étages, Licences Hors-Ligne (`Ed25519`) & Services Managés (`Jalon E.8`)** — *`[Transversal]` Portée : contrôle par capacités atomiques `EntitlementGate`, vérification cryptographique asymétrique `Ed25519` hors-ligne, jeton dans `spaces`, essai `30` jours, période de grâce, mode Lecture seule garanti sur downgrade, simulateur développeur et découplage facturation/stores/hébergement managé*
-- **12. Spécification Détaillée du Socle — Atelier `2B` & Phase `2C` (`✅ Stabilisé — 14–16/12/2026`, réouvrable)** — *`[Transversal]` Portée : DDL SQL exact des 5 structures canoniques + `local_device_kv` (Portée 2) + prises Jour 1 d'archivage, 8 fichiers `src/contracts/` (`0` octet runtime), protocole détaillé `DeltaSync` + `api_sync.php`, garde-fous OPFS (refus propre 3 cas si OPFS bloqué), coffre `vault_scope` + récupération Option 2, Corbeille/Archivage/GC/jauge, mise à jour PWA `sw.js`, fuseaux IANA/`DST`, diagnostic anonymisé, `src/i18n/fr.json` et finitions Phase `2C` (`@sqlite.org/sqlite-wasm`, `SqlStorageDriver`/`node:sqlite`, `.zip` JSONL+CSV humains & fusion par défaut, `UUIDv7`/`HLC`/`rank_key`, `Undo` par Carnet, `FormDrafts`, `crashGuard`, icônes Clay 3D)*
+- **12. Spécification Détaillée du Socle — Atelier `2B`, Phase `2C` & Compléments `1–5` (`✅ Stabilisé — 14–16/12/2026`, réouvrable)** — *`[Transversal]` Portée : DDL SQL exact des 5 structures canoniques (`user_profile`, `created_by`/`updated_by`, `actor_user_id`) + `local_device_kv` (Portée 2 : `active_user_id`, libellés, Mode Développeur) + prises Jour 1 d'archivage, 8 fichiers `src/contracts/` (`0` octet runtime, `DataDictionaryEntry`, 8 briques socles obligatoires `alwaysActive`), protocole `DeltaSync` (Dossier local / Google Drive / Android SAF dès Carnet `#1`) + `api_sync.php`, garde-fous OPFS, coffre `vault_scope` + récupération Option 2, Corbeille/Archivage/GC/jauge, PWA `sw.js`, fuseaux IANA/`DST`, diagnostic anonymisé, `src/i18n/fr.json` et finitions `Phase 2C` + Points `1–5 ter`*
   - 12.1. Schéma SQL complet (DDL exact `SQLite-Wasm + OPFS` & politique de migrations)
   - 12.2. Architecture et contrats TypeScript purs (`src/contracts/`, `0` octet runtime)
   - 12.3. Protocole détaillé `DeltaSync`, fusion `HLC`, compaction & contrat `api_sync.php`
@@ -239,39 +239,48 @@ Afin d'éviter des développements redondants, chaque archétype de l'`ANNEXE_1 
 
 ---
 
-## 9. Architecture Technique — Passerelle Universelle `.ics` & Presets Destinataires
+## 9. Architecture Technique — 2 Annuaires Partagés (`person_physical` / `person_legal`) & Passerelle Universelle `.ics` Obligatoire (100 % `VEVENT`)
 
-Conformément au cadre modulaire (`§6`) et à la règle de légèreté du DAG `v2` (`src/contracts/ ➔ src/compute/ ➔ src/ui-kit/` & `spaces`), la passerelle `.ics` (**reportée au `Palier 3B`** de la nouvelle implantation, transplantée depuis `/reference_historique_v1/Invitations-agenda-ICS-Nouveaux_Prompts.md` vers les modules neufs de la Mère Déclarative) est isolée en deux sous-modules courts (`< 400` lignes chacun) sans aucune dépendance externe :
+Conformément au cadre modulaire (`§6`) et à la règle de légèreté du DAG `v2` (`src/contracts/ ➔ src/compute/ ➔ src/ui-kit/` & `spaces`), les **2 Annuaires partagés** et la **Passerelle `.ics` obligatoire (`alwaysActive: true`)** reposent sur le Magasin Canonique sans aucune table SQL supplémentaire :
 
-- **Domaine pur (`src/compute/calendarTransferGateway.ts`, `< 400 l.`) :**
-  - *Contrats TypeScript extensibles :* `CalendarTransferRecipientPreset` (`{ id, name, personIds, freeEmails }`) et `CalendarTransferConfig` (`{ defaultIncludeDescription, defaultIncludeNotes, savedRecipientPresets, futureMapping? }`) stockés dans `spaces` (configuration du Carnet / `shared_catalogs`, compatible avec le schéma historique `v1` `STORAGE_SCHEMA_VERSION '1.7.1.7'`). Le modèle est prêt à accueillir ultérieurement les champs personnalisés et les 4 régimes temporels (`E.3` : horaire strict, journée, multi-jours, intemporel) ainsi que `VTODO`/`VALARM` sans exposer aucun contrôle grisé prématuré dans l'UI actuelle.
-  - *Conformité stricte RFC 5545 :* fins de ligne `\r\n`, pliage à **75 octets UTF-8** (sûr sur accents et emojis), échappement `\\` / `\,` / `\;` / `\n`, `UID` déterministe (`${agendaId}-el-${id_element}` ou suffixe occurrence virtuelle pour éviter les doublons à la réimportation Google Calendar), `DTEND;VALUE=DATE` exclusif (`date + 1 jour`), `ATTENDEE;CN=...;RSVP=TRUE:mailto:...`.
-  - *Helpers purs testables :* parsing multi-emails (séparateur espace, tolérance virgule/point-virgule) avec validation et dédoublonnage insensible à la casse, concaténation avec séparateur `────────────────────`, CRUD immuable des presets de destinataires et parseur défensif 100 % rétrocompatible avec les anciens agendas JSON/ZIP.
+- **Modèle de données des 2 Annuaires partagés (`0` nouvelle table SQL) :**
+  - **`records` (`owner_carnet_id IS NULL`) :**
+    - `kind = 'person_physical'` : identité (civilité, prénom, nom, surnom, avatar), e-mail principal, mobile principal, coordonnées secondaires, adresse structurée, web/messageries, naissance, langue préférée, IBAN/BIC facultatif, notes, pièces jointes et `user_relations[]` ;
+    - `kind = 'person_legal'` : raison sociale, type d'entité, logo, e-mail générique, standard, site web, secteur, adresses siège/facturation/secondaires, forme juridique, identifiant légal/fiscal générique (SIRET/SIREN), n° TVA, réf. client/contrat, IBAN/BIC, horaires, notes, pièces jointes et `user_relations[]`.
+  - **Affiliations N-à-N multi-rôles (`links`, `relation_type = 'affiliation'`) :** relie `source_id` (`person_physical`) à `target_id` (`person_legal`) avec `meta_json = { roles: string[], service?, email_pro?, tel_pro?, est_principal?, est_actif?, date_debut?, date_fin?, notes? }`.
+  - **Rôles vis-à-vis de l'utilisateur (`user_relations[]` sur les 2 types) :** tableau d'objets `{ id: UUIDv7, roleTypeId, scopeLabel, carnetId?, notes? }` ; types de rôles éditables & traduisibles (`i18n`) dans `spaces (kind = 'shared_catalog')` ; indexés dans `derived_field_values` pour le filtrage instantané et le ciblage `.ics` ; suppression « Zéro Trace » de `carnetId` si le Carnet référencé est supprimé.
+  - **Migration `v1 ➔ v2` (`carnet1LegacyMigrator.ts`) :** scinde automatiquement tout ancien contact v1 ayant un champ `entreprise` en 1 `person_physical` + 1 `person_legal` + 1 lien `affiliation`.
+- **Domaine pur de la Passerelle `.ics` (`src/compute/calendarTransferGateway.ts`, `< 400 l.`, 100 % `VEVENT`) :**
+  - *Contrats TypeScript extensibles :* `CalendarTransferRecipientPreset` (`{ id, name, personIds, legalEntityIds, relationRoleIds?, freeEmails }`), `CalendarTransferGroupFallback` (`{ mode: 'exclude' | 'fallback_date', dateIso?, allDay: boolean, startTime?, durationMinutes?, persistBackToCarnet: boolean, perRecordOverrides? }`), `CalendarTransferConfig` (`{ defaultIncludeDescription, defaultIncludeNotes, defaultIncludeOwnCalendar: true, savedRecipientPresets }`) stockés dans `spaces`. **Abandon définitif de `VTODO` et de Google Tasks** : seul le standard universel **`VEVENT`** est généré.
+  - *Conformité stricte RFC 5545 :* fins de ligne `\r\n`, pliage à **75 octets UTF-8** (sûr sur accents et emojis), échappement `\\` / `\,` / `\;` / `\n`, `UID` déterministe (`${carnetId}-el-${recordId}` ou suffixe occurrence virtuelle pour éviter les doublons à la réimportation), `DTEND;VALUE=DATE` exclusif (`date + 1 jour`), `ATTENDEE;CN=...;RSVP=TRUE:mailto:...`, `RRULE` avec `UNTIL`/`COUNT` si récurrence bornée.
+  - *Option propre calendrier (`☑ Inclure aussi mon propre calendrier`, cochée par défaut) :* lit la destination `.ics` du profil courant (`spaces`, `kind = 'user_profile'`) ; cochée ➔ inclut l'utilisateur dans le `.ics` / envoi vers son propre calendrier ; décochée ➔ retire l'utilisateur des `ATTENDEE` et prépare le `.ics` uniquement pour les contacts.
+  - *Helpers purs testables :* parsing multi-emails (séparateur espace, tolérance virgule/point-virgule) avec validation et dédoublonnage insensible à la casse, concaténation avec séparateur `────────────────────`, application de la proposition groupée sur les éléments sans date/heure, CRUD immuable des presets et parseur défensif 100 % rétrocompatible.
 - **Interface & Câblage UI (`src/ui-kit/` & modale dédiée, `< 400 l.`) :**
-  - *Composant vectoriel dédié :* intégration de l'icône Clay 3D satinée `'73B'` (carte cyan/turquoise + flèche diagonale d'envoi sortant, transplantée depuis `/reference_historique_v1/src/ui/core/clay3dIcons.ts`, distincte de `'38B'`/`'42B'`, zéro emoji ni grille calendrier), rendue en bouton icône-seul (`>= 44×44 px`, `title` + `aria-label`, zéro `scale()`) dans la barre de sélection d'éléments et la fiche d'édition.
-  - *Isolation & économie :* les déclencheurs de transfert sont câblés directement depuis le composant de transfert `src/ui-kit/`, évitant toute surcharge du point d'entrée et respectant les plafonds modulaires (`<= 400` lignes).
-  - *Persistance synchronisée :* les listes enregistrées de destinataires sont conservées en stockage synchronisé dans `spaces` (configuration du Carnet / `shared_catalogs` en cible v2 ; `AppState.parametres.calendar_transfer_config` en schéma v1), jamais en `localStorage` volatile.
+  - *Composant vectoriel dédié :* icône Clay 3D satinée `'73B'` (`src/theme/clay3dSymbols.ts`, distincte de `'38B'`/`'42B'`, `>= 44×44 px`, `title` + `aria-label`, zéro `scale()`) accessible depuis la barre d'action, le panneau `Outils` et la fiche d'édition ; édition directe de la destination `.ics` utilisateur possible dans la modale si non encore renseignée.
+  - *Persistance synchronisée :* listes de destinataires conservées dans `spaces` (`shared_catalog` / configuration du Carnet), jamais en `localStorage`.
 
 ---
 
-## 10. Socle Extensible Jour 1 — 7 Prises Architecturales *(Création Libre, Multi-Médias Audio, Capteurs Multi-OS, Mode « Expert » & Droits d'Étages)*
+## 10. Socle Extensible Jour 1 — 8 Prises Architecturales *(Création Libre, Multi-Médias Audio, Capteurs Multi-OS, Mode « Expert », Droits d'Étages & Multi-Utilisateurs)*
 
-Pour permettre l'implantation naturelle du **Mode Simple** (`Étape 5` / `Palier 3C`), puis le branchement sans refonte du **Mode Expert** (`Jalon E.7`) et de la **Distribution par Étages** (`Jalon E.8`) spécifiés dans [`ANNEXE_1 §8–§9`](./ANNEXE_1_SPECIFICATIONS_FONCTIONNELLES.md) et encadrés par [`REGLES_CONCEPTION_DEV.md §4.4 & §5.2`](./REGLES_CONCEPTION_DEV.md), **7 prises architecturales légères** sont intégrées dès l'**`Étape 3` (`Palier 3A`)** :
+Pour permettre l'implantation naturelle du **Mode Simple** (`Étape 5` / `Palier 3C`), le branchement sans refonte du **Mode Expert** (`Jalon E.7`), de la **Distribution par Étages** (`Jalon E.8`) et du futur **Mode Multi-Utilisateurs** (sur un même appareil ou collaboratif entre appareils) spécifiés dans [`ANNEXE_1 §8–§9`](./ANNEXE_1_SPECIFICATIONS_FONCTIONNELLES.md) et encadrés par [`REGLES_CONCEPTION_DEV.md §2–§5`](./REGLES_CONCEPTION_DEV.md), **8 prises architecturales légères** sont intégrées dès l'**`Étape 3` (`Palier 3A`)** :
 
 1. **Contrats déclaratifs unifiés dans `src/contracts/` (`0 octet` runtime) :**
-   - `FieldDefinition` : `{ field_id: UUIDv7, kind: 'text' | 'multiline' | 'integer' | 'decimal' | 'money_cents' | 'date' | 'datetime' | 'boolean' | 'select' | 'multiselect' | 'rating' | 'contact_ref' | 'record_ref' | 'url_email_tel' | 'media_ref' | 'sensor_reading' | 'computed', label, unit?, options?, media_subtypes?, sensor_binding?, formula_ast?, validation?, visible_if?, required?, show_in_list?, filterable?, sortable? }`. L'identifiant `field_id` est **immuable** et distinct de `label`.
+   - `FieldDefinition` : `{ field_id: UUIDv7, kind: 'text' | 'multiline' | 'integer' | 'decimal' | 'money_cents' | 'date' | 'datetime' | 'boolean' | 'select' | 'multiselect' | 'rating' | 'contact_ref' | 'record_ref' | 'url_email_tel' | 'media_ref' | 'sensor_reading' | 'computed', label, description?, unit?, options?, media_subtypes?, sensor_binding?, formula_ast?, validation?, visible_if?, required?, show_in_list?, filterable?, sortable? }`. L'identifiant `field_id` est **immuable** et distinct de `label`.
+   - `DataDictionaryEntry` : `{ key, shortLabelKey, descriptionKey, origin: 'stored' | 'computed', valueType, unit?, scope: 'core' | 'brique' | 'custom', ownerId? }` — registre central 100 % traduisible (`src/i18n/<lang>.json`) et **Zéro Trace** (disparaît dès que le champ, la brique ou le Carnet n'existe plus).
    - `SavedViewConfig` : `{ view_id, name, view_plugin_id, visible_fields, group_by_field?, calendar_date_field?, filters?, sort?, header_kpis? }` (utilisé en mono-vue simple en Mode Simple et en multi-vues nommées en Mode Expert).
    - `UserBlueprint` & `UserModuleDefinition` : structures JSON versionnées (`schema_version`) stockées dans `spaces` (`kind = 'user_blueprint' | 'user_module'`), exportables sans donnée privée (`.cami-template.json` / `.cami-module.json`).
    - `FormulaAstNode` : contrat réservé d'arbre syntaxique pur (opérateurs typés, références par `field_id`, agrégations `children`/`links`/`period`) sans aucune exposition UI avant `Jalon E.7`.
    - `EntitlementContract` *(7ᵉ prise)* : types `LicenseTier`, `CapabilityId`, `LicensePayload`, `EntitlementSnapshot` + champ déclaratif optionnel `required_capability?: CapabilityId` sur chaque `CarnetBlueprint` et `BriquePlugin`.
+   - `UserContextContract` *(8ᵉ prise — Multi-Utilisateurs)* : types `UserProfile`, `UserMenuPreferences`, `CarnetAccessRule` (`'owner' | 'editor' | 'viewer'`) et `UserContextContract`.
 2. **Un seul `FieldRegistry` déclaratif (`src/ui-kit/` + `src/renderer/`) :**
    - `UniversalRenderer` délègue le rendu de tout champ (formulaire, badge, colonne, filtre, tri) à ce registre unique de types atomiques, éliminant toute duplication entre les Templates d'usine, les champs du Mode Simple et les futurs Modules Expert.
 3. **Espace canonique unifié (`spaces.kind` + `facets.custom` / `facets.u_<id>`) :**
    - Champs personnalisés d'un Carnet stockés dans `records.facets.custom[field_id]` ; données d'un futur Module utilisateur dans `records.facets['u_' + module_uuid]` (identifiant `u_<module_uuid>` inscrit dans `enabled_modules`).
    - Garantit dès le Jour 1 la compatibilité native avec `DeltaSync` (`HLC` + fusion champ par champ), `Unknown-Field Pass-Through`, purge chirurgicale **« Zéro Trace » (`Option B`)** et transferts inter-Carnets.
 4. **Index local générique `derived_field_values` dans `derived_indexes` (`DataWorker`) :**
-   - Table SQLite locale reconstruite automatiquement et **jamais synchronisée** : `(owner_carnet_id, field_key, record_id, val_num, val_text, val_date)` indexée sur `(owner_carnet_id, field_key, val_num)` et `(owner_carnet_id, field_key, val_date)`.
-   - Permet de filtrer, trier et paginer (`30–80` lignes en `< 5 ms`) sur tout champ personnalisé (Mode Simple) comme sur les résultats pré-calculés des futures formules (Mode Expert), sans recalcul au défilement.
+   - Table SQLite locale reconstruite automatiquement et **jamais synchronisée** : `(owner_carnet_id, field_key, record_id, val_num, val_int, val_text, val_date)` indexée sur `(owner_carnet_id, field_key, val_num)` et `(owner_carnet_id, field_key, val_date)`.
+   - Permet de filtrer, trier et paginer (`30–80` lignes en `< 5 ms`) sur tout champ personnalisé (Mode Simple), sur les relations utilisateur (`user_relations[]`) comme sur les résultats pré-calculés des futures formules (Mode Expert), sans recalcul au défilement.
 5. **Stockage multi-médias (`media_blobs`) & Interface universelle capteurs/système (`SensorAdapterContract`) :**
    - *Médias enrichis :* `media_blobs` gère dès le Jour 1 les sous-types `'image' | 'audio' | 'video' | 'document'` avec `mime_type`, `byte_size`, `duration_ms`, `sha256`, `thumbnail_blob_id` et chiffrement `vault_scope` si Carnet sensible ; capture audio via `MediaRecorder` (`Opus/WebM` ou `AAC/M4A`) si supporté, lecture paresseuse et révocation immédiate des `Blob URL` au `unmount()`.
    - *Ponts multi-plateformes sur le même contrat (`SensorAdapterContract`) :* contrat léger dans `src/contracts/` décrivant `sensor_kind` (`'steps' | 'geolocation' | 'audio_level' | 'orientation' | 'barometer' | 'nfc' | 'bluetooth_generic' | 'custom_import'`), `acquisition_mode` (`'instant_capture' | 'periodic_delta'`), `unit`, `isAvailableOnCurrentDevice()`, `requestConsent()` et `readMeasurement(period?)` :
@@ -283,8 +292,11 @@ Pour permettre l'implantation naturelle du **Mode Simple** (`Étape 5` / `Palier
    - Exécuté exclusivement dans le `ComputeWorker` paresseux existant (zéro Worker additionnel, zéro accès DOM/réseau, zéro accès aux Carnets chiffrés `vault_scope` verrouillés).
    - **Interdiction mécanique d'`eval()` et de `new Function()`** (vérifiée par `architectureGuard.test.ts`), validation d'un graphe **DAG sans cycle** à la sauvegarde de chaque formule/règle, quotas stricts de profondeur (max `32`) et d'opérations par évaluation, calcul monétaire exact en centimes `INTEGER` et génération d'exports HTML A4 par blocs déclaratifs échappés (zéro XSS).
 7. **Prise Droits d'Étages neutre (`EntitlementGate` + `license_token` dans `spaces` — activée en `Jalon E.8`) :**
-   - `src/kernel/entitlementGate.ts` branché dans `CommandBus` et `UniversalRenderer` dès l'`Étape 3` en mode passe-plat (*tout débloqué* en développement, zéro écran commercial visible tant que `E.8` n'est pas livré) + **simulateur d'étages** réservé au mode dev dans *Réglages de cet appareil & Diagnostic ➔ État technique & Diagnostic local* ;
+   - `src/kernel/entitlementGate.ts` branché dans `CommandBus` et `UniversalRenderer` dès l'`Étape 3` en mode passe-plat (*tout débloqué* en développement, zéro écran commercial visible tant que `E.8` n'est pas livré) + **simulateur d'étages** réservé au Mode Développeur dans *Réglages de cet appareil & Diagnostic* ;
    - Emplacement optionnel `license_token` dans `spaces` (`kind = 'app_global_preferences'`, jamais dans `localStorage`), prêt à recevoir la licence signée `Ed25519` sans aucune migration SQL ultérieure.
+8. **Prise Multi-Utilisateurs prête dès le Jour 1 (`spaces.kind = 'user_profile'`, traçabilité auteur & ACL — `0` table SQL supplémentaire) :**
+   - Profil utilisateur canonique dans `spaces (kind = 'user_profile', id = UUIDv7)` séparant les préférences personnelles synchronisées (identité, e-mail, destination `.ics`, lien `person_physical`, thème, personnalisation & ordre des menus, future langue) du singleton technique `app_global_preferences` (dossier externe, `DeltaSync`, rotation `.zip`, coffre) ; création silencieuse d'un profil par défaut au 1ᵉʳ lancement en usage solo (**zéro écran de login et zéro bouton grisé factice** tant que le jalon multi-utilisateurs n'est pas livré, `REGLES_UI.md §1.3`).
+   - Profil actif stocké dans `local_device_kv` (`active_user_id`), colonnes légères `created_by TEXT` et `updated_by TEXT` dans `records`, `actor_user_id TEXT` dans `sync_journal`, et bloc extensible optionnel `ownership / acl` (`{ owner_user_id, visibility, members?: [{ user_id, role: 'owner' | 'editor' | 'viewer' }] }`) dans `spaces.payload_json` des Carnets. Couvre sans refonte le futur multi-profils local hors-ligne comme la collaboration multi-appareils (droits stricts côté serveur via `api_sync.php`).
 
 ---
 
@@ -347,6 +359,8 @@ CREATE TABLE IF NOT EXISTS records (
   vault_scope       TEXT,                          -- NULL si en clair ; sinon ID du coffre AES-GCM-256
   encrypted_payload TEXT,                          -- Enveloppe AES-GCM { alg, iv, ct, key_id } si chiffré
   schema_version    INTEGER NOT NULL DEFAULT 1,
+  created_by        TEXT,                          -- UUIDv7 du user_profile auteur (NULL sur migration v1)
+  updated_by        TEXT,                          -- UUIDv7 du dernier user_profile modificateur
   created_at_ms     INTEGER NOT NULL,
   hlc_updated       TEXT NOT NULL,
   archived_at_ms    INTEGER,                       -- Horodatage d'archivage logique interne (NULL si actif ; 100 % réversible)
@@ -362,13 +376,13 @@ CREATE INDEX IF NOT EXISTS idx_records_carnet_archive ON records(owner_carnet_id
 CREATE INDEX IF NOT EXISTS idx_records_global_start   ON records(start_utc_ms) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_records_hlc            ON records(hlc_updated);
 
--- Structure 2 : Graphe relationnel inter-entités et inter-Carnets sans duplication
+-- Structure 2 : Graphe relationnel inter-entités, affiliations N-à-N multi-rôles et liens inter-Carnets sans duplication
 CREATE TABLE IF NOT EXISTS links (
   id              TEXT PRIMARY KEY,                -- UUIDv7
   source_id       TEXT NOT NULL,
   target_id       TEXT NOT NULL,
-  relation_type   TEXT NOT NULL,
-  meta_json       TEXT NOT NULL DEFAULT '{}',
+  relation_type   TEXT NOT NULL,                   -- ex. 'affiliation', 'cross_ref', 'loan_borrower', 'rectification'
+  meta_json       TEXT NOT NULL DEFAULT '{}',      -- ex. affiliation : { roles[], service?, email_pro?, tel_pro?, est_principal?, est_actif? }
   schema_version  INTEGER NOT NULL DEFAULT 1,
   hlc_updated     TEXT NOT NULL,
   deleted_at      TEXT
@@ -376,14 +390,14 @@ CREATE TABLE IF NOT EXISTS links (
 CREATE INDEX IF NOT EXISTS idx_links_source ON links(source_id, relation_type) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_links_target ON links(target_id, relation_type) WHERE deleted_at IS NULL;
 
--- Structure 3 : Registre déclaratif 100 % synchronisable (Portées 1, 3 et 4)
+-- Structure 3 : Registre déclaratif 100 % synchronisable (Portées 1, 3 et 4 + Profils Utilisateurs)
 CREATE TABLE IF NOT EXISTS spaces (
   id              TEXT PRIMARY KEY,                -- UUIDv7 (ou singleton 'app_global_preferences')
   kind            TEXT NOT NULL
-                  CHECK (kind IN ('carnet','user_blueprint','user_module','shared_catalog','app_global_preferences')),
+                  CHECK (kind IN ('carnet','user_profile','user_blueprint','user_module','shared_catalog','app_global_preferences')),
   name            TEXT NOT NULL,
   template_id     TEXT,
-  payload_json    TEXT NOT NULL DEFAULT '{}',      -- Config déclarative, enabled_modules, custom_fields, license_token, vault_keys
+  payload_json    TEXT NOT NULL DEFAULT '{}',      -- Config déclarative, enabled_modules, ownership/acl, user_profile (menus/thème/.ics), custom_fields, license_token, vault_keys
   field_hlc_json  TEXT NOT NULL DEFAULT '{}',
   schema_version  INTEGER NOT NULL DEFAULT 1,
   hlc_updated     TEXT NOT NULL,
@@ -393,7 +407,7 @@ CREATE INDEX IF NOT EXISTS idx_spaces_kind ON spaces(kind) WHERE deleted_at IS N
 
 -- Structure 4 : Index locaux reconstructibles & état local Portée 2 (100 % locaux, jamais dans sync_journal)
 CREATE TABLE IF NOT EXISTS local_device_kv (
-  key            TEXT PRIMARY KEY,                 -- device_id, density, sync_cursors, sensor_consents, trash_snooze, dev_tier_sim, diag_errors
+  key            TEXT PRIMARY KEY,                 -- device_id, active_user_id, density, button_label_mode, dev_mode, sync_cursors, sensor_consents, trash_snooze, dev_tier_sim, diag_errors
   value_json     TEXT NOT NULL,
   updated_at_ms  INTEGER NOT NULL
 );
@@ -408,7 +422,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS derived_fts USING fts5(
 
 CREATE TABLE IF NOT EXISTS derived_field_values (
   owner_carnet_id  TEXT NOT NULL,
-  field_key        TEXT NOT NULL,                  -- field_id UUIDv7 ou brique:prop
+  field_key        TEXT NOT NULL,                  -- field_id UUIDv7, brique:prop ou user_relation:roleTypeId
   record_id        TEXT NOT NULL,
   val_num          REAL,                           -- Décimaux / mesures capteurs
   val_int          INTEGER,                        -- Montants exacts en centimes (money_cents) & entiers
@@ -425,6 +439,7 @@ CREATE TABLE IF NOT EXISTS sync_journal (
   op_id           TEXT PRIMARY KEY,                -- UUIDv7
   hlc             TEXT NOT NULL,
   device_id       TEXT NOT NULL,
+  actor_user_id   TEXT,                            -- UUIDv7 du user_profile auteur de l'opération (prêt collaboratif)
   entity_table    TEXT NOT NULL CHECK (entity_table IN ('records','links','spaces','media_blobs')),
   entity_id       TEXT NOT NULL,
   op_kind         TEXT NOT NULL CHECK (op_kind IN ('upsert_fields','delete_tombstone','purge_brique_facet')),
@@ -467,11 +482,11 @@ Le compartiment `src/contracts/` est découpé en **7 sous-modules courts (`120�
 
 | Fichier | Contrats exportés (`export type` / `export interface`) |
 | :--- | :--- |
-| `src/contracts/core.ts` | `UUIDv7`, `HlcTimestamp`, `SchemaVersion`, `IsoLocalDateTime`, `TimeMode`, `SystemStatusCode` *(8 valeurs incluant `'archivable'`)*, `RecurrenceEndRule` *(`'none' \| 'date' \| 'duration' \| 'count'`)*, `PriorityCode`, `ThemeId`, `DensityId`, `CarnetToneId`, `MediaKind`, `SettingsScopeId`. |
-| `src/contracts/store.ts` | `CanonicalRecord` *(incluant `archivedAtMs?`, `archivePackId?`, `sealedHash?`)*, `CanonicalLink`, `CanonicalSpace`, `SpaceKind`, `SyncJournalEntry`, `MediaBlobMeta` *(incluant `'archived_cold'` & `archiveRef?`)*, `DerivedFieldValue`, `LocalDeviceSettings`, `VaultKeyRing` (`pinEnvelope`, `recoveryEnvelope`, `pinHint?`), `VaultEnvelope`, `TrashPolicyConfig`, `ArchiveBatchMeta`, `ArchivePolicyConfig`. |
-| `src/contracts/extensibility.ts` | **6 premières prises Jour 1 :** `FieldDefinition`, `SavedViewConfig`, `UserBlueprint`, `UserModuleDefinition`, `FormulaAstNode`, `SensorAdapterContract` (`WebSensorBridge`, `NativeCapacitorSensorBridge`, `NativeDesktopBridge`). |
+| `src/contracts/core.ts` | `UUIDv7`, `HlcTimestamp`, `SchemaVersion`, `IsoLocalDateTime`, `TimeMode`, `SystemStatusCode` *(8 valeurs incluant `'archivable'`)*, `RecurrenceEndRule` *(`'none' \| 'date' \| 'duration' \| 'count'`)*, `PriorityCode`, `ThemeId`, `DensityId`, `ButtonLabelMode` *(`'icon_text' \| 'icon_only' \| 'text_only'`)*, `CarnetToneId`, `MediaKind`, `SettingsScopeId`. |
+| `src/contracts/store.ts` | `CanonicalRecord` *(incluant `createdBy?`, `updatedBy?`, `archivedAtMs?`, `archivePackId?`, `sealedHash?`)*, `CanonicalLink`, `CanonicalSpace`, `SpaceKind` *(incluant `'user_profile'`)*, `SyncJournalEntry` *(incluant `actorUserId?`)*, `MediaBlobMeta` *(incluant `'archived_cold'` & `archiveRef?`)*, `DerivedFieldValue`, `LocalDeviceSettings` *(incluant `activeUserId`, `buttonLabelMode`, `devMode`)*, `PhysicalPersonFacet`, `LegalEntityFacet`, `AffiliationMeta`, `UserRelationItem`, `VaultKeyRing`, `VaultEnvelope`, `TrashPolicyConfig`, `ArchiveBatchMeta`, `ArchivePolicyConfig`. |
+| `src/contracts/extensibility.ts` | **Prises Jour 1 (1 à 6 + 8 + Dictionnaire) :** `FieldDefinition`, `DataDictionaryEntry`, `SavedViewConfig`, `UserBlueprint`, `UserModuleDefinition`, `FormulaAstNode`, `SensorAdapterContract`, `UserProfile`, `UserMenuPreferences`, `CarnetAccessRule`, `UserContextContract`. |
 | `src/contracts/entitlements.ts` | **7ᵉ prise Jour 1 :** `LicenseTier`, `CapabilityId`, `QuotaId`, `LicensePayload`, `EntitlementSnapshot`, `EntitlementGateContract`. |
-| `src/contracts/plugins.ts` | `BriquePlugin` (`required_capability?`, `alwaysActive?: boolean` *(pour Brique Transverse Paresseuse hors *Sélection de modules*, telle l'archivage)*, `mount()`, `unmount()`, `detecterUsageDansDonnees()`, `preparerDestinationAvantTransfert()`, `purgeZeroTrace()`), `ViewPlugin`, `CarnetBlueprint` (`required_capability?`), `CarnetInstanceConfig`, `FieldRegistryContract`. |
+| `src/contracts/plugins.ts` | `BriquePlugin` (`required_capability?`, `alwaysActive?: boolean` *(pour les **8 briques socles obligatoires** hors *Sélection de modules* : WBS, 8 Statuts, Filtres/Tris/Recherche, Médias, Corbeille, Archivage Hybride, 2 Annuaires partagés, Passerelle `.ics`)*, `mount()`, `unmount()`, `detecterUsageDansDonnees()`, `preparerDestinationAvantTransfert()`, `purgeZeroTrace()`), `ViewPlugin`, `CarnetBlueprint` (`required_capability?`), `CarnetInstanceConfig`, `FieldRegistryContract`. |
 | `src/contracts/commands.ts` | `CommandBusContract`, `AppCommand`, `UndoableTransaction` (opérations inversibles `do` / `undo`, pile `30` actions de session), `UndoHistorySnapshot`, `UiNotification`, `PermanentBannerState`. |
 | `src/contracts/workers.ts` | Enveloppes RPC typées `DataWorkerRequest`/`Response` (requêtes paginées `30–80` lignes), `ComputeWorkerRequest`/`Response`, `DeltaSyncStatus`, `OpfsGuardState`, `AnonymizedDiagnosticReport`, `I18nContract`. |
 | `src/contracts/index.ts` | Ré-exports `export type *` uniquement. |
@@ -556,7 +571,7 @@ Le compartiment `src/contracts/` est découpé en **7 sous-modules courts (`120�
    - `public/docs/mode-d-emploi.html` remplacé dès le Socle par un **Guide de démarrage v2 autonome léger** (`~10 Ko`, thèmes clair/sombre, 4 portées, sauvegardes `.zip`).
 2. **Abstraction testable `SqlStorageDriver` & Tests SQLite sous Node :** interface interne `SqlStorageDriver` (`src/data-engine/sqlDriver.ts`) implémentée par `OpfsSahpoolDriver` côté navigateur et par `NodeSqliteTestDriver` (`src/__tests__/helpers/`, adossé à **`node:sqlite` `DatabaseSync(':memory:')`** natif de Node `22+`, zéro dépendance supplémentaire) pour tester réellement DDL, migrations, pagination `30–80` l., `FTS5` hors `vault_scope`, `HLC` et `PRAGMA quick_check` sous `npm run test:storage`.
 3. **Format complet de l'archive `.zip` (`cami_v2_backup_AAAA-MM-JJ.zip`) & Modes de restauration :**
-   - *Contenu :* `LISEZ-MOI.txt` à la racine + **`data/`** (`manifest.json` avec `sha256_data` + `spaces.jsonl`, `records.jsonl`, `links.jsonl`, `media_blobs.jsonl` — source technique fidèle utilisée par l'application à l'import) + **`lecture_humaine/`** (`carnets.csv`, `elements.csv`, `liens.csv` en `UTF-8 BOM` / séparateur `;`, protection anti-formules Excel, **titres de colonnes en français simple** — nom technique entre parenthèses uniquement si utile — et **vraies valeurs humaines résolues** au lieu d'IDs bruts, option cochée par défaut) + **`medias/`** (option cochée par défaut) ;
+   - *Contenu :* `LISEZ-MOI.txt` à la racine + **`data/`** (`manifest.json` avec `sha256_data` + `spaces.jsonl`, `records.jsonl`, `links.jsonl`, `media_blobs.jsonl` — source technique fidèle utilisée par l'application à l'import) + **`lecture_humaine/`** (`carnets.csv`, `elements.csv`, `liens.csv` en `UTF-8 BOM` / séparateur `;`, protection anti-formules Excel, **titres de colonnes en français simple issus du `DataDictionary`**, **vraies valeurs humaines résolues** au lieu d'IDs bruts, et **`Dictionnaire_donnees.csv` / onglet `Légende`** généré dynamiquement uniquement pour les champs réellement présents [coché par défaut avec option de décochage]) + **`medias/`** (option cochée par défaut) ;
    - *Carnets protégés par PIN (`vault_scope`) à l'export :* case **décochée par défaut** pour inclure ces Carnets en clair dans `lecture_humaine/*.csv` ; si décochée, explication claire qu'ils restent chiffrés (absents des CSV, récupérables uniquement avec l'application + PIN/Clé de Secours) ; si cochée, déverrouillage PIN/Clé de Secours requis + avertissement explicite de mise en clair *(déchiffrement en RAM uniquement)* ;
    - *Import / Restauration :* aperçu préalable des volumes + **(1) Fusion intelligente par défaut** avec sous-case décochée par défaut **`☐ Restaurer aussi les éléments supprimés depuis cette sauvegarde`** *(réinjectant les éléments supprimés avec un nouvel horodatage `HLC` frais afin que `DeltaSync` propage la récupération)* ; **(2) Remplacement complet** *(copie OPFS pré-restauration automatique + double confirmation `ConfirmDialog`, tout en préservant `local_device_kv`)*.
 4. **`UUIDv7`, `HLC` anti-dérive & `Fractional Indexing` (`rank_key`) :**
@@ -569,6 +584,11 @@ Le compartiment `src/contracts/` est découpé en **7 sous-modules courts (`120�
 6. **Filet anti-crash global (`src/kernel/crashGuard.ts`) & Icônes Clay 3D (`src/theme/`) :**
    - `crashGuard.ts` : écoute `error`, `unhandledrejection`, `worker.onerror`, `onmessageerror` + watchdog RPC (`15 s` `DataWorker`, `30 s` `ComputeWorker`), tampon circulaire `20` erreurs anonymisées (`local_device_kv` + miroir RAM), 1 relance auto `ComputeWorker` / 1 redémarrage contrôlé `DataWorker`, sinon **Écran de Secours Minimal en DOM pur** (`[ Recharger ]`, `[ Télécharger le diagnostic anonymisé (.json) ]`, `[ Ouvrir en mode sans échec ]`) ;
    - Icônes Clay 3D transplantées dès `3.1` dans **`src/theme/clay3dSymbols.ts`** (`1B`–`72B` + emplacement `73B`, `.trash-icon-svg`, `#brand-logo`) et **`src/theme/icons.ts`** (sprite `<svg hidden>` unique + fabriques DOM pur).
+7. **Compléments `Points 1 à 5 ter` arbitrés le `16/12/2026` :**
+   - *Synchro avancée dès Carnet `#1` :* le connecteur `DeltaSync` pour **Dossier local, Google Drive et Android SAF** est avancé pour être directement opérationnel avec le Carnet `#1` (OneDrive, `api_sync.php` et migration v1 complétés ensuite) ;
+   - *Dictionnaire central `DataDictionary` (`src/contracts/` + `src/i18n/`, posé en `3.1`) :* 100 % traduisible dans les futures langues et « Zéro Trace » dès qu'un champ/brique/Carnet disparaît ;
+   - *Mode Développeur local (`3.1`) :* interrupteur Modale 2 + `5` clics rapides sur la version du Menu `☰` (inspecteur lecture seule des 8 briques socles obligatoires `alwaysActive`, simulateur d'étages, diagnostics avancés) ;
+   - *Menus allégés `Option M1` & 8ᵉ Prise Jour 1 Multi-Utilisateurs :* suppression des 5 lignes pliables et du DnD en-tête v1, composition/ordre synchronisés dans `spaces (kind = 'user_profile')`, libellés par appareil dans `local_device_kv`, débordement mobile non destructif, et socle multi-utilisateurs (`user_profile`, `active_user_id`, `created_by`/`updated_by`, `actor_user_id`, `ownership/acl`) sans écran de login ni bouton factice en solo.
 
 
 
