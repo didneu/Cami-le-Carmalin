@@ -134,6 +134,7 @@ Génération et intégration chirurgicale du code d'**une seule étape** (ou du 
 
 ### 3.1. Calibrage strict « Free Tier & Modèle léger » des Lots (Phase 6) et des Étapes (Phase 8)
 - Cibler **1 seule couche cohérente** du graphe DAG, portant sur **1 à 3 fichiers** (et **`1 à 2 fichiers` / `<= 350–400 lignes modifiées` par Étape `1/N`**) afin de prévenir tout oubli, toute erreur de typage et toute saturation de contexte.
+- **Cadence permanente retenue (`Option 10A`, validée par le développeur) :** lors d'une étape composée de plusieurs tranches, conserver ce découpage fin en petits lots (`1–3` fichiers) et **rédiger les prompts `Phase 8` une seule tranche à la fois** *(afin d'appuyer chaque tranche suivante sur le code réel et les retouches validées de la précédente, sans jamais redemander cet arbitrage au développeur)*.
 - **Interdiction formelle de modifier plusieurs modules volumineux marqués `⚠` (> 1 500 lignes) au cours d'une même étape :** si une évolution traverse deux gros modules, la scinder obligatoirement en étapes séquentielles distinctes.
 - Privilégier systématiquement l'extraction ou la création de **nouveaux sous-modules courts (`< 400` lignes)** plutôt que d'alourdir des contrôleurs existants.
 - Garantir qu'à la fin de chaque **Étape** comme de chaque **Lot**, l'application compile proprement et passe les tests associés, tout en respectant les plafonds stricts de volumétrie définis dans [`/REGLES_PROJET.md §2.2`](../REGLES_PROJET.md) et [`REGLES_CONCEPTION_DEV.md §2`](./REGLES_CONCEPTION_DEV.md).
