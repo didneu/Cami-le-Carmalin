@@ -35,9 +35,9 @@ src/contracts/ (0 octet runtime)
 | **`src/data-engine/`** *(Worker n°1)* | *Prévu Étapes `3–4`* | `DataWorker` (`SQLite-Wasm + OPFS` `opfs-sahpool`), 5 structures canoniques (dont `'user_profile'`, `created_by`/`updated_by`, `actor_user_id`), `DeltaSync` (dès `4.1`), primitives SAF, OAuth2, `carnet1LegacyMigrator.ts` |
 | **`src/compute/`** *(Worker n°2)* | *Prévu Étapes `3–5`* | `ComputeWorker` paresseux (`0 Mo` au repos) : récurrences, finances centimes `INTEGER`, `PBKDF2/AES-GCM`, `licenseCrypto.ts` (`Ed25519` en `E.8`), ZIP/XLSX, vignettes, futur `formulaEngine.ts` AST (`E.7`) |
 | **`src/kernel/`** *(Micro-Noyau `< 15 %`)* | *Prévu Étape `3`* | `CommandBus`, `EntitlementGate`, pile `Undo/Redo` (30 actions), slots UI, `mount()`/`unmount()`, micro-cache anti-flash `<= 3` clés |
-| **`src/theme/`, `src/ui-kit/`, `src/i18n/`** | *Prévu Étapes `2–3`* | Design Tokens CSS natif (4 thèmes WCAG AA), 6 primitives DOM pur, menus allégés `Option M1`, 4 modales de portée, Mode Développeur, icônes Clay 3D `<symbol>`, `src/i18n/fr.json` (`t()`) & `DataDictionary` |
-| **`src/renderer/` & `src/views/`** | *Prévu Étapes `3–5`* | `UniversalRenderer`, `FieldRegistry`, Écran d'Accueil, vues autonomes `ViewPlugin` en `import()` |
-| **`src/briques/` & `src/templates/`** | *Prévu Étapes `4–5`* | Catalogue ouvert de Briques étanches en `import()` (8 socle `alwaysActive` + `Brique E` dès `4.2` + `10` fondatrices + futures sans limite) & `56+` Templates JSON purs (`#1` dès `4.1`, `#2–#56+` en `Étape 5`) |
+| **`src/theme/`, `src/ui-kit/`, `src/i18n/`** | *Prévu Étapes `2–3`* | Design Tokens CSS natif (4 thèmes WCAG AA, cadrage viewport `Option 8A`), 6 primitives DOM pur (barre d'action unique fixe), menus allégés `Option M1`, 4 modales de portée, Mode Développeur, icônes Clay 3D & récurrence/exception `<symbol>`, `src/i18n/fr.json` (`t()`) & `DataDictionary` |
+| **`src/renderer/` & `src/views/`** | *Prévu Étapes `3–5`* | `UniversalRenderer`, `FieldRegistry`, Écran d'Accueil, vues autonomes `ViewPlugin` en `import()` (dont Calendrier mensuel hauteur variable/zooms) |
+| **`src/briques/` & `src/templates/`** | *Prévu Étapes `4–5`* | Catalogue ouvert de Briques étanches en `import()` (9 socle `alwaysActive` dont Dédoublonnage + `Brique E` dès `4.2` + `10` fondatrices + futures sans limite) & `56+` Templates JSON purs (`#1` dès `4.1`, `#2–#56+` en `Étape 5`) |
 
 ---
 
