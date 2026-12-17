@@ -6,8 +6,8 @@
 - **RÈGLE DU CYCLE (`/REGLES_PROJET.md §2.3`) :** Poser uniquement la question marquée `[>]`, attendre la réponse, consigner la réponse dans `§4.2` + avancer `[>]` ici *(ne modifier aucune règle ni annexe pendant le cycle)* ; après `Q6/6`, présenter le **résumé complet** et attendre l'accord explicite avant toute intégration documentaire.
 - **PROGRESSION DU CYCLE SÉRIE 3 :**
   - [x] Tri, regroupement et reformulation des `6` groupes (`A–F`, `11` points) validés par le développeur (`16/12/2026`).
-  - [>] **`Q1/6` — Groupe A :** Catégories de Carnets (portée + déclenchement), badge mode de partage en en-tête, superposition multi-carnets colorée (`E.5`).
-  - [ ] **`Q2/6` — Groupe B :** Agrandissement dissocié (Interface vs Données) & accès regroupé, modale d'édition d'élément responsive (`6` gabarits).
+  - [x] **`Q1/6` — Groupe A :** Catégories (`A1` + `B1`), badge partage (masqué en solo), **« Carnet combiné »** (`spaces.kind = 'meta_carnet'`, `E.5`, volet `Sans date (N)`).
+  - [>] **`Q2/6` — Groupe B :** Agrandissement dissocié (Interface vs Données) & accès regroupé, modale d'édition d'élément responsive (`6` gabarits).
   - [ ] **`Q3/6` — Groupe C :** Types de rôles d'acteurs paramétrables & module transversal de Ressources partagées.
   - [ ] **`Q4/6` — Groupe D :** Flux d'impression en dialogue unique & exportation textuelle paramétrable d'une sélection (`.txt` / copier).
   - [ ] **`Q5/6` — Groupe E :** Robustesse sessions Google Drive (stockage local chiffré hors `localStorage`, `visibilitychange`, bascule `401`, OAuth *Production*).
