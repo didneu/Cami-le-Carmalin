@@ -1,0 +1,38 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "lib": [
+      "ES2022",
+      "WebWorker"
+    ],
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    }
+  },
+  "files": [
+    "node_modules/vite/client.d.ts"
+  ],
+  "include": [
+    "src/**/*.worker.ts",
+    "src/contracts/**/*.ts",
+    "src/compute/**/*.ts",
+    "src/data-engine/**/*.ts"
+  ],
+  "exclude": [
+    "dist",
+    "dist_pret_a_heberger",
+    "reference_historique_v1",
+    "src/__tests__/**"
+  ]
+}
