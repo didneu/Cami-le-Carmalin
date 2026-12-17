@@ -1,0 +1,370 @@
+/**
+ * @file src/__tests__/i18nAndDictionary.test.ts
+ * @description Tests unitaires de la Tranche 3.2 (Lot 3.2.4 — `src/i18n/`) :
+ *   - Catalogue socle `fr.json` : vocabulaire strict (« élément / sous-élément », « Carnet »,
+ *     « Calendriers », zéro « tâche / sous-tâche », zéro « Santé », zéro emoji `🗑️`) et plafonds
+ *   - Service `i18n` : interpolation `{{param}}`, pluriels `_zero`/`_one`/`_other`, replis,
+ *     chargement paresseux 6 langues, `isLanguageSelectorVisible() === false`, formatage `Intl`
+ *   - `DataDictionary` : scoping `(carnetId, tableId?, fieldId)`, non-traduction des libellés
+ *     libres utilisateur (`customLabel`), parité « Zéro Trace », `purgeBriqueEntries` et légende.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { FieldDefinition } from '../contracts/extensibility.ts';
+import {
+  AVAILABLE_LOCALES,
+  SUPPORTED_LOCALES,
+  createI18nService,
+  i18n,
+  isLanguageSelectorVisible,
+} from '../i18n/i18n.ts';
+import {
+  CORE_DICTIONARY_ENTRIES,
+  createDataDictionary,
+} from '../i18n/dataDictionary.ts';
+
+function normalizeSpaces(text: string): string {
+  return text.replace(/[\u00a0\u202f]/g, ' ');
+}
+
+test('i18n fr.json — Vocabulaire métier strict, libellés verrouillés et plafonds modulaires', () => {
+  const rootDir = process.cwd();
+  const frPath = path.join(rootDir, 'src/i18n/fr.json');
+  const i18nPath = path.join(rootDir, 'src/i18n/i18n.ts');
+  const dictPath = path.join(rootDir, 'src/i18n/dataDictionary.ts');
+
+  const frRaw = fs.readFileSync(frPath, 'utf8');
+  assert.equal(frRaw.split('\n').length <= 450, true, 'fr.json doit rester <= 450 lignes');
+  assert.equal(
+    fs.readFileSync(i18nPath, 'utf8').split('\n').length <= 280,
+    true,
+    'i18n.ts doit rester <= 280 lignes'
+  );
+  assert.equal(
+    fs.readFileSync(dictPath, 'utf8').split('\n').length <= 300,
+    true,
+    'dataDictionary.ts doit rester <= 300 lignes'
+  );
+
+  const frJson = JSON.parse(frRaw) as Record<string, string>;
+  for (const [key, value] of Object.entries(frJson)) {
+    assert.equal(typeof value, 'string', `La valeur de ${key} doit être une chaîne`);
+    assert.equal(/t[aâ]che/i.test(value), false, `Mot interdit "tâche" détecté dans ${key} : ${value}`);
+    assert.equal(/sant[eé]/i.test(value), false, `Mot interdit "Santé" détecté dans ${key} : ${value}`);
+    assert.equal(value.includes('🗑️'), false, `Emoji interdit 🗑️ détecté dans ${key}`);
+  }
+
+  // 8 Statuts verrouillés
+  assert.equal(i18n.t('status.active'), 'Activé');
+  assert.equal(i18n.t('status.nouveau'), 'Nouveau');
+  assert.equal(i18n.t('status.en_attente'), 'En attente');
+  assert.equal(i18n.t('status.bloque'), 'Bloqué');
+  assert.equal(i18n.t('status.reporte'), 'Reporté');
+  assert.equal(i18n.t('status.termine'), 'Terminé');
+  assert.equal(i18n.t('status.archivable'), 'Archivable');
+  assert.equal(i18n.t('status.supprime'), 'Supprimé');
+
+  // 5 Priorités
+  assert.equal(i18n.t('priority.normale'), 'Normale');
+  assert.equal(i18n.t('priority.important'), 'Importante');
+  assert.equal(i18n.t('priority.urgent'), 'Urgente');
+  assert.equal(i18n.t('priority.critique'), 'Critique');
+  assert.equal(i18n.t('priority.super'), 'Super');
+
+  // 4 portées
+  assert.equal(i18n.t('scope.global'), 'Synchronisé sur tous vos appareils');
+  assert.equal(i18n.t('scope.device'), 'Propre à cet appareil uniquement');
+  assert.equal(i18n.t('scope.carnet', { name: 'Maison' }), 'Propre au Carnet : Maison');
+  assert.equal(i18n.t('scope.shared'), 'Partagé entre tous vos Carnets');
+
+  // 4 états Option H1
+  assert.equal(i18n.t('security.unsecured'), 'Non sécurisé');
+  assert.equal(i18n.t('security.locked_unencrypted'), 'Verrouillé · Non chiffré');
+  assert.equal(i18n.t('security.carnet_encrypted'), 'Carnet chiffré');
+  assert.equal(i18n.t('security.all_encrypted'), 'Tous chiffrés');
+
+  // Menu ☰ sans mot « Santé », OPFS Bloc A/B, 3 bandeaux, First-Run
+  assert.equal(i18n.t('menu.device_diagnostic'), 'Réglages de cet appareil & Diagnostic');
+  assert.equal(i18n.t('modal2.diagnostic_title'), 'État technique & Diagnostic local');
+  assert.equal(i18n.t('opfs.storage_refused.block_a_title').includes('Bloc A'), true);
+  assert.equal(i18n.t('opfs.storage_refused.block_b_title').includes('Bloc B'), true);
+  assert.equal(i18n.t('banner.sw_update.message'), 'Nouvelle version prête');
+  assert.equal(i18n.t('firstRun.install_advice').includes('écran d\'accueil'), true);
+});
+
+test('i18n Service — Interpolation, pluriels, replis et chargement paresseux', async () => {
+  assert.deepEqual(SUPPORTED_LOCALES, ['fr', 'en', 'nl', 'de', 'es', 'it']);
+  assert.deepEqual(AVAILABLE_LOCALES, ['fr']);
+  assert.equal(isLanguageSelectorVisible(), false);
+
+  const service = createI18nService();
+  assert.equal(service.getLocale(), 'fr');
+
+  // Interpolation {{param}} et absence de 'undefined' si paramètre absent
+  assert.equal(service.t('scope.carnet', { name: 'Projets' }), 'Propre au Carnet : Projets');
+  const missingParamText = service.t('scope.carnet');
+  assert.equal(missingParamText.includes('undefined'), false);
+  assert.equal(missingParamText.includes('{{'), false);
+  assert.equal(missingParamText, 'Propre au Carnet : ');
+
+  // Pluriels _zero / _one / _other
+  assert.equal(service.t('action.elements_count', { count: 0 }), 'Aucun élément');
+  assert.equal(service.t('action.elements_count', { count: 1 }), '1 élément');
+  assert.equal(service.t('action.elements_count', { count: 12 }), '12 éléments');
+
+  // Clé introuvable -> retourne la clé brute
+  assert.equal(service.t('cle.inexistante.test'), 'cle.inexistante.test');
+
+  // Repli sans exception si catalogue 'en' non livré
+  await service.setLocale('en');
+  assert.equal(service.getLocale(), 'fr');
+  assert.equal(service.t('status.termine'), 'Terminé');
+
+  // Chargement paresseux injectable pour langue cible + repli partiel vers fr
+  const customService = createI18nService({
+    loader: async (locale) => {
+      if (locale === 'en') {
+        return {
+          status: { active: 'Active', termine: 'Done' },
+          scope: { carnet: 'Scoped to Notebook: {{name}}' },
+        };
+      }
+      return null;
+    },
+  });
+  await customService.setLocale('en');
+  assert.equal(customService.getLocale(), 'en');
+  assert.equal(customService.t('status.termine'), 'Done');
+  assert.equal(customService.t('scope.carnet', { name: 'Budget' }), 'Scoped to Notebook: Budget');
+  // Clé absente dans 'en' -> repli sur 'fr'
+  assert.equal(customService.t('status.archivable'), 'Archivable');
+
+  // Bascule vers une autre langue absente -> repli propre sur 'fr'
+  await customService.setLocale('it');
+  assert.equal(customService.getLocale(), 'fr');
+  assert.equal(customService.t('status.termine'), 'Terminé');
+});
+
+test('i18n Formatage Intl — Dates, nombres et montants en centimes INTEGER', () => {
+  const service = createI18nService();
+
+  const euroPos = normalizeSpaces(service.formatCurrencyCents(12345, 'EUR'));
+  assert.equal(euroPos, '123,45 €');
+
+  const euroNeg = normalizeSpaces(service.formatCurrencyCents(-50, 'EUR'));
+  assert.equal(euroNeg, '-0,50 €');
+
+  const euroZero = normalizeSpaces(service.formatCurrencyCents(0, 'EUR'));
+  assert.equal(euroZero, '0,00 €');
+
+  const euroNegZero = normalizeSpaces(service.formatCurrencyCents(-0, 'EUR'));
+  assert.equal(euroNegZero, '0,00 €');
+
+  assert.equal(service.formatCurrencyCents(Number.NaN, 'EUR'), '');
+
+  const numFormatted = normalizeSpaces(service.formatNumber(1234.5, { minimumFractionDigits: 2 }));
+  assert.equal(numFormatted, '1 234,50');
+  assert.equal(service.formatNumber(Number.POSITIVE_INFINITY), '');
+
+  const dateFormatted = service.formatDate(new Date('2026-12-17T10:30:00Z'), {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    timeZone: 'UTC',
+  });
+  assert.equal(dateFormatted, '17/12/2026');
+  assert.equal(service.formatDate('date-invalide'), '');
+  assert.equal(service.formatDate(''), '');
+  assert.equal(service.formatDate(Number.NaN), '');
+});
+
+test('DataDictionary — Champs système core, scoping (carnetId, tableId?, fieldId) et customLabel intact', async () => {
+  const service = createI18nService({
+    loader: async (locale) =>
+      locale === 'en'
+        ? {
+            dictionary: {
+              core: {
+                title: { label: 'Title', description: 'Main item title.' },
+              },
+              brique: {
+                finances_amount: { label: 'Amount', description: 'Amount in cents.' },
+              },
+            },
+          }
+        : null,
+  });
+
+  const dict = createDataDictionary(service);
+
+  const coreIds = CORE_DICTIONARY_ENTRIES.map((e) => e.fieldId);
+  for (const expectedId of [
+    'id',
+    'title',
+    'status',
+    'priority',
+    'start_local',
+    'due_local',
+    'created_at_ms',
+    'updated_at_ms',
+    'notes',
+  ]) {
+    assert.equal(coreIds.includes(expectedId), true, `Champ système manquant : ${expectedId}`);
+  }
+
+  const carnetA = '01950000-0000-7000-8000-000000000001';
+  const carnetB = '01950000-0000-7000-8000-000000000002';
+  const tableA = '01950000-0000-7000-8000-0000000000a1';
+  const tableB = '01950000-0000-7000-8000-0000000000b2';
+
+  const fieldsTableA: FieldDefinition[] = [
+    {
+      fieldId: 'code',
+      type: 'text',
+      customLabel: 'Référence catalogue',
+      customDescription: 'Code interne du produit.',
+      order: 1,
+    },
+    {
+      fieldId: 'prix_ttc',
+      type: 'money_cents',
+      customLabel: 'Prix TTC',
+      unit: 'EUR',
+      order: 2,
+    },
+  ];
+  const fieldsTableB: FieldDefinition[] = [
+    {
+      fieldId: 'code',
+      type: 'text',
+      customLabel: 'Code variante',
+      customDescription: 'Identifiant de déclinaison.',
+      order: 1,
+    },
+  ];
+  const fieldsCarnetB: FieldDefinition[] = [
+    {
+      fieldId: 'kilometrage',
+      type: 'number',
+      customLabel: 'Kilométrage relevé',
+      unit: 'km',
+      order: 1,
+    },
+  ];
+
+  dict.registerFieldsFromDefinitions(carnetA, fieldsTableA, tableA);
+  dict.registerFieldsFromDefinitions(carnetA, fieldsTableB, tableB);
+  dict.registerFieldsFromDefinitions(carnetB, fieldsCarnetB);
+
+  // Bascule en anglais : les champs système traduisibles changent, customLabel reste strictement intact
+  await service.setLocale('en');
+
+  const mapTableA = dict.resolveLabelMap({ carnetId: carnetA, tableId: tableA });
+  const mapTableB = dict.resolveLabelMap({ carnetId: carnetA, tableId: tableB });
+  const mapCarnetB = dict.resolveLabelMap({ carnetId: carnetB });
+
+  assert.equal(mapTableA.title.shortLabel, 'Title');
+  assert.equal(mapTableA.code.shortLabel, 'Référence catalogue');
+  assert.equal(mapTableA.prix_ttc.shortLabel, 'Prix TTC');
+  assert.equal(mapTableA.kilometrage, undefined);
+
+  // Isolation des deux tables homonymes ('code') du même Carnet
+  assert.equal(mapTableB.code.shortLabel, 'Code variante');
+  assert.equal(mapTableB.prix_ttc, undefined);
+
+  assert.equal(mapCarnetB.kilometrage.shortLabel, 'Kilométrage relevé');
+  assert.equal(mapCarnetB.code, undefined);
+
+  // Sérialisation RPC pure garantie
+  assert.deepEqual(JSON.parse(JSON.stringify(mapTableA)), mapTableA);
+
+  // Export légende triée [code, libellé court, description, type, unité]
+  const legendA = dict.exportLegendRows({ carnetId: carnetA, tableId: tableA });
+  const prixRow = legendA.find((row) => row[0] === 'prix_ttc');
+  assert.deepEqual(prixRow, ['prix_ttc', 'Prix TTC', '', 'money_cents', 'EUR']);
+  const sortedCodes = legendA.map((r) => r[0]);
+  const expectedSorted = [...sortedCodes].sort((a, b) => a.localeCompare(b, 'fr'));
+  assert.deepEqual(sortedCodes, expectedSorted);
+});
+
+test('DataDictionary — Parité Zéro Trace stricte et purgeBriqueEntries', () => {
+  const service = createI18nService();
+  const dict = createDataDictionary(service);
+
+  const carnetA = '01950000-0000-7000-8000-000000000011';
+  const carnetB = '01950000-0000-7000-8000-000000000022';
+
+  dict.registerEntries([
+    {
+      carnetId: carnetA,
+      tableId: null,
+      fieldId: 'facets.finances.montant_cents',
+      sourceKind: 'brique',
+      briqueId: 'finances',
+      shortLabelKey: 'brique.finances.label',
+      descriptionKey: 'brique.finances.label',
+      valueType: 'money_cents',
+      unit: 'EUR',
+    },
+    {
+      carnetId: carnetA,
+      tableId: null,
+      fieldId: 'facets.etats.custom_state',
+      sourceKind: 'brique',
+      briqueId: 'etats',
+      shortLabelKey: 'brique.etats.label',
+      descriptionKey: 'brique.etats.label',
+      valueType: 'select',
+    },
+    {
+      carnetId: carnetB,
+      tableId: null,
+      fieldId: 'facets.finances.montant_cents',
+      sourceKind: 'brique',
+      briqueId: 'finances',
+      shortLabelKey: 'brique.finances.label',
+      descriptionKey: 'brique.finances.label',
+      valueType: 'money_cents',
+      unit: 'EUR',
+    },
+  ]);
+
+  // Brique inactive (enabledBriqueIds vide ou omet 'finances') -> Zéro Trace
+  const entriesNone = dict.listEntries({ carnetId: carnetA, enabledBriqueIds: [] });
+  assert.equal(
+    entriesNone.some((e) => e.briqueId === 'finances' || e.briqueId === 'etats'),
+    false,
+    'Aucune entrée de brique inactive ne doit être exposée'
+  );
+  const mapNone = dict.resolveLabelMap({ carnetId: carnetA });
+  assert.equal(mapNone['facets.finances.montant_cents'], undefined);
+  assert.equal(mapNone['facets.etats.custom_state'], undefined);
+
+  // Brique 'finances' active uniquement -> 'finances' visible, 'etats' invisible
+  const mapFinancesOnly = dict.resolveLabelMap({
+    carnetId: carnetA,
+    enabledBriqueIds: ['finances'],
+  });
+  assert.equal(mapFinancesOnly['facets.finances.montant_cents'].shortLabel, 'Finances & budgets');
+  assert.equal(mapFinancesOnly['facets.etats.custom_state'], undefined);
+
+  // Purge ciblée de 'finances' sur carnetA : ne touche ni 'etats' sur carnetA ni 'finances' sur carnetB
+  const purgedCount = dict.purgeBriqueEntries(carnetA, 'finances');
+  assert.equal(purgedCount, 1);
+
+  const afterPurgeA = dict.resolveLabelMap({
+    carnetId: carnetA,
+    enabledBriqueIds: ['finances', 'etats'],
+  });
+  assert.equal(afterPurgeA['facets.finances.montant_cents'], undefined);
+  assert.equal(afterPurgeA['facets.etats.custom_state'].shortLabel, 'États personnalisés');
+
+  const afterPurgeB = dict.resolveLabelMap({
+    carnetId: carnetB,
+    enabledBriqueIds: ['finances'],
+  });
+  assert.equal(afterPurgeB['facets.finances.montant_cents'].shortLabel, 'Finances & budgets');
+});
