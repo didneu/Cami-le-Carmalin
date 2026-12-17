@@ -1,10 +1,16 @@
 # Point de Reprise Automatique (Anti-Interruption)
 
-- **STATUT :** `INACTIF`
-- **DERNIÈRE TÂCHE ACHEVÉE :** Intégration complète de l'**Arbitrage `n°26`** *(Série 2 — 6 points pré-Étape 3, `16/12/2026`)* dans les règles (`REGLES_UI.md`, `REGLES_CONCEPTION_DEV.md`), `/ARCHITECTURE_MAP.md`, le Fichier Maître (`Reflexion §4.1.24`, `§4.2` purgé), les Annexes (`ANNEXE_1`, `ANNEXE_2`, `ANNEXE_3`) et les documents de suivi/stratégie — vérifié par `npm run test:guard`.
-- **PÉRIMÈTRE ACTUEL :** `APP_VERSION v2.0.0.0` (inchangée, aucune écriture de code applicatif).
-- **ÉTAPES ACCOMPLIES [x] :**
-  - [x] `Étape 0 🔒` (`v1.8.0.8`), `Étape 1 🔒` (`Phases 1A–1D`, coquille `v2.0.0.0` `"Cami le Carmalin"`, `architectureGuard.test.ts` v2, Option B `'Cami-le-Carmalin'`).
-  - [x] `Ateliers 2A & 2B ✅ Stabilisés` (`14/12/2026`, `REGLES_UI.md` Niveau 1, `ANNEXE_2 §12`, Arbitrages `n°20`–`n°22`).
-  - [x] `Phase 2C` (`n°23`), `Points 1–10` (`n°24–25`) & `Série 2 (6 points)` (`n°26`) `✅ Arbitrés & Intégrés` (`16/12/2026`, 26 arbitrages validés, 10 briques socle obligatoires `alwaysActive` dont `deduplication` & `progress-feedback`, gouvernance Multi-Utilisateurs, dates/rappels multi-mois, liens 3 états, propagation WBS).
-- **PROCHAINE ACTION ATTENDUE :** **Pause volontaire avant l'Étape 3** — attendre les éventuels autres points à éclaircir du développeur ; ne lancer le découpage `Étape 3` (`Phases 6–8`, `Tranche 3.1`, `Option permanente 10A`) qu'à son signal explicite.
+- **STATUT :** `EN_COURS`
+- **TÂCHE ACTIVE :** Arbitrage cyclique **Série 3** (`6` groupes `A–F`, `11` points nouveaux) avant l'Étape 3 — **documentation / cadrage uniquement, zéro modification de code (`APP_VERSION v2.0.0.0` inchangée)**.
+- **SOURCE DE REPRISE DIRECTE :** `/regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md` (**`§4.1.25`** pour la reformulation validée et **`§4.2`** pour les 6 questions exactes `Q1/6` à `Q6/6` + réponses enregistrées).
+- **RÈGLE DU CYCLE (`/REGLES_PROJET.md §2.3`) :** Poser uniquement la question marquée `[>]`, attendre la réponse, consigner la réponse dans `§4.2` + avancer `[>]` ici *(ne modifier aucune règle ni annexe pendant le cycle)* ; après `Q6/6`, présenter le **résumé complet** et attendre l'accord explicite avant toute intégration documentaire.
+- **PROGRESSION DU CYCLE SÉRIE 3 :**
+  - [x] Tri, regroupement et reformulation des `6` groupes (`A–F`, `11` points) validés par le développeur (`16/12/2026`).
+  - [>] **`Q1/6` — Groupe A :** Catégories de Carnets (portée + déclenchement), badge mode de partage en en-tête, superposition multi-carnets colorée (`E.5`).
+  - [ ] **`Q2/6` — Groupe B :** Agrandissement dissocié (Interface vs Données) & accès regroupé, modale d'édition d'élément responsive (`6` gabarits).
+  - [ ] **`Q3/6` — Groupe C :** Types de rôles d'acteurs paramétrables & module transversal de Ressources partagées.
+  - [ ] **`Q4/6` — Groupe D :** Flux d'impression en dialogue unique & exportation textuelle paramétrable d'une sélection (`.txt` / copier).
+  - [ ] **`Q5/6` — Groupe E :** Robustesse sessions Google Drive (stockage local chiffré hors `localStorage`, `visibilitychange`, bascule `401`, OAuth *Production*).
+  - [ ] **`Q6/6` — Groupe F :** Internationalisation multilingue (`fr, en, nl, de, es, it`) & sélecteur différé en `Étape 5`.
+  - [ ] **Synthèse finale & Accord explicite** ➔ intégration transversale (Arbitrage `n°27`) + `npm run test:guard` + retour `STATUT: INACTIF`.
+- **JALONS PRÉCÉDENTS ACQUIS [x] :** `Étape 0 🔒` (`v1.8.0.8`), `Étape 1 🔒` (`Phases 1A–1D`, coquille `v2.0.0.0`), `Ateliers 2A–2B ✅`, `Phase 2C` & `Arbitrages n°24–26 ✅` (`16/12/2026`). **Pause volontaire maintenue avant l'Étape 3 (`Phases 6–8`, `Tranche 3.1`).**
