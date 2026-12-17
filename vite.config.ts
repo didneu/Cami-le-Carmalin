@@ -189,18 +189,43 @@ function pwaOfflineBuildPlugin(): Plugin {
         }
       }
 
+      const collectDistAssets = (dirAbs: string, relPrefix: string): string[] => {
+        if (!fs.existsSync(dirAbs)) return [];
+        const collected: string[] = [];
+        const entries = fs.readdirSync(dirAbs, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+        for (const entry of entries) {
+          const fullPath = path.join(dirAbs, entry.name);
+          const relPosix = `${relPrefix}/${entry.name}`;
+          if (entry.isDirectory()) {
+            collected.push(...collectDistAssets(fullPath, relPosix));
+          } else if (entry.isFile()) {
+            collected.push(relPosix);
+          }
+        }
+        return collected;
+      };
+
+      const precacheAssets = collectDistAssets(path.join(distDir, 'assets'), './assets').sort((a, b) =>
+        a.localeCompare(b)
+      );
+
       const distSwPath = path.join(distDir, 'sw.js');
       if (fs.existsSync(distSwPath)) {
         const stamp = computeWorkspaceRevisionStamp(rootDir);
         const rawSw = fs.readFileSync(distSwPath, 'utf-8');
+        const serializedManifest = JSON.stringify(precacheAssets);
         const stampedSw = rawSw
           .replace(
             /const\s+SW_APP_VERSION\s*=\s*['"][^'"]+['"]\s*;/,
-            `const SW_APP_VERSION = '${APP_VERSION}';`
+            () => `const SW_APP_VERSION = '${APP_VERSION}';`
           )
           .replace(
             /const\s+SW_BUILD_REVISION\s*=\s*['"][^'"]+['"]\s*;/,
-            `const SW_BUILD_REVISION = '${stamp.buildHash}';`
+            () => `const SW_BUILD_REVISION = '${stamp.buildHash}';`
+          )
+          .replace(
+            /const\s+SW_PRECACHE_MANIFEST\s*=\s*\[\s*\]\s*;/,
+            () => `const SW_PRECACHE_MANIFEST = ${serializedManifest};`
           );
         fs.writeFileSync(distSwPath, stampedSw, 'utf-8');
       }
@@ -213,13 +238,14 @@ function pwaOfflineBuildPlugin(): Plugin {
         '<IfModule mod_mime.c>',
         '  AddType application/manifest+json .webmanifest',
         '  AddType application/javascript .js',
+        '  AddType application/wasm .wasm',
         '  AddType text/css .css',
         '  AddType image/svg+xml .svg',
         '  AddType image/x-icon .ico',
         '</IfModule>',
         '',
         '<IfModule mod_deflate.c>',
-        '  AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json application/manifest+json image/svg+xml',
+        '  AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json application/manifest+json application/wasm image/svg+xml',
         '</IfModule>',
         '',
       ].join('\n');
@@ -243,15 +269,18 @@ export default defineConfig(() => {
   return {
     base: './',
     plugins: [pwaOfflineBuildPlugin()],
+    worker: {
+      format: 'es' as const,
+    },
     optimizeDeps: {
       entries: [],
-      exclude: ['reference_historique_v1'],
+      exclude: ['reference_historique_v1', '@sqlite.org/sqlite-wasm'],
     },
     build: {
       target: 'es2022',
-      minify: false,
-      cssMinify: false,
-      cssCodeSplit: false,
+      minify: 'esbuild' as const,
+      cssMinify: true,
+      cssCodeSplit: true,
       modulePreload: false,
       rollupOptions: {
         external: [/reference_historique_v1/],

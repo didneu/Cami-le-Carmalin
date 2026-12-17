@@ -20,6 +20,7 @@
     "check-version": "tsx scripts/syncVersion.ts --check"
   },
   "dependencies": {
+    "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
     "@types/papaparse": "^5.5.2",
     "papaparse": "^5.7.0",
     "rrule": "^2.8.1",
