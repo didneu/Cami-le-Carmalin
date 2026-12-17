@@ -7,8 +7,8 @@
 - **PROGRESSION DU CYCLE SÉRIE 3 :**
   - [x] Tri, regroupement et reformulation des `6` groupes (`A–F`, `11` points) validés par le développeur (`16/12/2026`).
   - [x] **`Q1/6` — Groupe A :** Catégories (`A1` + `B1`), badge partage (masqué en solo), **« Carnet combiné »** (`spaces.kind = 'meta_carnet'`, `E.5`, volet `Sans date (N)`).
-  - [>] **`Q2/6` — Groupe B :** Agrandissement dissocié (Interface vs Données) & accès regroupé, modale d'édition d'élément responsive (`6` gabarits).
-  - [ ] **`Q3/6` — Groupe C :** Types de rôles d'acteurs paramétrables & module transversal de Ressources partagées.
+  - [x] **`Q2/6` — Groupe B :** Agrandissement (`Option A`, `G1` Données `50–200 %` / Interface `75–150 %` pas `5 %` + saisie `%` + pincement `P1`), modale responsive (`6` gabarits, `4.1`).
+  - [>] **`Q3/6` — Groupe C :** Types de rôles d'acteurs paramétrables & module transversal de Ressources partagées.
   - [ ] **`Q4/6` — Groupe D :** Flux d'impression en dialogue unique & exportation textuelle paramétrable d'une sélection (`.txt` / copier).
   - [ ] **`Q5/6` — Groupe E :** Robustesse sessions Google Drive (stockage local chiffré hors `localStorage`, `visibilitychange`, bascule `401`, OAuth *Production*).
   - [ ] **`Q6/6` — Groupe F :** Internationalisation multilingue (`fr, en, nl, de, es, it`) & sélecteur différé en `Étape 5`.
