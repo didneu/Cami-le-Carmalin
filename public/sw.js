@@ -1,8 +1,9 @@
-/* Application: Mes Agendas Autonomes | Service Worker Hors-Ligne (PWA Mode Avion) | Version: 1.8.0.8 */
-const SW_APP_VERSION = '1.8.0.8';
+/* Application: Cami le Carmalin | Service Worker Hors-Ligne v2 (PWA Mode Avion) | Version: 2.0.0.0 */
+const SW_APP_VERSION = '2.0.0.0';
 const SW_BUILD_REVISION = 'dev';
-const CACHE_PREFIX = 'mes-agendas-autonomes-pwa-';
+const CACHE_PREFIX = 'cami-le-carmalin-v2-';
 const CACHE_NAME = `${CACHE_PREFIX}v${SW_APP_VERSION}-${SW_BUILD_REVISION}`;
+const SW_PRECACHE_MANIFEST = [];
 
 const CORE_ENTRY_URLS = ['./', './index.html'];
 const OPTIONAL_PRECACHE_URLS = [
@@ -121,7 +122,7 @@ function discoverSameOriginModuleAndAssetUrls(sourceText, contentType, baseUrl, 
     }
   } else if (ct.includes('javascript') || ct.includes('ecmascript')) {
     const esmRe =
-      /(?:from\s+|import\s*\(\s*|import\s+)["']((?:\.\.?\/|\/(?:src|public|@vite|@fs|@id|node_modules|assets|firebase-applet-config\.json|index\.html\?html-proxy))[^"'\s]*)["']/g;
+      /(?:from\s+|import\s*\(\s*|import\s+)["']((?:\.\.?\/|\/(?:src|public|@vite|@fs|@id|node_modules|assets|index\.html\?html-proxy))[^"'\s]*)["']/g;
     let m;
     while ((m = esmRe.exec(sourceText)) !== null) {
       pushCandidate(m[1]);
@@ -241,10 +242,20 @@ self.addEventListener('install', (event) => {
           }
         })
       );
+      if (Array.isArray(SW_PRECACHE_MANIFEST) && SW_PRECACHE_MANIFEST.length > 0) {
+        await Promise.allSettled(
+          SW_PRECACHE_MANIFEST.map(async (assetUrl) => {
+            const absAssetHref = new URL(assetUrl, self.location.href).href;
+            const resp = await fetch(absAssetHref, { cache: 'reload' });
+            if (resp && resp.ok) {
+              await cache.put(absAssetHref, sanitizeResponseForCache(resp));
+            }
+          })
+        );
+      }
       if (discoveredSeeds.length > 0) {
         await warmUrlGraphIntoCache(cache, discoveredSeeds, self.location.origin, 600);
       }
-      await self.skipWaiting();
     })()
   );
 });
@@ -255,7 +266,11 @@ self.addEventListener('activate', (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .filter(
+            (key) =>
+              (key.startsWith(CACHE_PREFIX) || key.startsWith('mes-agendas-autonomes-pwa-')) &&
+              key !== CACHE_NAME
+          )
           .map((oldKey) => caches.delete(oldKey))
       );
       await self.clients.claim();

@@ -237,7 +237,7 @@ export function deleteCarnetZeroTrace(
 // ---------------------------------------------------------------------------
 
 /** Lit une valeur JSON locale d'appareil depuis `local_device_kv` (`undefined` si absente). */
-export function getDeviceKv<T extends JsonValue = JsonValue>(
+export function getDeviceKv<T = JsonValue>(
   driver: SqlStorageDriver,
   key: string
 ): T | undefined {
@@ -246,7 +246,7 @@ export function getDeviceKv<T extends JsonValue = JsonValue>(
 }
 
 /** Persiste une préférence locale d'appareil dans `local_device_kv` (zéro entrée `sync_journal`). */
-export function setDeviceKv<T extends JsonValue = JsonValue>(
+export function setDeviceKv<T = JsonValue>(
   driver: SqlStorageDriver,
   key: string,
   value: T,

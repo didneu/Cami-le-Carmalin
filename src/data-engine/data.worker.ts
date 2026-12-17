@@ -20,6 +20,7 @@ import type {
 } from '../contracts/workers.ts';
 import { createHlcClock, type HlcClock } from '../compute/hlc.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
+import { buildAnonymizedDiagnosticReport } from './diagnosticReport.ts';
 import { purgeExpiredFormDrafts } from './formDraftsStore.ts';
 import {
   isQuotaExceededError,
@@ -283,6 +284,10 @@ export function createDataWorkerController(
         case 'sync_dictionary_labels':
           dictionaryLabels = { ...request.labels };
           return { requestId: request.requestId, kind: 'sync_dictionary_labels', ok: true };
+        case 'get_diagnostic_report': {
+          const report = buildAnonymizedDiagnosticReport(requireDriver());
+          return { requestId: request.requestId, kind: 'get_diagnostic_report', ok: true, report };
+        }
         case 'create_pre_migration_backup': {
           const backupPath = await requireDriver().writePreMigrationSnapshot(request.fromVersion);
           return { requestId: request.requestId, kind: 'create_pre_migration_backup', ok: true, backupPath };
