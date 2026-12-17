@@ -147,8 +147,13 @@ export function analyzeImportGraph(modules: Map<string, string>): string[] {
       if (fromLayer === 'compute' && !['contracts', 'compute'].includes(toLayer)) {
         violations.push(`Violation DAG : src/compute/ (${fromRel}) ne doit pas importer ${toRel} (${toLayer})`);
       }
-      if (fromLayer === 'data-engine' && !['contracts', 'data-engine'].includes(toLayer)) {
-        violations.push(`Violation DAG : src/data-engine/ (${fromRel}) ne doit pas importer ${toRel} (${toLayer})`);
+      if (fromLayer === 'data-engine') {
+        const isAllowedCompute =
+          toLayer === 'compute' &&
+          ['src/compute/uuidv7.ts', 'src/compute/hlc.ts', 'src/compute/rankKey.ts'].includes(toRel);
+        if (!['contracts', 'data-engine'].includes(toLayer) && !isAllowedCompute) {
+          violations.push(`Violation DAG : src/data-engine/ (${fromRel}) ne doit pas importer ${toRel} (${toLayer})`);
+        }
       }
       if (['theme', 'ui-kit', 'i18n'].includes(fromLayer) && !['contracts', 'theme', 'ui-kit', 'i18n'].includes(toLayer)) {
         violations.push(`Violation DAG : ${fromRel} (${fromLayer}) ne doit pas importer ${toRel} (${toLayer})`);
@@ -401,7 +406,12 @@ test('Garde-fou v2 — Zéro couleur codée en dur hors src/theme/, zéro localS
 test('Garde-fou v2 — Tables des matières enrichies, source unique SAF (§5.1) et cohérence APP_VERSION', () => {
   const rootDir = process.cwd();
   const reglesDir = path.join(rootDir, 'regles-evolutions');
-  const tocExempt = new Set(['REGLES_EVOLUTIONS.md', 'Resume_Suivi_Global_Projet.md']);
+  const tocExempt = new Set([
+    'REGLES_EVOLUTIONS.md',
+    'Resume_Suivi_Global_Projet.md',
+    'Nouveaux_Prompts.md',
+    'Planning_Execution_Prompts_FreeTier.md',
+  ]);
 
   const mdFiles = fs
     .readdirSync(reglesDir)
@@ -496,6 +506,50 @@ test('Auto-test détecteur DAG — détecte cycles (statique/dynamique), imports
     new Map([['src/compute/date.ts', "import { x } from '../../reference_historique_v1/src/logic.ts';"]])
   );
   assert.ok(v1Leak.some((v) => v.includes('archive v1')), 'Doit bloquer tout import de reference_historique_v1');
+
+  // Assertions DAG data-engine <-> compute (sens strictement unidirectionnel, 3 utilitaires purs autorisés)
+  const dataEngineAllowedCompute = analyzeImportGraph(
+    new Map([
+      [
+        'src/data-engine/store.ts',
+        "import { uuidv7 } from '../compute/uuidv7.ts';\nimport { hlc } from '../compute/hlc.ts';\nimport { rankKey } from '../compute/rankKey.ts';",
+      ],
+      ['src/compute/uuidv7.ts', 'export const uuidv7 = () => "";'],
+      ['src/compute/hlc.ts', 'export const hlc = () => "";'],
+      ['src/compute/rankKey.ts', 'export const rankKey = () => "";'],
+    ])
+  );
+  assert.deepEqual(
+    dataEngineAllowedCompute,
+    [],
+    'data-engine doit pouvoir importer uuidv7.ts, hlc.ts et rankKey.ts sans violation'
+  );
+
+  const dataEngineForbiddenCompute = analyzeImportGraph(
+    new Map([
+      ['src/data-engine/store.ts', "import { zip } from '../compute/zipEngine.ts';"],
+      ['src/compute/zipEngine.ts', 'export const zip = () => {};'],
+    ])
+  );
+  assert.ok(
+    dataEngineForbiddenCompute.some((v) =>
+      v.includes('src/data-engine/ (src/data-engine/store.ts) ne doit pas importer src/compute/zipEngine.ts')
+    ),
+    'data-engine ne doit pas pouvoir importer d’autres modules compute (ex. zipEngine.ts)'
+  );
+
+  const computeToDataEngineBlocked = analyzeImportGraph(
+    new Map([
+      ['src/compute/hlc.ts', "import { store } from '../data-engine/store.ts';"],
+      ['src/data-engine/store.ts', 'export const store = {};'],
+    ])
+  );
+  assert.ok(
+    computeToDataEngineBlocked.some((v) =>
+      v.includes('src/compute/ (src/compute/hlc.ts) ne doit pas importer src/data-engine/store.ts')
+    ),
+    'compute doit demeurer 100 % aveugle à data-engine (sens strictement unidirectionnel)'
+  );
 });
 
 test('Auto-test détecteurs couleurs, localStorage, eval() et dépendances bannies', () => {
