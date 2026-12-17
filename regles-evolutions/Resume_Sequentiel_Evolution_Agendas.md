@@ -136,7 +136,8 @@
 - Découpage systématique en micro-étapes autonomes (`Étape 1/N`, `<= 350–400 lignes`, max 1 module `⚠` par étape), **rédigées 1 tranche à la fois selon la règle permanente `Option 10A` (`REGLES_EVOLUTIONS.md §3.1`)**, avec ordre technique imposé : `npm run lint` (`tsc --noEmit`) en premier, puis test unitaire ciblé.
 
 ### Ce qu'il manque pour finaliser cette étape
-**`Étape 3 · Tranche 3.1 (Option 1)` : les `13` micro-prompts autonomes sont rédigés dans `/Nouveaux_Prompts.md` et planifiés sur `8` jours dans `/regles-evolutions/Planning_Execution_Prompts_FreeTier.md` (`17/12/2026`) — il reste votre relecture, votre validation explicite de la Phase `8` et le Push GitHub avant d'exécuter le Prompt 1 (`[Flash]`) en Phase `9`.**
+- **Tranche `3.1` (Option 1) :** `FAIT` (13 micro-prompts rédigés et exécutés avec succès).
+- **Tranche `3.2` (Habillage UI & i18n) :** Rédaction de la Phase 8 après découpage en Phase 6 (selon la règle permanente Option 10A).
 
 ---
 
@@ -146,7 +147,8 @@
 - Intégration chirurgicale du code d'une seule étape à la fois dans le strict périmètre du prompt verrouillé, sans raccourci, en préservant l'autonomie PWA hors-ligne, les flux SAF/FSA et les plafonds modulaires.
 
 ### Ce qu'il manque pour finaliser cette étape
-**Pour chaque étape ou prompt de lot, il manque l'exécution technique du code, la résolution des éventuelles erreurs de compilation immédiates et la livraison d'un code compilable sans erreur (`compile_applet`) pour entrée directe en Phase 10.**
+- **Tranche `3.1` :** `FAIT` (Lots `3.1.1` à `3.1.8` intégralement implémentés et validés).
+- **Tranche `3.2` :** Exécution technique étape par étape lors du prochain jalon.
 
 ---
 
@@ -157,4 +159,5 @@
 - Recette humaine, mise à jour documentaire (`/ARCHITECTURE_MAP.md`, Bloc Exécutif du Fichier Maître, Résumé séquentiel), commit/push GitHub systématique et application des 3 boucles (d'étapes, de lots, de jalons).
 
 ### Ce qu'il manque pour finaliser cette étape
-**Pour chaque tranche ou morceau, il manque l'exécution complète de la chaîne de vérification technique (incluant la « Fixture d'Or » de non-régression dès la fin de l'Étape 4), votre boucle ouverte *Utilisation réelle ➔ corrections, modifications & retouches*, l'envoi du commit sur GitHub et le marquage en Point de Stabilisation (`✅ Stabilisé — réouvrable à tout moment`, jamais définitif avant la fin globale du projet) conformément à `REGLES_EVOLUTIONS.md §1.2`.**
+- **Tranche `3.1` :** `FAIT (✅ Stabilisé le 17/12/2026)` — `50/50` tests réussis, `architectureGuard` conforme, PWA v2 validée, `APP_VERSION v2.0.0.0` inchangée.
+- **Tranche `3.2` :** Recette et chaîne de vérification après implémentation.
