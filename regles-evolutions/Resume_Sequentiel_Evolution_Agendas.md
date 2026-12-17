@@ -43,7 +43,7 @@
 - **Jalon S.4 (Volet Développeur) :** Finitions utilisateur *(🔒 clos et archivé sur v1.8.0.8 — gelé pour toute retouche cosmétique sur l'ancienne UI suite à la stratégie de bascule `v1 ➔ Remix`, strictement réservé aux éventuels bogues bloquants)*.
 
 ### Ce qu'il manque pour finaliser cette étape
-**L'Étape 0 (`v1.8.0.8 Référentiel d'Or`) et l'Étape 1 complète (`Phases 1A à 1D`) sont `🔒 VERROUILLÉES` (`13–14/12/2026`), les Ateliers `2A & 2B` de l'Étape 2 allégée sont `✅ Stabilisés` (`14/12/2026`) et la `Phase 2C` (`n°23`), les `Compléments Points 1–10` (`n°24–25`), la `Série 2` (`n°26`), la `Série 3 (7 groupes A–G, 12 points)` (`n°27`) ainsi que l'`Arbitrage n°28 (Bases relationnelles multitables & Parité 58 modèles #57/#58)` sont `✅ Arbitrés` (`16/12/2026`, réouvrables). Le projet est volontairement en pause avant le passage aux `Phases 6–8` de l'Étape 3 (`Tranches 3.1 à 3.3`) dans l'attente d'éventuels autres points à éclaircir par le développeur.**
+**L'Étape 0 (`v1.8.0.8 Référentiel d'Or`) et l'Étape 1 complète (`Phases 1A à 1D`) sont `🔒 VERROUILLÉES` (`13–14/12/2026`), et l'Étape 2 allégée complète (`Ateliers 2A & 2B`, `Phase 2C`, `Arbitrages n°23–28` & ajustements techniques pré-clôture incluant `Option B` concaténation texte long et `Option 1` orientation `links`/`scope_carnet_id`) est `✅ CLÔTURÉE & STABILISÉE` le `17/12/2026` *(réouvrable à tout moment, `0` question ouverte)*. Le lancement de l'Étape 3 (`Phases 6–8`, `Tranches 3.1 à 3.3`) est prêt pour un nouveau chat vierge.**
 
 ---
 
