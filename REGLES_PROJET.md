@@ -41,7 +41,7 @@
        DÉROULEMENT STRICT EN 5 ÉTAPES OBLIGATOIRES
        1. AUDIT COMPLET (LECTURE SEULE DU CODE APPLICATIF)
           • Exécuter dans cet ordre exact : `npm run lint`, `npm test`, `npm run check-version`, `npm run build`.
-          • Vérifier l'implémentation intégrale de <NOM_SERIE> : erreurs/bogues, incohérences (contrats, DAG, sécurité, vocabulaire, UX/UI, écarts specs/doc), faiblesses (cas limites, gestion d'échec, tests manquants), lourdeurs (duplications, plafonds `<= 600` l., dette évitable).
+          • Vérifier l'implémentation intégrale de <NOM_SERIE> : erreurs/bogues, incohérences (contrats, DAG, sécurité, vocabulaire, UX/UI, écarts specs/doc), faiblesses (performances, cas limites, gestion d'échec, tests manquants), lourdeurs (duplications, plafonds `<= 600` l., dette évitable).
           • INTERDICTION de modifier un fichier applicatif (`src/`, `index.html`, `public/`, tests, config) durant l'audit.
        2. SAUVEGARDE RÉUTILISABLE EN CHAT VIERGE & SYNTHÈSE
           • Sauvegarder l'état des lieux complet dans `/regles-evolutions/Audit_Etat_Situation_<ID_SERIE>.md` (en-tête daté + statut `EN ATTENTE D'ARBITRAGE`, `## Table des matières` enrichie obligatoire, résultats des contrôles et bilan par prompt `1..N`, constats classés `P0.x`/`P1.x`/`P2.x`/`D.x` avec risque et piste corrective, protocole + bloc de message prêt à copier pour reprise en chat vierge).

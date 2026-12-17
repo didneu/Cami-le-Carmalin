@@ -11,7 +11,7 @@
 
 ---
 
-## Prompt 1 : Lot 3.2.1 — Design Tokens CSS Natifs WCAG AA, Base/Cadrage `Option 8A` & Impression A4 (`src/theme/`) [Hydrogen]
+## ⁠1 ⁠Prompt 1 : Lot 3.2.1 — Design Tokens CSS Natifs WCAG AA, Base/Cadrage `Option 8A` & Impression A4 (`src/theme/`) [Hydrogen]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
@@ -77,7 +77,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## Prompt 2 : Lot 3.2.2 — Micro-Cache Anti-Flash, Contrôleur Thèmes/Zoom & Micro-Harnais DOM Pur (`Option 1A`) [Flash]
+## ⁠2 ⁠Prompt 2 : Lot 3.2.2 — Micro-Cache Anti-Flash, Contrôleur Thèmes/Zoom & Micro-Harnais DOM Pur (`Option 1A`) [Flash]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge)
@@ -144,7 +144,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## Prompt 3 : Lot 3.2.3 — Transplantation Icônes Clay 3D (`1B`–`72B` + `73B`), `.trash-icon-svg`, `#brand-logo` & Récurrence/Exception (`src/theme/`) [Hydrogen]
+## ⁠3 ⁠Prompt 3 : Lot 3.2.3 — Transplantation Icônes Clay 3D (`1B`–`72B` + `73B`), `.trash-icon-svg`, `#brand-logo` & Récurrence/Exception (`src/theme/`) [Hydrogen]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
@@ -204,7 +204,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## Prompt 4 : Lot 3.2.4 — Socle `i18n` Paresseux (`fr.json`, `6` Langues Prêtes) & `DataDictionary` Central 100 % Traduisible et Zéro Trace (`src/i18n/`) [Hydrogen]
+## ⁠4 ⁠Prompt 4 : Lot 3.2.4 — Socle `i18n` Paresseux (`fr.json`, `6` Langues Prêtes) & `DataDictionary` Central 100 % Traduisible et Zéro Trace (`src/i18n/`) [Hydrogen]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
@@ -269,7 +269,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## Prompt 5 : Lot 3.2.5 — Primitives UI de Base DOM Pur 1/2 : `Button`, `Badge` & `Card` (`src/ui-kit/`) [Flash]
+## ⁠5 ⁠Prompt 5 : Lot 3.2.5 — Primitives UI de Base DOM Pur 1/2 : `Button`, `Badge` & `Card` (`src/ui-kit/`) [Flash]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge)
@@ -334,7 +334,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## Prompt 6 : Lot 3.2.6 — Primitives UI de Base 2/2 : `Field`, `FieldRegistry` (15 Types) & `ActionBar` Fixe Unique (`src/ui-kit/`) [Hydrogen]
+## ⁠6 ⁠Prompt 6 : Lot 3.2.6 — Primitives UI de Base 2/2 : `Field`, `FieldRegistry` (15 Types) & `ActionBar` Fixe Unique (`src/ui-kit/`) [Hydrogen]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
@@ -407,7 +407,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## Prompt 7 : Lot 3.2.7 — Pile Multi-Modales `NavigationOverlayStack` (`5C`), `Modal` (`dirty` + `Ctrl+S`) & `ConfirmDialog` (`src/ui-kit/`) [Neon]
+## ⁠7 ⁠Prompt 7 : Lot 3.2.7 — Pile Multi-Modales `NavigationOverlayStack` (`5C`), `Modal` (`dirty` + `Ctrl+S`) & `ConfirmDialog` (`src/ui-kit/`) [Neon]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
@@ -476,7 +476,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## Prompt 8 : Lot 3.2.8 — `NotificationStack` (4 Niveaux `4B`), `progress-feedback` (`10ᵉ` Brique `60 fps`), Bandeaux Permanents & 3 Écrans OPFS (`src/ui-kit/`) [Neon]
+## ⁠8 ⁠Prompt 8 : Lot 3.2.8 — `NotificationStack` (4 Niveaux `4B`), `progress-feedback` (`10ᵉ` Brique `60 fps`), Bandeaux Permanents & 3 Écrans OPFS (`src/ui-kit/`) [Neon]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
@@ -552,7 +552,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## Prompt 9 : Lot 3.2.9a — Navigation Socle : En-Tête `Option M1`, Menu Principal `☰` (`5` Clics Mode Dev) & Écran `First-Run` (`src/ui-kit/`) [Hydrogen]
+## ⁠9 ⁠Prompt 9 : Lot 3.2.9a — Navigation Socle : En-Tête `Option M1`, Menu Principal `☰` (`5` Clics Mode Dev) & Écran `First-Run` (`src/ui-kit/`) [Hydrogen]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
@@ -629,7 +629,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## Prompt 10 : Lot 3.2.9b — Panneau Agrandissement Dissocié/Pincement `P1` & Les 4 Modales de Paramètres et Référentiels par Portée (`src/ui-kit/`) [Hydrogen]
+## ⁠10 ⁠Prompt 10 : Lot 3.2.9b — Panneau Agrandissement Dissocié/Pincement `P1` & Les 4 Modales de Paramètres et Référentiels par Portée (`src/ui-kit/`) [Hydrogen]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
@@ -706,7 +706,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## Prompt 11 : Lot 3.2.10 — Assemblage Coquille Interactive Réelle (`Option 2A`, `appEntry.ts <= 120` l.), Bascule CSS & Guide de Démarrage v2 (`public/docs/mode-d-emploi.html`) [Flash]
+## ⁠11 ⁠Prompt 11 : Lot 3.2.10 — Assemblage Coquille Interactive Réelle (`Option 2A`, `appEntry.ts <= 120` l.), Bascule CSS & Guide de Démarrage v2 (`public/docs/mode-d-emploi.html`) [Flash]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge)
@@ -772,7 +772,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## Prompt 12 : Prompt Final Obligatoire (N+1) — Audit Complet, Sauvegarde de l'État des Lieux & Assainissement de la Tranche 3.2 [Neon]
+## ⁠12 ⁠Prompt 12 : Prompt Final Obligatoire (N+1) — Audit Complet, Sauvegarde de l'État des Lieux & Assainissement de la Tranche 3.2 [Neon]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
@@ -790,7 +790,7 @@ LECTURES OBLIGATOIRES PRÉALABLES
 DÉROULEMENT STRICT EN 5 ÉTAPES OBLIGATOIRES
 1. AUDIT COMPLET (LECTURE SEULE DU CODE APPLICATIF)
    • Exécuter dans cet ordre exact : `npm run lint`, `npm test`, `npm run check-version`, `npm run build`.
-   • Vérifier l'implémentation intégrale de la Tranche 3.2 : erreurs/bogues, incohérences (contrats `src/contracts/`, DAG, sécurité/XSS sans `innerHTML` brut, zéro couleur hors `src/theme/`, zéro `localStorage` hors `visualBootCache.ts <= 3` clés, zéro `window.alert`/`confirm`/`open`, zéro emoji `🗑️`, zéro `scale()` hors `#brand-logo`, vocabulaire strict sans « tâche » ni « Santé », zéro bouton/option factice, parité Zéro Trace de `DataDictionary` et masquage des 10 briques obligatoires hors Mode Dev, WCAG AA & plancher tactile `44×44 px`, cadrage `Option 8A`, agrandissement dissocié sans `transform: scale()`, Retour Android `5C` anti-boucle, écarts specs/doc), faiblesses (cas limites, fuites d'écouteurs/timers au `unmount()`, tests manquants), lourdeurs (duplications, plafonds `<= 600` l. par module et `appEntry.ts <= 120` l., dette évitable).
+   • Vérifier l'implémentation intégrale de la Tranche 3.2 : erreurs/bogues, incohérences (contrats `src/contracts/`, DAG, sécurité/XSS sans `innerHTML` brut, zéro couleur hors `src/theme/`, zéro `localStorage` hors `visualBootCache.ts <= 3` clés, zéro `window.alert`/`confirm`/`open`, zéro emoji `🗑️`, zéro `scale()` hors `#brand-logo`, vocabulaire strict sans « tâche » ni « Santé », zéro bouton/option factice, parité Zéro Trace de `DataDictionary` et masquage des 10 briques obligatoires hors Mode Dev, WCAG AA & plancher tactile `44×44 px`, cadrage `Option 8A`, agrandissement dissocié sans `transform: scale()`, Retour Android `5C` anti-boucle, écarts specs/doc), faiblesses (performances, cas limites, fuites d'écouteurs/timers au `unmount()`, tests manquants), lourdeurs (duplications, plafonds `<= 600` l. par module et `appEntry.ts <= 120` l., dette évitable).
    • INTERDICTION de modifier un fichier applicatif (`src/`, `index.html`, `public/`, tests, config) durant l'audit.
 2. SAUVEGARDE RÉUTILISABLE EN CHAT VIERGE & SYNTHÈSE
    • Sauvegarder l'état des lieux complet dans `/regles-evolutions/Audit_Etat_Situation_Tranche_3_2.md` (en-tête daté + statut `EN ATTENTE D'ARBITRAGE`, `## Table des matières` enrichie obligatoire pour `architectureGuard.test.ts`, résultats des contrôles et bilan par prompt `1..11`, constats classés `P0.x`/`P1.x`/`P2.x`/`D.x` avec risque et piste corrective, protocole + bloc de message prêt à copier pour reprise en chat vierge).
