@@ -1,65 +1,51 @@
-# Planning d'Exécution Prudent Free Tier & Anti-Compaction — Étape 3 · Tranche 3.1 *(✅ Exécutée & Archivée)*
+# Planning d'Exécution Prudent Free Tier & Anti-Compaction — Étape 3 · Tranche 3.2
 
-> **Statut (`17/12/2026`) :** **`✅ EXÉCUTÉ EN 1 SEULE JOURNÉE RÉELLE`** *(clôture Étape 2 + `13` prompts + Audit complet `[Neon]` + Micro-lot d'assainissement `3.1.9`, contre `8` jours initialement prévus)*. Ce fichier sera **remplacé intégralement** lors de la Phase 8 de la **Tranche `3.2`** selon le **nouveau calibrage prudent** de [`/REGLES_PROJET.md §1.2 (points 5–6)`](../REGLES_PROJET.md).
-> **Nouveau référentiel applicable dès `Tranche 3.2` :** [`/REGLES_PROJET.md §1.2`](../REGLES_PROJET.md) & [`/regles-evolutions/REGLES_EVOLUTIONS.md §1.6 & §3.1`](./REGLES_EVOLUTIONS.md) *(micro-prompts courts inchangés `1–3` fichiers / `<= 400` l. ; **`4–6` prompts/jour** en `Neon`/critique ou UI avec recette visuelle ; **`6–8` prompts/jour** en `Flash`/`Hydrogen` standard ; discipline par défaut **« `1` prompt = `1` nouveau chat vierge »** ; **`Prompt N+1` d'audit complet `[Neon]`** + bloc d'assainissement en clôture de série)*.
-> **Source historique des prompts `3.1` :** [`/Nouveaux_Prompts.md`](../Nouveaux_Prompts.md) (`13` micro-prompts autonomes — **Tranche 3.1 Option 1** : Alignements initiaux, Contrats `0` octet & Socle de Données Sûr).
-> **Règle d'hygiène systématique :** effectuer un **commit / push GitHub** après **chaque** prompt validé (jamais plusieurs prompts non poussés) et ne jamais demander d'incrément de `APP_VERSION` (`v2.0.0.0` conservée jusqu'à demande explicite).
+> **Référentiel appliqué :** [`/REGLES_PROJET.md §1.2 (points 5–6)`](../REGLES_PROJET.md) & [`/regles-evolutions/REGLES_EVOLUTIONS.md §1.6 & §3.1`](./REGLES_EVOLUTIONS.md) *(calibrage prudent validé : **`4 à 6` prompts/jour** les jours comportant `Neon`, une logique critique ou une recette UI visuelle ; **`6 à 8` prompts/jour** les jours standards `Flash`/`Hydrogen` ; micro-prompts courts inchangés `1–3` fichiers / `<= 400` l. ; discipline par défaut **« `1` prompt = `1` nouveau chat vierge »** ; **`1` bloc final dédié** au `Prompt 12 (N+1)` Audit `[Neon]` + arbitrage + micro-lot d'assainissement éventuel)*.
+> **Source des prompts :** [`/Nouveaux_Prompts.md`](../Nouveaux_Prompts.md) (`11` micro-prompts de code `3.2.1`–`3.2.10` + `Prompt 12 (N+1)` Audit complet `[Neon]` en 5 étapes — **Options `1A` & `2A` verrouillées**, `0` nouvelle dépendance npm).
+> **Hygiène permanente :** effectuer un **Push GitHub** après **chaque** prompt validé, ne jamais incrémenter `APP_VERSION` (`v2.0.0.0` conservée jusqu'à demande explicite), et ouvrir un **nouveau chat vierge** par défaut entre deux prompts.
 
 ---
 
 ## Table des matières
 
-- **1. Calendrier journalier prudent (`Jours 1 à 8`)** — *Portée : ordre exact d'envoi des 13 prompts avec modèle IA recommandé en tête de ligne, ouvertures de chat vierge et points de Push GitHub*
-- **2. Règles d'escalade et de reprise anti-compaction** — *Portée : protocole `Flash ➔ Neon` en cas d'erreur complexe et procédure de clôture de la Tranche 3.1*
+- **1. Calendrier journalier prudent (`Jours 1 à 3` + Bloc final Audit/Assainissement)** — *Portée : séquence complète des 12 prompts avec modèle IA en tête de ligne, ouvertures de chat vierge, recette visuelle navigateur et points de Push GitHub*
+- **2. Discipline anti-compaction, escalade & clôture de Tranche `3.2`** — *Portée : règle « 1 prompt = 1 nouveau chat vierge », escalade `Flash/Hydrogen ➔ Neon ➔ Flash` et transition propre vers la Tranche `3.3`*
 
 ---
 
-## 1. Calendrier journalier prudent (`Jours 1 à 8`)
+## 1. Calendrier journalier prudent (`3` jours prudents — `11` prompts + `1` bloc final Audit)
 
-### Jour 1 — Alignements initiaux & Configuration TypeScript stricte *(2 prompts `Flash`)*
-- *Ouvrir un **nouveau chat vierge*** *(repartir proprement après la Phase 8)* :
-  - `[Flash]` **Prompt 1** : Lot `3.1.1 (1/2)` — Alignements `index.html` (`data-theme="dark"`) & `src/__tests__/architectureGuard.test.ts` *(exception sens unique `data-engine ➔ compute` utilitaires purs + auto-tests + exemption planning)* ➔ **Push GitHub**.
-  - `[Flash]` **Prompt 2** : Lot `3.1.1 (2/2)` — Activation `"strict": true` (`tsconfig.json`), création `tsconfig.worker.json` & double contrôle `npm run lint` ➔ **Push GitHub**.
+### Jour 1 — Socle Thèmes WCAG AA, Micro-Harnais DOM `Option 1A`, Icônes Clay 3D, `i18n`/`DataDictionary` & Primitives de base *(5 prompts : `3` Hydrogen + `2` Flash)*
+*Rythme standard bien cadré (`5` prompts, 3 changements de compartiment DAG `src/theme/ ➔ src/i18n/ ➔ src/ui-kit/` ; ouvrir un **nouveau chat vierge** après chaque Push GitHub).*
 
-### Jour 2 — Contrats TypeScript purs `0` octet runtime *(2 prompts : `Neon` + `Hydrogen`)*
-- *Ouvrir un **nouveau chat vierge*** *(démarrage du compartiment `src/contracts/`)* :
-  - `[Neon]` **Prompt 3** : Lot `3.1.2` — Contrats purs partie 1/2 (`src/contracts/core.ts`, `store.ts`, `extensibility.ts` : 8 prises Jour 1 + micro-prises multitables + `ZipCodecContract`) ➔ **Push GitHub**.
-  - `[Hydrogen]` **Prompt 4** : Lot `3.1.3 (1/2)` — Contrats purs partie 2a (`src/contracts/entitlements.ts`, `plugins.ts`, `commands.ts`) ➔ **Push GitHub**.
+- [Hydrogen] **Prompt 1** (`Lot 3.2.1`) : Design Tokens CSS natifs WCAG AA (`tokens.css` 4 thèmes, 8 statuts, 12 teintes, boutons 3D), socle/cadrage `Option 8A` (`base.css`) & impression A4 (`print.css`) ➔ **Push GitHub** ➔ *Nouveau chat vierge*.
+- [Flash] **Prompt 2** (`Lot 3.2.2`) : Micro-cache anti-flash (`visualBootCache.ts <= 3` clés), `themeController.ts` & micro-harnais DOM pur TypeScript (`domTestHarness.ts`, Option `1A`, `0` paquet npm) + tests `themeAndZoom.test.ts` ➔ **Push GitHub** ➔ *Nouveau chat vierge*.
+- [Hydrogen] **Prompt 3** (`Lot 3.2.3`) : Transplantation icônes Clay 3D `1B`–`72B` + `73B` (`clay3dSymbols.ts <= 600` l.), `.trash-icon-svg`, `#brand-logo` & `<symbol>` récurrence/exception (`icons.ts`) + tests `iconsAndSymbols.test.ts` ➔ **Push GitHub** ➔ *Nouveau chat vierge*.
+- [Hydrogen] **Prompt 4** (`Lot 3.2.4`) : Socle `i18n` paresseux 6 langues (`fr.json`, `i18n.ts`) & `DataDictionary` central 100 % traduisible et Zéro Trace (`dataDictionary.ts`) + tests `i18nAndDictionary.test.ts` ➔ **Push GitHub** ➔ *Nouveau chat vierge*.
+- [Flash] **Prompt 5** (`Lot 3.2.5`) : Primitives UI de base DOM pur 1/2 (`button.ts` 3D biseauté, `badge.ts`, `card.ts`) + tests `uiPrimitivesBase.test.ts` ➔ **Push GitHub**.
 
-### Jour 3 — Clôture Contrats & Utilitaires purs d'identité/horloge/ordre *(2 prompts : `Flash` + `Neon`)*
-- *Même chat ou nouveau chat vierge pour Prompt 5, puis **nouveau chat vierge** recommandé avant Prompt 6 (`src/compute/`)* :
-  - `[Flash]` **Prompt 5** : Lot `3.1.3 (2/2)` — Contrats Workers (`src/contracts/workers.ts`), barrel `index.ts` & test `0` octet runtime (`contractsZeroRuntime.test.ts`) ➔ **Push GitHub**.
-- *Ouvrir un **nouveau chat vierge*** *(changement de compartiment vers `src/compute/` + algorithmes critiques)* :
-  - `[Neon]` **Prompt 6** : Lot `3.1.4` — Utilitaires purs sans DOM (`src/compute/uuidv7.ts`, `hlc.ts` anti-dérive `5 min`, `rankKey.ts` base-62 + tests `identityAndOrdering.test.ts`) ➔ **Push GitHub**.
+### Jour 2 — Primitives avancées, Pile Multi-Modales `5C`, Feedback `4B`/`progress-feedback` & Coquille de Navigation `Option M1` *(4 prompts dont `2` critiques `Neon`)*
+*Journée dense comportant `2` lots critiques `[Neon]` (pile modales/Retour Android `5C` + lisseur `60 fps`/notifications `4B`/écrans OPFS) : plafond prudent tenu à **`4` prompts**, nouveau chat vierge **100 % obligatoire** avant et après chaque `[Neon]`.*
 
-### Jour 4 — DDL Canonique 5 structures & Tests natifs `node:sqlite` *(1 prompt critique `Neon`)*
-- *Ouvrir un **nouveau chat vierge*** *(démarrage du compartiment `src/data-engine/` — schéma SQL fondateur)* :
-  - `[Neon]` **Prompt 7** : Lot `3.1.5` — Interface `SqlStorageDriver`, DDL exact 5 structures (`ANNEXE_2 §12.1`) & pilote de test `node:sqlite` (`storageSchema.test.ts`) ➔ **Push GitHub**.
+- [Hydrogen] **Prompt 6** (`Lot 3.2.6`) : Primitives UI de base 2/2 (`field.ts`, `fieldRegistry.ts` 15 types & `actionBar.ts` barre unique fixe préservant `selectedIds` avec `[ ← Sélection (N) ]`) + tests `fieldAndActionBar.test.ts` ➔ **Push GitHub** ➔ *Nouveau chat vierge*.
+- [Neon] **Prompt 7** (`Lot 3.2.7`) : `NavigationOverlayStack` (Retour Android `5C`, `FocusTrap`, `z-index 400+`, `Ctrl+S`/`Cmd+S`), primitive `Modal` (`dirty`) & `ConfirmDialog` (simple + double confirmation, zéro `window.alert`/`confirm`/`open`) + tests `modalAndConfirm.test.ts` ➔ **Push GitHub** ➔ *Nouveau chat vierge obligatoire*.
+- [Neon] **Prompt 8** (`Lot 3.2.8`) : `NotificationStack` (4 niveaux dont `4B` persistant + `.cami-callout-explain`), `progress-feedback` (`10ᵉ` brique `250 ms` / `rAF` monotone `60 fps` GPU / 2 modes / WCAG), 3 bandeaux permanents & 3 écrans pédagogiques OPFS + tests `feedbackAndBanners.test.ts` ➔ **Push GitHub** ➔ *Nouveau chat vierge obligatoire*.
+- [Hydrogen] **Prompt 9** (`Lot 3.2.9a`) : En-tête adaptatif `Option M1` (Cartouche `5A`, pastille `H1` 4 états, badge partage masqué en solo, `#btn-header-auth` / `#header-sync-badge`), Menu Principal `☰` (sans « Santé », `5` clics version ➔ Mode Dev) & Écran `First-Run` + tests `navigationShell.test.ts` ➔ **Push GitHub**.
 
-### Jour 5 — Pilote navigateur `SQLite-Wasm + OPFS` & Build Vite `.wasm` *(1 prompt critique `Neon`)*
-- *Ouvrir un **nouveau chat vierge*** *(installation `@sqlite.org/sqlite-wasm` + Vite + OPFS)* :
-  - `[Neon]` **Prompt 8** : Lot `3.1.6 (1/2)` — Installation `@sqlite.org/sqlite-wasm`, `vite.config.ts` (Workers ES, `.wasm`, `SW_PRECACHE_MANIFEST`), `opfsSahpoolDriver.ts` & `opfsGuards.ts` (`Web Locks`, 3 écrans OPFS, `QuotaExceededError`) ➔ **Push GitHub**.
+### Jour 3 — Les 4 Modales de Portée, Assemblage Coquille Réelle (`Option 2A`), Recette UI Visuelle & Bloc Final Audit `[Neon]` *(2 prompts + Recette UI + Bloc Audit/Assainissement)*
+*Journée orientée recette visuelle réelle dans l'aperçu navigateur + clôture qualitative par le `Prompt 12 (N+1)` Audit `[Neon]`.*
 
-### Jour 6 — `DataWorker` permanent, Client RPC & Dépôts CRUD paginés *(2 prompts `Neon`, ou 1/jour si quota entamé)*
-- *Ouvrir un **nouveau chat vierge*** :
-  - `[Neon]` **Prompt 9** : Lot `3.1.6 (2/2)` — `DataWorker` permanent (`data.worker.ts`), client RPC typé (`dataWorkerClient.ts`, watchdog `15 s`) & `formDraftsStore.ts` (interdit sur disque pour `vault_scope`) ➔ **Push GitHub**.
-- *Ouvrir un **nouveau chat vierge*** *(logique dense : pagination, FTS5, liens, Pass-Through, fusion texte long Option B)* :
-  - `[Neon]` **Prompt 10** : Lot `3.1.7` — Dépôts paginés `30–80` l. (`recordsRepository.ts`, `spacesRepository.ts`), `syncJournalWriter.ts` (`HLC` + `Option B` texte long) & `storageRepositories.test.ts` ➔ **Push GitHub**.
-
-### Jour 7 — Moteur ZIP `DeflateRaw` & Archive ouverte `.zip` double couche *(2 prompts : `Hydrogen` + `Neon`)*
-- *Ouvrir un **nouveau chat vierge*** :
-  - `[Hydrogen]` **Prompt 11** : Lot `3.1.8 (1/3)` — Transplantation chirurgicale `src/compute/zipEngine.ts` (`DeflateRaw` + `CRC32` + `SHA-256` implémentant `ZipCodecContract`) & `zipEngine.test.ts` ➔ **Push GitHub**.
-- *Ouvrir un **nouveau chat vierge*** *(changement de compartiment vers `src/data-engine/`)* :
-  - `[Neon]` **Prompt 12** : Lot `3.1.8 (2/3)` — Export & Import `.zip` double couche (`backupZipExporter.ts`, `backupZipImporter.ts` : `JSONL + CSV humains + Dictionnaire`, Fusion intelligente défaut, exclusion PIN CSV) & `backupZip.test.ts` ➔ **Push GitHub**.
-
-### Jour 8 — Diagnostic anonymisé, Service Worker PWA v2 & Clôture Tranche `3.1` *(1 prompt `Flash` + mini-clôture)*
-- *Ouvrir un **nouveau chat vierge*** :
-  - `[Flash]` **Prompt 13** : Lot `3.1.8 (3/3)` — `diagnosticReport.ts` (liste blanche anonymisée + seuil Corbeille `50 Mo / 200`), `public/sw.js` v2 (sans `skipWaiting()` auto dans `install`, `SW_PRECACHE_MANIFEST`) & validation globale (`npm run lint`, `npm test`, `npm run check-version`, `npm run build`) ➔ **Push GitHub**.
-- **Fin de Tranche `3.1` :** mise à jour de `/ARCHITECTURE_MAP.md` et mini-clôture `✅ Stabilisé` de la Tranche `3.1`, puis ouverture d'un **nouveau chat vierge en `Neon`** pour préparer les Phases `6–8` de la **Tranche `3.2` (Habillage, 4 thèmes, `i18n`/`DataDictionary`, Primitives `ui-kit`, Menus `Option M1` & 4 Modales de portée)** selon l'Option permanente `10A`.
+- [Hydrogen] **Prompt 10** (`Lot 3.2.9b`) : Panneau unifié d'agrandissement dissocié + pincement `P1` (`zoomPanelAndPinch.ts`) & les 4 Modales de paramètres/référentiels par portée (`modalsGlobalAndDevice.ts`, `modalsCarnetAndShared.ts`) + tests `scopeModals.test.ts` ➔ **Push GitHub** ➔ *Nouveau chat vierge*.
+- [Flash] **Prompt 11** (`Lot 3.2.10`) : Câblage propre de `src/appEntry.ts` (`<= 120` l., Option `2A`), bascule CSS `index.html` (retrait `shell.css`), Guide de démarrage v2 (`public/docs/mode-d-emploi.html`), `appShell.test.ts`, mise à jour `/ARCHITECTURE_MAP.md` & validation complète (`lint`, `test`, `check-version`, `build`) ➔ **Recette visuelle rapide dans l'aperçu** (4 thèmes, zoom dissocié, Menu `☰`, 5 clics Mode Dev, 4 Modales, mobile `<= 640 px`) ➔ **Push GitHub** ➔ *Nouveau chat vierge obligatoire*.
+- **Bloc final dédié — Audit Complet, Arbitrage & Assainissement de la Tranche `3.2` :**
+  - [Neon] **Prompt 12 (`N+1`)** : Audit complet en 5 étapes (lecture seule du code ➔ sauvegarde `/regles-evolutions/Audit_Etat_Situation_Tranche_3_2.md` + Push GitHub ➔ propositions priorisées `P0`/`P1`/`P2`/`D` ➔ **porte d'arrêt pour arbitrage développeur** ➔ implémentation directe du micro-lot d'assainissement éventuel `3.2.11` après accord + vérifications complètes `lint`, `test`, `check-version`, `build` + clôture `✅ APPLIQUÉ`) ➔ **Push GitHub**.
 
 ---
 
-## 2. Règles d'escalade et de reprise anti-compaction
+## 2. Discipline anti-compaction, escalade & clôture de Tranche `3.2`
 
-- **Escalade sur blocage (`REGLES_PROJET.md §2.2`) :** si un prompt prévu en `[Flash]` ou `[Hydrogen]` rencontre une erreur complexe après `1` tentative infructueuse, basculer sur **`Neon`** *(dans le même chat si le contexte est léger, sinon en nouveau chat vierge)* puis revenir à `[Flash]` dès que le problème est résolu et vérifié.
-- **Anti-compaction (`REGLES_PROJET.md §1.2`, point `5`) :** appliquer par défaut **« `1` prompt = `1` nouveau chat vierge »** après Push GitHub *(seule tolérance facultative : `2` micro-prompts `[Flash]` frères très courts sur exactement les mêmes fichiers, ou retouche immédiate dans le chat en cours ; nouveau chat vierge **100 % obligatoire** pour tout prompt `[Neon]`, tout changement de compartiment DAG et le **`Prompt N+1` d'audit final obligatoire** en clôture de série)*.
+- **Discipline anti-compaction (`REGLES_PROJET.md §1.2`, point `5`) :** appliquer par défaut **« `1` prompt = `1` nouveau chat vierge »** après chaque **Push GitHub**.
+  - *Nouveau chat vierge **100 % obligatoire*** : avant et après tout prompt `[Neon]` (`Prompts 7, 8, 12`), à chaque changement de compartiment DAG (`3.2.1 ➔ 3.2.4 ➔ 3.2.5 ➔ 3.2.10`), et avant le `Prompt 12 (N+1)` d'audit final.
+  - *Tolérance facultative uniquement* : retouche chirurgicale immédiate dans le chat en cours après une petite remarque visuelle.
+- **Escalade dynamique sur blocage (`REGLES_PROJET.md §2.2`) :** si un prompt prévu en `[Flash]` ou `[Hydrogen]` bloque après **`1` tentative infructueuse**, basculer sur **`Neon`** (dans le même chat si le contexte est encore léger, sinon en nouveau chat vierge) puis revenir à `[Flash]` dès que le blocage est résolu et vérifié.
+- **Clôture & suite (`Tranche 3.3`) :** une fois le `Prompt 12 (N+1)` (et son assainissement éventuel) passé à `✅ APPLIQUÉ` et poussé sur GitHub (`/REPRISE_TRAVAIL.md` à `INACTIF`), ouvrir un **nouveau chat vierge en `Neon`** pour lancer les Phases `6–8` de la **Tranche `3.3`** (Micro-Noyau `CommandBus` / `ProgressBus` / `EntitlementGate` / `Undo-Redo` / `crashGuard.ts`, `ComputeWorker` paresseux & `UniversalRenderer`).
