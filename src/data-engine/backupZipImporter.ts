@@ -14,12 +14,27 @@ import type { HlcTimestamp, JsonObject, JsonValue, MediaKind, MediaStorageState,
 import type { CanonicalLink, CanonicalRecord, CanonicalSpace, LinkMeta, MediaBlobMeta, RecordKind, SpaceKind, VaultEnvelope, ZipCodecContract } from '../contracts/store.ts';
 import { compareHlc, createHlcClock, formatHlc, parseHlc, type HlcClock } from '../compute/hlc.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
-import { BACKUP_DATA_PATHS, BACKUP_FORMAT_VERSION, computeBackupDataSha256, extractFtsBodyTextFromFacets, isSpaceVaultProtected, mapSqlRowToRecord, mapSqlRowToSpace, type BackupManifest } from './backupZipExporter.ts';
+import { BACKUP_DATA_PATHS, BACKUP_FORMAT_VERSION, computeBackupDataSha256, isSpaceVaultProtected, type BackupManifest } from './backupZipExporter.ts';
+import {
+  UPSERT_LINK_SQL,
+  UPSERT_MEDIA_SQL,
+  UPSERT_RECORD_SQL,
+  UPSERT_SPACE_SQL,
+  asNumOrNull as asNum,
+  asStrOrNull as asStr,
+  extractFtsBodyText,
+  linkToUpsertParams,
+  mediaToUpsertParams,
+  recordToUpsertParams,
+  rowToCanonicalRecord,
+  rowToCanonicalSpace,
+  spaceToUpsertParams,
+} from './recordMappers.ts';
 import { getDeviceKv } from './spacesRepository.ts';
 import type { SqlRow, SqlStorageDriver } from './sqlDriver.ts';
 import {
   appendSyncOp, isPlainJsonObject, mergeFieldMapsWithHlc, mergeUnknownFieldsBag,
-  packBagWithUnknown, unpackBagWithUnknown,
+  unpackBagWithUnknown,
 } from './syncJournalWriter.ts';
 
 export type BackupIntegrityErrorCode = 'INVALID_ARCHIVE' | 'UNSUPPORTED_FORMAT' | 'MISSING_DATA_FILE' | 'CHECKSUM_MISMATCH' | 'INVALID_JSONL';
@@ -58,10 +73,6 @@ interface ParsedBundle {
 }
 
 const dec = new TextDecoder('utf-8');
-const asStr = (v: unknown): string | null => (typeof v === 'string' ? v : null);
-const asNum = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const makeUpsertSql = (table: string, cols: readonly string[], immutable: readonly string[] = ['id']): string =>
-  `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) ON CONFLICT(id) DO UPDATE SET ${cols.filter((c) => !immutable.includes(c)).map((c) => `${c} = excluded.${c}`).join(', ')};`;
 
 const KNOWN_SPACE_KEYS = new Set(['id', 'kind', 'name', 'templateId', 'payload', 'fieldHlc', 'schemaVersion', 'hlcUpdated', 'deletedAt', 'unknownFields']);
 const KNOWN_LINK_KEYS = new Set(['id', 'scopeCarnetId', 'sourceId', 'targetId', 'relationType', 'meta', 'schemaVersion', 'hlcUpdated', 'deletedAt', 'unknownFields']);
@@ -77,11 +88,6 @@ const RECORD_CORE_KEYS = [
   'startTz', 'endTz', 'startUtcMs', 'endUtcMs', 'dueLocal', 'dueUtcMs', 'reminders', 'statusCode',
   'priorityCode', 'archivedAtMs', 'archivePackId', 'sealedHash', 'recurrenceOriginKey', 'trashedAtMs',
 ] as const;
-
-const UPSERT_SPACE_SQL = makeUpsertSql('spaces', ['id', 'kind', 'name', 'template_id', 'payload_json', 'field_hlc_json', 'schema_version', 'hlc_updated', 'deleted_at']);
-const UPSERT_LINK_SQL = makeUpsertSql('links', ['id', 'scope_carnet_id', 'source_id', 'target_id', 'relation_type', 'meta_json', 'schema_version', 'hlc_updated', 'deleted_at']);
-const UPSERT_RECORD_SQL = makeUpsertSql('records', ['id', 'owner_carnet_id', 'parent_id', 'kind', 'rank_key', 'title', 'time_mode', 'start_local', 'end_local', 'start_tz', 'end_tz', 'start_utc_ms', 'end_utc_ms', 'due_local', 'due_utc_ms', 'reminders_json', 'status_code', 'priority_code', 'facets_json', 'field_hlc_json', 'vault_scope', 'encrypted_payload', 'schema_version', 'created_by', 'updated_by', 'created_at_ms', 'updated_at_ms', 'hlc_updated', 'archived_at_ms', 'archive_pack_id', 'sealed_hash', 'recurrence_origin_key', 'trashed_at_ms', 'deleted_at'], ['id', 'created_by', 'created_at_ms']);
-const UPSERT_MEDIA_SQL = makeUpsertSql('media_blobs', ['id', 'sha256', 'media_kind', 'mime_type', 'byte_size', 'duration_ms', 'width', 'height', 'thumbnail_blob_id', 'vault_scope', 'iv_b64', 'storage_state', 'archive_ref', 'schema_version', 'hlc_updated', 'deleted_at']);
 
 function extractUnknown(obj: JsonObject, known: ReadonlySet<string>): Record<string, JsonValue> | undefined {
   const extra: Record<string, JsonValue> = {};
@@ -209,10 +215,10 @@ export async function inspectBackupZip(bytes: Uint8Array, zipCodec: ZipCodecCont
   };
 }
 
-const writeSpace = (d: SqlStorageDriver, s: CanonicalSpace): void => d.exec(UPSERT_SPACE_SQL, [s.id, s.kind, s.name, s.templateId, packBagWithUnknown(s.payload, s.unknownFields), JSON.stringify(s.fieldHlc), s.schemaVersion, s.hlcUpdated, s.deletedAt]);
-const writeRecord = (d: SqlStorageDriver, r: CanonicalRecord): void => d.exec(UPSERT_RECORD_SQL, [r.id, r.ownerCarnetId, r.parentId, r.kind, r.rankKey, r.title, r.timeMode, r.startLocal, r.endLocal, r.startTz, r.endTz, r.startUtcMs, r.endUtcMs, r.dueLocal, r.dueUtcMs, JSON.stringify(r.reminders), r.statusCode, r.priorityCode, packBagWithUnknown(r.facets, r.unknownFields), JSON.stringify(r.fieldHlc), r.vaultScope, r.encryptedPayload ? JSON.stringify(r.encryptedPayload) : null, r.schemaVersion, r.createdBy, r.updatedBy, r.createdAtMs, r.updatedAtMs, r.hlcUpdated, r.archivedAtMs, r.archivePackId, r.sealedHash, r.recurrenceOriginKey, r.trashedAtMs, r.deletedAt]);
-const writeLink = (d: SqlStorageDriver, l: CanonicalLink): void => d.exec(UPSERT_LINK_SQL, [l.id, l.scopeCarnetId, l.sourceId, l.targetId, l.relationType, packBagWithUnknown(l.meta, l.unknownFields), l.schemaVersion, l.hlcUpdated, l.deletedAt]);
-const writeMedia = (d: SqlStorageDriver, m: MediaBlobMeta): void => d.exec(UPSERT_MEDIA_SQL, [m.id, m.sha256, m.mediaKind, m.mimeType, m.byteSize, m.durationMs, m.width, m.height, m.thumbnailBlobId, m.vaultScope, m.ivB64, m.storageState, m.archiveRef, m.schemaVersion, m.hlcUpdated, m.deletedAt]);
+const writeSpace = (d: SqlStorageDriver, s: CanonicalSpace): void => d.exec(UPSERT_SPACE_SQL, spaceToUpsertParams(s));
+const writeRecord = (d: SqlStorageDriver, r: CanonicalRecord): void => d.exec(UPSERT_RECORD_SQL, recordToUpsertParams(r));
+const writeLink = (d: SqlStorageDriver, l: CanonicalLink): void => d.exec(UPSERT_LINK_SQL, linkToUpsertParams(l));
+const writeMedia = (d: SqlStorageDriver, m: MediaBlobMeta): void => d.exec(UPSERT_MEDIA_SQL, mediaToUpsertParams(m));
 
 function nextFreshHlcAbove(clock: HlcClock, deviceId: string, floors: ReadonlyArray<HlcTimestamp | null | undefined>): HlcTimestamp {
   let candidate = clock.tick();
@@ -261,7 +267,11 @@ function mergeActiveSpace(local: CanonicalSpace, incoming: CanonicalSpace): Cano
 }
 
 function mergeActiveRecord(local: CanonicalRecord, incoming: CanonicalRecord): CanonicalRecord {
-  const isVault = local.vaultScope !== null || incoming.vaultScope !== null;
+  const incomingNewer = compareHlc(incoming.hlcUpdated, local.hlcUpdated) > 0;
+  const transitionedToVault = local.vaultScope === null && incoming.vaultScope !== null;
+  const transitionedToClear = local.vaultScope !== null && incoming.vaultScope === null && incomingNewer;
+  const isVault = transitionedToVault || (!transitionedToClear && (local.vaultScope !== null || incoming.vaultScope !== null));
+
   const localMap: JsonObject = { facets: local.facets as unknown as JsonObject };
   const localHlc: Record<string, HlcTimestamp> = { ...local.fieldHlc };
   for (const k of RECORD_CORE_KEYS) { localMap[k] = local[k] as unknown as JsonValue; localHlc[k] ??= local.hlcUpdated; }
@@ -270,22 +280,78 @@ function mergeActiveRecord(local: CanonicalRecord, incoming: CanonicalRecord): C
   for (const [bId, bObj] of Object.entries(incoming.facets)) if (isPlainJsonObject(bObj)) for (const [p, v] of Object.entries(bObj)) ops.push([incoming.fieldHlc[`facets.${bId}.${p}`] ?? incoming.hlcUpdated, `facets.${bId}.${p}`, v]);
 
   const { merged: c, fieldHlc } = mergeGroupedHlc(localMap, localHlc, ops, isVault);
-  const incomingNewer = compareHlc(incoming.hlcUpdated, local.hlcUpdated) > 0;
   const unknownFields = mergeUnknownFieldsBag(local.unknownFields, incoming.unknownFields);
+
+  const sensitiveOverrides: Partial<CanonicalRecord> = transitionedToVault
+    ? {
+        title: incoming.title,
+        timeMode: incoming.timeMode,
+        startLocal: null,
+        endLocal: null,
+        startTz: null,
+        endTz: null,
+        startUtcMs: null,
+        endUtcMs: null,
+        dueLocal: null,
+        dueUtcMs: null,
+        reminders: [],
+        facets: {},
+        vaultScope: incoming.vaultScope,
+        encryptedPayload: incoming.encryptedPayload,
+      }
+    : transitionedToClear
+      ? {
+          title: incoming.title,
+          timeMode: incoming.timeMode,
+          startLocal: incoming.startLocal,
+          endLocal: incoming.endLocal,
+          startTz: incoming.startTz,
+          endTz: incoming.endTz,
+          startUtcMs: incoming.startUtcMs,
+          endUtcMs: incoming.endUtcMs,
+          dueLocal: incoming.dueLocal,
+          dueUtcMs: incoming.dueUtcMs,
+          reminders: incoming.reminders,
+          facets: incoming.facets,
+          vaultScope: null,
+          encryptedPayload: null,
+        }
+      : {
+          title: String(c.title ?? local.title),
+          timeMode: String(c.timeMode ?? local.timeMode) as TimeMode,
+          startLocal: asStr(c.startLocal),
+          endLocal: asStr(c.endLocal),
+          startTz: asStr(c.startTz),
+          endTz: asStr(c.endTz),
+          startUtcMs: asNum(c.startUtcMs),
+          endUtcMs: asNum(c.endUtcMs),
+          dueLocal: asStr(c.dueLocal),
+          dueUtcMs: asNum(c.dueUtcMs),
+          reminders: Array.isArray(c.reminders) ? (c.reminders as unknown as ReminderRule[]) : local.reminders,
+          facets: isPlainJsonObject(c.facets) ? (c.facets as Record<string, JsonObject>) : local.facets,
+          vaultScope: local.vaultScope ?? incoming.vaultScope,
+          encryptedPayload: isVault && incomingNewer && incoming.encryptedPayload ? incoming.encryptedPayload : local.encryptedPayload,
+        };
+
   return {
-    ...local, ownerCarnetId: asStr(c.ownerCarnetId), parentId: asStr(c.parentId), kind: String(c.kind ?? local.kind) as RecordKind,
-    rankKey: String(c.rankKey ?? local.rankKey), title: String(c.title ?? local.title), timeMode: String(c.timeMode ?? local.timeMode) as TimeMode,
-    startLocal: asStr(c.startLocal), endLocal: asStr(c.endLocal), startTz: asStr(c.startTz), endTz: asStr(c.endTz),
-    startUtcMs: asNum(c.startUtcMs), endUtcMs: asNum(c.endUtcMs), dueLocal: asStr(c.dueLocal), dueUtcMs: asNum(c.dueUtcMs),
-    reminders: Array.isArray(c.reminders) ? (c.reminders as unknown as ReminderRule[]) : local.reminders,
-    statusCode: String(c.statusCode ?? local.statusCode) as SystemStatusCode, priorityCode: String(c.priorityCode ?? local.priorityCode) as PriorityCode,
-    facets: isPlainJsonObject(c.facets) ? (c.facets as Record<string, JsonObject>) : local.facets,
-    fieldHlc, vaultScope: local.vaultScope ?? incoming.vaultScope,
-    encryptedPayload: isVault && incomingNewer && incoming.encryptedPayload ? incoming.encryptedPayload : local.encryptedPayload,
-    schemaVersion: Math.max(local.schemaVersion, incoming.schemaVersion), updatedBy: incomingNewer ? incoming.updatedBy : local.updatedBy,
-    updatedAtMs: Math.max(local.updatedAtMs, incoming.updatedAtMs), hlcUpdated: incomingNewer ? incoming.hlcUpdated : local.hlcUpdated,
-    archivedAtMs: asNum(c.archivedAtMs), archivePackId: asStr(c.archivePackId), sealedHash: asStr(c.sealedHash),
-    recurrenceOriginKey: asStr(c.recurrenceOriginKey), trashedAtMs: asNum(c.trashedAtMs),
+    ...local,
+    ownerCarnetId: asStr(c.ownerCarnetId),
+    parentId: asStr(c.parentId),
+    kind: String(c.kind ?? local.kind) as RecordKind,
+    rankKey: String(c.rankKey ?? local.rankKey),
+    statusCode: String(c.statusCode ?? local.statusCode) as SystemStatusCode,
+    priorityCode: String(c.priorityCode ?? local.priorityCode) as PriorityCode,
+    fieldHlc,
+    schemaVersion: Math.max(local.schemaVersion, incoming.schemaVersion),
+    updatedBy: incomingNewer ? incoming.updatedBy : local.updatedBy,
+    updatedAtMs: Math.max(local.updatedAtMs, incoming.updatedAtMs),
+    hlcUpdated: incomingNewer ? incoming.hlcUpdated : local.hlcUpdated,
+    archivedAtMs: asNum(c.archivedAtMs),
+    archivePackId: asStr(c.archivePackId),
+    sealedHash: asStr(c.sealedHash),
+    recurrenceOriginKey: asStr(c.recurrenceOriginKey),
+    trashedAtMs: asNum(c.trashedAtMs),
+    ...sensitiveOverrides,
     ...(unknownFields ? { unknownFields } : {}),
   };
 }
@@ -298,7 +364,7 @@ function rebuildDerivedFts(driver: SqlStorageDriver): number {
   for (const r of rows) {
     const { bag } = unpackBagWithUnknown(r.facets_json, true);
     driver.exec('INSERT INTO derived_fts (record_id, owner_carnet_id, kind, title, body_text) VALUES (?, ?, ?, ?, ?);',
-      [r.id, r.owner_carnet_id ?? '', r.kind, r.title, extractFtsBodyTextFromFacets(bag as Record<string, JsonObject>)]);
+      [r.id, r.owner_carnet_id ?? '', r.kind, r.title, extractFtsBodyText(bag as Record<string, JsonObject>)]);
   }
   return rows.length;
 }
@@ -357,7 +423,7 @@ export async function importCanonicalBackupZip(
       for (const inc of bundle.spaces) {
         checkAbort(options.signal, emit);
         const exRow = driver.queryOne<SqlRow>('SELECT * FROM spaces WHERE id = ?;', [inc.id]);
-        const local = exRow ? mapSqlRowToSpace(exRow) : null;
+        const local = exRow ? rowToCanonicalSpace(exRow) : null;
         if ((!local && inc.deletedAt !== null && restoreDeleted) || (local && local.deletedAt !== null && restoreDeleted)) {
           const freshHlc = nextFreshHlcAbove(hlcClock, deviceId, [local?.hlcUpdated, local?.deletedAt, inc.hlcUpdated, inc.deletedAt]);
           const unknownFields = mergeUnknownFieldsBag(local?.unknownFields, inc.unknownFields);
@@ -372,7 +438,7 @@ export async function importCanonicalBackupZip(
       for (const inc of bundle.records) {
         checkAbort(options.signal, emit);
         const exRow = driver.queryOne<SqlRow>('SELECT * FROM records WHERE id = ?;', [inc.id]);
-        const local = exRow ? mapSqlRowToRecord(exRow) : null;
+        const local = exRow ? rowToCanonicalRecord(exRow) : null;
         const localDel = local !== null && (local.deletedAt !== null || local.statusCode === 'supprime');
         const incDel = inc.deletedAt !== null || inc.statusCode === 'supprime';
         if (localDel || (!local && incDel)) {
@@ -395,17 +461,33 @@ export async function importCanonicalBackupZip(
         } else if (!local) { writeRecord(driver, inc); counts.records += 1; }
         else if (incDel) {
           if (restoreDeleted) counts.records += 1;
-          else if (compareHlc(inc.deletedAt ?? inc.hlcUpdated, local.hlcUpdated) > 0) { writeRecord(driver, inc); counts.skippedDeletedRecords += 1; }
+          else if (compareHlc(inc.deletedAt ?? inc.hlcUpdated, local.hlcUpdated) > 0) {
+            writeRecord(driver, inc);
+            driver.exec('DELETE FROM derived_field_values WHERE record_id = ?;', [inc.id]);
+            counts.skippedDeletedRecords += 1;
+          }
         } else { writeRecord(driver, mergeActiveRecord(local, inc)); counts.records += 1; }
       }
 
       for (const inc of bundle.links) {
         checkAbort(options.signal, emit);
         const ex = driver.queryOne<SqlRow>('SELECT hlc_updated, deleted_at, meta_json FROM links WHERE id = ?;', [inc.id]);
-        if (!ex) { writeLink(driver, inc); counts.links += 1; }
-        else if (ex.deleted_at !== null && restoreDeleted) {
-          const freshHlc = nextFreshHlcAbove(hlcClock, deviceId, [String(ex.hlc_updated), String(ex.deleted_at), inc.hlcUpdated]);
-          writeLink(driver, { ...inc, deletedAt: null, hlcUpdated: freshHlc });
+        if ((!ex && inc.deletedAt !== null && restoreDeleted) || (ex && ex.deleted_at !== null && restoreDeleted)) {
+          const freshHlc = nextFreshHlcAbove(hlcClock, deviceId, [ex ? String(ex.hlc_updated) : null, ex ? asStr(ex.deleted_at) : null, inc.hlcUpdated, inc.deletedAt]);
+          const exUnknown = ex ? unpackBagWithUnknown(ex.meta_json, false).unknownFields : undefined;
+          const unknownFields = mergeUnknownFieldsBag(exUnknown, inc.unknownFields);
+          writeLink(driver, { ...inc, deletedAt: null, hlcUpdated: freshHlc, ...(unknownFields ? { unknownFields } : {}) });
+          appendSyncOp(driver, {
+            hlc: freshHlc, deviceId, actorUserId, entityTable: 'links', entityId: inc.id, opKind: 'upsert_fields',
+            schemaVersion: inc.schemaVersion, nowMs: nowFn(),
+            patch: {
+              scopeCarnetId: inc.scopeCarnetId, sourceId: inc.sourceId, targetId: inc.targetId,
+              relationType: inc.relationType, meta: inc.meta as JsonObject, deletedAt: null,
+            },
+          });
+          counts.links += 1;
+        } else if (!ex) {
+          writeLink(driver, inc);
           counts.links += 1;
         } else if (ex.deleted_at === null && compareHlc(inc.hlcUpdated, String(ex.hlc_updated)) > 0) {
           const { unknownFields } = unpackBagWithUnknown(ex.meta_json, false);
@@ -416,7 +498,19 @@ export async function importCanonicalBackupZip(
 
       for (const inc of bundle.mediaBlobs) {
         const ex = driver.queryOne<{ hlc_updated: string; deleted_at: string | null }>('SELECT hlc_updated, deleted_at FROM media_blobs WHERE id = ?;', [inc.id]);
-        if (!ex || (ex.deleted_at === null && compareHlc(inc.hlcUpdated, ex.hlc_updated) > 0)) { writeMedia(driver, inc); counts.mediaBlobs += 1; }
+        if ((!ex && inc.deletedAt !== null && restoreDeleted) || (ex && ex.deleted_at !== null && restoreDeleted)) {
+          const freshHlc = nextFreshHlcAbove(hlcClock, deviceId, [ex?.hlc_updated, ex?.deleted_at, inc.hlcUpdated, inc.deletedAt]);
+          writeMedia(driver, { ...inc, deletedAt: null, hlcUpdated: freshHlc });
+          appendSyncOp(driver, {
+            hlc: freshHlc, deviceId, actorUserId, entityTable: 'media_blobs', entityId: inc.id, opKind: 'upsert_fields',
+            schemaVersion: inc.schemaVersion, nowMs: nowFn(),
+            patch: { sha256: inc.sha256, storageState: inc.storageState, deletedAt: null },
+          });
+          counts.mediaBlobs += 1;
+        } else if (!ex || (ex.deleted_at === null && compareHlc(inc.hlcUpdated, ex.hlc_updated) > 0)) {
+          writeMedia(driver, inc);
+          counts.mediaBlobs += 1;
+        }
       }
     }
     rebuiltFtsCount = rebuildDerivedFts(driver);

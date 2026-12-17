@@ -1,7 +1,8 @@
 # Audit & État de Situation Complet — Fin de Tranche `3.1` (« Cami le Carmalin » `v2.0.0.0`)
 
 > **Date de l'audit :** `17/12/2026` · **Version applicative auditée :** `v2.0.0.0` *(inchangée)*
-> **Objet :** Photographie technique exhaustive de la **Tranche `3.1`** (Lots `3.1.1` à `3.1.8`, `13` prompts) réalisée **sans modification du code applicatif**, afin de pouvoir revenir ultérieurement dans un **chat vierge** pour appliquer tout ou partie des corrections et améliorations proposées avant d'engager la **Tranche `3.2`**.
+> **Statut d'application :** **`✅ APPLIQUÉ (`17/12/2026`) — Micro-lot `3.1.9` (Option 1 complète : `P0.1`–`P0.5`, `P1.1`–`P1.8`, `P2.1`–`P2.2`, `D.1`–`D.4`, arbitrages `3.1` codec ZIP injectable DAG-pur, `3.2` suppression de `[ref:...]` visible, `3.3` `dependencies` laissées intactes)***.
+> **Objet :** Photographie technique exhaustive de la **Tranche `3.1`** (Lots `3.1.1` à `3.1.8`, `13` prompts) ayant servi de base au micro-lot d'assainissement `3.1.9` avant d'engager la **Tranche `3.2`**.
 
 ## Table des matières
 

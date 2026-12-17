@@ -7,18 +7,22 @@
  *   référentiels transversaux (`owner_carnet_id IS NULL`).
  */
 
-import type {
-  HlcTimestamp, JsonObject, JsonValue, PriorityCode, ReminderRule,
-  SystemStatusCode, TimeMode, UUIDv7,
-} from '../contracts/core.ts';
-import type {
-  CanonicalLink, CanonicalRecord, LinkMeta, RecordKind, VaultEnvelope,
-} from '../contracts/store.ts';
+import type { HlcTimestamp, JsonObject, JsonValue, UUIDv7 } from '../contracts/core.ts';
+import type { CanonicalLink, CanonicalRecord, LinkMeta } from '../contracts/store.ts';
 import type { PaginatedRecordsPage, PaginatedRecordsQuery } from '../contracts/workers.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
+import {
+  UPSERT_LINK_SQL,
+  UPSERT_RECORD_SQL,
+  extractFtsBodyText,
+  linkToUpsertParams,
+  recordToUpsertParams,
+  rowToCanonicalLink,
+  rowToCanonicalRecord,
+} from './recordMappers.ts';
 import type { SqlBindValue, SqlRow, SqlStorageDriver } from './sqlDriver.ts';
 import {
-  UNKNOWN_FIELDS_STORAGE_KEY, appendSyncOp, cloneJsonValue, isPlainJsonObject,
+  appendSyncOp, cloneJsonValue, isPlainJsonObject,
   mergeUnknownFieldsBag, packBagWithUnknown, safeParseJson, unpackBagWithUnknown,
   type SyncWriteContext,
 } from './syncJournalWriter.ts';
@@ -30,23 +34,17 @@ export const MAX_PAGE_LIMIT = 80;
 const TRANSVERSAL_ACTOR_KINDS: readonly string[] = ['person_physical', 'person_legal'];
 const TRANSVERSAL_RESOURCE_KINDS: readonly string[] = ['shared_resource'];
 
-const RECORD_COLS = [
-  'id', 'owner_carnet_id', 'parent_id', 'kind', 'rank_key', 'title', 'time_mode',
-  'start_local', 'end_local', 'start_tz', 'end_tz', 'start_utc_ms', 'end_utc_ms',
-  'due_local', 'due_utc_ms', 'reminders_json', 'status_code', 'priority_code',
-  'facets_json', 'field_hlc_json', 'vault_scope', 'encrypted_payload',
-  'schema_version', 'created_by', 'updated_by', 'created_at_ms', 'updated_at_ms',
-  'hlc_updated', 'archived_at_ms', 'archive_pack_id', 'sealed_hash',
-  'recurrence_origin_key', 'trashed_at_ms', 'deleted_at',
+const TRACKED_RECORD_LEVEL1_FIELDS = [
+  'ownerCarnetId', 'parentId', 'kind', 'rankKey', 'title', 'timeMode',
+  'startLocal', 'endLocal', 'startTz', 'endTz', 'startUtcMs', 'endUtcMs',
+  'dueLocal', 'dueUtcMs', 'reminders', 'statusCode', 'priorityCode',
+  'vaultScope', 'encryptedPayload', 'archivedAtMs', 'archivePackId',
+  'sealedHash', 'recurrenceOriginKey', 'trashedAtMs', 'deletedAt',
 ] as const;
 
-const IMMUTABLE_RECORD_COLS = new Set<string>(['id', 'created_by', 'created_at_ms']);
-
-const UPSERT_RECORD_SQL = `INSERT INTO records (${RECORD_COLS.join(', ')})
-  VALUES (${RECORD_COLS.map(() => '?').join(', ')})
-  ON CONFLICT(id) DO UPDATE SET ${RECORD_COLS.filter((c) => !IMMUTABLE_RECORD_COLS.has(c))
-    .map((c) => `${c} = excluded.${c}`)
-    .join(', ')};`;
+const CORE_INITIAL_HLC_FIELDS: ReadonlySet<string> = new Set([
+  'ownerCarnetId', 'parentId', 'kind', 'rankKey', 'title', 'timeMode', 'statusCode', 'priorityCode',
+]);
 
 export type UpsertRecordInput = Partial<Omit<CanonicalRecord, 'hlcUpdated'>>;
 
@@ -66,14 +64,6 @@ export interface PurgeBriqueFacetResult {
   readonly purgedRecordsCount: number;
   readonly purgedLinksCount: number;
   readonly purgedDerivedCount: number;
-}
-
-type RecordRow = SqlRow & Record<(typeof RECORD_COLS)[number], SqlBindValue>;
-
-interface LinkRow extends SqlRow {
-  id: string; scope_carnet_id: string | null; source_id: string; target_id: string;
-  relation_type: string; meta_json: string; schema_version: number;
-  hlc_updated: string; deleted_at: string | null;
 }
 
 /** Borne toute taille de page dans `[1, MAX_PAGE_LIMIT]` (`<= 80`). */
@@ -122,56 +112,6 @@ function mergeFacetsPassThrough(
   return merged;
 }
 
-function extractFtsBodyText(facets: Record<string, JsonObject>): string {
-  const chunks: string[] = [];
-  const collect = (val: JsonValue): void => {
-    if (typeof val === 'string') { const s = val.trim(); if (s) chunks.push(s); }
-    else if (Array.isArray(val)) for (const item of val) collect(item);
-    else if (isPlainJsonObject(val)) for (const child of Object.values(val)) collect(child);
-  };
-  for (const [briqueId, obj] of Object.entries(facets)) {
-    if (briqueId !== UNKNOWN_FIELDS_STORAGE_KEY) collect(obj);
-  }
-  return chunks.join(' ');
-}
-
-function asStrOrNull(v: SqlBindValue): string | null { return typeof v === 'string' ? v : null; }
-function asNumOrNull(v: SqlBindValue): number | null { return typeof v === 'number' ? v : null; }
-
-function rowToCanonicalRecord(row: RecordRow): CanonicalRecord {
-  const { bag, unknownFields } = unpackBagWithUnknown(row.facets_json, true);
-  const reminders = safeParseJson<ReminderRule[]>(row.reminders_json, []);
-  const fieldHlc = safeParseJson<Record<string, HlcTimestamp>>(row.field_hlc_json, {});
-  const encryptedPayload = row.encrypted_payload ? safeParseJson<VaultEnvelope | null>(row.encrypted_payload, null) : null;
-  return {
-    id: String(row.id), ownerCarnetId: asStrOrNull(row.owner_carnet_id), parentId: asStrOrNull(row.parent_id),
-    kind: String(row.kind) as RecordKind, rankKey: String(row.rank_key), title: String(row.title),
-    timeMode: String(row.time_mode) as TimeMode, startLocal: asStrOrNull(row.start_local), endLocal: asStrOrNull(row.end_local),
-    startTz: asStrOrNull(row.start_tz), endTz: asStrOrNull(row.end_tz), startUtcMs: asNumOrNull(row.start_utc_ms),
-    endUtcMs: asNumOrNull(row.end_utc_ms), dueLocal: asStrOrNull(row.due_local), dueUtcMs: asNumOrNull(row.due_utc_ms),
-    reminders: Array.isArray(reminders) ? reminders : [], statusCode: String(row.status_code) as SystemStatusCode,
-    priorityCode: String(row.priority_code) as PriorityCode, facets: bag as Record<string, JsonObject>,
-    fieldHlc: isPlainJsonObject(fieldHlc) ? (fieldHlc as Record<string, HlcTimestamp>) : {},
-    vaultScope: asStrOrNull(row.vault_scope), encryptedPayload, schemaVersion: Number(row.schema_version),
-    createdBy: asStrOrNull(row.created_by), updatedBy: asStrOrNull(row.updated_by),
-    createdAtMs: Number(row.created_at_ms), updatedAtMs: Number(row.updated_at_ms), hlcUpdated: String(row.hlc_updated),
-    archivedAtMs: asNumOrNull(row.archived_at_ms), archivePackId: asStrOrNull(row.archive_pack_id),
-    sealedHash: asStrOrNull(row.sealed_hash), recurrenceOriginKey: asStrOrNull(row.recurrence_origin_key),
-    trashedAtMs: asNumOrNull(row.trashed_at_ms), deletedAt: asStrOrNull(row.deleted_at),
-    ...(unknownFields ? { unknownFields } : {}),
-  };
-}
-
-function rowToCanonicalLink(row: LinkRow): CanonicalLink {
-  const { bag, unknownFields } = unpackBagWithUnknown(row.meta_json, false);
-  return {
-    id: row.id, scopeCarnetId: row.scope_carnet_id, sourceId: row.source_id, targetId: row.target_id,
-    relationType: row.relation_type, meta: bag as LinkMeta, schemaVersion: Number(row.schema_version),
-    hlcUpdated: row.hlc_updated, deletedAt: row.deleted_at,
-    ...(unknownFields ? { unknownFields } : {}),
-  };
-}
-
 function syncRecordFts(driver: SqlStorageDriver, record: CanonicalRecord): void {
   driver.exec('DELETE FROM derived_fts WHERE record_id = ?;', [record.id]);
   if (record.vaultScope !== null || record.deletedAt !== null) return;
@@ -186,10 +126,58 @@ function businessSnapshot(r: CanonicalRecord): string {
   return JSON.stringify(rest);
 }
 
+function valuesDiffer(a: unknown, b: unknown): boolean {
+  if (a === b) return false;
+  return JSON.stringify(a) !== JSON.stringify(b);
+}
+
+function escapeLikePrefix(prefix: string): string {
+  return prefix.replace(/[\\%_]/g, '\\$&');
+}
+
+function buildRecordSyncPatch(saved: CanonicalRecord): JsonObject {
+  return {
+    ownerCarnetId: saved.ownerCarnetId,
+    parentId: saved.parentId,
+    kind: saved.kind,
+    rankKey: saved.rankKey,
+    statusCode: saved.statusCode,
+    priorityCode: saved.priorityCode,
+    vaultScope: saved.vaultScope,
+    archivedAtMs: saved.archivedAtMs,
+    archivePackId: saved.archivePackId,
+    sealedHash: saved.sealedHash,
+    recurrenceOriginKey: saved.recurrenceOriginKey,
+    trashedAtMs: saved.trashedAtMs,
+    deletedAt: saved.deletedAt,
+    updatedAtMs: saved.updatedAtMs,
+    updatedBy: saved.updatedBy,
+    ...(saved.vaultScope === null
+      ? {
+          title: saved.title,
+          timeMode: saved.timeMode,
+          startLocal: saved.startLocal,
+          endLocal: saved.endLocal,
+          startTz: saved.startTz,
+          endTz: saved.endTz,
+          startUtcMs: saved.startUtcMs,
+          endUtcMs: saved.endUtcMs,
+          dueLocal: saved.dueLocal,
+          dueUtcMs: saved.dueUtcMs,
+          reminders: saved.reminders as unknown as JsonValue,
+          facets: saved.facets,
+        }
+      : {
+          encryptedPayload: saved.encryptedPayload as unknown as JsonValue,
+        }),
+    ...(saved.unknownFields ? { unknownFields: saved.unknownFields } : {}),
+  };
+}
+
 /** Lit une fiche `CanonicalRecord` par identifiant (`null` si absente ou purgée). */
 export function getRecordById(driver: SqlStorageDriver, recordId: UUIDv7, options: { readonly includeDeleted?: boolean } = {}): CanonicalRecord | null {
   const sql = options.includeDeleted ? 'SELECT * FROM records WHERE id = ?;' : 'SELECT * FROM records WHERE id = ? AND deleted_at IS NULL;';
-  const row = driver.queryOne<RecordRow>(sql, [recordId]);
+  const row = driver.queryOne<SqlRow>(sql, [recordId]);
   return row ? rowToCanonicalRecord(row) : null;
 }
 
@@ -197,7 +185,7 @@ export function getRecordById(driver: SqlStorageDriver, recordId: UUIDv7, option
 export function upsertRecord(driver: SqlStorageDriver, input: UpsertRecordInput, ctx: SyncWriteContext): CanonicalRecord {
   const nowMs = Math.trunc(ctx.nowMs ?? Date.now());
   return driver.transaction(() => {
-    const existingRow = input.id ? driver.queryOne<RecordRow>('SELECT * FROM records WHERE id = ?;', [input.id]) : null;
+    const existingRow = input.id ? driver.queryOne<SqlRow>('SELECT * FROM records WHERE id = ?;', [input.id]) : null;
     if (existingRow && existingRow.deleted_at !== null && input.deletedAt === undefined) {
       throw new Error(`Identifiant UUIDv7 déjà purgé définitivement (réutilisation interdite) : "${String(existingRow.id)}"`);
     }
@@ -233,12 +221,26 @@ export function upsertRecord(driver: SqlStorageDriver, input: UpsertRecordInput,
     const businessChanged = !ex || businessSnapshot(candidate) !== businessSnapshot(ex);
     const fieldHlc: Record<string, HlcTimestamp> = { ...candidate.fieldHlc };
     if (businessChanged) {
-      fieldHlc.title = ctx.hlc;
-      fieldHlc.statusCode = ctx.hlc;
-      for (const briqueId of Object.keys(input.facets ?? {})) {
-        const briqueObj = input.facets?.[briqueId];
-        if (isPlainJsonObject(briqueObj)) {
-          for (const prop of Object.keys(briqueObj)) fieldHlc[`facets.${briqueId}.${prop}`] = ctx.hlc;
+      for (const field of TRACKED_RECORD_LEVEL1_FIELDS) {
+        if (!ex) {
+          const val = candidate[field];
+          const isPopulated = val !== null && (!Array.isArray(val) || val.length > 0);
+          if ((CORE_INITIAL_HLC_FIELDS.has(field) || isPopulated || input[field] !== undefined) && !input.fieldHlc?.[field]) {
+            fieldHlc[field] = ctx.hlc;
+          }
+        } else if (valuesDiffer(candidate[field], ex[field])) {
+          fieldHlc[field] = ctx.hlc;
+        }
+      }
+      for (const [briqueId, briqueObj] of Object.entries(input.facets ?? {})) {
+        if (!isPlainJsonObject(briqueObj)) continue;
+        for (const [prop, incomingVal] of Object.entries(briqueObj)) {
+          if (incomingVal === undefined) continue;
+          const nextVal = facets[briqueId]?.[prop];
+          const prevVal = ex?.facets[briqueId]?.[prop];
+          if (!ex || valuesDiffer(nextVal, prevVal)) {
+            fieldHlc[`facets.${briqueId}.${prop}`] = ctx.hlc;
+          }
         }
       }
     }
@@ -252,25 +254,14 @@ export function upsertRecord(driver: SqlStorageDriver, input: UpsertRecordInput,
         : candidate.updatedBy,
     };
 
-    driver.exec(UPSERT_RECORD_SQL, [
-      saved.id, saved.ownerCarnetId, saved.parentId, saved.kind, saved.rankKey, saved.title, saved.timeMode,
-      saved.startLocal, saved.endLocal, saved.startTz, saved.endTz, saved.startUtcMs, saved.endUtcMs,
-      saved.dueLocal, saved.dueUtcMs, JSON.stringify(saved.reminders), saved.statusCode, saved.priorityCode,
-      packBagWithUnknown(saved.facets, saved.unknownFields), JSON.stringify(saved.fieldHlc),
-      saved.vaultScope, saved.encryptedPayload ? JSON.stringify(saved.encryptedPayload) : null,
-      saved.schemaVersion, saved.createdBy, saved.updatedBy, saved.createdAtMs, saved.updatedAtMs,
-      saved.hlcUpdated, saved.archivedAtMs, saved.archivePackId, saved.sealedHash,
-      saved.recurrenceOriginKey, saved.trashedAtMs, saved.deletedAt,
-    ]);
+    driver.exec(UPSERT_RECORD_SQL, recordToUpsertParams(saved));
     syncRecordFts(driver, saved);
 
-    logSyncOp(driver, ctx, 'records', saved.id, saved.deletedAt ? 'delete_tombstone' : 'upsert_fields', {
-      ownerCarnetId: saved.ownerCarnetId, parentId: saved.parentId, kind: saved.kind,
-      rankKey: saved.rankKey, statusCode: saved.statusCode, priorityCode: saved.priorityCode,
-      vaultScope: saved.vaultScope, deletedAt: saved.deletedAt,
-      ...(saved.vaultScope === null ? { title: saved.title, facets: saved.facets } : {}),
-      ...(saved.unknownFields ? { unknownFields: saved.unknownFields } : {}),
-    }, saved.schemaVersion, nowMs);
+    logSyncOp(
+      driver, ctx, 'records', saved.id,
+      saved.deletedAt ? 'delete_tombstone' : 'upsert_fields',
+      buildRecordSyncPatch(saved), saved.schemaVersion, nowMs
+    );
     return saved;
   });
 }
@@ -317,7 +308,7 @@ export function queryRecordsPage(driver: SqlStorageDriver, query: PaginatedRecor
 
   const whereSql = where.join(' AND ');
   const totalCount = Number(driver.queryOne<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM records r ${joinSql} WHERE ${whereSql};`, params)?.cnt ?? 0);
-  const items = driver.query<RecordRow>(
+  const items = driver.query<SqlRow>(
     `SELECT r.* FROM records r ${joinSql} WHERE ${whereSql} ORDER BY r.rank_key ASC, r.id ASC LIMIT ? OFFSET ?;`,
     [...params, limit, offset]
   ).map(rowToCanonicalRecord);
@@ -329,7 +320,7 @@ export function queryRecordsPage(driver: SqlStorageDriver, query: PaginatedRecor
 export function upsertLink(driver: SqlStorageDriver, input: UpsertLinkInput, ctx: SyncWriteContext): CanonicalLink {
   const nowMs = Math.trunc(ctx.nowMs ?? Date.now());
   return driver.transaction(() => {
-    const existingRow = input.id ? driver.queryOne<LinkRow>('SELECT * FROM links WHERE id = ?;', [input.id]) : null;
+    const existingRow = input.id ? driver.queryOne<SqlRow>('SELECT * FROM links WHERE id = ?;', [input.id]) : null;
     const ex = existingRow ? rowToCanonicalLink(existingRow) : null;
     const id = ex ? ex.id : (input.id?.trim() || generateUuidV7(nowMs));
     const scopeCarnetId = input.scopeCarnetId !== undefined ? input.scopeCarnetId : (ex?.scopeCarnetId ?? null);
@@ -356,23 +347,18 @@ export function upsertLink(driver: SqlStorageDriver, input: UpsertLinkInput, ctx
     }
 
     const unknownFields = mergeUnknownFieldsBag(ex?.unknownFields, input.unknownFields);
-    driver.exec(
-      `INSERT INTO links (id, scope_carnet_id, source_id, target_id, relation_type, meta_json, schema_version, hlc_updated, deleted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
-         scope_carnet_id = excluded.scope_carnet_id, source_id = excluded.source_id, target_id = excluded.target_id,
-         relation_type = excluded.relation_type, meta_json = excluded.meta_json, schema_version = excluded.schema_version,
-         hlc_updated = excluded.hlc_updated, deleted_at = excluded.deleted_at;`,
-      [id, scopeCarnetId, input.sourceId, input.targetId, input.relationType, packBagWithUnknown(mergedMeta, unknownFields), schemaVersion, ctx.hlc, deletedAt]
-    );
-    logSyncOp(driver, ctx, 'links', id, deletedAt ? 'delete_tombstone' : 'upsert_fields', {
-      scopeCarnetId, sourceId: input.sourceId, targetId: input.targetId, relationType: input.relationType, meta: mergedMeta, deletedAt,
-    }, schemaVersion, nowMs);
-
-    return {
+    const saved: CanonicalLink = {
       id, scopeCarnetId, sourceId: input.sourceId, targetId: input.targetId, relationType: input.relationType,
       meta: mergedMeta as LinkMeta, schemaVersion, hlcUpdated: ctx.hlc, deletedAt,
       ...(unknownFields ? { unknownFields } : {}),
     };
+
+    driver.exec(UPSERT_LINK_SQL, linkToUpsertParams(saved));
+    logSyncOp(driver, ctx, 'links', id, deletedAt ? 'delete_tombstone' : 'upsert_fields', {
+      scopeCarnetId, sourceId: input.sourceId, targetId: input.targetId, relationType: input.relationType, meta: mergedMeta, deletedAt,
+    }, schemaVersion, nowMs);
+
+    return saved;
   });
 }
 
@@ -398,7 +384,7 @@ export function getLinksForRecord(driver: SqlStorageDriver, recordId: UUIDv7, op
   if (options.relationType !== undefined) { where.push('relation_type = ?'); params.push(options.relationType); }
   if (options.scopeCarnetId === null) where.push('scope_carnet_id IS NULL');
   else if (options.scopeCarnetId !== undefined) { where.push('scope_carnet_id = ?'); params.push(options.scopeCarnetId); }
-  return driver.query<LinkRow>(`SELECT * FROM links WHERE ${where.join(' AND ')} ORDER BY id ASC;`, params).map(rowToCanonicalLink);
+  return driver.query<SqlRow>(`SELECT * FROM links WHERE ${where.join(' AND ')} ORDER BY id ASC;`, params).map(rowToCanonicalLink);
 }
 
 /** Compte exactement les liens entrants actifs pointant vers `targetRecordId` (avertissement pré-purge). */
@@ -415,7 +401,7 @@ export function purgeBriqueFacetZeroTrace(
   if (!safeCarnetId || !safeBriqueId) throw new Error('purgeBriqueFacetZeroTrace requiert carnetId et briqueId non vides.');
 
   return driver.transaction(() => {
-    const rows = driver.query<RecordRow>('SELECT * FROM records WHERE owner_carnet_id = ?;', [safeCarnetId]);
+    const rows = driver.query<SqlRow>('SELECT * FROM records WHERE owner_carnet_id = ?;', [safeCarnetId]);
     let purgedRecordsCount = 0;
 
     for (const row of rows) {
@@ -433,8 +419,12 @@ export function purgeBriqueFacetZeroTrace(
       purgedRecordsCount += 1;
     }
 
-    const dfvWhere = 'owner_carnet_id = ? AND (field_key = ? OR field_key LIKE ? OR field_key LIKE ?)';
-    const dfvParams: SqlBindValue[] = [safeCarnetId, safeBriqueId, `${safeBriqueId}.%`, `facets.${safeBriqueId}.%`];
+    const escapedBrique = escapeLikePrefix(safeBriqueId);
+    const dfvWhere =
+      "owner_carnet_id = ? AND (field_key = ? OR field_key LIKE ? ESCAPE '\\' OR field_key LIKE ? ESCAPE '\\' OR field_key LIKE ? ESCAPE '\\')";
+    const dfvParams: SqlBindValue[] = [
+      safeCarnetId, safeBriqueId, `${escapedBrique}:%`, `${escapedBrique}.%`, `facets.${escapedBrique}.%`,
+    ];
     const purgedDerivedCount = Number(driver.queryOne<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM derived_field_values WHERE ${dfvWhere};`, dfvParams)?.cnt ?? 0);
     if (purgedDerivedCount > 0) driver.exec(`DELETE FROM derived_field_values WHERE ${dfvWhere};`, dfvParams);
 

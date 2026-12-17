@@ -28,6 +28,7 @@ import type {
 } from './store.ts';
 import type { ProgressEvent } from './commands.ts';
 import type { LicensePayload } from './entitlements.ts';
+import type { FormulaAstNode, RollupAggregation } from './extensibility.ts';
 
 // ---------------------------------------------------------------------------
 // 1. REQUÊTES PAGINÉES (PLAFOND UI 30–80 LIGNES) & DICTIONNAIRE DE LIBELLÉS
@@ -151,6 +152,22 @@ export interface DiagnosticEntityCounts {
   readonly mediaBlobs: number;
 }
 
+/** Informations d'exécution anonymisées injectées par le thread principal pour le diagnostic. */
+export interface DiagnosticRuntimeInfo {
+  readonly appVersion?: string;
+  readonly platformOs?: string;
+  readonly browserEngine?: string;
+  readonly storageMode?: 'opfs-sahpool' | 'opfs_blocked';
+  readonly storagePersisted?: boolean;
+  readonly sqliteBytes?: number;
+  readonly mediaBytes?: number;
+  readonly trashAndOrphanBytes?: number;
+  readonly browserQuotaBytes?: number | null;
+  readonly quickCheckStatus?: 'ok' | 'corrupted' | 'unknown';
+  readonly swState?: 'active' | 'waiting' | 'unsupported' | 'unregistered';
+  readonly syncTransportType?: DeltaSyncTransportKind;
+}
+
 /**
  * Rapport de diagnostic technique local anonymisé (Modale 2).
  * Liste blanche stricte : strictement aucun titre, nom, email, ID de Carnet ni chemin disque.
@@ -176,7 +193,7 @@ export interface AnonymizedDiagnosticReport {
 
 /** Requête RPC émise par le thread principal vers `DataWorker`. */
 export type DataWorkerRequest =
-  | { readonly requestId: string; readonly kind: 'init'; readonly dbName?: string }
+  | { readonly requestId: string; readonly kind: 'init'; readonly dbName?: string; readonly appVersion?: string }
   | { readonly requestId: string; readonly kind: 'quick_check' }
   | { readonly requestId: string; readonly kind: 'query_records'; readonly query: PaginatedRecordsQuery }
   | { readonly requestId: string; readonly kind: 'upsert_record'; readonly record: CanonicalRecord }
@@ -187,7 +204,7 @@ export type DataWorkerRequest =
       readonly kind: 'delete_tombstone';
       readonly entityTable: SyncEntityTable;
       readonly entityId: UUIDv7;
-      readonly hlc: HlcTimestamp;
+      readonly hlc?: HlcTimestamp;
     }
   | {
       readonly requestId: string;
@@ -197,17 +214,41 @@ export type DataWorkerRequest =
     }
   | { readonly requestId: string; readonly kind: 'get_device_kv'; readonly key: string }
   | { readonly requestId: string; readonly kind: 'set_device_kv'; readonly key: string; readonly value: JsonValue }
-  | { readonly requestId: string; readonly kind: 'export_backup_zip'; readonly carnetIds?: readonly UUIDv7[] }
-  | { readonly requestId: string; readonly kind: 'import_backup_zip'; readonly zipBytes: Uint8Array }
+  | {
+      readonly requestId: string;
+      readonly kind: 'export_backup_zip';
+      readonly carnetIds?: readonly UUIDv7[];
+      readonly includeHumanCsv?: boolean;
+      readonly includeDictionaryCsv?: boolean;
+      readonly includeVaultCarnetsInHumanCsv?: boolean;
+      readonly appVersion?: string;
+    }
+  | {
+      readonly requestId: string;
+      readonly kind: 'import_backup_zip';
+      readonly zipBytes: Uint8Array;
+      readonly mode?: 'smart_merge' | 'full_replace';
+      readonly restoreDeletedItems?: boolean;
+    }
   | { readonly requestId: string; readonly kind: 'create_pre_migration_backup'; readonly fromVersion: number }
   | { readonly requestId: string; readonly kind: 'restore_pre_migration_backup'; readonly fromVersion?: number }
-  | { readonly requestId: string; readonly kind: 'get_diagnostic_report' }
+  | {
+      readonly requestId: string;
+      readonly kind: 'get_diagnostic_report';
+      readonly runtimeInfo?: DiagnosticRuntimeInfo;
+    }
   | { readonly requestId: string; readonly kind: 'sync_dictionary_labels'; readonly labels: DataDictionaryLabelMap }
   | { readonly requestId: string; readonly kind: 'shutdown_for_handoff' };
 
 /** Réponse de succès retournée par `DataWorker` au thread principal. */
 export type DataWorkerSuccessResponse =
-  | { readonly requestId: string; readonly kind: 'init'; readonly ok: true; readonly schemaVersion: number }
+  | {
+      readonly requestId: string;
+      readonly kind: 'init';
+      readonly ok: true;
+      readonly schemaVersion: number;
+      readonly quickCheckStatus: 'ok' | 'corrupted';
+    }
   | {
       readonly requestId: string;
       readonly kind: 'quick_check';
@@ -324,13 +365,13 @@ export type ComputeWorkerRequest =
       readonly requestId: string;
       readonly kind: 'rollup_evaluate';
       readonly targetFieldId: string;
-      readonly rollupType: 'sum' | 'count' | 'average' | 'min' | 'max';
-      readonly values: readonly (number | null)[];
+      readonly aggregation: RollupAggregation;
+      readonly values: readonly (number | string | null)[];
     }
   | {
       readonly requestId: string;
       readonly kind: 'formula_evaluate';
-      readonly expression: string;
+      readonly ast: FormulaAstNode;
       readonly context: JsonObject;
     };
 
@@ -384,7 +425,7 @@ export type ComputeWorkerSuccessResponse =
       readonly requestId: string;
       readonly kind: 'rollup_evaluate';
       readonly ok: true;
-      readonly result: number | null;
+      readonly result: number | string | null;
     }
   | {
       readonly requestId: string;

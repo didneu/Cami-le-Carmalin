@@ -6,8 +6,9 @@
  *   et arrêt propre `terminate()` rejetant toute requête en vol sans fuite mémoire.
  */
 
-import type { JsonValue } from '../contracts/core.ts';
+import type { HlcTimestamp, JsonValue, UUIDv7 } from '../contracts/core.ts';
 import type { ProgressEvent } from '../contracts/commands.ts';
+import type { SyncEntityTable } from '../contracts/store.ts';
 import type {
   AnonymizedErrorSource,
   DataDictionaryLabelMap,
@@ -15,6 +16,7 @@ import type {
   DataWorkerRequest,
   DataWorkerResponse,
   DataWorkerSuccessResponse,
+  DiagnosticRuntimeInfo,
 } from '../contracts/workers.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 
@@ -60,11 +62,10 @@ export type DataWorkerRequestPayload<K extends DataWorkerRequest['kind']> = Extr
   { readonly kind: K }
 >;
 
-export type DataWorkerResultFor<K extends DataWorkerRequest['kind']> = K extends 'init'
-  ? Extract<DataWorkerSuccessResponse, { kind: 'init' }> & {
-      readonly quickCheckStatus?: 'ok' | 'corrupted';
-    }
-  : Extract<DataWorkerSuccessResponse, { kind: K }>;
+export type DataWorkerResultFor<K extends DataWorkerRequest['kind']> = Extract<
+  DataWorkerSuccessResponse,
+  { kind: K }
+>;
 
 export class DataWorkerRpcError extends Error {
   readonly code: string;
@@ -252,6 +253,28 @@ export class DataWorkerClient {
   ): Promise<DataWorkerResultFor<'restore_pre_migration_backup'>> {
     return this.request(
       fromVersion !== undefined ? { kind: 'restore_pre_migration_backup', fromVersion } : { kind: 'restore_pre_migration_backup' },
+      options
+    );
+  }
+
+  deleteTombstone(
+    entityTable: SyncEntityTable,
+    entityId: UUIDv7,
+    hlc?: HlcTimestamp,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'delete_tombstone'>> {
+    return this.request(
+      hlc !== undefined ? { kind: 'delete_tombstone', entityTable, entityId, hlc } : { kind: 'delete_tombstone', entityTable, entityId },
+      options
+    );
+  }
+
+  getDiagnosticReport(
+    runtimeInfo?: DiagnosticRuntimeInfo,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'get_diagnostic_report'>> {
+    return this.request(
+      runtimeInfo ? { kind: 'get_diagnostic_report', runtimeInfo } : { kind: 'get_diagnostic_report' },
       options
     );
   }

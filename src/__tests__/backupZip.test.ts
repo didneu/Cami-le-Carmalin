@@ -468,3 +468,100 @@ test('Backup ZIP — Rejet propre sur sha256_data altéré et support AbortSigna
     dstDb.close();
   }
 });
+
+test('Backup ZIP P1.5 — transition clair->vault nettoie le clair, tombstone purge derived_field_values et résurrection link journalise sync_journal', async () => {
+  const srcDb = createInitializedDb();
+  const dstDb = createInitializedDb();
+  try {
+    const devA = generateUuidV7(1_765_004_000_000);
+    const devB = generateUuidV7(1_765_004_000_500);
+    const clockA = createHlcClock(devA, () => 1_765_004_000_000);
+    const clockB = createHlcClock(devB, () => 1_765_004_100_000);
+    const ctxA = () => ({ deviceId: devA, hlc: clockA.tick(), nowMs: 1_765_004_000_000 });
+    const ctxB = () => ({ deviceId: devB, hlc: clockB.tick(), nowMs: 1_765_004_100_000 });
+
+    const carnet = upsertSpace(srcDb, { kind: 'carnet', name: 'Carnet P1.5' }, ctxA());
+    const recToVault = upsertRecord(
+      srcDb,
+      { ownerCarnetId: carnet.id, title: 'Titre en clair initial', startLocal: '2026-12-20', facets: { notes: { body: 'secret' } } },
+      ctxA()
+    );
+    const recToDelete = upsertRecord(srcDb, { ownerCarnetId: carnet.id, title: 'À supprimer' }, ctxA());
+    const link = upsertLink(
+      srcDb,
+      { scopeCarnetId: carnet.id, sourceId: recToVault.id, targetId: recToDelete.id, relationType: 'ref', meta: {} },
+      ctxA()
+    );
+
+    // Répliquer l'état initial dans dstDb + insérer une valeur dérivée sur recToDelete + supprimer link sur dstDb
+    const initialZip = await exportCanonicalBackupZip(srcDb, nativeZipCodec);
+    await importCanonicalBackupZip(dstDb, initialZip.zipBytes, nativeZipCodec, { mode: 'full_replace' });
+    dstDb.exec(
+      `INSERT INTO derived_field_values (owner_carnet_id, field_key, record_id, val_text)
+       VALUES (?, 'rollup:count', ?, '42');`,
+      [carnet.id, recToDelete.id]
+    );
+    dstDb.exec(`UPDATE links SET deleted_at = ?, hlc_updated = ? WHERE id = ?;`, [
+      clockB.tick(),
+      clockB.tick(),
+      link.id,
+    ]);
+
+    // Dans srcDb (HLC plus récent) : passer recToVault en vault_scope et supprimer recToDelete en tombstone
+    upsertRecord(
+      srcDb,
+      {
+        id: recToVault.id,
+        ownerCarnetId: carnet.id,
+        title: '',
+        vaultScope: carnet.id,
+        encryptedPayload: { alg: 'AES-GCM-256', iv: 'iv-v', ct: 'ct-v', keyId: 'k-v' },
+      },
+      ctxB()
+    );
+    deleteRecordTombstone(srcDb, recToDelete.id, ctxB());
+
+    const updatedZip = await exportCanonicalBackupZip(srcDb, nativeZipCodec);
+
+    // Passe 1 : smart_merge par défaut (restoreDeletedItems: false) -> clair->vault + tombstone purge derived_field_values
+    const mergeDefault = await importCanonicalBackupZip(dstDb, updatedZip.zipBytes, nativeZipCodec, {
+      mode: 'smart_merge',
+      deviceId: devB,
+      now: () => 1_765_004_200_000,
+    });
+    assert.equal(mergeDefault.mode, 'smart_merge');
+
+    // 1. Transition clair -> vault : zéro fuite en clair résiduelle
+    const mergedVault = getRecordById(dstDb, recToVault.id);
+    assert.equal(mergedVault?.vaultScope, carnet.id);
+    assert.equal(mergedVault?.title, '');
+    assert.equal(mergedVault?.startLocal, null);
+    assert.deepEqual(mergedVault?.facets, {});
+
+    // 2. Tombstone gagnant purge derived_field_values
+    const dfvLeft = dstDb.query<{ field_key: string }>(
+      'SELECT field_key FROM derived_field_values WHERE record_id = ?;',
+      [recToDelete.id]
+    );
+    assert.equal(dfvLeft.length, 0, 'derived_field_values doit être purgé lors d’un tombstone entrant');
+
+    // Passe 2 : smart_merge avec restoreDeletedItems: true -> résurrection du link supprimé localement + sync_journal
+    await importCanonicalBackupZip(dstDb, updatedZip.zipBytes, nativeZipCodec, {
+      mode: 'smart_merge',
+      restoreDeletedItems: true,
+      deviceId: devB,
+      now: () => 1_765_004_300_000,
+    });
+    const restoredLinks = getLinksForRecord(dstDb, recToVault.id);
+    assert.equal(restoredLinks.some((l) => l.id === link.id && l.deletedAt === null), true);
+    const linkJournal = dstDb.query<{ op_kind: string }>(
+      `SELECT op_kind FROM sync_journal WHERE entity_table = 'links' AND entity_id = ?;`,
+      [link.id]
+    );
+    assert.equal(linkJournal.some((row) => row.op_kind === 'upsert_fields'), true);
+  } finally {
+    srcDb.close();
+    dstDb.close();
+  }
+});
+

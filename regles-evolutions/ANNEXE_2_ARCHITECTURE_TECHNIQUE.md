@@ -336,7 +336,7 @@ Conformément aux règles normatives de [`REGLES_CONCEPTION_DEV.md §5.2`](./REG
 
 ### 12.1. Schéma SQL complet (DDL exact `SQLite-Wasm + OPFS` & politique de migrations)
 
-Toutes les tables sont initialisées dans `DataWorker` (`opfs-sahpool`, `PRAGMA journal_mode = WAL`, `PRAGMA foreign_keys = OFF` afin de tolérer l'arrivée hors ordre des deltas multi-appareils tout en vérifiant la cohérence applicative). Les poignées de dossiers externes (`FileSystemDirectoryHandle` / `writable_file_v1:*`) demeurent dans `IndexedDB` (`STORE_FSA_HANDLES`, conforme [`REGLES_CONCEPTION_DEV.md §5.1`](./REGLES_CONCEPTION_DEV.md)).
+Toutes les tables sont initialisées dans `DataWorker` (`opfs-sahpool`, sans `PRAGMA journal_mode = WAL` car le VFS `opfs-sahpool` ne prend pas en charge WAL et gère son propre pool synchrone, avec `PRAGMA foreign_keys = OFF` afin de tolérer l'arrivée hors ordre des deltas multi-appareils tout en vérifiant la cohérence applicative). Les poignées de dossiers externes (`FileSystemDirectoryHandle` / `writable_file_v1:*`) demeurent dans `IndexedDB` (`STORE_FSA_HANDLES`, conforme [`REGLES_CONCEPTION_DEV.md §5.1`](./REGLES_CONCEPTION_DEV.md)).
 
 ```sql
 -- Structure 1 : Entités métier, arborescence WBS et entités transversales (owner_carnet_id IS NULL)

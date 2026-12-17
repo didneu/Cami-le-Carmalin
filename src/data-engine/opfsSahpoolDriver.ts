@@ -12,6 +12,7 @@ import sqlite3InitModule, {
   type Sqlite3Static,
   type SqlValue,
 } from '@sqlite.org/sqlite-wasm';
+import { formatPreMigrationSnapshotName } from './recordMappers.ts';
 import type { SqlBindValue, SqlRow, SqlStorageDriver } from './sqlDriver.ts';
 
 export const OPFS_SAHPOOL_DIRECTORY = '/cami-le-carmalin-v2';
@@ -60,13 +61,6 @@ function normalizeDbFilename(dbFilename: string): string {
   const trimmed = dbFilename.trim();
   if (!trimmed) return DEFAULT_OPFS_DB_FILENAME;
   return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-}
-
-function formatPreMigrationSnapshotName(fromVersion: number): string {
-  if (!Number.isInteger(fromVersion) || fromVersion < 0) {
-    throw new RangeError(`Numéro de version pré-migration invalide : ${String(fromVersion)}`);
-  }
-  return `cami_pre_migration_v${fromVersion}.sqlite`;
 }
 
 function parseSnapshotVersion(fileName: string): number | null {
@@ -334,10 +328,20 @@ export class OpfsSahpoolDriver implements SqlStorageDriver {
 
     if (this.db.isOpen()) this.db.close();
     if (this.poolUtil.isPaused()) await this.poolUtil.unpauseVfs();
-    await this.poolUtil.importDb(this.dbFilename, bytes);
-    this.db = new this.poolUtil.OpfsSAHPoolDb(this.dbFilename);
-    this.transactionDepth = 0;
-    return true;
+    try {
+      await this.poolUtil.importDb(this.dbFilename, bytes);
+      this.db = new this.poolUtil.OpfsSAHPoolDb(this.dbFilename);
+      this.transactionDepth = 0;
+      return true;
+    } catch (err) {
+      try {
+        this.db = new this.poolUtil.OpfsSAHPoolDb(this.dbFilename);
+        this.transactionDepth = 0;
+      } catch {
+        // Conserve l'erreur de restauration initiale si la réouverture de repli échoue aussi.
+      }
+      throw err;
+    }
   }
 
   /** Ferme SQLite et met le VFS `opfs-sahpool` en pause pour libérer les verrous OPFS. */

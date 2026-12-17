@@ -110,6 +110,16 @@ export function bumpWorkspaceVersion(
     recordIfUpdated('public/manifest.webmanifest', next);
   }
 
+  // 6. src/data-engine/recordMappers.ts (constante de repli data-engine)
+  if (fs.existsSync(path.resolve(rootDir, 'src/data-engine/recordMappers.ts'))) {
+    const prev = fs.readFileSync(path.resolve(rootDir, 'src/data-engine/recordMappers.ts'), 'utf8');
+    const next = prev.replace(
+      /export\s+const\s+DEFAULT_FALLBACK_APP_VERSION\s*=\s*['"]\d+(?:\.\d+)+['"]/,
+      `export const DEFAULT_FALLBACK_APP_VERSION = '${newVersion}'`
+    );
+    recordIfUpdated('src/data-engine/recordMappers.ts', next);
+  }
+
   return { oldVersion, newVersion, updatedFiles };
 }
 
@@ -168,6 +178,15 @@ export function checkWorkspaceVersionConsistency(rootDir: string = ROOT_DIR): {
   const indexHtml = fs.readFileSync(path.resolve(rootDir, 'index.html'), 'utf8');
   if (!indexHtml.includes(`Version ${version}`) && !indexHtml.includes(`v${version}`)) {
     errors.push(`index.html n'affiche pas la version ${version}.`);
+  }
+
+  // 7. src/data-engine/recordMappers.ts (si présent)
+  const mappersPath = path.resolve(rootDir, 'src/data-engine/recordMappers.ts');
+  if (fs.existsSync(mappersPath)) {
+    const mappersSrc = fs.readFileSync(mappersPath, 'utf8');
+    if (!mappersSrc.includes(`DEFAULT_FALLBACK_APP_VERSION = '${version}'`)) {
+      errors.push(`src/data-engine/recordMappers.ts n'expose pas DEFAULT_FALLBACK_APP_VERSION = '${version}'.`);
+    }
   }
 
   return { version, errors };

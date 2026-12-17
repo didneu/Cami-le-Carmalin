@@ -276,10 +276,29 @@ test('public/sw.js — validation statique PWA v2 (cami-le-carmalin-v2-, zéro s
     false,
     'public/sw.js ne doit comporter aucune référence à firebase'
   );
+
+  // 8. P0.5 : warmUrlGraphIntoCache résout les URLs relatives par rapport à self.location.href (sous-dossier GitHub Pages)
+  assert.equal(
+    swContent.includes('warmUrlGraphIntoCache(cache, seedUrls, baseUrl,'),
+    true,
+    'warmUrlGraphIntoCache doit accepter un paramètre baseUrl explicite'
+  );
+  assert.equal(
+    swContent.includes('self.location.href'),
+    true,
+    'public/sw.js doit passer self.location.href à warmUrlGraphIntoCache pour compatibilité sous-dossier'
+  );
 });
 
-test('DataWorker — prise en charge RPC de get_diagnostic_report via le contrôleur', async () => {
+test('DataWorker — prise en charge RPC de get_diagnostic_report avec runtimeInfo (P1.1) et comptage meta_carnet (P1.8)', async () => {
   const driver = createInitializedDriver();
+
+  // Insérer un carnet classique et un Carnet combiné (meta_carnet)
+  driver.exec(
+    `INSERT INTO spaces (id, kind, name, template_id, payload_json, field_hlc_json, schema_version, hlc_updated, deleted_at)
+     VALUES ('0193cf3b-0050-7000-8000-000000000001', 'carnet', 'Carnet 1', NULL, '{}', '{}', 1, '1700000000000-0000-d', NULL),
+            ('0193cf3b-0050-7000-8000-000000000002', 'meta_carnet', 'Combiné 1', NULL, '{}', '{}', 1, '1700000000001-0000-d', NULL);`
+  );
 
   const controller = createDataWorkerController({
     openDriver: async () => driver as unknown as import('../data-engine/data.worker.ts').DataWorkerDriverLike,
@@ -289,12 +308,20 @@ test('DataWorker — prise en charge RPC de get_diagnostic_report via le contrô
   const initRes = await controller.handleRequest({ requestId: 'r_init', kind: 'init' });
   assert.equal(initRes.ok, true);
 
-  const diagRes = await controller.handleRequest({ requestId: 'r_diag', kind: 'get_diagnostic_report' });
+  const diagRes = await controller.handleRequest({
+    requestId: 'r_diag',
+    kind: 'get_diagnostic_report',
+    runtimeInfo: { platformOs: 'Android', swState: 'active', storagePersisted: true },
+  });
   assert.equal(diagRes.ok, true);
   if (diagRes.ok && diagRes.kind === 'get_diagnostic_report') {
     assert.equal(diagRes.report.appVersion, '2.0.0.0');
     assert.equal(diagRes.report.dbSchemaVersion, 1);
     assert.equal(diagRes.report.quickCheckStatus, 'ok');
+    assert.equal(diagRes.report.platformOs, 'Android');
+    assert.equal(diagRes.report.swState, 'active');
+    assert.equal(diagRes.report.storagePersisted, true);
+    assert.equal(diagRes.report.counts.carnets, 2, 'counts.carnets doit inclure carnet et meta_carnet (P1.8)');
     assert.ok(Array.isArray(diagRes.report.recentErrors));
   } else {
     assert.fail('La réponse RPC get_diagnostic_report doit être un succès');
@@ -302,3 +329,4 @@ test('DataWorker — prise en charge RPC de get_diagnostic_report via le contrô
 
   driver.close();
 });
+

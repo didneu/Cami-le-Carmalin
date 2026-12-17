@@ -6,6 +6,7 @@
  *   politique de migrations `PRAGMA user_version`.
  */
 
+import { hasExistingSchemaObjects } from './recordMappers.ts';
 import type { SqlStorageDriver } from './sqlDriver.ts';
 
 /** Numéro courant du schéma SQLite canonique (`PRAGMA user_version`). */
@@ -178,6 +179,8 @@ export interface InitializeCanonicalDatabaseHooks {
   readonly onBeforeMigration?: (fromVersion: number, toVersion: number) => void;
   /** Horloge injectable (par défaut `Date.now`) pour des tests déterministes. */
   readonly now?: () => number;
+  /** Permet d'éviter un double `PRAGMA quick_check` lorsque l'appelant l'a déjà validé en amont. */
+  readonly skipInitialQuickCheck?: boolean;
 }
 
 /** Compte-rendu structuré retourné par `initializeCanonicalDatabase`. */
@@ -186,13 +189,6 @@ export interface InitializeCanonicalDatabaseResult {
   readonly previousVersion: number;
   readonly currentVersion: number;
   readonly migrated: boolean;
-}
-
-function hasExistingSchemaObjects(driver: SqlStorageDriver): boolean {
-  const row = driver.queryOne<{ cnt: number }>(
-    "SELECT COUNT(*) AS cnt FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'"
-  );
-  return (row?.cnt ?? 0) > 0;
 }
 
 /**
@@ -216,7 +212,7 @@ export function initializeCanonicalDatabase(
   const isNonVirgin = previousVersion > 0 || hasExistingObjects;
 
   let quickCheckStatus: 'ok' | string = 'ok';
-  if (isNonVirgin) {
+  if (isNonVirgin && !hooks?.skipInitialQuickCheck) {
     quickCheckStatus = driver.quickCheck();
     if (quickCheckStatus !== 'ok') {
       return {

@@ -132,7 +132,7 @@ function discoverSameOriginModuleAndAssetUrls(sourceText, contentType, baseUrl, 
   return found;
 }
 
-async function warmUrlGraphIntoCache(cache, seedUrls, selfOrigin, maxEntries) {
+async function warmUrlGraphIntoCache(cache, seedUrls, baseUrl, selfOrigin, maxEntries) {
   const limit = typeof maxEntries === 'number' && maxEntries > 0 ? maxEntries : 600;
   const visited = new Set();
   const queue = [];
@@ -140,7 +140,7 @@ async function warmUrlGraphIntoCache(cache, seedUrls, selfOrigin, maxEntries) {
   for (const raw of seedUrls) {
     if (!raw || typeof raw !== 'string') continue;
     try {
-      const parsed = new URL(raw, selfOrigin);
+      const parsed = new URL(raw, baseUrl || selfOrigin);
       if (parsed.origin !== selfOrigin) continue;
       if (isPhpBridgeRuntimeCall(parsed) || parsed.pathname.startsWith('/api/')) {
         continue;
@@ -254,7 +254,7 @@ self.addEventListener('install', (event) => {
         );
       }
       if (discoveredSeeds.length > 0) {
-        await warmUrlGraphIntoCache(cache, discoveredSeeds, self.location.origin, 600);
+        await warmUrlGraphIntoCache(cache, discoveredSeeds, self.location.href, self.location.origin, 600);
       }
     })()
   );
@@ -292,7 +292,7 @@ self.addEventListener('message', (event) => {
     event.waitUntil(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
-        await warmUrlGraphIntoCache(cache, urls, self.location.origin, 600);
+        await warmUrlGraphIntoCache(cache, urls, self.location.href, self.location.origin, 600);
         if (event.source && typeof event.source.postMessage === 'function') {
           event.source.postMessage({
             type: 'OFFLINE_CACHE_READY',

@@ -10,12 +10,15 @@ import type {
   AnonymizedDiagnosticReport,
   AnonymizedErrorLogEntry,
   AnonymizedErrorSource,
-  DeltaSyncTransportKind,
   DiagnosticEntityCounts,
   DiagnosticQuotaUsage,
+  DiagnosticRuntimeInfo,
 } from '../contracts/workers.ts';
+import { DEFAULT_FALLBACK_APP_VERSION } from './recordMappers.ts';
 import { getDeviceKv, setDeviceKv } from './spacesRepository.ts';
 import type { SqlStorageDriver } from './sqlDriver.ts';
+
+export type { DiagnosticRuntimeInfo };
 
 export const DIAG_ERRORS_KV_KEY = 'diag_errors';
 export const MAX_ANONYMIZED_ERRORS = 20;
@@ -50,21 +53,6 @@ export interface TrashThresholdWarning {
   readonly totalBytes: number;
   readonly byteThreshold: number;
   readonly countThreshold: number;
-}
-
-export interface DiagnosticRuntimeInfo {
-  readonly appVersion?: string;
-  readonly platformOs?: string;
-  readonly browserEngine?: string;
-  readonly storageMode?: 'opfs-sahpool' | 'opfs_blocked';
-  readonly storagePersisted?: boolean;
-  readonly sqliteBytes?: number;
-  readonly mediaBytes?: number;
-  readonly trashAndOrphanBytes?: number;
-  readonly browserQuotaBytes?: number | null;
-  readonly quickCheckStatus?: 'ok' | 'corrupted' | 'unknown';
-  readonly swState?: 'active' | 'waiting' | 'unsupported' | 'unregistered';
-  readonly syncTransportType?: DeltaSyncTransportKind;
 }
 
 function isValidErrorEntry(entry: unknown): entry is AnonymizedErrorLogEntry {
@@ -136,6 +124,8 @@ export function recordAnonymizedError(
 /**
  * Évalue en < 1 ms par simple agrégation SQL le volume cumulé des éléments en Corbeille
  * et des médias orphelins éligibles au nettoyage (seuil >= 50 Mo ou >= 200 éléments, ANNEXE_2 §12.6).
+ * Note d'architecture : tout média attaché à un élément doit être référencé via la table `links`
+ * (source_id = fiche, target_id = media_blob) afin d'être inclus dans le volume Corbeille.
  */
 export function computeTrashThresholdWarning(
   driver: SqlStorageDriver,
@@ -220,7 +210,7 @@ export function buildAnonymizedDiagnosticReport(
   };
 
   const carnetsRow = driver.queryOne<{ cnt: number }>(
-    "SELECT COUNT(*) AS cnt FROM spaces WHERE kind = 'carnet' AND deleted_at IS NULL;"
+    "SELECT COUNT(*) AS cnt FROM spaces WHERE kind IN ('carnet', 'meta_carnet') AND deleted_at IS NULL;"
   );
   const recordsRow = driver.queryOne<{ cnt: number }>(
     'SELECT COUNT(*) AS cnt FROM records WHERE deleted_at IS NULL;'
@@ -245,7 +235,7 @@ export function buildAnonymizedDiagnosticReport(
   ).slice(-MAX_ANONYMIZED_ERRORS);
 
   return {
-    appVersion: runtimeInfo?.appVersion ?? '2.0.0.0',
+    appVersion: runtimeInfo?.appVersion ?? DEFAULT_FALLBACK_APP_VERSION,
     dbSchemaVersion,
     platformOs: runtimeInfo?.platformOs ?? 'unknown',
     browserEngine: runtimeInfo?.browserEngine ?? 'unknown',

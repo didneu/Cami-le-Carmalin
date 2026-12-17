@@ -12,9 +12,10 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHlcClock } from '../compute/hlc.ts';
+import { compareHlc, createHlcClock } from '../compute/hlc.ts';
 import { generateRankKeyBetween } from '../compute/rankKey.ts';
 import { generateUuidV7, isValidUuidV7 } from '../compute/uuidv7.ts';
+import { nativeZipCodec } from '../compute/zipEngine.ts';
 import { initializeCanonicalDatabase } from '../data-engine/schemaDdl.ts';
 import {
   DEFAULT_PAGE_LIMIT,
@@ -569,6 +570,8 @@ test('mergeFieldMapsWithHlc — conflit texte long >= 120 car. concaténé par H
   const idxSep = mergedText.indexOf(separator);
   const idxLocal = mergedText.indexOf(localNotes);
   assert.equal(idxRemote >= 0 && idxSep > idxRemote && idxLocal > idxSep, true, 'HLC le plus récent doit être en haut');
+  assert.equal(mergedText.includes('[ref:'), false, 'Aucun jeton technique [ref:...] ne doit polluer le texte visible (Arbitrage 3.2)');
+  assert.equal(compareHlc(pass1.fieldHlc.notes, remoteHlc) > 0, true, 'Le HLC fusionné doit avancer strictement au-dessus de max(local, remote) (P1.4)');
 
   // Rejeu du même delta : 100 % idempotent (zéro double concaténation)
   const replay = mergeFieldMapsWithHlc(
@@ -591,18 +594,28 @@ test('mergeFieldMapsWithHlc — conflit texte long >= 120 car. concaténé par H
   );
   assert.equal(symmetric.longTextConflictMerged, true);
   assert.equal(symmetric.merged.notes, mergedText, 'Les deux appareils doivent converger vers la même chaîne exacte');
+  assert.equal(symmetric.fieldHlc.notes, pass1.fieldHlc.notes, 'Les deux appareils doivent produire le même HLC fusionné (P1.4)');
 
-  // Cas 3 : Carnet `vault_scope` verrouillé -> ne concatène jamais de texte chiffré sur disque
+  // Cas 3 : Carnet `vault_scope` verrouillé -> ne concatène jamais ni texte ni champs temporels sensibles
   const lockedRes = mergeFieldMapsWithHlc(
-    { notes: 'CIPHERTEXT_LOCAL_BASE64', encryptedPayload: { alg: 'AES-GCM-256', iv: '1', ct: 'aaa', keyId: 'k1' } },
-    { notes: localHlc },
-    { notes: 'CIPHERTEXT_REMOTE_BASE64', encryptedPayload: { alg: 'AES-GCM-256', iv: '2', ct: 'bbb', keyId: 'k1' } },
+    {
+      notes: 'CIPHERTEXT_LOCAL_BASE64',
+      startLocal: '2026-12-20T09:00:00',
+      encryptedPayload: { alg: 'AES-GCM-256', iv: '1', ct: 'aaa', keyId: 'k1' },
+    },
+    { notes: localHlc, startLocal: localHlc },
+    {
+      notes: 'CIPHERTEXT_REMOTE_BASE64',
+      startLocal: '2026-12-25T14:00:00',
+      encryptedPayload: { alg: 'AES-GCM-256', iv: '2', ct: 'bbb', keyId: 'k1' },
+    },
     remoteHlc,
     { localUnsyncedFields: ['notes'], conflictSeparator: separator, isVaultLocked: true }
   );
   assert.equal(lockedRes.deferredEncryptedConflict, true);
   assert.equal(lockedRes.longTextConflictMerged, false);
   assert.equal(lockedRes.merged.notes, 'CIPHERTEXT_LOCAL_BASE64');
+  assert.equal(lockedRes.merged.startLocal, '2026-12-20T09:00:00');
 });
 
 // ---------------------------------------------------------------------------
@@ -720,7 +733,150 @@ test('spacesRepository local_device_kv & DataWorker handlers — zéro entrée s
       briqueId: 'etats',
     });
     assert.equal(purgeRes.ok && purgeRes.kind === 'purge_brique_facet' ? purgeRes.purgedCount : -1, 1);
+
+    // P1.1 : delete_tombstone + export_backup_zip sans codec -> ZIP_CODEC_NOT_CONFIGURED
+    const delRecRes = await controller.handleRequest({
+      requestId: 'req-7',
+      kind: 'delete_tombstone',
+      entityTable: 'records',
+      entityId: recId,
+    });
+    assert.equal(delRecRes.ok && delRecRes.kind === 'delete_tombstone' ? delRecRes.entityId : '', recId);
+
+    const noCodecZip = await controller.handleRequest({ requestId: 'req-8', kind: 'export_backup_zip' });
+    assert.equal(noCodecZip.ok, false);
+    assert.equal(!noCodecZip.ok ? noCodecZip.code : '', 'ZIP_CODEC_NOT_CONFIGURED');
+
+    // Arbitrage 3.1 + P1.1 : export/import ZIP fonctionnels avec zipCodec injecté + quickCheckStatus sur init
+    const controllerWithZip = createDataWorkerController({
+      openDriver: async () => workerDriver,
+      postMessage: () => {},
+      zipCodec: nativeZipCodec,
+      now: () => 1_765_200_100_000,
+    });
+    const initZipRes = await controllerWithZip.handleRequest({ requestId: 'req-z1', kind: 'init' });
+    assert.equal(initZipRes.ok && initZipRes.kind === 'init' ? initZipRes.quickCheckStatus : '', 'ok');
+
+    const expRes = await controllerWithZip.handleRequest({ requestId: 'req-z2', kind: 'export_backup_zip' });
+    assert.equal(expRes.ok, true);
+    if (expRes.ok && expRes.kind === 'export_backup_zip') {
+      assert.ok(expRes.zipBytes.byteLength > 50);
+      const impRes = await controllerWithZip.handleRequest({
+        requestId: 'req-z3',
+        kind: 'import_backup_zip',
+        zipBytes: expRes.zipBytes,
+        mode: 'smart_merge',
+      });
+      assert.equal(impRes.ok, true);
+    }
   } finally {
     baseDriver.close();
   }
 });
+
+// ---------------------------------------------------------------------------
+// 8. RÉGRESSIONS MICRO-LOT 3.1.9 (P0.1, P0.2, P0.3)
+// ---------------------------------------------------------------------------
+
+test('Micro-lot 3.1.9 — sync_journal complet & zéro fuite vault (P0.1), field_hlc sélectif (P0.2) et purge derived_field_values deux-points (P0.3)', () => {
+  const driver = createNodeSqliteTestDriver();
+  try {
+    initializeCanonicalDatabase(driver);
+    const ctxGen = createTestContextFactory('dev-319');
+    const carnet = upsertSpace(driver, { kind: 'carnet', name: 'Carnet 3.1.9' }, ctxGen.next());
+
+    // P0.1 + P0.2 : création fiche claire avec champs temporels et rappels
+    const created = upsertRecord(
+      driver,
+      {
+        ownerCarnetId: carnet.id,
+        title: 'Rendez-vous dentiste',
+        timeMode: 'zoned',
+        startLocal: '2026-12-22T10:30:00',
+        startTz: 'Europe/Paris',
+        startUtcMs: 1_797_931_800_000,
+        dueLocal: '2026-12-22T11:30:00',
+        dueUtcMs: 1_797_935_400_000,
+        reminders: [{ id: 'rem-1', kind: 'relative', value: 2, unit: 'month', label: '2 mois avant' }],
+        facets: { etats: { stateId: 'planifie' }, priorites: { level: 'haute' } },
+      },
+      ctxGen.next()
+    );
+    const initialTitleHlc = created.fieldHlc.title;
+    const initialStartHlc = created.fieldHlc.startLocal;
+    assert.ok(initialTitleHlc, 'fieldHlc.title doit être estampillé à la création');
+    assert.ok(initialStartHlc, 'fieldHlc.startLocal doit être estampillé à la création');
+
+    const firstSync = driver.queryOne<{ patch_json: string }>(
+      'SELECT patch_json FROM sync_journal WHERE entity_id = ? ORDER BY hlc DESC LIMIT 1;',
+      [created.id]
+    );
+    const firstPatch = JSON.parse(firstSync!.patch_json) as Record<string, unknown>;
+    assert.equal(firstPatch.timeMode, 'zoned');
+    assert.equal(firstPatch.startLocal, '2026-12-22T10:30:00');
+    assert.equal(firstPatch.dueLocal, '2026-12-22T11:30:00');
+    assert.equal(Array.isArray(firstPatch.reminders) && firstPatch.reminders.length === 1, true);
+
+    // P0.2 : mise à jour du seul statusCode -> fieldHlc.title et fieldHlc.startLocal restent intacts !
+    const updated = upsertRecord(
+      driver,
+      {
+        id: created.id,
+        ownerCarnetId: carnet.id,
+        title: created.title,
+        timeMode: created.timeMode,
+        startLocal: created.startLocal,
+        startTz: created.startTz,
+        startUtcMs: created.startUtcMs,
+        dueLocal: created.dueLocal,
+        dueUtcMs: created.dueUtcMs,
+        reminders: created.reminders,
+        statusCode: 'termine',
+        facets: created.facets,
+      },
+      ctxGen.next()
+    );
+    assert.equal(updated.fieldHlc.title, initialTitleHlc, 'fieldHlc.title ne doit pas être écrasé si title est inchangé');
+    assert.equal(updated.fieldHlc.startLocal, initialStartHlc, 'fieldHlc.startLocal ne doit pas être écrasé si startLocal est inchangé');
+    assert.equal(compareHlc(updated.fieldHlc.statusCode, initialTitleHlc) > 0, true, 'fieldHlc.statusCode doit avancer');
+
+    // P0.1 : fiche vault_scope -> sync_journal contient encryptedPayload et zéro fuite en clair
+    const secretRec = upsertRecord(
+      driver,
+      {
+        ownerCarnetId: carnet.id,
+        title: 'TITRE_SECRET_INTERDIT',
+        startLocal: '2026-12-31T23:59:00',
+        vaultScope: carnet.id,
+        encryptedPayload: { alg: 'AES-GCM-256', iv: 'iv-1', ct: 'ct-secret', keyId: 'k-vault' },
+        facets: { etats: { stateId: 'secret' } },
+      },
+      ctxGen.next()
+    );
+    const vaultSync = driver.queryOne<{ patch_json: string }>(
+      'SELECT patch_json FROM sync_journal WHERE entity_id = ? ORDER BY hlc DESC LIMIT 1;',
+      [secretRec.id]
+    );
+    assert.equal(vaultSync!.patch_json.includes('TITRE_SECRET_INTERDIT'), false);
+    assert.equal(vaultSync!.patch_json.includes('2026-12-31'), false);
+    const vaultPatch = JSON.parse(vaultSync!.patch_json) as Record<string, unknown>;
+    assert.deepEqual(vaultPatch.encryptedPayload, { alg: 'AES-GCM-256', iv: 'iv-1', ct: 'ct-secret', keyId: 'k-vault' });
+
+    // P0.3 : purgeBriqueFacetZeroTrace purge aussi la syntaxe `briqueId:fieldId` dans derived_field_values
+    driver.exec(
+      `INSERT INTO derived_field_values (owner_carnet_id, field_key, record_id, val_text)
+       VALUES (?, 'etats:stateId', ?, 'planifie'),
+              (?, 'priorites:level', ?, 'haute');`,
+      [carnet.id, created.id, carnet.id, created.id]
+    );
+    purgeBriqueFacetZeroTrace(driver, carnet.id, 'etats', ctxGen.next());
+    const remainingDfv = driver.query<{ field_key: string }>(
+      'SELECT field_key FROM derived_field_values WHERE record_id = ?;',
+      [created.id]
+    );
+    assert.deepEqual(remainingDfv.map((r) => r.field_key), ['priorites:level']);
+  } finally {
+    driver.close();
+  }
+});
+

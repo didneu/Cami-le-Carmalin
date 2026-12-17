@@ -22,6 +22,7 @@ export interface OpfsTabCoordinatorCallbacks {
   readonly onBecameLeader: () => Promise<void>;
   readonly onStandbyRequested: () => Promise<void>;
   readonly onStateChange: (state: OpfsGuardState) => void;
+  readonly onError?: (error: unknown) => void;
 }
 
 export interface OpfsTabCoordinator {
@@ -373,7 +374,11 @@ export function createOpfsTabCoordinator(
     }
   };
 
-  if (options?.autoStart !== false) void start();
+  if (options?.autoStart !== false) {
+    void start().catch((err) => {
+      callbacks.onError?.(err);
+    });
+  }
 
   return { start, requestTakeover, getState: () => currentState, dispose };
 }

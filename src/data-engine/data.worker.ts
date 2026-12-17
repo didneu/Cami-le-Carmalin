@@ -9,6 +9,7 @@
 
 import type { HlcTimestamp } from '../contracts/core.ts';
 import type { ProgressEvent } from '../contracts/commands.ts';
+import type { ZipCodecContract } from '../contracts/store.ts';
 import type {
   DataDictionaryLabelMap,
   DataWorkerErrorResponse,
@@ -18,8 +19,10 @@ import type {
   DataWorkerResponse,
   DataWorkerSuccessResponse,
 } from '../contracts/workers.ts';
-import { createHlcClock, type HlcClock } from '../compute/hlc.ts';
+import { createHlcClock, parseHlc, type HlcClock } from '../compute/hlc.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
+import { exportCanonicalBackupZip } from './backupZipExporter.ts';
+import { importCanonicalBackupZip } from './backupZipImporter.ts';
 import { buildAnonymizedDiagnosticReport } from './diagnosticReport.ts';
 import { purgeExpiredFormDrafts } from './formDraftsStore.ts';
 import {
@@ -28,24 +31,29 @@ import {
   type OpfsSahpoolDriver,
 } from './opfsSahpoolDriver.ts';
 import {
+  DEFAULT_FALLBACK_APP_VERSION,
+  formatPreMigrationSnapshotName,
+  hasExistingSchemaObjects,
+} from './recordMappers.ts';
+import {
+  deleteLinkTombstone,
+  deleteRecordTombstone,
   purgeBriqueFacetZeroTrace,
   queryRecordsPage,
   upsertLink,
   upsertRecord,
 } from './recordsRepository.ts';
 import { CURRENT_DB_SCHEMA_VERSION, initializeCanonicalDatabase } from './schemaDdl.ts';
-import { getDeviceKv, setDeviceKv, upsertSpace } from './spacesRepository.ts';
+import { deleteSpaceTombstone, getDeviceKv, setDeviceKv, upsertSpace } from './spacesRepository.ts';
 import type { SqlStorageDriver } from './sqlDriver.ts';
-import type { SyncWriteContext } from './syncJournalWriter.ts';
+import { appendSyncOp, type SyncWriteContext } from './syncJournalWriter.ts';
 
 export interface DataWorkerDriverLike extends SqlStorageDriver {
   writePreMigrationSnapshot(fromVersion: number): Promise<string>;
   restorePreMigrationSnapshot(snapshotName?: string): Promise<boolean>;
 }
 
-export type DataWorkerInitSuccessResponse = Extract<DataWorkerSuccessResponse, { kind: 'init' }> & {
-  readonly quickCheckStatus: 'ok' | 'corrupted';
-};
+export type DataWorkerInitSuccessResponse = Extract<DataWorkerSuccessResponse, { kind: 'init' }>;
 
 export interface DataWorkerHandlerContext {
   getDriver(): DataWorkerDriverLike | null;
@@ -64,6 +72,10 @@ export interface DataWorkerControllerOptions {
   readonly openDriver?: (dbName?: string) => Promise<DataWorkerDriverLike>;
   readonly postMessage?: (message: DataWorkerMessage) => void;
   readonly now?: () => number;
+  /** Codec ZIP injecté par le consommateur afin de préserver le DAG étanche de `src/data-engine/`. */
+  readonly zipCodec?: ZipCodecContract;
+  /** Version applicative propagée au rapport de diagnostic et aux exports `.zip`. */
+  readonly appVersion?: string;
 }
 
 export interface DataWorkerController {
@@ -99,18 +111,12 @@ function isDataWorkerRequest(value: unknown): value is DataWorkerRequest {
   return typeof msg.requestId === 'string' && typeof msg.kind === 'string';
 }
 
-function hasExistingSchemaObjects(driver: SqlStorageDriver): boolean {
-  const row = driver.queryOne<{ cnt: number }>(
-    "SELECT COUNT(*) AS cnt FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'"
-  );
-  return (row?.cnt ?? 0) > 0;
-}
-
-function formatSnapshotFileName(fromVersion: number): string {
-  if (!Number.isInteger(fromVersion) || fromVersion < 0) {
+function toSnapshotFileName(fromVersion: number): string {
+  try {
+    return formatPreMigrationSnapshotName(fromVersion);
+  } catch {
     throw new DataWorkerCodedError('INVALID_VERSION', `Version pré-migration invalide : ${String(fromVersion)}`);
   }
-  return `cami_pre_migration_v${fromVersion}.sqlite`;
 }
 
 function toErrorResponse(requestId: string, err: unknown): DataWorkerErrorResponse {
@@ -138,9 +144,11 @@ export function createDataWorkerController(
   const openDriver = options.openDriver ?? ((dbName?: string): Promise<OpfsSahpoolDriver> => openOpfsSahpoolDriver(dbName));
   const postOut = options.postMessage ?? ((msg: DataWorkerMessage) => getWorkerGlobalScope()?.postMessage(msg));
   const nowFn = options.now ?? Date.now;
+  const zipCodec = options.zipCodec;
 
   let activeDriver: DataWorkerDriverLike | null = null;
   let dictionaryLabels: DataDictionaryLabelMap = {};
+  let runtimeAppVersion: string = options.appVersion ?? DEFAULT_FALLBACK_APP_VERSION;
   let lastQuickCheck: { status: 'ok' | 'corrupted' | 'unknown'; details?: string } = { status: 'unknown' };
   let hlcClock: HlcClock | null = null;
   let cachedDeviceId: string | null = null;
@@ -154,7 +162,14 @@ export function createDataWorkerController(
     }
     if (!hlcClock) hlcClock = createHlcClock(cachedDeviceId, nowFn);
     const activeUserId = getDeviceKv<string | null>(driver, 'active_user_id') ?? null;
-    const hlc = explicitHlc && explicitHlc.trim().length > 0 ? explicitHlc : hlcClock.tick();
+    const trimmedExplicit = explicitHlc?.trim();
+    let hlc: HlcTimestamp;
+    if (trimmedExplicit) {
+      if (parseHlc(trimmedExplicit)) hlcClock.receive(trimmedExplicit);
+      hlc = trimmedExplicit;
+    } else {
+      hlc = hlcClock.tick();
+    }
     return { deviceId: cachedDeviceId, hlc, actorUserId: typeof activeUserId === 'string' ? activeUserId : null, nowMs };
   };
 
@@ -178,6 +193,16 @@ export function createDataWorkerController(
     return activeDriver;
   };
 
+  const requireZipCodec = (): ZipCodecContract => {
+    if (!zipCodec) {
+      throw new DataWorkerCodedError(
+        'ZIP_CODEC_NOT_CONFIGURED',
+        'Codec ZIP non injecté dans DataWorker (fournir options.zipCodec).'
+      );
+    }
+    return zipCodec;
+  };
+
   const context: DataWorkerHandlerContext = {
     getDriver: () => activeDriver,
     requireDriver,
@@ -193,17 +218,39 @@ export function createDataWorkerController(
       activeDriver.close();
       activeDriver = null;
     }
+    if (req.appVersion && req.appVersion.trim().length > 0) {
+      runtimeAppVersion = req.appVersion.trim();
+    }
 
     const driver = await openDriver(req.dbName);
     activeDriver = driver;
 
     const previousVersion = driver.getUserVersion();
     const isNonVirgin = previousVersion > 0 || hasExistingSchemaObjects(driver);
-    if (isNonVirgin && previousVersion < CURRENT_DB_SCHEMA_VERSION && driver.quickCheck() === 'ok') {
-      await driver.writePreMigrationSnapshot(previousVersion);
+    let preCheckedOk = false;
+
+    if (isNonVirgin) {
+      const check = driver.quickCheck();
+      if (check !== 'ok') {
+        lastQuickCheck = { status: 'corrupted', details: check };
+        return {
+          requestId: req.requestId,
+          kind: 'init',
+          ok: true,
+          schemaVersion: previousVersion,
+          quickCheckStatus: 'corrupted',
+        };
+      }
+      preCheckedOk = true;
+      if (previousVersion < CURRENT_DB_SCHEMA_VERSION) {
+        await driver.writePreMigrationSnapshot(previousVersion);
+      }
     }
 
-    const initResult = initializeCanonicalDatabase(driver, { now: nowFn });
+    const initResult = initializeCanonicalDatabase(driver, {
+      now: nowFn,
+      skipInitialQuickCheck: preCheckedOk,
+    });
     const isHealthy = initResult.quickCheckStatus === 'ok';
     lastQuickCheck = isHealthy ? { status: 'ok' } : { status: 'corrupted', details: initResult.quickCheckStatus };
 
@@ -242,6 +289,51 @@ export function createDataWorkerController(
     };
   };
 
+  const handleDeleteTombstone = (
+    req: Extract<DataWorkerRequest, { kind: 'delete_tombstone' }>
+  ): Extract<DataWorkerSuccessResponse, { kind: 'delete_tombstone' }> => {
+    const driver = requireDriver();
+    const syncCtx = resolveSyncContext(driver, req.hlc);
+    switch (req.entityTable) {
+      case 'records':
+        deleteRecordTombstone(driver, req.entityId, syncCtx);
+        break;
+      case 'links':
+        deleteLinkTombstone(driver, req.entityId, syncCtx);
+        break;
+      case 'spaces':
+        deleteSpaceTombstone(driver, req.entityId, syncCtx);
+        break;
+      case 'media_blobs':
+        driver.transaction(() => {
+          const exists = driver.queryOne<{ id: string }>(
+            'SELECT id FROM media_blobs WHERE id = ? AND deleted_at IS NULL;',
+            [req.entityId]
+          );
+          if (!exists) return;
+          driver.exec('UPDATE media_blobs SET deleted_at = ?, hlc_updated = ? WHERE id = ?;', [
+            syncCtx.hlc,
+            syncCtx.hlc,
+            req.entityId,
+          ]);
+          appendSyncOp(driver, {
+            hlc: syncCtx.hlc,
+            deviceId: syncCtx.deviceId,
+            actorUserId: syncCtx.actorUserId ?? null,
+            entityTable: 'media_blobs',
+            entityId: req.entityId,
+            opKind: 'delete_tombstone',
+            patch: { deletedAt: syncCtx.hlc },
+            nowMs: syncCtx.nowMs,
+          });
+        });
+        break;
+      default:
+        throw new DataWorkerCodedError('INVALID_ENTITY_TABLE', `Table tombstone invalide : "${String(req.entityTable)}".`);
+    }
+    return { requestId: req.requestId, kind: 'delete_tombstone', ok: true, entityId: req.entityId };
+  };
+
   const handleRequest = async (request: DataWorkerRequest): Promise<DataWorkerResponse> => {
     try {
       const customHandler = extraHandlers.get(request.kind);
@@ -271,6 +363,8 @@ export function createDataWorkerController(
           const saved = upsertLink(driver, request.link, resolveSyncContext(driver, request.link.hlcUpdated));
           return { requestId: request.requestId, kind: 'upsert_link', ok: true, linkId: saved.id, hlc: saved.hlcUpdated };
         }
+        case 'delete_tombstone':
+          return handleDeleteTombstone(request);
         case 'purge_brique_facet': {
           const driver = requireDriver();
           const res = purgeBriqueFacetZeroTrace(driver, request.carnetId, request.briqueId, resolveSyncContext(driver));
@@ -284,8 +378,43 @@ export function createDataWorkerController(
         case 'sync_dictionary_labels':
           dictionaryLabels = { ...request.labels };
           return { requestId: request.requestId, kind: 'sync_dictionary_labels', ok: true };
+        case 'export_backup_zip': {
+          const res = await exportCanonicalBackupZip(requireDriver(), requireZipCodec(), {
+            dictionaryLabels,
+            appVersion: request.appVersion ?? runtimeAppVersion,
+            includeHumanCsv: request.includeHumanCsv,
+            includeDictionaryCsv: request.includeDictionaryCsv,
+            includeVaultCarnetsInHumanCsv: request.includeVaultCarnetsInHumanCsv,
+            now: nowFn(),
+            onProgress: emitProgress,
+          });
+          return { requestId: request.requestId, kind: 'export_backup_zip', ok: true, zipBytes: res.zipBytes, fileName: res.fileName };
+        }
+        case 'import_backup_zip': {
+          const res = await importCanonicalBackupZip(requireDriver(), request.zipBytes, requireZipCodec(), {
+            mode: request.mode,
+            restoreDeletedItems: request.restoreDeletedItems,
+            now: nowFn,
+            onProgress: emitProgress,
+          });
+          return {
+            requestId: request.requestId,
+            kind: 'import_backup_zip',
+            ok: true,
+            restoredCounts: {
+              carnets: res.restoredCounts.carnets,
+              records: res.restoredCounts.records,
+              links: res.restoredCounts.links,
+              mediaBlobs: res.restoredCounts.mediaBlobs,
+            },
+          };
+        }
         case 'get_diagnostic_report': {
-          const report = buildAnonymizedDiagnosticReport(requireDriver());
+          const report = buildAnonymizedDiagnosticReport(requireDriver(), {
+            appVersion: runtimeAppVersion,
+            ...(lastQuickCheck.status !== 'unknown' ? { quickCheckStatus: lastQuickCheck.status } : {}),
+            ...request.runtimeInfo,
+          });
           return { requestId: request.requestId, kind: 'get_diagnostic_report', ok: true, report };
         }
         case 'create_pre_migration_backup': {
@@ -294,7 +423,7 @@ export function createDataWorkerController(
         }
         case 'restore_pre_migration_backup': {
           const driver = requireDriver();
-          const snapshotName = request.fromVersion !== undefined ? formatSnapshotFileName(request.fromVersion) : undefined;
+          const snapshotName = request.fromVersion !== undefined ? toSnapshotFileName(request.fromVersion) : undefined;
           const restored = await driver.restorePreMigrationSnapshot(snapshotName);
           if (!restored) {
             throw new DataWorkerCodedError(
@@ -316,8 +445,10 @@ export function createDataWorkerController(
           hlcClock = null;
           lastQuickCheck = { status: 'unknown' };
           return { requestId: request.requestId, kind: 'shutdown_for_handoff', ok: true };
-        default:
-          throw new DataWorkerCodedError('NOT_IMPLEMENTED', `Commande DataWorker non enregistrée : "${request.kind}".`);
+        default: {
+          const exhaustive: never = request;
+          throw new DataWorkerCodedError('NOT_IMPLEMENTED', `Commande DataWorker inconnue : "${String((exhaustive as { kind?: string }).kind)}".`);
+        }
       }
     } catch (err) {
       return toErrorResponse(request.requestId, err);

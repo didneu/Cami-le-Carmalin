@@ -18,7 +18,7 @@ import type {
   SyncJournalEntry,
   SyncOpKind,
 } from '../contracts/store.ts';
-import { compareHlc } from '../compute/hlc.ts';
+import { compareHlc, formatHlc, parseHlc } from '../compute/hlc.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import type { SqlStorageDriver } from './sqlDriver.ts';
 
@@ -48,10 +48,14 @@ export const DEFAULT_CONFLICT_SEPARATOR =
   '--- Conflit de synchronisation : version concurrente ---';
 
 const CONFLICT_MARKER_HLC_PREFIX = '__conflict_id__:';
+const CONFLICT_PAIR_HLC_PREFIX = '__conflict_pair__:';
 
 /** Clés sensibles ne devant jamais être fusionnées en clair si `vault_scope` est verrouillé. */
 const ENCRYPTED_SENSITIVE_KEYS: ReadonlySet<string> = new Set([
   'encryptedPayload', 'encrypted_payload', 'title', 'facets', 'notes', 'description',
+  'startLocal', 'start_local', 'endLocal', 'end_local', 'startTz', 'start_tz', 'endTz', 'end_tz',
+  'startUtcMs', 'start_utc_ms', 'endUtcMs', 'end_utc_ms',
+  'dueLocal', 'due_local', 'dueUtcMs', 'due_utc_ms', 'reminders', 'reminders_json',
 ]);
 
 /** Clés schéma légitimement nullables pouvant être effacées par un delta distant plus récent. */
@@ -101,6 +105,7 @@ export interface MergeFieldMapsOptions {
   readonly conflictSeparator?: string;
   readonly remoteOpId?: string;
   readonly isVaultLocked?: boolean;
+  readonly mergedHlc?: HlcTimestamp;
 }
 
 /** Résultat structuré d'une fusion HLC champ par champ. */
@@ -200,6 +205,22 @@ function computeShortFingerprint(input: string): string {
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function advanceMergedFieldHlc(
+  topHlc: HlcTimestamp,
+  remoteHlc: HlcTimestamp,
+  explicitMergedHlc?: HlcTimestamp
+): HlcTimestamp {
+  const maxFloor = topHlc && compareHlc(topHlc, remoteHlc) >= 0 ? topHlc : remoteHlc;
+  if (explicitMergedHlc && compareHlc(explicitMergedHlc, maxFloor) > 0) {
+    return explicitMergedHlc;
+  }
+  const parsed = parseHlc(maxFloor);
+  if (!parsed) return maxFloor;
+  const nextCounter = parsed.counter < 0xffff ? parsed.counter + 1 : 0;
+  const nextPhysicalMs = parsed.counter < 0xffff ? parsed.physicalMs : parsed.physicalMs + 1;
+  return formatHlc({ physicalMs: nextPhysicalMs, counter: nextCounter, deviceId: parsed.deviceId });
 }
 
 function getLeafFieldName(fieldPath: string): string {
@@ -365,12 +386,14 @@ export function mergeFieldMapsWithHlc<T extends JsonObject = JsonObject>(
       const bottomHlc = remoteIsNewer ? effectiveLocalHlc : remoteHlc;
 
       const pairRef = computeShortFingerprint(`${topHlc}|${topText}||${bottomHlc}|${bottomText}`);
-      const markerTag = `[ref:${pairRef}]`;
-      if (localVal.includes(markerTag)) return;
+      const pairMarkerKey = `${CONFLICT_PAIR_HLC_PREFIX}${fieldPath}:${pairRef}`;
+      if (pairMarkerKey in nextFieldHlc) return;
 
-      container[propKey] = `${topText}\n\n${separator} ${markerTag}\n\n${bottomText}`;
-      nextFieldHlc[fieldPath] = topHlc || remoteHlc;
+      const mergedFieldHlc = advanceMergedFieldHlc(topHlc || remoteHlc, remoteHlc, options.mergedHlc);
+      container[propKey] = `${topText}\n\n${separator}\n\n${bottomText}`;
+      nextFieldHlc[fieldPath] = mergedFieldHlc;
       nextFieldHlc[hlcMarkerKey] = remoteHlc;
+      nextFieldHlc[pairMarkerKey] = mergedFieldHlc;
       changedFields.push(fieldPath);
       longTextConflictFields.push(fieldPath);
       return;

@@ -9,10 +9,11 @@
 import type { HlcTimestamp, JsonObject, JsonValue, UUIDv7 } from '../contracts/core.ts';
 import type { CanonicalSpace, SpaceKind } from '../contracts/store.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
+import { UPSERT_SPACE_SQL, rowToCanonicalSpace, spaceToUpsertParams } from './recordMappers.ts';
 import type { SqlRow, SqlStorageDriver } from './sqlDriver.ts';
 import {
   UNKNOWN_FIELDS_STORAGE_KEY, appendSyncOp, cloneJsonValue, isPlainJsonObject,
-  mergeUnknownFieldsBag, packBagWithUnknown, safeParseJson, unpackBagWithUnknown,
+  mergeUnknownFieldsBag, safeParseJson,
   type SyncWriteContext,
 } from './syncJournalWriter.ts';
 
@@ -33,12 +34,6 @@ export interface DeleteCarnetZeroTraceResult {
   readonly deletedSpace: boolean;
 }
 
-interface SpaceRow extends SqlRow {
-  id: string; kind: string; name: string; template_id: string | null;
-  payload_json: string; field_hlc_json: string; schema_version: number;
-  hlc_updated: string; deleted_at: string | null;
-}
-
 function mergePayloadPassThrough(existing: JsonObject, incoming?: JsonObject): JsonObject {
   const merged = cloneJsonValue(existing);
   if (!incoming) return merged;
@@ -48,18 +43,6 @@ function mergePayloadPassThrough(existing: JsonObject, incoming?: JsonObject): J
     merged[k] = cloneJsonValue(v);
   }
   return merged;
-}
-
-function rowToCanonicalSpace(row: SpaceRow): CanonicalSpace {
-  const { bag: payload, unknownFields } = unpackBagWithUnknown(row.payload_json, false);
-  const parsedHlc = safeParseJson<Record<string, HlcTimestamp>>(row.field_hlc_json, {});
-  const fieldHlc = isPlainJsonObject(parsedHlc) ? (parsedHlc as Record<string, HlcTimestamp>) : {};
-  return {
-    id: row.id, kind: row.kind as SpaceKind, name: row.name, templateId: row.template_id,
-    payload, fieldHlc, schemaVersion: Number(row.schema_version),
-    hlcUpdated: row.hlc_updated, deletedAt: row.deleted_at,
-    ...(unknownFields ? { unknownFields } : {}),
-  };
 }
 
 /**
@@ -77,7 +60,7 @@ export function upsertSpace(
   const nowMs = Math.trunc(ctx.nowMs ?? Date.now());
 
   return driver.transaction(() => {
-    const existingRow = input.id ? driver.queryOne<SpaceRow>('SELECT * FROM spaces WHERE id = ?;', [input.id]) : null;
+    const existingRow = input.id ? driver.queryOne<SqlRow>('SELECT * FROM spaces WHERE id = ?;', [input.id]) : null;
     const ex = existingRow ? rowToCanonicalSpace(existingRow) : null;
 
     const id = ex ? ex.id : (input.id?.trim() || generateUuidV7(nowMs));
@@ -90,22 +73,30 @@ export function upsertSpace(
     const fieldHlc: Record<string, HlcTimestamp> = {
       ...(ex?.fieldHlc ?? {}),
       ...(input.fieldHlc ?? {}),
-      name: ctx.hlc,
     };
+    if (!ex || input.name !== ex.name) {
+      if (!(!ex && input.fieldHlc?.name)) fieldHlc.name = ctx.hlc;
+    }
+    if (!ex ? templateId !== null : templateId !== ex.templateId) {
+      if (!(!ex && input.fieldHlc?.templateId)) fieldHlc.templateId = ctx.hlc;
+    }
+    if (deletedAt !== (ex?.deletedAt ?? null)) {
+      fieldHlc.deletedAt = ctx.hlc;
+    }
     for (const payloadKey of Object.keys(input.payload ?? {})) {
-      fieldHlc[`payload.${payloadKey}`] = ctx.hlc;
+      if (payloadKey === UNKNOWN_FIELDS_STORAGE_KEY) continue;
+      if (!ex || JSON.stringify(payload[payloadKey]) !== JSON.stringify(ex.payload[payloadKey])) {
+        fieldHlc[`payload.${payloadKey}`] = ctx.hlc;
+      }
     }
 
-    driver.exec(
-      `INSERT INTO spaces (id, kind, name, template_id, payload_json, field_hlc_json, schema_version, hlc_updated, deleted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         kind = excluded.kind, name = excluded.name, template_id = excluded.template_id,
-         payload_json = excluded.payload_json, field_hlc_json = excluded.field_hlc_json,
-         schema_version = excluded.schema_version, hlc_updated = excluded.hlc_updated,
-         deleted_at = excluded.deleted_at;`,
-      [id, input.kind, input.name, templateId, packBagWithUnknown(payload, unknownFields), JSON.stringify(fieldHlc), schemaVersion, ctx.hlc, deletedAt]
-    );
+    const saved: CanonicalSpace = {
+      id, kind: input.kind, name: input.name, templateId, payload, fieldHlc,
+      schemaVersion, hlcUpdated: ctx.hlc, deletedAt,
+      ...(unknownFields ? { unknownFields } : {}),
+    };
+
+    driver.exec(UPSERT_SPACE_SQL, spaceToUpsertParams(saved));
 
     if (!ctx.skipSyncJournal) {
       appendSyncOp(driver, {
@@ -116,11 +107,7 @@ export function upsertSpace(
       });
     }
 
-    return {
-      id, kind: input.kind, name: input.name, templateId, payload, fieldHlc,
-      schemaVersion, hlcUpdated: ctx.hlc, deletedAt,
-      ...(unknownFields ? { unknownFields } : {}),
-    };
+    return saved;
   });
 }
 
@@ -133,7 +120,7 @@ export function getSpaceById(
   const sql = options.includeDeleted
     ? 'SELECT * FROM spaces WHERE id = ?;'
     : 'SELECT * FROM spaces WHERE id = ? AND deleted_at IS NULL;';
-  const row = driver.queryOne<SpaceRow>(sql, [spaceId]);
+  const row = driver.queryOne<SqlRow>(sql, [spaceId]);
   return row ? rowToCanonicalSpace(row) : null;
 }
 
@@ -146,7 +133,7 @@ export function listSpacesByKind(
   const sql = options.includeDeleted
     ? 'SELECT * FROM spaces WHERE kind = ? ORDER BY name ASC, id ASC;'
     : 'SELECT * FROM spaces WHERE kind = ? AND deleted_at IS NULL ORDER BY name ASC, id ASC;';
-  return driver.query<SpaceRow>(sql, [kind]).map(rowToCanonicalSpace);
+  return driver.query<SqlRow>(sql, [kind]).map(rowToCanonicalSpace);
 }
 
 /** Pose un tombstone daté (`deleted_at = ctx.hlc`) sur un espace et journalise l'opération. */

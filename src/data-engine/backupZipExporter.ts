@@ -8,23 +8,34 @@
  */
 
 import type { ProgressEvent } from '../contracts/commands.ts';
+import type { JsonObject, JsonValue, PriorityCode, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
 import type {
-  HlcTimestamp, JsonObject, JsonValue, MediaKind, MediaStorageState, PriorityCode,
-  ReminderRule, SystemStatusCode, TimeMode, UUIDv7,
-} from '../contracts/core.ts';
-import type {
-  CanonicalLink, CanonicalRecord, CanonicalSpace, LinkMeta, MediaBlobMeta,
-  RecordKind, SpaceKind, VaultEnvelope, ZipCodecContract, ZipInputEntry,
+  CanonicalLink, CanonicalRecord, CanonicalSpace, MediaBlobMeta,
+  SpaceKind, ZipCodecContract, ZipInputEntry,
 } from '../contracts/store.ts';
 import type { DataDictionaryLabelMap } from '../contracts/workers.ts';
+import {
+  DEFAULT_FALLBACK_APP_VERSION,
+  extractFtsBodyText,
+  rowToCanonicalLink,
+  rowToCanonicalRecord,
+  rowToCanonicalSpace,
+  rowToMediaBlobMeta,
+} from './recordMappers.ts';
 import { CURRENT_DB_SCHEMA_VERSION } from './schemaDdl.ts';
 import type { SqlRow, SqlStorageDriver } from './sqlDriver.ts';
-import { UNKNOWN_FIELDS_STORAGE_KEY, isPlainJsonObject, safeParseJson, unpackBagWithUnknown } from './syncJournalWriter.ts';
+import { isPlainJsonObject } from './syncJournalWriter.ts';
 
 export const BACKUP_FORMAT_VERSION = 2 as const;
-export const DEFAULT_BACKUP_APP_VERSION = '2.0.0.0';
+export const DEFAULT_BACKUP_APP_VERSION = DEFAULT_FALLBACK_APP_VERSION;
 export const CSV_UTF8_BOM = '\uFEFF';
 export const BACKUP_DATA_PATHS = ['data/spaces.jsonl', 'data/records.jsonl', 'data/links.jsonl', 'data/media_blobs.jsonl'] as const;
+
+export {
+  rowToCanonicalSpace as mapSqlRowToSpace,
+  rowToCanonicalRecord as mapSqlRowToRecord,
+  extractFtsBodyText as extractFtsBodyTextFromFacets,
+};
 
 export interface BackupManifestCounts {
   readonly spaces: number; readonly carnets: number; readonly records: number;
@@ -67,8 +78,6 @@ const SPACE_KIND_FR: Readonly<Record<SpaceKind, string>> = {
 const RECORD_KIND_FR: Readonly<Record<string, string>> = {
   element: 'Élément', person_physical: 'Personne physique', person_legal: 'Personne morale', shared_resource: 'Ressource partagée',
 };
-const asStr = (v: unknown): string | null => (typeof v === 'string' ? v : null);
-const asNum = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 function toExactBuffer(bytes: Uint8Array): ArrayBuffer {
   if (bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) return bytes.buffer;
@@ -109,61 +118,11 @@ export function escapeCsvCell(rawValue: unknown): string {
   return /[;"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-/** Convertit une ligne SQL `spaces` en `CanonicalSpace`. */
-export function mapSqlRowToSpace(row: SqlRow): CanonicalSpace {
-  const { bag, unknownFields } = unpackBagWithUnknown(row.payload_json, false);
-  const fieldHlc = safeParseJson<Record<string, HlcTimestamp>>(row.field_hlc_json, {});
-  return {
-    id: String(row.id), kind: String(row.kind) as SpaceKind, name: String(row.name),
-    templateId: asStr(row.template_id), payload: bag,
-    fieldHlc: isPlainJsonObject(fieldHlc) ? (fieldHlc as Record<string, HlcTimestamp>) : {},
-    schemaVersion: Number(row.schema_version), hlcUpdated: String(row.hlc_updated),
-    deletedAt: asStr(row.deleted_at), ...(unknownFields ? { unknownFields } : {}),
-  };
-}
-
-/** Convertit une ligne SQL `records` en `CanonicalRecord`. */
-export function mapSqlRowToRecord(row: SqlRow): CanonicalRecord {
-  const { bag, unknownFields } = unpackBagWithUnknown(row.facets_json, true);
-  const reminders = safeParseJson<ReminderRule[]>(row.reminders_json, []);
-  const fieldHlc = safeParseJson<Record<string, HlcTimestamp>>(row.field_hlc_json, {});
-  const encryptedPayload = row.encrypted_payload ? safeParseJson<VaultEnvelope | null>(row.encrypted_payload, null) : null;
-  return {
-    id: String(row.id), ownerCarnetId: asStr(row.owner_carnet_id), parentId: asStr(row.parent_id),
-    kind: String(row.kind) as RecordKind, rankKey: String(row.rank_key), title: String(row.title),
-    timeMode: String(row.time_mode) as TimeMode, startLocal: asStr(row.start_local), endLocal: asStr(row.end_local),
-    startTz: asStr(row.start_tz), endTz: asStr(row.end_tz), startUtcMs: asNum(row.start_utc_ms),
-    endUtcMs: asNum(row.end_utc_ms), dueLocal: asStr(row.due_local), dueUtcMs: asNum(row.due_utc_ms),
-    reminders: Array.isArray(reminders) ? reminders : [], statusCode: String(row.status_code) as SystemStatusCode,
-    priorityCode: String(row.priority_code) as PriorityCode, facets: bag as Record<string, JsonObject>,
-    fieldHlc: isPlainJsonObject(fieldHlc) ? (fieldHlc as Record<string, HlcTimestamp>) : {},
-    vaultScope: asStr(row.vault_scope), encryptedPayload, schemaVersion: Number(row.schema_version),
-    createdBy: asStr(row.created_by), updatedBy: asStr(row.updated_by),
-    createdAtMs: Number(row.created_at_ms), updatedAtMs: Number(row.updated_at_ms), hlcUpdated: String(row.hlc_updated),
-    archivedAtMs: asNum(row.archived_at_ms), archivePackId: asStr(row.archive_pack_id),
-    sealedHash: asStr(row.sealed_hash), recurrenceOriginKey: asStr(row.recurrence_origin_key),
-    trashedAtMs: asNum(row.trashed_at_ms), deletedAt: asStr(row.deleted_at),
-    ...(unknownFields ? { unknownFields } : {}),
-  };
-}
-
 /** Détermine si un espace Carnet est protégé par coffre-fort (`vault_scope` / `vault_keys`). */
 export function isSpaceVaultProtected(space: CanonicalSpace, vaultCarnetIds: ReadonlySet<string>): boolean {
   if (vaultCarnetIds.has(space.id)) return true;
   const p = space.payload;
   return Boolean(p.vault_keys || p.vaultKeys || p.vault_scope || p.vaultScope || p.isEncrypted === true || p.encrypted === true);
-}
-
-/** Extrait le texte indexable FTS5 d'une carte de facettes (hors `__unknown_fields__`). */
-export function extractFtsBodyTextFromFacets(facets: Record<string, JsonObject>): string {
-  const parts: string[] = [];
-  const visit = (v: JsonValue): void => {
-    if (typeof v === 'string') { const t = v.trim(); if (t) parts.push(t); }
-    else if (Array.isArray(v)) for (const item of v) visit(item);
-    else if (isPlainJsonObject(v)) for (const c of Object.values(v)) visit(c);
-  };
-  for (const [k, obj] of Object.entries(facets)) if (k !== UNKNOWN_FIELDS_STORAGE_KEY) visit(obj);
-  return parts.join(' ');
 }
 
 const buildCsv = (headers: readonly string[], rows: ReadonlyArray<readonly string[]>): Uint8Array =>
@@ -196,23 +155,8 @@ const lookupDecrypted = (map: ExportBackupZipOptions['decryptedRecordsMap'], id:
   !map ? undefined : map instanceof Map ? map.get(id) : (map as Readonly<Record<string, DecryptedRecordCsvOverlay>>)[id];
 
 function readLinksAndMedia(driver: SqlStorageDriver): { links: CanonicalLink[]; mediaBlobs: MediaBlobMeta[] } {
-  const links: CanonicalLink[] = driver.query<SqlRow>('SELECT * FROM links ORDER BY id ASC;').map((r) => {
-    const { bag, unknownFields } = unpackBagWithUnknown(r.meta_json, false);
-    return {
-      id: String(r.id), scopeCarnetId: asStr(r.scope_carnet_id), sourceId: String(r.source_id),
-      targetId: String(r.target_id), relationType: String(r.relation_type), meta: bag as LinkMeta,
-      schemaVersion: Number(r.schema_version), hlcUpdated: String(r.hlc_updated), deletedAt: asStr(r.deleted_at),
-      ...(unknownFields ? { unknownFields } : {}),
-    };
-  });
-  const mediaBlobs: MediaBlobMeta[] = driver.query<SqlRow>('SELECT * FROM media_blobs ORDER BY id ASC;').map((r) => ({
-    id: String(r.id), sha256: String(r.sha256), mediaKind: String(r.media_kind) as MediaKind,
-    mimeType: String(r.mime_type), byteSize: Number(r.byte_size), durationMs: asNum(r.duration_ms),
-    width: asNum(r.width), height: asNum(r.height), thumbnailBlobId: asStr(r.thumbnail_blob_id),
-    vaultScope: asStr(r.vault_scope), ivB64: asStr(r.iv_b64), storageState: String(r.storage_state) as MediaStorageState,
-    archiveRef: asStr(r.archive_ref), schemaVersion: Number(r.schema_version),
-    hlcUpdated: String(r.hlc_updated), deletedAt: asStr(r.deleted_at),
-  }));
+  const links = driver.query<SqlRow>('SELECT * FROM links ORDER BY id ASC;').map(rowToCanonicalLink);
+  const mediaBlobs = driver.query<SqlRow>('SELECT * FROM media_blobs ORDER BY id ASC;').map(rowToMediaBlobMeta);
   return { links, mediaBlobs };
 }
 
@@ -269,8 +213,8 @@ export async function exportCanonicalBackupZip(
   const createdAtIso = nowDate.toISOString();
   const fileName = `cami_v2_backup_${createdAtIso.slice(0, 10)}.zip`;
 
-  const spaces = driver.query<SqlRow>('SELECT * FROM spaces ORDER BY id ASC;').map(mapSqlRowToSpace);
-  const records = driver.query<SqlRow>('SELECT * FROM records ORDER BY id ASC;').map(mapSqlRowToRecord);
+  const spaces = driver.query<SqlRow>('SELECT * FROM spaces ORDER BY id ASC;').map(rowToCanonicalSpace);
+  const records = driver.query<SqlRow>('SELECT * FROM records ORDER BY id ASC;').map(rowToCanonicalRecord);
   const { links, mediaBlobs } = readLinksAndMedia(driver);
   emit(25, 'progress.backup_export_serialize_data');
   checkAbort(options.signal, emit);
