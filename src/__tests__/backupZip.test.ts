@@ -1,0 +1,470 @@
+/**
+ * @file src/__tests__/backupZip.test.ts
+ * @description Tests d'intégration de la sauvegarde & restauration `.zip` double couche
+ *   (`src/data-engine/backupZipExporter.ts` & `backupZipImporter.ts`) sur `node:sqlite`,
+ *   avec injection de `nativeZipCodec` (`src/compute/zipEngine.ts`) par inversion de dépendance.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { ProgressEvent } from '../contracts/commands.ts';
+import type { DataDictionaryLabelMap } from '../contracts/workers.ts';
+import { compareHlc, createHlcClock } from '../compute/hlc.ts';
+import { generateUuidV7 } from '../compute/uuidv7.ts';
+import { bytesToUtf8, nativeZipCodec, utf8ToBytes } from '../compute/zipEngine.ts';
+import {
+  CSV_UTF8_BOM,
+  escapeCsvCell,
+  exportCanonicalBackupZip,
+} from '../data-engine/backupZipExporter.ts';
+import {
+  BackupIntegrityError,
+  importCanonicalBackupZip,
+  inspectBackupZip,
+} from '../data-engine/backupZipImporter.ts';
+import {
+  deleteRecordTombstone,
+  getLinksForRecord,
+  getRecordById,
+  queryRecordsPage,
+  upsertLink,
+  upsertRecord,
+} from '../data-engine/recordsRepository.ts';
+import { initializeCanonicalDatabase } from '../data-engine/schemaDdl.ts';
+import {
+  getDeviceKv,
+  getSpaceById,
+  setDeviceKv,
+  upsertSpace,
+} from '../data-engine/spacesRepository.ts';
+import { createNodeSqliteTestDriver } from './helpers/nodeSqliteTestDriver.ts';
+
+function createInitializedDb() {
+  const driver = createNodeSqliteTestDriver();
+  const init = initializeCanonicalDatabase(driver, { now: () => 1_765_000_000_000 });
+  assert.equal(init.quickCheckStatus, 'ok');
+  return driver;
+}
+
+test('Backup ZIP — Export -> Inspection -> Réimport vierge : parité stricte, Unknown-Field Pass-Through, zéro local_device_kv et FTS hors vault', async () => {
+  const srcDb = createInitializedDb();
+  const dstDb = createInitializedDb();
+  try {
+    const devId = generateUuidV7(1_765_000_000_000);
+    const clock = createHlcClock(devId, () => 1_765_000_100_000);
+    const ctx = () => ({ deviceId: devId, hlc: clock.tick(), nowMs: 1_765_000_100_000 });
+
+    setDeviceKv(srcDb, 'device_id', devId, 1_765_000_100_000);
+    setDeviceKv(srcDb, 'secret_local_only_pref', { zoom: 125 }, 1_765_000_100_000);
+
+    const carnet = upsertSpace(srcDb, {
+      kind: 'carnet',
+      name: 'Carnet Projet Jardin',
+      templateId: 'tpl_jardin',
+      payload: { tone: '3' },
+      unknownFields: { futureSpaceProp: 'v3-keep' },
+    }, ctx());
+
+    const parent = upsertRecord(srcDb, {
+      ownerCarnetId: carnet.id,
+      title: 'Préparer la serre',
+      statusCode: 'active',
+      priorityCode: 'important',
+      startLocal: '2026-12-20',
+      facets: { notes: { texte: 'Installer les étagères en bois' } },
+      unknownFields: { futureRecordFlag: 42 },
+    }, ctx());
+
+    const child = upsertRecord(srcDb, {
+      ownerCarnetId: carnet.id,
+      parentId: parent.id,
+      title: 'Acheter les graines bio',
+      statusCode: 'termine',
+      priorityCode: 'normale',
+    }, ctx());
+
+    const link = upsertLink(srcDb, {
+      scopeCarnetId: carnet.id,
+      sourceId: parent.id,
+      targetId: child.id,
+      relationType: 'depends_on',
+      meta: { roles: ['bloqueur'] },
+      unknownFields: { futureLinkMeta: 'ok' },
+    }, ctx());
+
+    srcDb.exec(
+      `INSERT INTO media_blobs (id, sha256, media_kind, mime_type, byte_size, storage_state, schema_version, hlc_updated)
+       VALUES (?, ?, 'image', 'image/webp', 2048, 'local_only', 1, ?);`,
+      [generateUuidV7(1_765_000_100_000), 'a'.repeat(64), clock.tick()]
+    );
+
+    const exportProgress: ProgressEvent[] = [];
+    const exported = await exportCanonicalBackupZip(srcDb, nativeZipCodec, {
+      now: new Date('2026-12-17T10:30:00.000Z'),
+      onProgress: (ev) => exportProgress.push(ev),
+    });
+
+    assert.equal(exported.fileName, 'cami_v2_backup_2026-12-17.zip');
+    assert.equal(exported.manifest.format_version, 2);
+    assert.equal(exported.manifest.app_version, '2.0.0.0');
+    assert.match(exported.manifest.sha256_data, /^[0-9a-f]{64}$/);
+    assert.equal(exportProgress[0]?.percent, 0);
+    assert.equal(exportProgress.at(-1)?.percent, 100);
+    assert.equal(exportProgress.at(-1)?.done, true);
+
+    // Vérifier absence totale de local_device_kv dans les fichiers data/ et vocabulaire propre dans LISEZ-MOI.txt
+    const rawEntries = await nativeZipCodec.extractZip(exported.zipBytes);
+    const byPath = new Map(rawEntries.map((e) => [e.path, bytesToUtf8(e.data)]));
+    assert.ok(byPath.has('LISEZ-MOI.txt'));
+    assert.ok(byPath.has('data/manifest.json'));
+    assert.ok(byPath.has('data/spaces.jsonl'));
+    assert.ok(byPath.has('data/records.jsonl'));
+    assert.ok(byPath.has('data/links.jsonl'));
+    assert.ok(byPath.has('data/media_blobs.jsonl'));
+    assert.equal(byPath.get('data/spaces.jsonl')?.includes('secret_local_only_pref'), false);
+    assert.equal(byPath.get('LISEZ-MOI.txt')?.toLowerCase().includes('tâche'), false);
+    assert.equal(byPath.get('LISEZ-MOI.txt')?.includes('Carnet'), true);
+
+    // Inspection préalable sans altérer dstDb
+    const report = await inspectBackupZip(exported.zipBytes, nativeZipCodec);
+    assert.equal(report.valid, true);
+    assert.equal(report.counts.carnets, 1);
+    assert.equal(report.counts.activeRecords, 2);
+    assert.equal(report.counts.deletedRecords, 0);
+    assert.equal(report.counts.links, 1);
+    assert.equal(report.counts.mediaBlobs, 1);
+    assert.equal(report.hasHumanCsv, true);
+    assert.equal(report.hasDictionaryCsv, true);
+    assert.equal(getSpaceById(dstDb, carnet.id), null);
+
+    // Import sur base vierge
+    const importProgress: ProgressEvent[] = [];
+    const imported = await importCanonicalBackupZip(dstDb, exported.zipBytes, nativeZipCodec, {
+      onProgress: (ev) => importProgress.push(ev),
+    });
+    assert.equal(imported.mode, 'smart_merge');
+    assert.equal(imported.rebuiltFtsCount, 2);
+    assert.equal(importProgress[0]?.percent, 0);
+    assert.equal(importProgress.at(-1)?.percent, 100);
+
+    const restoredCarnet = getSpaceById(dstDb, carnet.id);
+    assert.ok(restoredCarnet);
+    assert.equal(restoredCarnet.name, 'Carnet Projet Jardin');
+    assert.deepEqual(restoredCarnet.unknownFields, { futureSpaceProp: 'v3-keep' });
+
+    const restoredParent = getRecordById(dstDb, parent.id);
+    assert.ok(restoredParent);
+    assert.equal(restoredParent.title, 'Préparer la serre');
+    assert.deepEqual(restoredParent.unknownFields, { futureRecordFlag: 42 });
+
+    const restoredLinks = getLinksForRecord(dstDb, parent.id);
+    assert.equal(restoredLinks.length, 1);
+    assert.equal(restoredLinks[0].id, link.id);
+    assert.deepEqual(restoredLinks[0].unknownFields, { futureLinkMeta: 'ok' });
+
+    // FTS5 reconstruit et interrogeable
+    const ftsPage = queryRecordsPage(dstDb, {
+      ownerCarnetId: carnet.id,
+      searchQuery: 'étagères',
+      limit: 30,
+      offset: 0,
+    });
+    assert.equal(ftsPage.totalCount, 1);
+    assert.equal(ftsPage.items[0].id, parent.id);
+
+    // Zéro fuite local_device_kv importée depuis srcDb
+    assert.equal(getDeviceKv(dstDb, 'secret_local_only_pref'), undefined);
+  } finally {
+    srcDb.close();
+    dstDb.close();
+  }
+});
+
+test('Backup ZIP — Exclusion stricte des Carnets vault_scope des CSV par défaut (et déverrouillage RAM explicite)', async () => {
+  const db = createInitializedDb();
+  const dstDb = createInitializedDb();
+  try {
+    const devId = generateUuidV7(1_765_000_200_000);
+    const clock = createHlcClock(devId, () => 1_765_000_200_000);
+    const ctx = () => ({ deviceId: devId, hlc: clock.tick(), nowMs: 1_765_000_200_000 });
+
+    const publicCarnet = upsertSpace(db, { kind: 'carnet', name: 'Courses' }, ctx());
+    const vaultCarnet = upsertSpace(db, {
+      kind: 'carnet',
+      name: 'Coffre Médical',
+      payload: { vault_keys: { keyId: 'k-vault-1' } },
+    }, ctx());
+
+    const publicRec = upsertRecord(db, { ownerCarnetId: publicCarnet.id, title: 'Acheter du pain' }, ctx());
+    const vaultRec = upsertRecord(db, {
+      ownerCarnetId: vaultCarnet.id,
+      title: '[CHIFFRÉ]',
+      vaultScope: vaultCarnet.id,
+      encryptedPayload: { alg: 'AES-GCM-256', iv: 'aXYxMjM0NTY3ODkw', ct: 'Y2lwaGVydGV4dA==', keyId: 'k-vault-1' },
+    }, ctx());
+
+    upsertLink(db, {
+      scopeCarnetId: vaultCarnet.id,
+      sourceId: publicRec.id,
+      targetId: vaultRec.id,
+      relationType: 'references',
+    }, { ...ctx(), targetIsVaultScoped: true });
+
+    // Export par défaut : vault_scope présent chiffré dans data/records.jsonl, mais ABSENT des CSV humains
+    const defaultExport = await exportCanonicalBackupZip(db, nativeZipCodec);
+    assert.equal(defaultExport.excludedVaultCarnetsCount, 1);
+    assert.equal(defaultExport.excludedVaultRecordsCount, 1);
+    assert.equal(defaultExport.manifest.counts.vault_carnets, 1);
+    assert.equal(defaultExport.manifest.counts.vault_records, 1);
+
+    const extracted = await nativeZipCodec.extractZip(defaultExport.zipBytes);
+    const files = new Map(extracted.map((e) => [e.path, bytesToUtf8(e.data)]));
+
+    assert.equal(files.get('data/records.jsonl')?.includes(vaultRec.id), true);
+    assert.equal(files.get('data/records.jsonl')?.includes('Y2lwaGVydGV4dA=='), true);
+    assert.equal(files.get('lecture_humaine/elements.csv')?.includes(vaultRec.id), false);
+    assert.equal(files.get('lecture_humaine/elements.csv')?.includes('Y2lwaGVydGV4dA=='), false);
+    assert.equal(files.get('lecture_humaine/carnets.csv')?.includes('Coffre Médical'), false);
+    assert.equal(files.get('lecture_humaine/liens.csv')?.includes(vaultRec.id), false);
+    assert.equal(files.get('LISEZ-MOI.txt')?.includes('PROTÉGÉS PAR CODE PIN'), true);
+
+    // Même si includeVaultCarnetsInHumanCsv=true SANS decryptedRecordsMap, aucun vault n'est mis en clair
+    const blockedExport = await exportCanonicalBackupZip(db, nativeZipCodec, {
+      includeVaultCarnetsInHumanCsv: true,
+    });
+    assert.equal(blockedExport.excludedVaultRecordsCount, 1);
+
+    // Avec déverrouillage RAM explicite (decryptedRecordsMap) : inclus en clair dans elements.csv, chiffré dans data/
+    const unlockedExport = await exportCanonicalBackupZip(db, nativeZipCodec, {
+      includeVaultCarnetsInHumanCsv: true,
+      decryptedRecordsMap: new Map([[vaultRec.id, { title: 'Ordonnance ophtalmo', facets: { sante: { praticien: 'Dr Martin' } } }]]),
+    });
+    const unlockedFiles = new Map((await nativeZipCodec.extractZip(unlockedExport.zipBytes)).map((e) => [e.path, bytesToUtf8(e.data)]));
+    assert.equal(unlockedFiles.get('lecture_humaine/elements.csv')?.includes('Ordonnance ophtalmo'), true);
+    assert.equal(unlockedFiles.get('lecture_humaine/elements.csv')?.includes('Dr Martin'), true);
+    assert.equal(unlockedFiles.get('data/records.jsonl')?.includes('Ordonnance ophtalmo'), false);
+
+    // À la réimportation, derived_fts n'indexe PAS le record vault_scope
+    const res = await importCanonicalBackupZip(dstDb, defaultExport.zipBytes, nativeZipCodec);
+    assert.equal(res.rebuiltFtsCount, 1);
+    const ftsRows = dstDb.query<{ record_id: string }>('SELECT record_id FROM derived_fts;');
+    assert.deepEqual(ftsRows.map((r) => r.record_id), [publicRec.id]);
+  } finally {
+    db.close();
+    dstDb.close();
+  }
+});
+
+test('Backup ZIP — CSV UTF-8 BOM, anti-formule Excel (=SUM(A1)), libellés DataDictionary et Dictionnaire sans champ orphelin', async () => {
+  const db = createInitializedDb();
+  try {
+    const devId = generateUuidV7(1_765_000_300_000);
+    const clock = createHlcClock(devId, () => 1_765_000_300_000);
+    const ctx = () => ({ deviceId: devId, hlc: clock.tick(), nowMs: 1_765_000_300_000 });
+
+    const carnet = upsertSpace(db, { kind: 'carnet', name: 'Budget Maison' }, ctx());
+    upsertRecord(db, {
+      ownerCarnetId: carnet.id,
+      title: '=SUM(A1)',
+      statusCode: 'termine',
+      priorityCode: 'urgent',
+      facets: {
+        finances: { note: '+CMD|"calc"!A0', montant_texte: '120;50 €' },
+      },
+    }, ctx());
+
+    const dictionaryLabels: DataDictionaryLabelMap = {
+      'record.title': { shortLabel: 'Intitulé', description: 'Nom libre de l’élément.' },
+      'facets.finances.note': { shortLabel: 'Remarque budget', description: 'Observation financière libre.' },
+      'facets.orphelin.inexistant': { shortLabel: 'Champ orphelin', description: 'Ne doit jamais apparaître.' },
+    };
+
+    const exported = await exportCanonicalBackupZip(db, nativeZipCodec, { dictionaryLabels });
+    const extracted = await nativeZipCodec.extractZip(exported.zipBytes);
+    const rawMap = new Map(extracted.map((e) => [e.path, e.data]));
+
+    // Vérifier BOM UTF-8 (0xEF 0xBB 0xBF) sur chaque CSV
+    for (const csvPath of ['lecture_humaine/carnets.csv', 'lecture_humaine/elements.csv', 'lecture_humaine/liens.csv', 'lecture_humaine/Dictionnaire_donnees.csv']) {
+      const bytes = rawMap.get(csvPath);
+      assert.ok(bytes, `${csvPath} doit exister`);
+      assert.equal(bytes[0], 0xef);
+      assert.equal(bytes[1], 0xbb);
+      assert.equal(bytes[2], 0xbf);
+      assert.equal(bytesToUtf8(bytes).startsWith(CSV_UTF8_BOM), true);
+    }
+
+    const elementsCsv = bytesToUtf8(rawMap.get('lecture_humaine/elements.csv')!);
+    assert.equal(elementsCsv.includes("'=SUM(A1)"), true, 'La formule =SUM(A1) doit être neutralisée');
+    assert.equal(elementsCsv.includes('"\'+CMD|""calc""!A0"'), true, 'La formule +CMD avec guillemets doit être neutralisée et échappée RFC 4180');
+    assert.equal(elementsCsv.includes('"120;50 €"'), true, 'Le séparateur ; dans une cellule doit être protégé');
+    assert.equal(elementsCsv.includes('Intitulé'), true, 'Titre de colonne injecté depuis DataDictionary');
+    assert.equal(elementsCsv.includes('Remarque budget'), true);
+    assert.equal(elementsCsv.includes('Budget Maison'), true, 'Nom humain du Carnet résolu');
+    assert.equal(elementsCsv.includes('Terminé'), true, 'Libellé humain du statut résolu');
+    assert.equal(elementsCsv.includes('Urgente'), true, 'Libellé humain de priorité résolu');
+    assert.equal(escapeCsvCell('-1+2'), "'-1+2");
+    assert.equal(escapeCsvCell('@HYPERLINK("x")'), "'@HYPERLINK(\"\"x\"\")".length > 0 ? `"'@HYPERLINK(""x"")"` : '');
+
+    // Dictionnaire_donnees.csv : contient uniquement les champs réellement présents (zéro champ orphelin/absent)
+    const dictCsv = bytesToUtf8(rawMap.get('lecture_humaine/Dictionnaire_donnees.csv')!);
+    assert.equal(dictCsv.includes('Remarque budget'), true);
+    assert.equal(dictCsv.includes('Champ orphelin'), false, 'Aucun champ orphelin du DataDictionary');
+    assert.equal(dictCsv.includes('due_local'), false, 'Aucune colonne optionnelle absente (due_local)');
+    assert.equal(dictCsv.includes('archived_at_ms'), false, 'Aucune colonne optionnelle absente (archived_at_ms)');
+  } finally {
+    db.close();
+  }
+});
+
+test('Backup ZIP — smart_merge : ne ressuscite pas un élément supprimé par défaut, le ressuscite à HLC frais si restoreDeletedItems: true', async () => {
+  const db = createInitializedDb();
+  try {
+    let now = 1_765_001_000_000;
+    const devId = generateUuidV7(now);
+    const clock = createHlcClock(devId, () => now);
+    const ctx = () => ({ deviceId: devId, hlc: clock.tick(), nowMs: now });
+
+    const carnet = upsertSpace(db, { kind: 'carnet', name: 'Personnel' }, ctx());
+    const recKeep = upsertRecord(db, { ownerCarnetId: carnet.id, title: 'Version ancienne', facets: { notes: { a: 'v1' } } }, ctx());
+    const recToDelete = upsertRecord(db, { ownerCarnetId: carnet.id, title: 'Élément à supprimer', statusCode: 'active' }, ctx());
+
+    // Sauvegarde T1 alors que recToDelete est actif
+    const backupT1 = await exportCanonicalBackupZip(db, nativeZipCodec);
+
+    // À T2 : recKeep est modifié localement + recToDelete est supprimé (tombstone)
+    now += 10_000;
+    upsertRecord(db, { id: recKeep.id, title: 'Version locale récente', facets: { notes: { b: 'local-only' } } }, ctx());
+    const deleteCtx = ctx();
+    assert.equal(deleteRecordTombstone(db, recToDelete.id, deleteCtx), true);
+    const tombstoneHlc = deleteCtx.hlc;
+
+    // 1. smart_merge par défaut (restoreDeletedItems: false) : ne ressuscite PAS recToDelete et préserve recKeep plus récent
+    const mergeDefault = await importCanonicalBackupZip(db, backupT1.zipBytes, nativeZipCodec, {
+      mode: 'smart_merge',
+      now: () => now + 20_000,
+    });
+    assert.equal(mergeDefault.restoredCounts.resurrectedRecords, 0);
+    assert.equal(mergeDefault.restoredCounts.skippedDeletedRecords, 1);
+    assert.equal(getRecordById(db, recToDelete.id), null, 'L’élément supprimé ne doit pas être ressuscité par défaut');
+    assert.equal(getRecordById(db, recKeep.id)?.title, 'Version locale récente', 'Le champ local plus récent est préservé');
+
+    // 2. smart_merge avec restoreDeletedItems: true : ressuscite recToDelete à un HLC frais > tombstoneHlc et écrit sync_journal
+    const mergeRevive = await importCanonicalBackupZip(db, backupT1.zipBytes, nativeZipCodec, {
+      mode: 'smart_merge',
+      restoreDeletedItems: true,
+      deviceId: devId,
+      now: () => now + 30_000,
+    });
+    assert.equal(mergeRevive.restoredCounts.resurrectedRecords, 1);
+
+    const revived = getRecordById(db, recToDelete.id);
+    assert.ok(revived, 'L’élément supprimé doit être ressuscité lorsque restoreDeletedItems=true');
+    assert.equal(revived.deletedAt, null);
+    assert.equal(revived.trashedAtMs, null);
+    assert.equal(revived.statusCode, 'active');
+    assert.equal(compareHlc(revived.hlcUpdated, tombstoneHlc), 1, 'Le HLC ressuscité doit être strictement supérieur au tombstone');
+
+    const syncRows = db.query<{ hlc: string; op_kind: string }>(
+      'SELECT hlc, op_kind FROM sync_journal WHERE entity_id = ? ORDER BY hlc DESC;',
+      [recToDelete.id]
+    );
+    assert.equal(syncRows[0]?.op_kind, 'upsert_fields');
+    assert.equal(syncRows[0]?.hlc, revived.hlcUpdated, 'DeltaSync doit disposer de l’opération upsert_fields au HLC frais');
+  } finally {
+    db.close();
+  }
+});
+
+test('Backup ZIP — full_replace : appelle onBeforeDestructiveReplace, restaure tout et préserve 100 % de local_device_kv', async () => {
+  const srcDb = createInitializedDb();
+  const dstDb = createInitializedDb();
+  try {
+    const devA = generateUuidV7(1_765_002_000_000);
+    const clockA = createHlcClock(devA, () => 1_765_002_000_000);
+    const ctxA = () => ({ deviceId: devA, hlc: clockA.tick(), nowMs: 1_765_002_000_000 });
+
+    const carnetA = upsertSpace(srcDb, { kind: 'carnet', name: 'Sauvegarde Propre' }, ctxA());
+    const recA = upsertRecord(srcDb, { ownerCarnetId: carnetA.id, title: 'Élément restauré' }, ctxA());
+    const backup = await exportCanonicalBackupZip(srcDb, nativeZipCodec);
+
+    // Préparer dstDb avec d'anciennes données + réglages locaux d'appareil précieux
+    const devB = generateUuidV7(1_765_002_100_000);
+    const clockB = createHlcClock(devB, () => 1_765_002_100_000);
+    const ctxB = () => ({ deviceId: devB, hlc: clockB.tick(), nowMs: 1_765_002_100_000 });
+    const oldCarnet = upsertSpace(dstDb, { kind: 'carnet', name: 'Ancien Carnet à écraser' }, ctxB());
+    const oldRec = upsertRecord(dstDb, { ownerCarnetId: oldCarnet.id, title: 'Ancien élément' }, ctxB());
+    setDeviceKv(dstDb, 'device_id', devB, 1_765_002_100_000);
+    setDeviceKv(dstDb, 'zoom_prefs', { dataScalePct: 130, uiScalePct: 110, pinchEnabled: true }, 1_765_002_100_000);
+
+    let hookCalledBeforeClear = false;
+    const res = await importCanonicalBackupZip(dstDb, backup.zipBytes, nativeZipCodec, {
+      mode: 'full_replace',
+      onBeforeDestructiveReplace: async () => {
+        // La base destination doit encore contenir les anciennes données au moment du hook pré-restauration
+        hookCalledBeforeClear = getRecordById(dstDb, oldRec.id) !== null;
+      },
+    });
+
+    assert.equal(hookCalledBeforeClear, true, 'onBeforeDestructiveReplace doit être exécuté avant vidage');
+    assert.equal(res.mode, 'full_replace');
+    assert.equal(getRecordById(dstDb, oldRec.id), null, 'L’ancien élément doit être remplacé');
+    assert.equal(getRecordById(dstDb, recA.id)?.title, 'Élément restauré');
+
+    // Préservation intégrale de local_device_kv
+    assert.equal(getDeviceKv(dstDb, 'device_id'), devB);
+    assert.deepEqual(getDeviceKv(dstDb, 'zoom_prefs'), { dataScalePct: 130, uiScalePct: 110, pinchEnabled: true });
+  } finally {
+    srcDb.close();
+    dstDb.close();
+  }
+});
+
+test('Backup ZIP — Rejet propre sur sha256_data altéré et support AbortSignal', async () => {
+  const db = createInitializedDb();
+  const dstDb = createInitializedDb();
+  try {
+    const devId = generateUuidV7(1_765_003_000_000);
+    const clock = createHlcClock(devId, () => 1_765_003_000_000);
+    const ctx = () => ({ deviceId: devId, hlc: clock.tick(), nowMs: 1_765_003_000_000 });
+    const carnet = upsertSpace(db, { kind: 'carnet', name: 'Test Intégrité' }, ctx());
+    upsertRecord(db, { ownerCarnetId: carnet.id, title: 'Donnée sensible' }, ctx());
+
+    const exported = await exportCanonicalBackupZip(db, nativeZipCodec);
+    const entries = await nativeZipCodec.extractZip(exported.zipBytes);
+
+    // Altérer sha256_data dans data/manifest.json
+    const tamperedEntries = entries.map((e) => {
+      if (e.path !== 'data/manifest.json') return { path: e.path, data: e.data };
+      const parsed = JSON.parse(bytesToUtf8(e.data)) as Record<string, unknown>;
+      parsed.sha256_data = '0'.repeat(64);
+      return { path: e.path, data: utf8ToBytes(JSON.stringify(parsed)) };
+    });
+    const tamperedZip = await nativeZipCodec.createZip(tamperedEntries);
+
+    await assert.rejects(
+      () => inspectBackupZip(tamperedZip, nativeZipCodec),
+      (err: unknown) => err instanceof BackupIntegrityError && err.code === 'CHECKSUM_MISMATCH'
+    );
+
+    let hookCalled = false;
+    await assert.rejects(
+      () => importCanonicalBackupZip(dstDb, tamperedZip, nativeZipCodec, {
+        mode: 'full_replace',
+        onBeforeDestructiveReplace: () => { hookCalled = true; },
+      }),
+      (err: unknown) => err instanceof BackupIntegrityError && err.code === 'CHECKSUM_MISMATCH'
+    );
+    assert.equal(hookCalled, false, 'Aucun hook destructif ne doit tourner si sha256_data échoue');
+
+    // Vérifier support AbortSignal
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(
+      () => importCanonicalBackupZip(dstDb, exported.zipBytes, nativeZipCodec, { signal: controller.signal }),
+      (err: unknown) => err instanceof Error && err.name === 'AbortError'
+    );
+  } finally {
+    db.close();
+    dstDb.close();
+  }
+});
