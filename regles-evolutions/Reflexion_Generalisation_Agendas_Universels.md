@@ -305,12 +305,12 @@ Conformément à [`/REGLES_PROJET.md §2.1`](../REGLES_PROJET.md), toute nouvell
    - *Exportation textuelle paramétrable d'une sélection (`.txt` + bouton `[ Copier ]` presse-papiers, format paragraphes, respect strict de l'ordre de tri courant, numérotation auto simple/hiérarchique et choix de puces/préfixes `•`, `-`, `▸`, etc.) :* confirmer le choix par cases à cocher des champs inclus (titre + sous-éléments indentés cochés, **notes/descriptions privées décochées par défaut** par confidentialité selon `REGLES_CONCEPTION_DEV.md §4.2`) et la livraison dès **`Étape 4` (`Tranche 4.4`)** *(ou report en `Étape 5`)* ?
    - *Réponse développeur (`16/12/2026`, validée) :* **1 = Oui** (règle normative du dialogue unique d'impression — options + aperçu + `[ Imprimer ]`, zéro fenêtres/modales simultanées — dès `Étape 4` / `Tranche 4.4`) ; **2 = Validé avec ajustement** : **Titres + Dates cochés par défaut**, tout le reste (sous-éléments, statuts, acteurs, notes/descriptions privées, etc.) **décoché par défaut**, et **reporté en `Étape 5`**.
 
-5. **`[>] Q5/6 — Groupe E (Robustesse des sessions Google Drive)` :**
+5. **`[x] Q5/6 — Groupe E (Robustesse des sessions Google Drive)` :**
    - Confirmez-vous l'intégration dans `ANNEXE_2` *(dès `Tranche 4.1`, où `DeltaSync` Google Drive est actif sur le Carnet `#1`)* des **4 mécanismes adaptés aux règles v2** : (1) persistance locale **chiffrée `AES-GCM`** par appareil *(jamais dans `localStorage`)*, (2) renouvellement silencieux proactif avant expiration (`~50ᵉ min` / `< 5 min`), (3) contrôle automatique au réveil de l'onglet/PWA (`visibilitychange`, `focus`, `online`) et (4) interception douce des `401 / 403` avec bascule transparente hors-ligne + bouton discret **`Reconnecter Drive`** ?
    - Confirmez-vous également l'inscription en **`Phase 7` (Ressources externes)** du passage de l'écran de consentement OAuth Google Cloud du mode *Testing* au statut **Production** ?
-   - *Réponse développeur :* *(en attente)*
+   - *Réponse développeur (`16/12/2026`, validée) :* **1 = Oui** (les 4 mécanismes techniques adaptés v2 intégrés dans `ANNEXE_2` dès `Tranche 4.1`) ; **2 = Oui** (passage OAuth Google Cloud *Testing ➔ Production* consigné en `Phase 7` / Ressources externes).
 
-6. **`[ ] Q6/6 — Groupe F (Internationalisation multilingue — 6 langues cibles)` :**
+6. **`[>] Q6/6 — Groupe F (Internationalisation multilingue — 6 langues cibles)` :**
    - Confirmez-vous la liste officielle des **6 langues cibles** (**Français `fr`, Anglais `en`, Néerlandais `nl`, Allemand `de`, Espagnol `es`, Italien `it`**), chargées paresseusement (`import()` `src/i18n/<lang>.json`) avec formatage localisé (`Intl`) ?
    - Confirmez-vous le calendrier : socle `i18n` + `fr.json` dès `Étape 3`, puis ajout progressif des 5 autres dictionnaires et apparition automatique du sélecteur de langue dans le Profil Utilisateur (Modale 1) en **`Étape 5`** *(zéro sélecteur factice tant que seul le français est actif)*, en traduisant uniquement l'interface et les valeurs d'usine *(les libellés saisis par l'utilisateur restant inchangés)* ?
    - *Réponse développeur :* *(en attente)*
