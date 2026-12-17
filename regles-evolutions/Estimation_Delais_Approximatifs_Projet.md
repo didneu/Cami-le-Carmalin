@@ -1,7 +1,7 @@
 # Estimation des Délais Approximatifs Prévus — « Cami le Carmalin » (`v2.0.0.0+`)
 
-> **Objet :** Estimation indicative de la durée de conception, réflexion, développement, implémentation et stabilisation de l'ensemble de l'application **Cami le Carmalin** (56 Carnets, catalogue ouvert de Briques à partir de la base `A–J`, emballages Multi-OS, Mode Expert `E.7` et Distribution par Étages `E.8`), calibrée sur un rythme de **1 h à 2 h par jour maximum**.
-> **Date d'estimation :** `14/12/2026` *(après verrouillage de l'Étape 1 et validation des Arbitrages `n°20` et `n°21`)*.
+> **Objet :** Estimation indicative de la durée de conception, réflexion, développement, implémentation et stabilisation de l'ensemble de l'application **Cami le Carmalin** (58 Carnets dont bases relationnelles multitables `#57`/`#58`, catalogue ouvert de Briques à partir de la base `A–J`, emballages Multi-OS, Mode Expert `E.7` et Distribution par Étages `E.8`), calibrée sur un rythme de **1 h à 2 h par jour maximum**.
+> **Date d'estimation :** `14/12/2026` *(actualisée le `16/12/2026` sur la terminologie consolidée des Arbitrages `n°20` à `n°28`)*.
 > **Rappel méthodologique :** Document de pilotage indicatif (non normatif). Les fourchettes pourront être révisées à l'issue de l'Étape 3 et de l'Étape 4 selon la vélocité réelle constatée.
 
 ---
@@ -29,11 +29,11 @@
 | Bloc du projet | Conception, réflexion & implémentation | Supplément bugs, retouches & imprévus | Sous-total (jours effectifs) |
 | :--- | :---: | :---: | :---: |
 | **Étape 2 allégée** (`Ateliers 2A–2B` : Charte UI Socle Niveau 1, 4 modales par portée, DDL SQL & Contrats TypeScript dont `EntitlementContract`) | 4 à 7 j | + 1 à 2 j | **5 à 9 j** |
-| **Étape 3** (`Tranches 3.1–3.3` : Socle `SQLite-Wasm + OPFS`, `DataWorker` + `ComputeWorker`, 7 prises Jour 1, UI-Kit, filets `.zip`/OPFS/Santé/PWA) | 12 à 18 j | + 4 à 7 j | **16 à 25 j** |
-| **Étape 4** (`Tranches 4.1–4.6` : Parité complète v1 — `Carnet #1`, Brique E `États`, Calendriers, Annuaire Email, Médias, Exports A4/HTML/`.xlsx`, Migration v1, `DeltaSync`, `.ics`) | 26 à 37 j | + 8 à 14 j | **34 à 51 j** |
-| **Étape 5A** (Finitions UI `E.2.2`, 9 Vues complètes + Fusions virtuelles avec détection horaire, Création libre Mode Simple, Audio & Capteurs Web) | 18 à 28 j | + 5 à 9 j | **23 à 37 j** |
+| **Étape 3** (`Tranches 3.1–3.3` : Socle `SQLite-Wasm + OPFS`, `DataWorker` + `ComputeWorker`, 8 prises Jour 1 + micro-prises multitables, UI-Kit, filets `.zip`/OPFS/Diagnostic/PWA) | 12 à 18 j | + 4 à 7 j | **16 à 25 j** |
+| **Étape 4** (`Tranches 4.1–4.6` : Parité complète v1 — `Carnet #1`, Brique E `États`, Calendriers, 2 Annuaires + `Acteurs`, Médias, Impressions A4 dialogue unique/HTML/`.xlsx`, Migration v1, `DeltaSync`, `.ics`) | 26 à 37 j | + 8 à 14 j | **34 à 51 j** |
+| **Étape 5A** (Finitions UI `E.2.2`, 10 Vues complètes dont Tableau & Arbre relationnel + « Carnet combiné » avec détection horaire, Création libre Mode Simple, Audio & Capteurs Web) | 18 à 28 j | + 5 à 9 j | **23 à 37 j** |
 | **Étape 5B** (Base fondatrice des 9 autres Briques `A–D, F–J`, dont moteur Finances/Patrimoine/Simulateur 1–10 ans/Comptes Amis, Stocks FIFO, Scan caméra, Prêts & Documents A4) | 35 à 55 j | + 10 à 18 j | **45 à 73 j** |
-| **Étape 5C** (Les 55 autres Templates `#2–#56` en manifestes JSON, approfondissements unitaires, ponts inter-Carnets & notices HTML) | 35 à 55 j | + 8 à 14 j | **43 à 69 j** |
+| **Étape 5C** (Les 57 autres Templates `#2–#58` en manifestes JSON, moteur multitable `#57`/`#58`, approfondissements unitaires, ponts inter-Carnets & notices HTML) | 35 à 55 j | + 8 à 14 j | **43 à 69 j** |
 | **Étape 5D** (Emballages Multi-OS 100 % hors-ligne & sans perte `E.6` : Android `.apk`/`.aab`, Apple iOS/iPadOS `.ipa`, Desktop `Tauri` Windows Pack Hors-Ligne/Portable USB, macOS `.dmg`, Linux `.AppImage` sans FUSE/`.deb`/`.rpm`/`.flatpak` + ponts natifs) | 14 à 22 j | + 6 à 12 j | **20 à 34 j** |
 | **Étape 5E** (Mode Expert `E.7` : Studio avancé, formulaires conditionnels, Modules déclaratifs utilisateur `u_<id>`, moteur de formules AST sécurisé sans `eval()`) | 16 à 24 j | + 5 à 9 j | **21 à 33 j** |
 | **Étape 5F** (Distribution par Étages `E.8` : licences signées `Ed25519`, essai gratuit local 30 j, mode lecture seule non-otage, UI *Mon offre & Services*, pont paiement/webhook) | 10 à 16 j | + 3 à 6 j | **13 à 22 j** |
@@ -61,5 +61,5 @@
   - Contraintes externes d'emballage et de signature (compte développeur Apple/Xcode pour `.ipa`, certificats de signature Windows/macOS, tests sur appareils réels Android SAF / Google Drive virtuel, intégration du prestataire de paiement *Merchant of Record*).
   - Profondeur des finitions visuelles et des règles métier de certains archétypes complexes (finances mixtes Voilier, comptes amis, devis/factures TPE, chantiers).
 - **Facteurs qui rapprochent de la fourchette basse :**
-  - Effet d'accélération mécanique en Étape 5C : une fois les Briques construites et stabilisées, les Templates JSON (`#2–#56`) s'assemblent beaucoup plus vite sans code JavaScript supplémentaire.
+  - Effet d'accélération mécanique en Étape 5C : une fois les Briques construites et stabilisées, les Templates JSON (`#2–#58`) s'assemblent beaucoup plus vite sans code JavaScript supplémentaire.
   - Garde-fous automatisés (`architectureGuard.test.ts`, tests unitaires ciblés et **« Fixture d'Or »**) limitant drastiquement les régressions croisées d'une tranche à l'autre.

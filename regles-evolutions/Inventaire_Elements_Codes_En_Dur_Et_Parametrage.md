@@ -90,7 +90,7 @@
 
 ---
 
-### 2.6. Règles Métier & Généralisation aux Carnets Universels (`56` modèles / `E.1` à `E.7`)
+### 2.6. Règles Métier & Généralisation aux Carnets Universels (`58` modèles / `E.1` à `E.8`)
 
 | Élément à découpler | Origine historique (`/reference_historique_v1/...`) | Valeur historique codée en dur | Clé cible proposée dans `Parametres` (`spaces`) | Valeur par défaut & Bénéfice de paramétrage |
 | :--- | :--- | :--- | :--- | :--- |
@@ -107,7 +107,7 @@
 - **Séparation native en 4 Modales dédiées par portée *(fin de la « méga-modale Paramètres » unique de la v1)* :**
   En référence historique `v1`, ces contrôles étaient regroupés dans les 6 sections de l'unique modale `/reference_historique_v1/src/ui/modals/settingsAndRefTablesModal.ts`. Dès le Socle `v2` (`Atelier 2A` / `Tranche 3.1`), l'interface générée par `src/ui-kit/` et `UniversalRenderer` sépare strictement les paramètres selon **4 portées et 4 modales dédiées** :
   1. **Portée Application globale** *(synchronisée multi-appareils — `spaces`, `kind = 'app_global_preferences'`)* ➔ **Modale « Préférences générales & Synchronisation »** : thème actif, personnalisations `Lot E.2.2`, dossier racine Drive/SAF (`'Cami-le-Carmalin'`), heartbeat de synchro, rotation `.zip` (`cami_v2_backup_*.zip`) et itérations PBKDF2 (`§2.5`).
-  2. **Portée Appareil courant** *(locale à cet appareil, jamais écrasée par un autre format d'écran lors d'une synchro)* ➔ **Modale « Réglages de cet appareil »** : densité tactile/affichage (smartphone/tablette/PC), connexion dossier local/SAF propre à cet appareil, consentements capteurs par appareil et mini-écran *Santé & Diagnostic local*.
+  2. **Portée Appareil courant** *(locale à cet appareil, jamais écrasée par un autre format d'écran lors d'une synchro)* ➔ **Modale « Réglages de cet appareil & Diagnostic »** : densité tactile/affichage (smartphone/tablette/PC), agrandissement dissocié, affichage des libellés, connexion dossier local/SAF propre à cet appareil, consentements capteurs par appareil et mini-écran *État technique & Diagnostic local*.
   3. **Portée Carnet actif** *(`spaces`, `kind = 'carnet'`)* ➔ **Modale « Réglages du Carnet »** : valeurs par défaut d'élément (`§2.1`), vues/démarrage (`§2.2`, dont `hide_completed_par_defaut` et `hide_archivable_par_defaut` indépendants), plages horaires (`§2.3`), mise en page d'impression/export (`§2.4`), options métier (`§2.6`), 8 Statuts système et `Sélection de modules`.
   4. **Portée Transversale partagée** *(`spaces`, `kind = 'shared_catalog'` + `records` `owner_carnet_id IS NULL`)* ➔ **Modales « Référentiels partagés »** : Annuaire des personnes (avec `email` en dur) et tables/listes partagées inter-Carnets.
 - **Normalisation défensive & Ventilation `v1 ➔ v2` :**

@@ -46,7 +46,7 @@
 En symétrie directe avec le Magasin Canonique Indépendant côté données (`§2`), l'application adopte côté code le patron **« Micro-Noyau Strict (< 15 %) + Contrats Zéro-Couplage + 2 Workers Mutualisés + Vues/Briques Étanches (`import()`) + Templates JSON Purs »** (arbitrage `Option B` validé le `13/12/2026`, [`Reflexion §4.1.14`](./Reflexion_Generalisation_Agendas_Universels.md)) :
 
 - **Les 6 compartiments étanches du dépôt Vite unique (zéro dépendance circulaire, zéro import horizontal) :**
-  1. **`src/contracts/` *(0 octet en production)* :** exclusivement des types et interfaces TypeScript pures (`Record`, `Link`, `Space`, `BriquePlugin`, `ViewPlugin`, `CarnetBlueprint`, `CommandBus`, ainsi que les **7 contrats extensibles Jour 1** `FieldDefinition`, `SavedViewConfig`, `UserBlueprint`, `UserModuleDefinition`, `FormulaAstNode`, `SensorAdapterContract` et `EntitlementContract`, `§10–§11`). Tous les compartiments lisent `src/contracts/` ; **aucun n'importe l'implémentation d'un voisin**.
+  1. **`src/contracts/` *(0 octet en production)* :** exclusivement des types et interfaces TypeScript pures (`Record`, `Link`, `Space`, `BriquePlugin`, `ViewPlugin`, `CarnetBlueprint`, `CommandBus`, ainsi que les **8 contrats extensibles Jour 1** `FieldDefinition`, `SavedViewConfig`, `UserBlueprint`, `UserModuleDefinition`, `FormulaAstNode`, `SensorAdapterContract`, `EntitlementContract` et `UserContextContract`, `§10–§11`). Tous les compartiments lisent `src/contracts/` ; **aucun n'importe l'implémentation d'un voisin** *(seule exception unidirectionnelle strictement sans cycle : `src/data-engine/` est autorisé à importer les micro-utilitaires purs sans DOM `UUIDv7`, `HLC` et `rank_key` depuis `src/compute/`, tandis que `src/compute/` demeure totalement aveugle à `src/data-engine/` ; `DataWorker` reçoit les libellés traduits du `DataDictionary` par RPC depuis `src/kernel/` afin de rester indépendant de `src/i18n/`)*.
   2. **`src/kernel/` *(Micro-Noyau ultra-léger < 15 % du bundle de démarrage)* :**
      - *Coquille épurée (`index.html` < 150 lignes) :* strictement limitée au `<head>` (métadonnées, manifeste PWA, polices locales), au conteneur racine vide (`<div id="cami-root"></div>`) et au script d'amorçage (`src/appEntry.ts`). Aucune modale ni menu n'est écrit en dur dans le HTML.
      - *Orchestration aveugle au métier, `EntitlementGate` & `Undo / Redo` universel :* gère l'amorçage, le `CommandBus` typé, le contrôleur centralisé de capacités `EntitlementGate` (`§11`), le registre des slots d'interface, le cycle `mount()`/`unmount()` et le chargement dynamique `import()`. Toute mutation utilisateur passant par une commande atomique enregistre automatiquement son inverse dans une pile locale d'annulation (**`Undo / Redo` natif sur 30 actions de session**, `Ctrl+Z` / `Ctrl+Y` et bouton discret *Annuler* dans la notification — [`REGLES_UI.md §3.4`](./REGLES_UI.md)). **Le noyau ignore totalement l'existence et le code des Templates et des Briques.**
@@ -375,6 +375,7 @@ CREATE TABLE IF NOT EXISTS records (
   archived_at_ms    INTEGER,                       -- Horodatage d'archivage logique interne (NULL si actif ; 100 % réversible)
   archive_pack_id   TEXT,                          -- Référence de lot externe si archive froide/externe (.cami-archive.zip / .pack)
   sealed_hash       TEXT,                          -- Empreinte SHA-256 si archive scellée probante non modifiable (Étape 5)
+  recurrence_origin_key TEXT,                      -- Clé déterministe d'idempotence '<series_id>|<origin_date>|<occ_idx>' (anti-doublons récurrence hors-ligne)
   trashed_at_ms     INTEGER,                       -- Horodatage entrée Corbeille (statut 'supprime', restaurable)
   deleted_at        TEXT                           -- Tombstone HLC de purge définitive (DeltaSync ; UUIDv7 jamais réutilisé)
 );
@@ -384,12 +385,15 @@ CREATE INDEX IF NOT EXISTS idx_records_carnet_due     ON records(owner_carnet_id
 CREATE INDEX IF NOT EXISTS idx_records_carnet_parent  ON records(owner_carnet_id, parent_id, rank_key);
 CREATE INDEX IF NOT EXISTS idx_records_carnet_status  ON records(owner_carnet_id, status_code, trashed_at_ms);
 CREATE INDEX IF NOT EXISTS idx_records_carnet_archive ON records(owner_carnet_id, archived_at_ms) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_records_recurrence_origin ON records(owner_carnet_id, recurrence_origin_key) WHERE recurrence_origin_key IS NOT NULL AND deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_records_global_start   ON records(start_utc_ms) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_records_hlc            ON records(hlc_updated);
 
 -- Structure 2 : Graphe relationnel inter-entités, relations multitables, affiliations N-à-N multi-rôles et liens inter-Carnets sans duplication
+-- Convention d'orientation invariante : source_id = fiche du Carnet propriétaire (ou entité source), target_id = cible référencée / entité transversale ; scope_carnet_id (nullable) rattache explicitement tout lien propre à un Carnet pour une purge Zéro Trace O(log N) sans risque sur les référentiels partagés (mis à jour atomiquement dans la même transaction Undo lors d'un transfert d'élément ou de branche WBS vers un autre Carnet).
 CREATE TABLE IF NOT EXISTS links (
   id              TEXT PRIMARY KEY,                -- UUIDv7 (jamais réutilisé après purge)
+  scope_carnet_id TEXT,                            -- NULL pour les liens purement transversaux (ex. affiliation Annuaire), sinon owner_carnet_id du Carnet propriétaire
   source_id       TEXT NOT NULL,
   target_id       TEXT NOT NULL,
   relation_type   TEXT NOT NULL,                   -- ex. 'rel_<field_id>' (relation multitable), 'affiliation', 'cross_ref', 'loan_borrower', 'rectification'
@@ -398,8 +402,9 @@ CREATE TABLE IF NOT EXISTS links (
   hlc_updated     TEXT NOT NULL,
   deleted_at      TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_links_source ON links(source_id, relation_type) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_links_target ON links(target_id, relation_type) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_links_source       ON links(source_id, relation_type) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_links_target       ON links(target_id, relation_type) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_links_scope_carnet ON links(scope_carnet_id, relation_type) WHERE deleted_at IS NULL;
 
 -- Structure 3 : Registre déclaratif 100 % synchronisable (Portées 1, 3 et 4 + Profils Utilisateurs + Carnets combinés)
 CREATE TABLE IF NOT EXISTS spaces (
@@ -426,10 +431,11 @@ CREATE TABLE IF NOT EXISTS local_device_kv (
 CREATE VIRTUAL TABLE IF NOT EXISTS derived_fts USING fts5(
   record_id UNINDEXED,
   owner_carnet_id UNINDEXED,
+  kind UNINDEXED,
   title,
   body_text,
   tokenize = 'unicode61 remove_diacritics 2'
-); -- Strictement alimenté pour vault_scope IS NULL AND deleted_at IS NULL
+); -- Strictement alimenté pour vault_scope IS NULL AND deleted_at IS NULL (kind permet le filtrage instantané par table interne ou Annuaire)
 
 CREATE TABLE IF NOT EXISTS derived_field_values (
   owner_carnet_id  TEXT NOT NULL,
@@ -505,7 +511,7 @@ Le compartiment `src/contracts/` est découpé en **7 sous-modules courts (`120�
 ### 12.3. Protocole détaillé `DeltaSync`, robustesse des sessions Google Drive, fusion `HLC`, compaction & contrat `api_sync.php`
 
 - **Robustesse des sessions Google Drive (`4` mécanismes v2 dès `Tranche 4.1`, `Arbitrage n°27`) :**
-  1. *Persistance locale chiffrée (`local_device_kv`) :* la session Google Drive (`gdrive_session_enc`) est stockée chiffrée en **`AES-GCM`** dans `local_device_kv` (jamais en clair dans `localStorage`) pour survivre aux rechargements sans redemander de reconnexion inutile ;
+  1. *Persistance locale chiffrée (`local_device_kv`) :* la session Google Drive (`gdrive_session_enc`) est stockée chiffrée en **`AES-GCM-256`** dans `local_device_kv` (jamais en clair dans `localStorage`) à l'aide d'une **`CryptoKey` locale non-extractable (`extractable: false`)** générée par appareil et conservée dans `IndexedDB` *(standard Web Crypto : aucun PIN imposé si `V1` est inactif, aucune clé en dur dans le code, jamais exportée dans les sauvegardes `.zip`)* pour survivre aux rechargements sans redemander de reconnexion inutile ;
   2. *Renouvellement silencieux proactif :* anticipation automatique avant expiration du jeton d'accès (~`50ᵉ` minute ou `< 5 min` restantes) sans interrompre la saisie ;
   3. *Vérification automatique au réveil :* contrôle léger de validité et reprise silencieuse sur `visibilitychange`, `focus` et `online` après mise en veille ou coupure réseau ;
   4. *Interception douce `401 / 403` & repli hors-ligne :* bascule transparente vers le travail local OPFS sans perte de modification, accompagnée d'un bouton discret **`Reconnecter Drive`** dans la barre de synchronisation *(+ ressource externe `Phase 7` : passage de l'écran de consentement OAuth Google Cloud du mode Test [expiration `7` jours] au mode **Production**)*.
@@ -517,7 +523,7 @@ Le compartiment `src/contracts/` est découpé en **7 sous-modules courts (`120�
 - **Règles exactes de fusion champ par champ par `HLC` :**
   - Format `HLC` lexicographique triable : `<epoch_ms_13digits_zero_padded>-<logical_counter_4hex>-<device_id_short>` ;
   - *Niveau 1 (colonnes cœur)* : chaque colonne de `records` et `spaces` possède son horloge dans `field_hlc_json` ; un champ distant remplace le champ local si et seulement si `remote_hlc > local_hlc` ;
-  - *Niveau 2 (objets imbriqués `facets_json`)* : granularité par clé `facets.<brique_id>.<prop>` et `facets.custom.<field_id>` (une édition du titre sur PC et d'un État personnalisé sur smartphone fusionnent sans conflit) ; toute clé ou facette inconnue est conservée intacte (*« Unknown-Field Pass-Through »*) ;
+  - *Niveau 2 (objets imbriqués `facets_json`)* : granularité par clé `facets.<brique_id>.<prop>` et `facets.custom.<field_id>` (une édition du titre sur PC et d'un État personnalisé sur smartphone fusionnent sans conflit) ; toute clé ou facette inconnue est conservée intacte (*« Unknown-Field Pass-Through »*) ; **concaténation visible anti-perte sur texte long concurrent (`Option B` validée) :** en cas de conflit concurrent réel hors-ligne (modification locale non encore synchronisée **et** delta distant reçu avec un contenu différent sur un texte long `notes`/description `>= 120` car. ou multi-lignes), les deux versions sont concaténées directement dans la note avec un séparateur clair traduisible (`src/i18n/`, ex. `--- Conflit de synchronisation : version [Appareil / Date] ---`), selon un ordre déterministe (version au `HLC` le plus récent en haut, version concurrente dessous) et avec un marqueur d'idempotence évitant toute double concaténation multi-appareils, accompagné d'une notification discrète `[ Ouvrir l'élément ]` ; pour un Carnet chiffré (`vault_scope` / `V1(b)`), la concaténation s'exécute en RAM puis est re-chiffrée en `AES-GCM-256` *(si le Carnet est verrouillé lors de la réception du delta, le delta chiffré reste en attente et la concaténation s'opère automatiquement en RAM au prochain déverrouillage — zéro texte en clair sur disque, zéro perte)* ;
   - *Listes ordonnées* : positionnement par `rank_key` (Fractional Indexing) évitant les réécritures en cascade et les collisions multi-appareils lors d'un glisser-déposer ;
   - *Opération `purge_brique_facet`* : estampillée `HLC`, supprime physiquement `facets.<brique_id>` sur tous les appareils lors d'une désinstallation confirmée `Option B` sans toucher aux autres facettes.
 - **Compaction `.pack` & fenêtre des tombstones :** compaction proposée/exécutée dès `>= 500` opérations cumulées ou `>= 512 Ko` de deltas ; les tombstones `deleted_at` sont conservés au moins **`180` jours** avant purge de compaction ; si un appareil reconnecté possède un curseur local plus ancien que `manifest.snapshot_hlc`, il recharge proprement `base_active.pack` puis ne rejoue que ses deltas postérieurs sans jamais ressusciter un élément purgé.
@@ -538,6 +544,7 @@ Le compartiment `src/contracts/` est découpé en **7 sous-modules courts (`120�
      - *Bloc A (Fenêtre de navigation privée) :* ouvrir Cami le Carmalin dans une fenêtre normale ou l'installer sur l'écran d'accueil ;
      - *Bloc B (Fenêtre normale mais historique désactivé ou données de sites bloquées) :* afficher en priorité la marche à suivre exacte du navigateur détecté (*Firefox* `Paramètres ➔ Vie privée et sécurité ➔ Historique ➔ Conserver l'historique` / décocher *Toujours utiliser le mode de navigation privée* ; *Chrome / Edge / Brave* `Confidentialité et sécurité ➔ Paramètres des sites ➔ Données des sites sur l'appareil` ; *Safari* `Réglages ➔ Safari ➔ Avancé ➔ décocher Bloquer tous les cookies`), avec lien discret *« Voir pour un autre navigateur »*.
 3. **Auto-contrôle d'intégrité (`PRAGMA quick_check`) & Reprise guidée :** exécuté silencieusement à chaque ouverture de `DataWorker`. Si le résultat diffère de `'ok'`, blocage immédiat de toute écriture et de tout envoi `DeltaSync` *(protection absolue de la copie distante)*, puis affichage d'une alerte critique persistante guidant l'utilisateur entre : (a) restauration de la copie OPFS pré-migration la plus récente, (b) reconstruction propre depuis le dossier externe `DeltaSync` (`base_active.pack` + deltas), ou (c) import d'une archive `cami_v2_backup_*.zip`.
+4. **Saturation disque en cours de session (`QuotaExceededError` à chaud) :** si une écriture OPFS/média ou un import `.zip` échoue en cours d'utilisation faute d'espace disponible, `DataWorker` annule proprement la transaction en cours (sans corrompre la base ni perdre le brouillon ouvert) et émet une alerte critique persistante (`NotificationStack` niveau 4) proposant un accès direct à la jauge disque et au nettoyage des médias orphelins / Corbeille dans la Modale 2.
 
 ### 12.5. Périmètre cryptographique (`vault_scope` & Coffre Global `V1` `AES-GCM-256`), verrouillage démarrage `U1`, récupération Option 2 & séquestre Administrateur (sur place / à distance)
 
@@ -635,6 +642,11 @@ Le compartiment `src/contracts/` est découpé en **7 sous-modules courts (`120�
     - *Modèle technique `0` table SQLite supplémentaire :* `records.kind = 'tbl_<table_id>'` (`table_id: UUIDv7` immuable), nouvel index **`idx_records_carnet_kind ON records(owner_carnet_id, kind, deleted_at)`**, relations typées `links.relation_type = 'rel_<field_id>'` (`1-1`/`1-N`/`N-N` + attributs de lien dans `links.meta_json`), `Lookups` & `Rollups` (`COMPTER`/`SOMME`/`MOYENNE`/`MIN`/`MAX`, centimes `INTEGER`) évalués sans cycle dans `ComputeWorker` et mis en cache local `derived_field_values`, `DataDictionary` scopé par `(carnet_id, table_id?, field_id)`, et suppression sans cascade silencieuse (3 états `Arbitrage n°26` par défaut, choix explicite `[ Détacher ]` vs `[ Mettre aussi en Corbeille les N fiches dépendantes ]` en `1` transaction `Undo` sur relation à dépendance forte `strongDependency: true`) ;
     - *UI, `10ᵉ` Vue Tableau & Exports :* zéro trace DOM sur les Carnets mono-table ; sur multitable, barre d'onglets de tables + fiche Maître ➔ Détail (`[ + Ajouter … ]` pré-relié, masqué en Lecture seule) + **`10ᵉ` Vue Tableau / Grille de données (`TableViewPlugin`)** utilisable sur tous les Carnets + **Vue Arbre relationnel** (`Étape 5`) + aperçu **Schéma des relations** en Studio Mode Expert (`E.7`) ; exports `.xlsx` (1 onglet/table) et `.zip` (1 CSV humain/table) + partage `.cami-template.json` multitable sans donnée privée ;
     - *Séquencement sans retard :* micro-prises `Étape 3` (`Tranche 3.1` : index DDL `idx_records_carnet_kind` + contrats TypeScript `0` octet runtime, `0` UI), moteur d'exécution + vues + `#57`/`#58` + exports en `Étape 5` (`E.4`/`E.5`), Studio conception multitable en `Jalon E.7`.
+12. **Ajustements techniques finaux pré-clôture Étape 2 (`16/12/2026`) :**
+    - *Alignements DDL (`§12.1`) :* colonne `records.recurrence_origin_key` + index unique partiel `idx_records_recurrence_origin`, convention d'orientation invariante + colonne nullable `links.scope_carnet_id` (`idx_links_scope_carnet`, mise à jour atomique dans la même transaction `Undo` sur transfert d'élément/branche WBS inter-Carnets) pour une purge Zéro Trace sans ambiguïté sur les référentiels partagés, et colonne `kind UNINDEXED` ajoutée à `derived_fts` ;
+    - *Règle DAG unidirectionnelle des micro-utilitaires purs :* `src/data-engine/` autorisé à importer les primitives pures sans DOM (`UUIDv7`, `HLC`, `rank_key`) depuis `src/compute/` (en maintenant `src/compute/` strictement aveugle à `src/data-engine/` ; mise à jour mécanique correspondante de `src/__tests__/architectureGuard.test.ts` et alignement `index.html data-theme="dark"` intégrés dès l'ouverture de la `Tranche 3.1`), et injection des libellés traduits `DataDictionary` par RPC depuis `src/kernel/` vers `DataWorker` ;
+    - *Clé locale Google Drive sans PIN (`§12.3`) :* chiffrement de `gdrive_session_enc` via `CryptoKey` `AES-GCM-256` non-extractable (`extractable: false`) générée par appareil dans `IndexedDB` ;
+    - *Robustesse session & ergonomie PC (`§12.3–§12.4`, `REGLES_UI.md §3.3–§3.4`) :* gestion propre de `QuotaExceededError` à chaud (alerte critique persistante + raccourci jauge disque Modale 2), concaténation visible déterministe et idempotente des deux versions dans la note (`Option B`, avec fusion différée en RAM au déverrouillage pour `vault_scope` + notification `[ Ouvrir l'élément ]`) en cas de conflit hors-ligne simultané sur un champ texte long (`notes`/description `>= 120` car. ou multi-lignes), et interception `Ctrl+S`/`Cmd+S` dans les modales de saisie.
 
 
 
