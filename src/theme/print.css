@@ -1,0 +1,100 @@
+/* ==========================================================================
+ * Cami le Carmalin — Feuille d'Impression A4 Sobre (@media print)
+ * Source normative : /regles-evolutions/REGLES_UI.md (§2.5)
+ * Force fond #ffffff, encre #000000, supprime ombres/dégradés 3D et masque
+ * l'ensemble du chrome interactif applicatif.
+ * ========================================================================== */
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body,
+  #cami-root,
+  .cami-app-shell,
+  .cami-viewport-main {
+    height: auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .cami-header,
+  .cami-header-toolbar,
+  .cami-drawer,
+  .cami-drawer-backdrop,
+  .cami-banner-stack,
+  .cami-action-bar,
+  .cami-toast-stack,
+  .cami-progress-thin,
+  .cami-progress-panel,
+  .cami-zoom-pinch-pill,
+  .cami-drag-handle-invisible,
+  .cami-no-print,
+  .btn-modal-close,
+  .cami-btn,
+  button:not(.cami-print-keep) {
+    display: none !important;
+  }
+
+  .cami-modal-backdrop:not(.cami-modal-backdrop--print) {
+    display: none !important;
+  }
+
+  .cami-modal-backdrop--print {
+    position: static !important;
+    display: block !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .cami-modal-backdrop--print .cami-modal {
+    width: 100% !important;
+    max-height: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+  }
+
+  .cami-modal-backdrop--print .cami-modal-header,
+  .cami-modal-backdrop--print .cami-modal-footer {
+    display: none !important;
+  }
+
+  .cami-modal-backdrop--print .cami-modal-body {
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .cami-card,
+  .cami-badge,
+  .cami-callout-explain,
+  table,
+  th,
+  td {
+    border-color: #000000 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .cami-badge {
+    border: 1px solid #000000 !important;
+  }
+}

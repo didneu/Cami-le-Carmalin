@@ -1,0 +1,727 @@
+/* ==========================================================================
+ * Cami le Carmalin — Design Tokens CSS Natifs WCAG 2.1 AA
+ * Source normative : /regles-evolutions/REGLES_UI.md (§1.5, §2.1–§2.5)
+ * Thèmes officiels : dark (Sombre), light (Clair), forest (Forêt), leger (Léger)
+ * Zéro Tailwind, zéro police distante.
+ * ========================================================================== */
+
+/* --------------------------------------------------------------------------
+ * 1. VARIABLES STRUCTURELLES INDÉPENDANTES DU THÈME
+ * -------------------------------------------------------------------------- */
+:root {
+  /* Typographie 100 % système hors-ligne */
+  --cami-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --cami-font-xs: 12px;
+  --cami-font-sm: 13px;
+  --cami-font-md: 14px;
+  --cami-font-lg: 17px;
+  --cami-font-xl: 22px;
+  --cami-line-height: 1.45;
+
+  /* Rayons */
+  --cami-radius-sm: 5px;
+  --cami-radius-md: 8px;
+  --cami-radius-lg: 12px;
+  --cami-radius-full: 9999px;
+
+  /* Agrandissement dissocié par appareil (zéro transform: scale()) */
+  --cami-scale-data: 1;
+  --cami-scale-ui: 1;
+
+  /* Hauteurs dynamiques exposées pour cadrage viewport exact Option 8A */
+  --cami-header-total-height: 0px;
+  --cami-banner-height: 0px;
+  --cami-active-bar-height: 0px;
+
+  /* Hiérarchie stricte z-index */
+  --cami-z-base: 0;
+  --cami-z-header: 100;
+  --cami-z-drawer: 200;
+  --cami-z-banner: 250;
+  --cami-z-selection-bar: 300;
+  --cami-z-modal-base: 400;
+  --cami-z-toast: 500;
+  --cami-z-critical-alert: 600;
+
+  /* Progression fluide GPU (0..1) */
+  --cami-progress-ratio: 0;
+}
+
+/* --------------------------------------------------------------------------
+ * 2. TROIS PROFILS DE DENSITÉ PAR APPAREIL (compact | normal | comfort)
+ * -------------------------------------------------------------------------- */
+:root,
+:root[data-density="normal"] {
+  --cami-space-1: 4px;
+  --cami-space-2: 8px;
+  --cami-space-3: 12px;
+  --cami-space-4: 16px;
+  --cami-space-5: 24px;
+  --cami-space-6: 32px;
+  --cami-control-height: 36px;
+}
+
+:root[data-density="compact"] {
+  --cami-space-1: 2px;
+  --cami-space-2: 5px;
+  --cami-space-3: 8px;
+  --cami-space-4: 12px;
+  --cami-space-5: 18px;
+  --cami-space-6: 24px;
+  --cami-control-height: 32px;
+}
+
+:root[data-density="comfort"] {
+  --cami-space-1: 6px;
+  --cami-space-2: 12px;
+  --cami-space-3: 16px;
+  --cami-space-4: 22px;
+  --cami-space-5: 30px;
+  --cami-space-6: 40px;
+  --cami-control-height: 42px;
+}
+
+/* --------------------------------------------------------------------------
+ * 3. THÈME SOMBRE (défaut : data-theme="dark") — polarité sombre
+ * -------------------------------------------------------------------------- */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Fonds & surfaces */
+  --cami-bg: #0b1120;
+  --cami-surface: #172033;
+  --cami-surface-alt: #1e293b;
+  --cami-surface-active: #1e314b;
+  --cami-backdrop: rgba(2, 6, 23, 0.74);
+  --cami-border: #334155;
+  --cami-border-strong: #64748b;
+
+  /* Encres & accents */
+  --cami-ink: #f8fafc;
+  --cami-ink-muted: #cbd5e1;
+  --cami-ink-subtle: #94a3b8;
+  --cami-accent: #38bdf8;
+  --cami-focus: #38bdf8;
+  --cami-accent-solid: #0369a1;
+  --cami-accent-on-solid: #ffffff;
+  --cami-success: #34d399;
+  --cami-success-solid: #047857;
+  --cami-success-on-solid: #ffffff;
+  --cami-warning: #f59e0b;
+  --cami-warning-bg: #451a03;
+  --cami-warning-ink: #fde68a;
+  --cami-danger: #f87171;
+  --cami-danger-solid: #b91c1c;
+  --cami-danger-on-solid: #ffffff;
+  --cami-info: #60a5fa;
+
+  /* Ombres de surfaces */
+  --cami-shadow-sm: 0 1px 2px rgba(2, 6, 23, 0.48);
+  --cami-shadow-md: 0 4px 10px rgba(2, 6, 23, 0.56);
+  --cami-shadow-lg: 0 14px 28px rgba(2, 6, 23, 0.72);
+
+  /* Boutons 3D biseautés WCAG AA */
+  --cami-btn-neutral-bg-top: #3b4d68;
+  --cami-btn-neutral-bg-bottom: #253449;
+  --cami-btn-neutral-fg: #f8fafc;
+  --cami-btn-neutral-border: #64748b;
+
+  --cami-btn-primary-bg-top: #0369a1;
+  --cami-btn-primary-bg-bottom: #075985;
+  --cami-btn-primary-fg: #ffffff;
+  --cami-btn-primary-border: #38bdf8;
+
+  --cami-btn-success-bg-top: #047857;
+  --cami-btn-success-bg-bottom: #065f46;
+  --cami-btn-success-fg: #ffffff;
+  --cami-btn-success-border: #34d399;
+
+  --cami-btn-danger-bg-top: #c24124;
+  --cami-btn-danger-bg-bottom: #991b1b;
+  --cami-btn-danger-fg: #ffffff;
+  --cami-btn-danger-border: #f87171;
+
+  --cami-btn-3d-shadow:
+    0 2px 0 rgba(2, 6, 23, 0.8),
+    0 4px 8px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(2, 6, 23, 0.42);
+  --cami-btn-3d-shadow-hover:
+    0 2px 0 rgba(2, 6, 23, 0.88),
+    0 6px 12px rgba(2, 6, 23, 0.58),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -1px 0 rgba(2, 6, 23, 0.48);
+  --cami-btn-3d-shadow-active:
+    0 1px 0 rgba(2, 6, 23, 0.85),
+    0 1px 3px rgba(2, 6, 23, 0.45),
+    inset 0 2px 4px rgba(2, 6, 23, 0.55);
+
+  /* 8 Statuts système verrouillés (polarité sombre) */
+  --cami-status-active-bg: #0c4a6e;
+  --cami-status-active-fg: #bae6fd;
+  --cami-status-active-border: #0284c7;
+
+  --cami-status-nouveau-bg: #422006;
+  --cami-status-nouveau-fg: #fef08a;
+  --cami-status-nouveau-border: #eab308;
+
+  --cami-status-en_attente-bg: #3b0764;
+  --cami-status-en_attente-fg: #e9d5ff;
+  --cami-status-en_attente-border: #9333ea;
+
+  --cami-status-bloque-bg: #450a0a;
+  --cami-status-bloque-fg: #fecaca;
+  --cami-status-bloque-border: #dc2626;
+
+  --cami-status-reporte-bg: #431407;
+  --cami-status-reporte-fg: #fed7aa;
+  --cami-status-reporte-border: #ea580c;
+
+  --cami-status-termine-bg: #052e16;
+  --cami-status-termine-fg: #bbf7d0;
+  --cami-status-termine-border: #16a34a;
+
+  --cami-status-archivable-bg: #042f2e;
+  --cami-status-archivable-fg: #99f6e4;
+  --cami-status-archivable-border: #14b8a6;
+
+  --cami-status-supprime-bg: #1e293b;
+  --cami-status-supprime-fg: #cbd5e1;
+  --cami-status-supprime-border: #64748b;
+
+  /* 5 Priorités (polarité sombre) */
+  --cami-prio-normale-bg: #1e293b;
+  --cami-prio-normale-fg: #cbd5e1;
+  --cami-prio-normale-border: #64748b;
+
+  --cami-prio-important-bg: #052e16;
+  --cami-prio-important-fg: #86efac;
+  --cami-prio-important-border: #16a34a;
+
+  --cami-prio-urgent-bg: #172554;
+  --cami-prio-urgent-fg: #93c5fd;
+  --cami-prio-urgent-border: #2563eb;
+
+  --cami-prio-critique-bg: #450a0a;
+  --cami-prio-critique-fg: #fecaca;
+  --cami-prio-critique-border: #dc2626;
+
+  --cami-prio-super-bg: #3b0764;
+  --cami-prio-super-fg: #e9d5ff;
+  --cami-prio-super-border: #9333ea;
+
+  /* Récurrence */
+  --cami-recurrence-bg: #082f49;
+  --cami-recurrence-fg: #67e8f9;
+  --cami-recurrence-border: #06b6d4;
+
+  /* Arborescence WBS */
+  --cami-tree-branch-bg: #1e314b;
+  --cami-tree-branch-border: #3d5a82;
+  --cami-tree-branch-fg: #f8fafc;
+  --cami-tree-leaf-bg: #111827;
+  --cami-tree-leaf-border: #334155;
+  --cami-tree-leaf-fg: #cbd5e1;
+
+  /* 12 teintes nommées de Carnet (polarité sombre) */
+  --cami-carnet-tone-1: #38bdf8;
+  --cami-carnet-tone-2: #34d399;
+  --cami-carnet-tone-3: #a78bfa;
+  --cami-carnet-tone-4: #fbbf24;
+  --cami-carnet-tone-5: #fb7185;
+  --cami-carnet-tone-6: #2dd4bf;
+  --cami-carnet-tone-7: #60a5fa;
+  --cami-carnet-tone-8: #f472b6;
+  --cami-carnet-tone-9: #a3e635;
+  --cami-carnet-tone-10: #fb923c;
+  --cami-carnet-tone-11: #c084fc;
+  --cami-carnet-tone-12: #94a3b8;
+}
+
+/* --------------------------------------------------------------------------
+ * 4. THÈME FORÊT (data-theme="forest") — polarité sombre végétale
+ * -------------------------------------------------------------------------- */
+:root[data-theme="forest"] {
+  color-scheme: dark;
+
+  /* Fonds & surfaces */
+  --cami-bg: #0d1a16;
+  --cami-surface: #142620;
+  --cami-surface-alt: #1c332b;
+  --cami-surface-active: #1f3d33;
+  --cami-backdrop: rgba(4, 15, 11, 0.76);
+  --cami-border: #2b473c;
+  --cami-border-strong: #5b8273;
+
+  /* Encres & accents */
+  --cami-ink: #f0f7f4;
+  --cami-ink-muted: #c6ddd3;
+  --cami-ink-subtle: #95b8a9;
+  --cami-accent: #34d399;
+  --cami-focus: #34d399;
+  --cami-accent-solid: #047857;
+  --cami-accent-on-solid: #ffffff;
+  --cami-success: #4ade80;
+  --cami-success-solid: #15803d;
+  --cami-success-on-solid: #ffffff;
+  --cami-warning: #f59e0b;
+  --cami-warning-bg: #3d2305;
+  --cami-warning-ink: #fde68a;
+  --cami-danger: #fca5a5;
+  --cami-danger-solid: #b91c1c;
+  --cami-danger-on-solid: #ffffff;
+  --cami-info: #5eead4;
+
+  /* Ombres de surfaces */
+  --cami-shadow-sm: 0 1px 2px rgba(4, 15, 11, 0.5);
+  --cami-shadow-md: 0 4px 10px rgba(4, 15, 11, 0.58);
+  --cami-shadow-lg: 0 14px 28px rgba(4, 15, 11, 0.74);
+
+  /* Boutons 3D biseautés WCAG AA */
+  --cami-btn-neutral-bg-top: #27473b;
+  --cami-btn-neutral-bg-bottom: #183028;
+  --cami-btn-neutral-fg: #f0f7f4;
+  --cami-btn-neutral-border: #5b8273;
+
+  --cami-btn-primary-bg-top: #047857;
+  --cami-btn-primary-bg-bottom: #065f46;
+  --cami-btn-primary-fg: #ffffff;
+  --cami-btn-primary-border: #34d399;
+
+  --cami-btn-success-bg-top: #15803d;
+  --cami-btn-success-bg-bottom: #14532d;
+  --cami-btn-success-fg: #ffffff;
+  --cami-btn-success-border: #4ade80;
+
+  --cami-btn-danger-bg-top: #b91c1c;
+  --cami-btn-danger-bg-bottom: #991b1b;
+  --cami-btn-danger-fg: #ffffff;
+  --cami-btn-danger-border: #fca5a5;
+
+  --cami-btn-3d-shadow:
+    0 2px 0 rgba(4, 15, 11, 0.82),
+    0 4px 8px rgba(4, 15, 11, 0.48),
+    inset 0 1px 0 rgba(240, 247, 244, 0.24),
+    inset 0 -1px 0 rgba(4, 15, 11, 0.45);
+  --cami-btn-3d-shadow-hover:
+    0 2px 0 rgba(4, 15, 11, 0.9),
+    0 6px 12px rgba(4, 15, 11, 0.6),
+    inset 0 1.5px 0 rgba(240, 247, 244, 0.34),
+    inset 0 -1px 0 rgba(4, 15, 11, 0.5);
+  --cami-btn-3d-shadow-active:
+    0 1px 0 rgba(4, 15, 11, 0.85),
+    0 1px 3px rgba(4, 15, 11, 0.48),
+    inset 0 2px 4px rgba(4, 15, 11, 0.58);
+
+  /* 8 Statuts système verrouillés (polarité sombre) */
+  --cami-status-active-bg: #0c4a6e;
+  --cami-status-active-fg: #bae6fd;
+  --cami-status-active-border: #0284c7;
+
+  --cami-status-nouveau-bg: #422006;
+  --cami-status-nouveau-fg: #fef08a;
+  --cami-status-nouveau-border: #eab308;
+
+  --cami-status-en_attente-bg: #3b0764;
+  --cami-status-en_attente-fg: #e9d5ff;
+  --cami-status-en_attente-border: #9333ea;
+
+  --cami-status-bloque-bg: #450a0a;
+  --cami-status-bloque-fg: #fecaca;
+  --cami-status-bloque-border: #dc2626;
+
+  --cami-status-reporte-bg: #431407;
+  --cami-status-reporte-fg: #fed7aa;
+  --cami-status-reporte-border: #ea580c;
+
+  --cami-status-termine-bg: #052e16;
+  --cami-status-termine-fg: #bbf7d0;
+  --cami-status-termine-border: #16a34a;
+
+  --cami-status-archivable-bg: #042f2e;
+  --cami-status-archivable-fg: #99f6e4;
+  --cami-status-archivable-border: #14b8a6;
+
+  --cami-status-supprime-bg: #1e293b;
+  --cami-status-supprime-fg: #cbd5e1;
+  --cami-status-supprime-border: #64748b;
+
+  /* 5 Priorités (polarité sombre) */
+  --cami-prio-normale-bg: #1c332b;
+  --cami-prio-normale-fg: #c6ddd3;
+  --cami-prio-normale-border: #5b8273;
+
+  --cami-prio-important-bg: #052e16;
+  --cami-prio-important-fg: #86efac;
+  --cami-prio-important-border: #16a34a;
+
+  --cami-prio-urgent-bg: #172554;
+  --cami-prio-urgent-fg: #93c5fd;
+  --cami-prio-urgent-border: #2563eb;
+
+  --cami-prio-critique-bg: #450a0a;
+  --cami-prio-critique-fg: #fecaca;
+  --cami-prio-critique-border: #dc2626;
+
+  --cami-prio-super-bg: #3b0764;
+  --cami-prio-super-fg: #e9d5ff;
+  --cami-prio-super-border: #9333ea;
+
+  /* Récurrence */
+  --cami-recurrence-bg: #042f2e;
+  --cami-recurrence-fg: #5eead4;
+  --cami-recurrence-border: #14b8a6;
+
+  /* Arborescence WBS */
+  --cami-tree-branch-bg: #1c382f;
+  --cami-tree-branch-border: #3b6959;
+  --cami-tree-branch-fg: #f0f7f4;
+  --cami-tree-leaf-bg: #0f201b;
+  --cami-tree-leaf-border: #2b473c;
+  --cami-tree-leaf-fg: #c6ddd3;
+
+  /* 12 teintes nommées de Carnet (polarité sombre) */
+  --cami-carnet-tone-1: #38bdf8;
+  --cami-carnet-tone-2: #34d399;
+  --cami-carnet-tone-3: #a78bfa;
+  --cami-carnet-tone-4: #fbbf24;
+  --cami-carnet-tone-5: #fb7185;
+  --cami-carnet-tone-6: #2dd4bf;
+  --cami-carnet-tone-7: #60a5fa;
+  --cami-carnet-tone-8: #f472b6;
+  --cami-carnet-tone-9: #a3e635;
+  --cami-carnet-tone-10: #fb923c;
+  --cami-carnet-tone-11: #c084fc;
+  --cami-carnet-tone-12: #95b8a9;
+}
+
+/* --------------------------------------------------------------------------
+ * 5. THÈME CLAIR (data-theme="light") — polarité claire
+ * -------------------------------------------------------------------------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Fonds & surfaces */
+  --cami-bg: #f8fafc;
+  --cami-surface: #ffffff;
+  --cami-surface-alt: #f1f5f9;
+  --cami-surface-active: #dbeafe;
+  --cami-backdrop: rgba(15, 23, 42, 0.48);
+  --cami-border: #cbd5e1;
+  --cami-border-strong: #64748b;
+
+  /* Encres & accents */
+  --cami-ink: #0f172a;
+  --cami-ink-muted: #334155;
+  --cami-ink-subtle: #475569;
+  --cami-accent: #1d4ed8;
+  --cami-focus: #1d4ed8;
+  --cami-accent-solid: #1d4ed8;
+  --cami-accent-on-solid: #ffffff;
+  --cami-success: #15803d;
+  --cami-success-solid: #15803d;
+  --cami-success-on-solid: #ffffff;
+  --cami-warning: #b45309;
+  --cami-warning-bg: #fef3c7;
+  --cami-warning-ink: #78350f;
+  --cami-danger: #b91c1c;
+  --cami-danger-solid: #b91c1c;
+  --cami-danger-on-solid: #ffffff;
+  --cami-info: #0369a1;
+
+  /* Ombres de surfaces */
+  --cami-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --cami-shadow-md: 0 4px 10px rgba(15, 23, 42, 0.12);
+  --cami-shadow-lg: 0 14px 28px rgba(15, 23, 42, 0.18);
+
+  /* Boutons 3D biseautés WCAG AA */
+  --cami-btn-neutral-bg-top: #ffffff;
+  --cami-btn-neutral-bg-bottom: #dfe7f2;
+  --cami-btn-neutral-fg: #0f172a;
+  --cami-btn-neutral-border: #64748b;
+
+  --cami-btn-primary-bg-top: #1d4ed8;
+  --cami-btn-primary-bg-bottom: #1e40af;
+  --cami-btn-primary-fg: #ffffff;
+  --cami-btn-primary-border: #1e40af;
+
+  --cami-btn-success-bg-top: #15803d;
+  --cami-btn-success-bg-bottom: #166534;
+  --cami-btn-success-fg: #ffffff;
+  --cami-btn-success-border: #166534;
+
+  --cami-btn-danger-bg-top: #b91c1c;
+  --cami-btn-danger-bg-bottom: #991b1b;
+  --cami-btn-danger-fg: #ffffff;
+  --cami-btn-danger-border: #991b1b;
+
+  --cami-btn-3d-shadow:
+    0 2px 0 rgba(51, 65, 85, 0.36),
+    0 3px 6px rgba(15, 23, 42, 0.14),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.14);
+  --cami-btn-3d-shadow-hover:
+    0 2px 0 rgba(51, 65, 85, 0.44),
+    0 5px 10px rgba(15, 23, 42, 0.2),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.18);
+  --cami-btn-3d-shadow-active:
+    0 1px 0 rgba(51, 65, 85, 0.4),
+    0 1px 2px rgba(15, 23, 42, 0.14),
+    inset 0 2px 4px rgba(15, 23, 42, 0.22);
+
+  /* 8 Statuts système verrouillés (polarité claire) */
+  --cami-status-active-bg: #e0f2fe;
+  --cami-status-active-fg: #075985;
+  --cami-status-active-border: #0284c7;
+
+  --cami-status-nouveau-bg: #fef3c7;
+  --cami-status-nouveau-fg: #78350f;
+  --cami-status-nouveau-border: #d97706;
+
+  --cami-status-en_attente-bg: #f3e8ff;
+  --cami-status-en_attente-fg: #581c87;
+  --cami-status-en_attente-border: #9333ea;
+
+  --cami-status-bloque-bg: #fee2e2;
+  --cami-status-bloque-fg: #991b1b;
+  --cami-status-bloque-border: #dc2626;
+
+  --cami-status-reporte-bg: #ffedd5;
+  --cami-status-reporte-fg: #9a3412;
+  --cami-status-reporte-border: #ea580c;
+
+  --cami-status-termine-bg: #dcfce7;
+  --cami-status-termine-fg: #14532d;
+  --cami-status-termine-border: #16a34a;
+
+  --cami-status-archivable-bg: #ccfbf1;
+  --cami-status-archivable-fg: #115e59;
+  --cami-status-archivable-border: #0f766e;
+
+  --cami-status-supprime-bg: #e2e8f0;
+  --cami-status-supprime-fg: #334155;
+  --cami-status-supprime-border: #64748b;
+
+  /* 5 Priorités (polarité claire) */
+  --cami-prio-normale-bg: #f1f5f9;
+  --cami-prio-normale-fg: #334155;
+  --cami-prio-normale-border: #64748b;
+
+  --cami-prio-important-bg: #dcfce7;
+  --cami-prio-important-fg: #14532d;
+  --cami-prio-important-border: #16a34a;
+
+  --cami-prio-urgent-bg: #dbeafe;
+  --cami-prio-urgent-fg: #1e40af;
+  --cami-prio-urgent-border: #2563eb;
+
+  --cami-prio-critique-bg: #fee2e2;
+  --cami-prio-critique-fg: #991b1b;
+  --cami-prio-critique-border: #dc2626;
+
+  --cami-prio-super-bg: #f3e8ff;
+  --cami-prio-super-fg: #6b21a8;
+  --cami-prio-super-border: #9333ea;
+
+  /* Récurrence */
+  --cami-recurrence-bg: #ecfeff;
+  --cami-recurrence-fg: #0e7490;
+  --cami-recurrence-border: #0891b2;
+
+  /* Arborescence WBS */
+  --cami-tree-branch-bg: #eaf2ff;
+  --cami-tree-branch-border: #86abe0;
+  --cami-tree-branch-fg: #0f172a;
+  --cami-tree-leaf-bg: #ffffff;
+  --cami-tree-leaf-border: #cbd5e1;
+  --cami-tree-leaf-fg: #334155;
+
+  /* 12 teintes nommées de Carnet (polarité claire) */
+  --cami-carnet-tone-1: #0284c7;
+  --cami-carnet-tone-2: #059669;
+  --cami-carnet-tone-3: #7c3aed;
+  --cami-carnet-tone-4: #b45309;
+  --cami-carnet-tone-5: #e11d48;
+  --cami-carnet-tone-6: #0d9488;
+  --cami-carnet-tone-7: #1d4ed8;
+  --cami-carnet-tone-8: #be185d;
+  --cami-carnet-tone-9: #4d7c0f;
+  --cami-carnet-tone-10: #c2410c;
+  --cami-carnet-tone-11: #9333ea;
+  --cami-carnet-tone-12: #475569;
+}
+
+/* --------------------------------------------------------------------------
+ * 6. THÈME LÉGER (data-theme="leger") — polarité claire tempérée pierre/lin
+ * -------------------------------------------------------------------------- */
+:root[data-theme="leger"] {
+  color-scheme: light;
+
+  /* Fonds & surfaces */
+  --cami-bg: #dfe5ee;
+  --cami-surface: #edf1f7;
+  --cami-surface-alt: #e2e8f0;
+  --cami-surface-active: #d3e0f2;
+  --cami-backdrop: rgba(15, 23, 42, 0.52);
+  --cami-border: #b9c4d4;
+  --cami-border-strong: #64748b;
+
+  /* Encres & accents (>= 8.4:1 sur surfaces tempérées) */
+  --cami-ink: #0f172a;
+  --cami-ink-muted: #1e293b;
+  --cami-ink-subtle: #334155;
+  --cami-accent: #1d4ed8;
+  --cami-focus: #1d4ed8;
+  --cami-accent-solid: #1d4ed8;
+  --cami-accent-on-solid: #ffffff;
+  --cami-success: #14532d;
+  --cami-success-solid: #065f46;
+  --cami-success-on-solid: #ffffff;
+  --cami-warning: #b45309;
+  --cami-warning-bg: #fef3c7;
+  --cami-warning-ink: #78350f;
+  --cami-danger: #991b1b;
+  --cami-danger-solid: #991b1b;
+  --cami-danger-on-solid: #ffffff;
+  --cami-info: #0e7490;
+
+  /* Ombres de surfaces */
+  --cami-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.1);
+  --cami-shadow-md: 0 4px 10px rgba(15, 23, 42, 0.14);
+  --cami-shadow-lg: 0 14px 28px rgba(15, 23, 42, 0.22);
+
+  /* Boutons 3D biseautés WCAG AA */
+  --cami-btn-neutral-bg-top: #f1f5f9;
+  --cami-btn-neutral-bg-bottom: #cfd9e7;
+  --cami-btn-neutral-fg: #0f172a;
+  --cami-btn-neutral-border: #64748b;
+
+  --cami-btn-primary-bg-top: #1d4ed8;
+  --cami-btn-primary-bg-bottom: #1e3a8a;
+  --cami-btn-primary-fg: #ffffff;
+  --cami-btn-primary-border: #1e3a8a;
+
+  --cami-btn-success-bg-top: #047857;
+  --cami-btn-success-bg-bottom: #064e3b;
+  --cami-btn-success-fg: #ffffff;
+  --cami-btn-success-border: #064e3b;
+
+  --cami-btn-danger-bg-top: #b91c1c;
+  --cami-btn-danger-bg-bottom: #7f1d1d;
+  --cami-btn-danger-fg: #ffffff;
+  --cami-btn-danger-border: #7f1d1d;
+
+  --cami-btn-3d-shadow:
+    0 2px 0 rgba(51, 65, 85, 0.4),
+    0 3px 6px rgba(15, 23, 42, 0.16),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.16);
+  --cami-btn-3d-shadow-hover:
+    0 2px 0 rgba(51, 65, 85, 0.48),
+    0 5px 10px rgba(15, 23, 42, 0.22),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.78),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.2);
+  --cami-btn-3d-shadow-active:
+    0 1px 0 rgba(51, 65, 85, 0.44),
+    0 1px 2px rgba(15, 23, 42, 0.16),
+    inset 0 2px 4px rgba(15, 23, 42, 0.25);
+
+  /* 8 Statuts système verrouillés (polarité claire) */
+  --cami-status-active-bg: #e0f2fe;
+  --cami-status-active-fg: #075985;
+  --cami-status-active-border: #0284c7;
+
+  --cami-status-nouveau-bg: #fef3c7;
+  --cami-status-nouveau-fg: #78350f;
+  --cami-status-nouveau-border: #d97706;
+
+  --cami-status-en_attente-bg: #f3e8ff;
+  --cami-status-en_attente-fg: #581c87;
+  --cami-status-en_attente-border: #9333ea;
+
+  --cami-status-bloque-bg: #fee2e2;
+  --cami-status-bloque-fg: #991b1b;
+  --cami-status-bloque-border: #dc2626;
+
+  --cami-status-reporte-bg: #ffedd5;
+  --cami-status-reporte-fg: #9a3412;
+  --cami-status-reporte-border: #ea580c;
+
+  --cami-status-termine-bg: #dcfce7;
+  --cami-status-termine-fg: #14532d;
+  --cami-status-termine-border: #16a34a;
+
+  --cami-status-archivable-bg: #ccfbf1;
+  --cami-status-archivable-fg: #115e59;
+  --cami-status-archivable-border: #0f766e;
+
+  --cami-status-supprime-bg: #e2e8f0;
+  --cami-status-supprime-fg: #334155;
+  --cami-status-supprime-border: #64748b;
+
+  /* 5 Priorités (polarité claire) */
+  --cami-prio-normale-bg: #e2e8f0;
+  --cami-prio-normale-fg: #1e293b;
+  --cami-prio-normale-border: #64748b;
+
+  --cami-prio-important-bg: #dcfce7;
+  --cami-prio-important-fg: #14532d;
+  --cami-prio-important-border: #16a34a;
+
+  --cami-prio-urgent-bg: #dbeafe;
+  --cami-prio-urgent-fg: #1e40af;
+  --cami-prio-urgent-border: #2563eb;
+
+  --cami-prio-critique-bg: #fee2e2;
+  --cami-prio-critique-fg: #991b1b;
+  --cami-prio-critique-border: #dc2626;
+
+  --cami-prio-super-bg: #f3e8ff;
+  --cami-prio-super-fg: #6b21a8;
+  --cami-prio-super-border: #9333ea;
+
+  /* Récurrence */
+  --cami-recurrence-bg: #cffafe;
+  --cami-recurrence-fg: #155e75;
+  --cami-recurrence-border: #0e7490;
+
+  /* Arborescence WBS */
+  --cami-tree-branch-bg: #dce7f7;
+  --cami-tree-branch-border: #7d99c4;
+  --cami-tree-branch-fg: #0f172a;
+  --cami-tree-leaf-bg: #edf1f7;
+  --cami-tree-leaf-border: #b9c4d4;
+  --cami-tree-leaf-fg: #1e293b;
+
+  /* 12 teintes nommées de Carnet (polarité claire) */
+  --cami-carnet-tone-1: #0284c7;
+  --cami-carnet-tone-2: #059669;
+  --cami-carnet-tone-3: #7c3aed;
+  --cami-carnet-tone-4: #b45309;
+  --cami-carnet-tone-5: #e11d48;
+  --cami-carnet-tone-6: #0d9488;
+  --cami-carnet-tone-7: #1d4ed8;
+  --cami-carnet-tone-8: #be185d;
+  --cami-carnet-tone-9: #4d7c0f;
+  --cami-carnet-tone-10: #c2410c;
+  --cami-carnet-tone-11: #9333ea;
+  --cami-carnet-tone-12: #334155;
+}
+
+/* --------------------------------------------------------------------------
+ * 7. RÉSOLUTION DES 12 TEINTES DE CARNET (data-carnet-tone="1".."12")
+ * -------------------------------------------------------------------------- */
+[data-carnet-tone="1"]  { --cami-carnet-tone: var(--cami-carnet-tone-1); }
+[data-carnet-tone="2"]  { --cami-carnet-tone: var(--cami-carnet-tone-2); }
+[data-carnet-tone="3"]  { --cami-carnet-tone: var(--cami-carnet-tone-3); }
+[data-carnet-tone="4"]  { --cami-carnet-tone: var(--cami-carnet-tone-4); }
+[data-carnet-tone="5"]  { --cami-carnet-tone: var(--cami-carnet-tone-5); }
+[data-carnet-tone="6"]  { --cami-carnet-tone: var(--cami-carnet-tone-6); }
+[data-carnet-tone="7"]  { --cami-carnet-tone: var(--cami-carnet-tone-7); }
+[data-carnet-tone="8"]  { --cami-carnet-tone: var(--cami-carnet-tone-8); }
+[data-carnet-tone="9"]  { --cami-carnet-tone: var(--cami-carnet-tone-9); }
+[data-carnet-tone="10"] { --cami-carnet-tone: var(--cami-carnet-tone-10); }
+[data-carnet-tone="11"] { --cami-carnet-tone: var(--cami-carnet-tone-11); }
+[data-carnet-tone="12"] { --cami-carnet-tone: var(--cami-carnet-tone-12); }
