@@ -1,7 +1,8 @@
-# Planning d'Exécution Prudent Free Tier & Anti-Compaction — Étape 3 · Tranche 3.1
+# Planning d'Exécution Prudent Free Tier & Anti-Compaction — Étape 3 · Tranche 3.1 *(✅ Exécutée & Archivée)*
 
-> **Référentiel :** calibré selon [`/REGLES_PROJET.md §1.2`](../REGLES_PROJET.md) et [`/regles-evolutions/REGLES_EVOLUTIONS.md §1.6 & §3.1`](./REGLES_EVOLUTIONS.md) *(palier gratuit Free Tier, aucune variante courte risquée : `2–3` prompts/jour en `Flash`, `1–2` prompts/jour dès qu'un prompt utilise `Neon`, `Hydrogen` ou une logique critique)*.
-> **Source des prompts :** [`/Nouveaux_Prompts.md`](../Nouveaux_Prompts.md) (`13` micro-prompts autonomes — **Tranche 3.1 Option 1** : Alignements initiaux, Contrats `0` octet & Socle de Données Sûr).
+> **Statut (`17/12/2026`) :** **`✅ EXÉCUTÉ EN 1 SEULE JOURNÉE RÉELLE`** *(clôture Étape 2 + `13` prompts + Audit complet `[Neon]` + Micro-lot d'assainissement `3.1.9`, contre `8` jours initialement prévus)*. Ce fichier sera **remplacé intégralement** lors de la Phase 8 de la **Tranche `3.2`** selon le **nouveau calibrage prudent** de [`/REGLES_PROJET.md §1.2 (points 5–6)`](../REGLES_PROJET.md).
+> **Nouveau référentiel applicable dès `Tranche 3.2` :** [`/REGLES_PROJET.md §1.2`](../REGLES_PROJET.md) & [`/regles-evolutions/REGLES_EVOLUTIONS.md §1.6 & §3.1`](./REGLES_EVOLUTIONS.md) *(micro-prompts courts inchangés `1–3` fichiers / `<= 400` l. ; **`4–6` prompts/jour** en `Neon`/critique ou UI avec recette visuelle ; **`6–8` prompts/jour** en `Flash`/`Hydrogen` standard ; discipline par défaut **« `1` prompt = `1` nouveau chat vierge »** ; **`Prompt N+1` d'audit complet `[Neon]`** + bloc d'assainissement en clôture de série)*.
+> **Source historique des prompts `3.1` :** [`/Nouveaux_Prompts.md`](../Nouveaux_Prompts.md) (`13` micro-prompts autonomes — **Tranche 3.1 Option 1** : Alignements initiaux, Contrats `0` octet & Socle de Données Sûr).
 > **Règle d'hygiène systématique :** effectuer un **commit / push GitHub** après **chaque** prompt validé (jamais plusieurs prompts non poussés) et ne jamais demander d'incrément de `APP_VERSION` (`v2.0.0.0` conservée jusqu'à demande explicite).
 
 ---
@@ -61,4 +62,4 @@
 ## 2. Règles d'escalade et de reprise anti-compaction
 
 - **Escalade sur blocage (`REGLES_PROJET.md §2.2`) :** si un prompt prévu en `[Flash]` ou `[Hydrogen]` rencontre une erreur complexe après `1` tentative infructueuse, basculer sur **`Neon`** *(dans le même chat si le contexte est léger, sinon en nouveau chat vierge)* puis revenir à `[Flash]` dès que le problème est résolu et vérifié.
-- **Anti-compaction :** ne jamais dépasser `2` prompts dans un même chat ; dès qu'un compartiment DAG change ou qu'un prompt `Neon` s'achève, ouvrir un **nouveau chat vierge** avant le prompt suivant.
+- **Anti-compaction (`REGLES_PROJET.md §1.2`, point `5`) :** appliquer par défaut **« `1` prompt = `1` nouveau chat vierge »** après Push GitHub *(seule tolérance facultative : `2` micro-prompts `[Flash]` frères très courts sur exactement les mêmes fichiers, ou retouche immédiate dans le chat en cours ; nouveau chat vierge **100 % obligatoire** pour tout prompt `[Neon]`, tout changement de compartiment DAG et le **`Prompt N+1` d'audit final obligatoire** en clôture de série)*.

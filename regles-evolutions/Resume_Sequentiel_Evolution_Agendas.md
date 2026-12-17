@@ -104,7 +104,7 @@
   - *`Étape 5` (Croissance libre « 1 Morceau à la Fois » = Palier `3C` + Extensions `Jalon E.7`, `Jalon E.8` & futur UI Multi-Utilisateurs) :* **moteur relationnel multitable `E.4`/`E.5`** (onglets de tables, Maître ➔ Détail, Lookups/Rollups `ComputeWorker`, intégrité suppressions `strongDependency`, exports `.xlsx` multi-onglets & `.zip` multi-CSV), **`10ᵉ` Vue Tableau (`TableViewPlugin`)** & **Vue Arbre relationnel (`E.5`)**, **« Carnet combiné » multi-carnets `meta_carnet` (`E.5`, volet `Sans date (N)`)**, **Brique transversale optionnelle `Ressources partagées` (`R1`/`S1`)**, **Exportation textuelle paramétrable `.txt`/copier** (`Titres + Dates` par défaut), **`5` autres langues `i18n` (`en, nl, de, es, it` + sélecteur Modale 1)**, **Verrouillage complet au démarrage `V1`/`U1`** (`V1(a)` + `V1(b)` Coffre Global `AES-GCM-256` RAM, récupération Administrateur sur place & à distance, pastille en-tête `H1`, **biométrie native optionnelle `E.6`**), nouvelles Briques du catalogue ouvert (`A`–`J`, Archivage Hybride et futures), Vues `E.5`, Templates (`#2`–`#58` dont `#57 Astronomie` & `#58 Catalogue/Coûts de Revient` prêts en Mode Simple), `Lot E.2.2`, Mode Simple, alarmes natives & emballages Multi-OS (`E.6`), **Mode Expert (`E.7`)** incluant Studio de conception multitable & aperçu *Schéma des relations*, **Distribution par Étages (`E.8`)** et **UI Multi-Utilisateurs** (incluant badge discret de partage).
 
 ### Ce qu'il manque pour finaliser cette étape
-**La feuille de route incrémentale adaptée (incluant les Arbitrages `n°20` à `n°28` et l'`Option 1` d'ordonnancement DAG `3.1 ⇄ 3.2` validée le `17/12/2026`) est intégralement stabilisée ; l'Étape 2 est officiellement clôturée (`17/12/2026`) et l'Étape 3 (`Tranche 3.1`) est engagée en Phases `6–8`.**
+**La feuille de route incrémentale adaptée (incluant les Arbitrages `n°20` à `n°28` et l'`Option 1` d'ordonnancement DAG `3.1 ⇄ 3.2` validée le `17/12/2026`) est intégralement stabilisée ; l'Étape 2 et la Tranche `3.1` + Micro-lot `3.1.9` sont officiellement clôturées (`17/12/2026`), et la `Tranche 3.2` est prête pour ses Phases `6–8` selon le nouveau plan prudent (`/REGLES_PROJET.md §1.2`).**
 
 ---
 
@@ -131,33 +131,34 @@
 
 ## 8. Phase 8 — Préparation du contexte & Rédaction des Prompts
 
-### Déjà prévu au plan d'action (Pipeline §2.8)
+### Déjà prévu au plan d'action (Pipeline §2.8 & `/REGLES_PROJET.md §1.2`)
 - Inspection ciblée (`grep` + plage de lignes) des fichiers concernés et rédaction dans `Nouveaux_Prompts.md` au format Obsidian (blocs à quatre accents graves ````).
-- Découpage systématique en micro-étapes autonomes (`Étape 1/N`, `<= 350–400 lignes`, max 1 module `⚠` par étape), **rédigées 1 tranche à la fois selon la règle permanente `Option 10A` (`REGLES_EVOLUTIONS.md §3.1`)**, avec ordre technique imposé : `npm run lint` (`tsc --noEmit`) en premier, puis test unitaire ciblé.
+- Découpage systématique en micro-étapes autonomes (`Étape 1/N`, `1–3` fichiers, `<= 350–400` lignes, max `1` module `⚠` par étape), **rédigées 1 tranche à la fois selon la règle permanente `Option 10A` (`REGLES_EVOLUTIONS.md §3.1`)**, avec ordre technique imposé : `npm run lint` (`tsc --noEmit`) en premier, puis `npm run test:guard` et le test unitaire ciblé.
+- **Nouveau plan prudent de répartition journalière & Audit final (`/REGLES_PROJET.md §1.2`, points `5–6`) :** calendrier prudent recalibré dans `/regles-evolutions/Planning_Execution_Prompts_FreeTier.md` (`4–6` prompts/j en `Neon`/critique/UI avec recette, `6–8` prompts/j en `Flash`/`Hydrogen` standard), discipline par défaut **« `1` prompt = `1` nouveau chat vierge »**, et ajout systématique d'un **`Prompt N+1` d'audit complet en 5 étapes `[Neon]`** en clôture de toute série `>= 2` prompts *(ou prompt unique critique)*.
 
 ### Ce qu'il manque pour finaliser cette étape
-- **Tranche `3.1` (Option 1) :** `FAIT` (13 micro-prompts rédigés et exécutés avec succès).
-- **Tranche `3.2` (Habillage UI & i18n) :** Rédaction de la Phase 8 après découpage en Phase 6 (selon la règle permanente Option 10A).
+- **Tranche `3.1` (Option 1) :** `FAIT` (`13` micro-prompts rédigés et exécutés intégralement en `1` journée réelle avec Audit `[Neon]` + Micro-lot `3.1.9`).
+- **Tranche `3.2` (Habillage UI & i18n) :** Rédaction de la Phase 8 après découpage en Phase 6 (selon l'Option permanente `10A` et le nouveau plan prudent + `Prompt N+1` d'audit obligatoire).
 
 ---
 
 ## 9. Phase 9 — Implémentation chirurgicale
 
 ### Déjà prévu au plan d'action (Pipeline §2.9)
-- Intégration chirurgicale du code d'une seule étape à la fois dans le strict périmètre du prompt verrouillé, sans raccourci, en préservant l'autonomie PWA hors-ligne, les flux SAF/FSA et les plafonds modulaires.
+- Intégration chirurgicale du code d'une seule étape à la fois *(par défaut `1` prompt = `1` nouveau chat vierge)* dans le strict périmètre du prompt verrouillé, sans raccourci, en préservant l'autonomie PWA hors-ligne, les flux SAF/FSA et les plafonds modulaires.
 
 ### Ce qu'il manque pour finaliser cette étape
-- **Tranche `3.1` :** `FAIT` (Lots `3.1.1` à `3.1.8` intégralement implémentés et validés).
+- **Tranche `3.1` + Micro-lot `3.1.9` :** `FAIT` (Lots `3.1.1` à `3.1.8` + assainissement complet `P0`/`P1`/`P2`/`D` intégralement implémentés et validés en `1` journée).
 - **Tranche `3.2` :** Exécution technique étape par étape lors du prochain jalon.
 
 ---
 
 ## 10. Phase 10 — Validation, Verrouillage & Boucles de progression
 
-### Déjà prévu au plan d'action (Pipeline §2.10)
-- Contrôles automatisés gradués (`npm run lint` en premier, test unitaire ciblé par étape, puis `npm test` + build PWA + contrôle des plafonds `architectureGuard.test.ts` en fin de lot).
+### Déjà prévu au plan d'action (Pipeline §2.10 & `/REGLES_PROJET.md §1.2`)
+- Contrôles automatisés gradués (`npm run lint` en premier, `npm run test:guard` et test unitaire ciblé par étape, puis `npm test` + `npm run check-version` + build PWA en fin de lot) suivis du **`Prompt N+1` d'audit final obligatoire (`[Neon]`)** en clôture de série.
 - Recette humaine, mise à jour documentaire (`/ARCHITECTURE_MAP.md`, Bloc Exécutif du Fichier Maître, Résumé séquentiel), commit/push GitHub systématique et application des 3 boucles (d'étapes, de lots, de jalons).
 
 ### Ce qu'il manque pour finaliser cette étape
-- **Tranche `3.1` :** `FAIT (✅ Stabilisé le 17/12/2026)` — `50/50` tests réussis, `architectureGuard` conforme, PWA v2 validée, `APP_VERSION v2.0.0.0` inchangée.
-- **Tranche `3.2` :** Recette et chaîne de vérification après implémentation.
+- **Tranche `3.1` + Micro-lot `3.1.9` :** `FAIT (✅ Stabilisé le 17/12/2026)` — `10` suites de tests vertes (dont `opfsAndDrafts.test.ts` et `architectureGuard.test.ts`), audit `[Neon]` appliqué (`Audit_Etat_Situation_Tranche_3_1.md`), PWA v2 validée, `APP_VERSION v2.0.0.0` inchangée.
+- **Tranche `3.2` :** Recette, audit `Prompt N+1` et chaîne de vérification après implémentation.
