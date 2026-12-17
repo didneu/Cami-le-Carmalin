@@ -1,6 +1,7 @@
 # Prompts d'Exécution Autonomes — Étape 3 · Tranche 3.2 (Habillage, 4 Thèmes WCAG AA, Icônes Clay 3D, `i18n`/`DataDictionary`, Primitives `ui-kit`, Menus `Option M1`, 4 Modales de Portée, Coquille Interactive & Guide v2)
 
 > **Cadre verrouillé (`Phases 6 & 7 🔒 VERROUILLÉES`, `17/12/2026`) :**
+> - **État d'avancement :** **Prompts 1 à 6 / 11 `✅ EXÉCUTÉS` le 17/12/2026** (`Lots 3.2.1 à 3.2.6`). Prochain prompt prêt pour nouveau chat vierge : **Prompt 7 : Lot 3.2.7 (`[Neon]`)**.
 > - **Version courante :** **`v2.0.0.0`** — **ne jamais incrémenter `APP_VERSION`** durant la Tranche `3.2` (sauf demande explicite ultérieure du développeur).
 > - **Options verrouillées :**
 >   - **Option `1A`** : micro-harnais DOM pur TypeScript (`src/__tests__/helpers/domTestHarness.ts`, **`0` nouvelle dépendance npm**) pour tester `src/theme/` et `src/ui-kit/` sous Node (`tsx --test`).
@@ -11,7 +12,7 @@
 
 ---
 
-## ⁠1 ⁠Prompt 1 : Lot 3.2.1 — Design Tokens CSS Natifs WCAG AA, Base/Cadrage `Option 8A` & Impression A4 (`src/theme/`) [Hydrogen]
+## ⁠1 ⁠Prompt 1 : Lot 3.2.1 — Design Tokens CSS Natifs WCAG AA, Base/Cadrage `Option 8A` & Impression A4 (`src/theme/`) [Hydrogen] — ✅ Exécuté (17/12/2026)
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
@@ -77,7 +78,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## ⁠2 ⁠Prompt 2 : Lot 3.2.2 — Micro-Cache Anti-Flash, Contrôleur Thèmes/Zoom & Micro-Harnais DOM Pur (`Option 1A`) [Flash]
+## ⁠2 ⁠Prompt 2 : Lot 3.2.2 — Micro-Cache Anti-Flash, Contrôleur Thèmes/Zoom & Micro-Harnais DOM Pur (`Option 1A`) [Flash] — ✅ Exécuté (17/12/2026)
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge)
@@ -144,7 +145,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## ⁠3 ⁠Prompt 3 : Lot 3.2.3 — Transplantation Icônes Clay 3D (`1B`–`72B` + `73B`), `.trash-icon-svg`, `#brand-logo` & Récurrence/Exception (`src/theme/`) [Hydrogen]
+## ⁠3 ⁠Prompt 3 : Lot 3.2.3 — Transplantation Icônes Clay 3D (`1B`–`72B` + `73B`), `.trash-icon-svg`, `#brand-logo` & Récurrence/Exception (`src/theme/`) [Hydrogen] — ✅ Exécuté (17/12/2026)
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
@@ -204,7 +205,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## ⁠4 ⁠Prompt 4 : Lot 3.2.4 — Socle `i18n` Paresseux (`fr.json`, `6` Langues Prêtes) & `DataDictionary` Central 100 % Traduisible et Zéro Trace (`src/i18n/`) [Hydrogen]
+## ⁠4 ⁠Prompt 4 : Lot 3.2.4 — Socle `i18n` Paresseux (`fr.json`, `6` Langues Prêtes) & `DataDictionary` Central 100 % Traduisible et Zéro Trace (`src/i18n/`) [Hydrogen] — ✅ Exécuté (17/12/2026)
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
@@ -269,7 +270,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## ⁠5 ⁠Prompt 5 : Lot 3.2.5 — Primitives UI de Base DOM Pur 1/2 : `Button`, `Badge` & `Card` (`src/ui-kit/`) [Flash]
+## ⁠5 ⁠Prompt 5 : Lot 3.2.5 — Primitives UI de Base DOM Pur 1/2 : `Button`, `Badge` & `Card` (`src/ui-kit/`) [Flash] — ✅ Exécuté (17/12/2026)
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge)
@@ -334,7 +335,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## ⁠6 ⁠Prompt 6 : Lot 3.2.6 — Primitives UI de Base 2/2 : `Field`, `FieldRegistry` (15 Types) & `ActionBar` Fixe Unique (`src/ui-kit/`) [Hydrogen]
+## ⁠6 ⁠Prompt 6 : Lot 3.2.6 — Primitives UI de Base 2/2 : `Field`, `FieldRegistry` (15 Types) & `ActionBar` Fixe Unique (`src/ui-kit/`) [Hydrogen] — ✅ Exécuté (17/12/2026)
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
@@ -407,7 +408,7 @@ CHECKLIST D'ACCEPTATION
 
 ---
 
-## ⁠7 ⁠Prompt 7 : Lot 3.2.7 — Pile Multi-Modales `NavigationOverlayStack` (`5C`), `Modal` (`dirty` + `Ctrl+S`) & `ConfirmDialog` (`src/ui-kit/`) [Neon]
+## ⁠7 ⁠Prompt 7 : Lot 3.2.7 — Pile Multi-Modales `NavigationOverlayStack` (`5C`), `Modal` (`dirty` + `Ctrl+S`) & `ConfirmDialog` (`src/ui-kit/`) [Neon] — ⏳ Prochain prompt (Nouveau chat vierge obligatoire)
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
