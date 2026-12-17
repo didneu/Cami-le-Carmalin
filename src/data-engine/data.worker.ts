@@ -7,7 +7,7 @@
  *   - 100 % indépendant de `src/i18n/` (`sync_dictionary_labels`) et extensible via `registerHandler`.
  */
 
-import type { JsonValue } from '../contracts/core.ts';
+import type { HlcTimestamp } from '../contracts/core.ts';
 import type { ProgressEvent } from '../contracts/commands.ts';
 import type {
   DataDictionaryLabelMap,
@@ -18,14 +18,24 @@ import type {
   DataWorkerResponse,
   DataWorkerSuccessResponse,
 } from '../contracts/workers.ts';
+import { createHlcClock, type HlcClock } from '../compute/hlc.ts';
+import { generateUuidV7 } from '../compute/uuidv7.ts';
 import { purgeExpiredFormDrafts } from './formDraftsStore.ts';
 import {
   isQuotaExceededError,
   openOpfsSahpoolDriver,
   type OpfsSahpoolDriver,
 } from './opfsSahpoolDriver.ts';
+import {
+  purgeBriqueFacetZeroTrace,
+  queryRecordsPage,
+  upsertLink,
+  upsertRecord,
+} from './recordsRepository.ts';
 import { CURRENT_DB_SCHEMA_VERSION, initializeCanonicalDatabase } from './schemaDdl.ts';
+import { getDeviceKv, setDeviceKv, upsertSpace } from './spacesRepository.ts';
 import type { SqlStorageDriver } from './sqlDriver.ts';
+import type { SyncWriteContext } from './syncJournalWriter.ts';
 
 export interface DataWorkerDriverLike extends SqlStorageDriver {
   writePreMigrationSnapshot(fromVersion: number): Promise<string>;
@@ -118,14 +128,6 @@ function toErrorResponse(requestId: string, err: unknown): DataWorkerErrorRespon
   };
 }
 
-function parseKvJson(rawJson: string): JsonValue | undefined {
-  try {
-    return JSON.parse(rawJson) as JsonValue;
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Instancie le contrôleur `DataWorker` (SQLite reste fermé jusqu'à réception explicite de `'init'`).
  */
@@ -139,6 +141,21 @@ export function createDataWorkerController(
   let activeDriver: DataWorkerDriverLike | null = null;
   let dictionaryLabels: DataDictionaryLabelMap = {};
   let lastQuickCheck: { status: 'ok' | 'corrupted' | 'unknown'; details?: string } = { status: 'unknown' };
+  let hlcClock: HlcClock | null = null;
+  let cachedDeviceId: string | null = null;
+
+  const resolveSyncContext = (driver: SqlStorageDriver, explicitHlc?: HlcTimestamp): SyncWriteContext => {
+    const nowMs = Math.trunc(nowFn());
+    if (!cachedDeviceId) {
+      const stored = getDeviceKv<string>(driver, 'device_id');
+      cachedDeviceId = typeof stored === 'string' && stored.length > 0 ? stored : generateUuidV7(nowMs);
+      if (stored !== cachedDeviceId) setDeviceKv(driver, 'device_id', cachedDeviceId, nowMs);
+    }
+    if (!hlcClock) hlcClock = createHlcClock(cachedDeviceId, nowFn);
+    const activeUserId = getDeviceKv<string | null>(driver, 'active_user_id') ?? null;
+    const hlc = explicitHlc && explicitHlc.trim().length > 0 ? explicitHlc : hlcClock.tick();
+    return { deviceId: cachedDeviceId, hlc, actorUserId: typeof activeUserId === 'string' ? activeUserId : null, nowMs };
+  };
 
   const extraHandlers = new Map<
     DataWorkerRequest['kind'],
@@ -234,24 +251,35 @@ export function createDataWorkerController(
           return await handleInit(request);
         case 'quick_check':
           return handleQuickCheck(request);
-        case 'get_device_kv': {
-          const driver = requireDriver();
-          const row = driver.queryOne<{ value_json: string }>(
-            'SELECT value_json FROM local_device_kv WHERE key = ?;',
-            [request.key]
-          );
-          return { requestId: request.requestId, kind: 'get_device_kv', ok: true, value: row ? parseKvJson(row.value_json) : undefined };
+        case 'query_records': {
+          const page = queryRecordsPage(requireDriver(), request.query);
+          return { requestId: request.requestId, kind: 'query_records', ok: true, page };
         }
-        case 'set_device_kv': {
+        case 'upsert_record': {
           const driver = requireDriver();
-          driver.exec(
-            `INSERT INTO local_device_kv (key, value_json, updated_at_ms)
-             VALUES (?, ?, ?)
-             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms;`,
-            [request.key, JSON.stringify(request.value), Math.trunc(nowFn())]
-          );
+          const saved = upsertRecord(driver, request.record, resolveSyncContext(driver, request.record.hlcUpdated));
+          return { requestId: request.requestId, kind: 'upsert_record', ok: true, recordId: saved.id, hlc: saved.hlcUpdated };
+        }
+        case 'upsert_space': {
+          const driver = requireDriver();
+          const saved = upsertSpace(driver, request.space, resolveSyncContext(driver, request.space.hlcUpdated));
+          return { requestId: request.requestId, kind: 'upsert_space', ok: true, spaceId: saved.id, hlc: saved.hlcUpdated };
+        }
+        case 'upsert_link': {
+          const driver = requireDriver();
+          const saved = upsertLink(driver, request.link, resolveSyncContext(driver, request.link.hlcUpdated));
+          return { requestId: request.requestId, kind: 'upsert_link', ok: true, linkId: saved.id, hlc: saved.hlcUpdated };
+        }
+        case 'purge_brique_facet': {
+          const driver = requireDriver();
+          const res = purgeBriqueFacetZeroTrace(driver, request.carnetId, request.briqueId, resolveSyncContext(driver));
+          return { requestId: request.requestId, kind: 'purge_brique_facet', ok: true, purgedCount: res.purgedRecordsCount };
+        }
+        case 'get_device_kv':
+          return { requestId: request.requestId, kind: 'get_device_kv', ok: true, value: getDeviceKv(requireDriver(), request.key) };
+        case 'set_device_kv':
+          setDeviceKv(requireDriver(), request.key, request.value, nowFn());
           return { requestId: request.requestId, kind: 'set_device_kv', ok: true };
-        }
         case 'sync_dictionary_labels':
           dictionaryLabels = { ...request.labels };
           return { requestId: request.requestId, kind: 'sync_dictionary_labels', ok: true };
@@ -279,6 +307,8 @@ export function createDataWorkerController(
             activeDriver.close();
             activeDriver = null;
           }
+          cachedDeviceId = null;
+          hlcClock = null;
           lastQuickCheck = { status: 'unknown' };
           return { requestId: request.requestId, kind: 'shutdown_for_handoff', ok: true };
         default:
