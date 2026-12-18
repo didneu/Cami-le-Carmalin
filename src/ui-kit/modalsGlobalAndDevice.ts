@@ -113,21 +113,66 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
 
   // 1. Profil utilisateur (aucun sélecteur de langue tant que isLanguageSelectorVisible() === false)
   const profileSec = mkSection(doc, t.t('modal1.profile_section'));
-  mountField(profileSec, fields, { name: 'display_name', label: t.t('modal1.display_name'), value: draftProfile.displayName, doc, onChange: (v) => { draftProfile = { ...draftProfile, displayName: String(v) }; dirty = true; } });
-  const icsField = createField({ name: 'ics_target', label: t.t('modal1.ics_target'), value: draftProfile.icsOwnCalendarTarget ?? '', doc, onChange: (v) => { icsTouched = true; draftProfile = { ...draftProfile, icsOwnCalendarTarget: String(v) }; dirty = true; } });
   mountField(profileSec, fields, {
-    name: 'email', label: t.t('modal1.email'), value: draftProfile.email ?? '', doc,
+    name: 'display_name',
+    label: t.t('modal1.display_name'),
+    value: draftProfile.displayName,
+    doc,
+    onChange: (v) => { draftProfile = { ...draftProfile, displayName: String(v) }; dirty = true; },
+  });
+  const icsField = createField({
+    name: 'ics_target',
+    label: t.t('modal1.ics_target'),
+    placeholder: t.t('modal1.ics_target_placeholder'),
+    helpText: t.t('modal1.ics_target_help'),
+    value: draftProfile.icsOwnCalendarTarget ?? '',
+    doc,
     onChange: (v) => {
-      const emailVal = String(v);
-      draftProfile = { ...draftProfile, email: emailVal };
-      if (!icsTouched) { icsField.setValue(emailVal); draftProfile = { ...draftProfile, icsOwnCalendarTarget: emailVal }; }
+      icsTouched = true;
+      draftProfile = { ...draftProfile, icsOwnCalendarTarget: String(v) };
       dirty = true;
     },
   });
-  fields.push(icsField); icsField.mount(profileSec);
-  mountField(profileSec, fields, { name: 'ics_prefer_local', label: t.t('modal1.ics_prefer_local'), control: 'switch', value: Boolean(draftProfile.icsPreferLocalOpen), doc, onChange: (v) => { draftProfile = { ...draftProfile, icsPreferLocalOpen: Boolean(v) }; dirty = true; } });
+  mountField(profileSec, fields, {
+    name: 'email',
+    label: t.t('modal1.email'),
+    value: draftProfile.email ?? '',
+    doc,
+    onChange: (v) => {
+      const emailVal = String(v);
+      draftProfile = { ...draftProfile, email: emailVal };
+      if (!icsTouched) {
+        icsField.setValue(emailVal);
+        draftProfile = { ...draftProfile, icsOwnCalendarTarget: emailVal };
+      }
+      dirty = true;
+    },
+  });
+  const privacyNotice = doc.createElement('p');
+  privacyNotice.className = 'cami-profile-privacy-notice';
+  privacyNotice.setAttribute('data-privacy-notice', 'profile-local');
+  privacyNotice.textContent = t.t('profile.local_privacy_notice');
+  profileSec.appendChild(privacyNotice);
+
+  fields.push(icsField);
+  icsField.mount(profileSec);
+  mountField(profileSec, fields, {
+    name: 'ics_prefer_local',
+    label: t.t('modal1.ics_prefer_local'),
+    control: 'switch',
+    value: Boolean(draftProfile.icsPreferLocalOpen),
+    doc,
+    onChange: (v) => { draftProfile = { ...draftProfile, icsPreferLocalOpen: Boolean(v) }; dirty = true; },
+  });
   if (isLanguageSelectorVisible()) {
-    mountField(profileSec, fields, { name: 'locale', label: t.t('modal1.language_label'), control: 'select', value: draftProfile.locale, options: [{ value: 'fr', label: 'Français' }], doc });
+    mountField(profileSec, fields, {
+      name: 'locale',
+      label: t.t('modal1.language_label'),
+      control: 'select',
+      value: draftProfile.locale,
+      options: [{ value: 'fr', label: 'Français' }],
+      doc,
+    });
   }
   content.appendChild(profileSec);
 

@@ -380,6 +380,20 @@ export class MockElement extends MockNode {
     return this.childNodes.filter((n) => n.nodeType === 1) as MockElement[];
   }
 
+  get nextElementSibling(): MockElement | null {
+    if (!this.parentNode) return null;
+    const siblings = this.parentNode.childNodes.filter((n) => n.nodeType === 1) as MockElement[];
+    const idx = siblings.indexOf(this);
+    return idx >= 0 && idx + 1 < siblings.length ? siblings[idx + 1] : null;
+  }
+
+  get previousElementSibling(): MockElement | null {
+    if (!this.parentNode) return null;
+    const siblings = this.parentNode.childNodes.filter((n) => n.nodeType === 1) as MockElement[];
+    const idx = siblings.indexOf(this);
+    return idx > 0 ? siblings[idx - 1] : null;
+  }
+
   setAttribute(name: string, value: string): void {
     this.attributes.set(name.toLowerCase(), String(value));
   }

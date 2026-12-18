@@ -325,6 +325,112 @@ test('Modale 1 (Global) — Portée globale, 4 thèmes immédiats, menus ↑/↓
   }
 });
 
+test('Lot 3.3.8 — Micro-Retouche Modale 1 : Libellé .ics, placeholder, aide, mention de confidentialité et 3 catégories négatives', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+
+    // 1. Rendu conforme : libellé, placeholder, aide, mention de confidentialité et ordre visuel exact
+    let savedResult: { profile: UserProfile; globalPrefs: GlobalAppPreferences } | null = null;
+    const modal = openGlobalSettingsModal({
+      profile: sampleProfile(),
+      globalPrefs: sampleGlobalPrefs(),
+      doc,
+      stack,
+      onSave: (res) => { savedResult = res; },
+    });
+
+    const icsInput = modal.element.querySelector('input[name="ics_target"]') as HTMLInputElement;
+    assert.ok(icsInput, 'Champ ics_target présent');
+    const icsFieldContainer = icsInput.closest('.cami-field') as HTMLElement;
+    assert.ok(icsFieldContainer);
+    const icsLabel = icsFieldContainer.querySelector('label') as HTMLLabelElement;
+    assert.equal(icsLabel.textContent, 'Adresse e-mail de votre calendrier (.ics)');
+
+    // Placeholder contenant "identique à l'e-mail principal si vide"
+    const placeholder = icsInput.getAttribute('placeholder') ?? '';
+    assert.ok(
+      placeholder.includes("identique à l'e-mail principal si vide"),
+      `Placeholder attendu, reçu : ${placeholder}`
+    );
+
+    // Texte d'aide .cami-field-help expliquant Google Calendar / Outlook / Apple
+    const icsHelp = icsFieldContainer.querySelector('.cami-field-help');
+    assert.ok(icsHelp, 'Texte d aide .cami-field-help présent');
+    assert.ok(
+      icsHelp.textContent?.includes('Google Calendar, Outlook, Apple'),
+      `Aide attendue mentionnant Google Calendar / Outlook / Apple, reçu : ${icsHelp.textContent}`
+    );
+
+    // Mention de confidentialité placée immédiatement après email et avant ics_target
+    const emailInput = modal.element.querySelector('input[name="email"]') as HTMLInputElement;
+    assert.ok(emailInput, 'Champ email présent');
+    const emailFieldContainer = emailInput.closest('.cami-field') as HTMLElement;
+    const privacyNotice = modal.element.querySelector('[data-privacy-notice="profile-local"]') as HTMLElement;
+    assert.ok(privacyNotice, 'Mention de confidentialité présente');
+    assert.ok(privacyNotice.classList.contains('cami-profile-privacy-notice'));
+    assert.ok(privacyNotice.textContent?.includes('restent strictement dans votre application'));
+    assert.ok(emailFieldContainer.nextElementSibling === privacyNotice, 'Mention placée immédiatement après le champ email');
+    assert.ok(privacyNotice.nextElementSibling === icsFieldContainer, 'Mention placée immédiatement avant le champ ics_target');
+
+    // Négatif 1 : Modification d'email/ics_target puis clic sur Annuler -> rollback sans appel onSave
+    emailInput.value = 'modifie@example.org';
+    emailInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    icsInput.value = 'modifie-ics@example.org';
+    icsInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+
+    const cancelBtn = Array.from(modal.element.querySelectorAll('.cami-modal-actions button')).find(
+      (b) => b.textContent?.trim() === 'Annuler'
+    ) as unknown as HTMLElement;
+    assert.ok(cancelBtn, 'Bouton Annuler présent');
+    cancelBtn.click();
+
+    const dirtyDlg = harness.document.querySelector('[data-confirm-dialog="true"]') as unknown as HTMLElement;
+    assert.ok(dirtyDlg, 'Dialogue confirmation dirty affiché');
+    (dirtyDlg.querySelector('[data-confirm-action="confirm"]') as unknown as HTMLElement).click();
+    await flushMicrotasks();
+
+    assert.equal(savedResult, null, 'Rollback sans appel onSave');
+    assert.equal(modal.isOpen(), false, 'Modale fermée après confirmation abandon');
+
+    // Négatif 2 : Champ ics_target laissé vide lorsque email est vide -> sauvegarde autorisée sans blocage
+    let emptySaved: { profile: UserProfile; globalPrefs: GlobalAppPreferences } | null = null;
+    const emptyModal = openGlobalSettingsModal({
+      profile: { ...sampleProfile(), email: '', icsOwnCalendarTarget: '' },
+      globalPrefs: sampleGlobalPrefs(),
+      doc,
+      stack,
+      onSave: (res) => { emptySaved = res; },
+    });
+    const saveBtn = emptyModal.element.querySelector('[data-action="save-global-settings"]') as unknown as HTMLElement;
+    assert.ok(saveBtn, 'Bouton Enregistrer présent');
+    saveBtn.click();
+    await flushMicrotasks();
+
+    const result = emptySaved as { profile: UserProfile; globalPrefs: GlobalAppPreferences } | null;
+    assert.ok(result, 'Sauvegarde autorisée sans blocage');
+    assert.equal(result?.profile.email, '');
+    assert.equal(result?.profile.icsOwnCalendarTarget, '');
+    assert.equal(emptyModal.isOpen(), false);
+
+    // Négatif 3 : Cycle complet ouvrir Modale 1 -> fermer -> rouvrir -> présence unique de la mention (zéro doublon DOM)
+    assert.equal(harness.document.querySelectorAll('[data-privacy-notice="profile-local"]').length, 0);
+    const cycle1 = openGlobalSettingsModal({ profile: sampleProfile(), globalPrefs: sampleGlobalPrefs(), doc, stack, onSave: () => {} });
+    assert.equal(harness.document.querySelectorAll('[data-privacy-notice="profile-local"]').length, 1);
+    await cycle1.close('programmatic');
+    assert.equal(harness.document.querySelectorAll('[data-privacy-notice="profile-local"]').length, 0);
+    const cycle2 = openGlobalSettingsModal({ profile: sampleProfile(), globalPrefs: sampleGlobalPrefs(), doc, stack, onSave: () => {} });
+    assert.equal(harness.document.querySelectorAll('[data-privacy-notice="profile-local"]').length, 1, 'Zéro doublon DOM sur réouverture');
+    await cycle2.close('programmatic');
+    assert.equal(harness.document.querySelectorAll('[data-privacy-notice="profile-local"]').length, 0);
+
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
 test('Modale 2 (Appareil) — Densité, libellés, pastille H1, Mode Dev conditionnel et diagnostic sans « Santé »', async () => {
   const harness = installDomHarness();
   try {
