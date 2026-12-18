@@ -1678,6 +1678,98 @@ textarea.cami-field-control {
   animation: cami-progress-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
+.cami-rescue-screen {
+  position: fixed;
+  inset: 0;
+  z-index: var(--cami-z-critical-alert);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--cami-space-4);
+  background: var(--cami-backdrop);
+  font-family: var(--cami-font-sans);
+}
+
+.cami-rescue-card {
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cami-space-3);
+  padding: var(--cami-space-5);
+  background: var(--cami-surface);
+  color: var(--cami-ink);
+  border: 1px solid var(--cami-border-strong);
+  border-radius: var(--cami-radius-lg);
+  box-shadow: var(--cami-shadow-lg);
+}
+
+.cami-rescue-title {
+  margin: 0;
+  font-size: var(--cami-font-lg);
+  line-height: var(--cami-line-height);
+  color: var(--cami-ink);
+}
+
+.cami-rescue-desc {
+  margin: 0;
+  font-size: var(--cami-font-md);
+  line-height: var(--cami-line-height);
+  color: var(--cami-ink-muted);
+}
+
+.cami-rescue-code {
+  margin: 0;
+  padding: var(--cami-space-2) var(--cami-space-3);
+  background: var(--cami-surface-alt);
+  color: var(--cami-ink-muted);
+  border: 1px solid var(--cami-border);
+  border-radius: var(--cami-radius-sm);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--cami-font-xs);
+  word-break: break-word;
+}
+
+.cami-rescue-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cami-space-2);
+}
+
+.cami-rescue-btn {
+  min-height: 44px;
+  padding: var(--cami-space-2) var(--cami-space-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--cami-font-sans);
+  font-size: var(--cami-font-md);
+  font-weight: 600;
+  background: var(--cami-surface-alt);
+  color: var(--cami-ink);
+  border: 1px solid var(--cami-border-strong);
+  border-radius: var(--cami-radius-md);
+  cursor: pointer;
+}
+
+.cami-rescue-btn:focus-visible {
+  outline: 2px solid var(--cami-focus);
+  outline-offset: 2px;
+}
+
+.cami-rescue-btn--primary {
+  background: var(--cami-accent-solid);
+  color: var(--cami-accent-on-solid);
+  border-color: var(--cami-accent);
+}
+
+.cami-rescue-feedback {
+  margin: 0;
+  min-height: var(--cami-space-4);
+  font-size: var(--cami-font-sm);
+  color: var(--cami-ink-muted);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

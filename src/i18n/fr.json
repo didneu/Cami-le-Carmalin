@@ -409,5 +409,17 @@
   "shell.import_ready": "Moteur d'importation de sauvegarde raccordé à la Tranche 3.3 / 4.1.",
   "shell.auth_ready": "Connexion externe raccordée à la Tranche 4.1 (mode 100 % local actif).",
   "shell.sync_ready": "Synchronisation DeltaSync raccordée à la Tranche 4.1.",
-  "shell.security_ready": "Configuration du coffre de sécurité raccordée à l'Étape 5."
+  "shell.security_ready": "Configuration du coffre de sécurité raccordée à l'Étape 5.",
+  "rescue.title": "Mode secours activé",
+  "rescue.description": "Une erreur technique répétée empêche l'affichage normal. Vos données locales restent protégées : exportez une sauvegarde avant de recharger.",
+  "rescue.reason_code": "Code technique : {{code}}",
+  "rescue.action_export_zip": "Télécharger une sauvegarde de secours (.zip)",
+  "rescue.action_copy_diagnostic": "Copier le diagnostic anonymisé",
+  "rescue.action_reload": "Recharger l'application",
+  "rescue.export_success": "Sauvegarde de secours prête au téléchargement.",
+  "rescue.export_error": "Impossible de générer la sauvegarde de secours sur cet appareil.",
+  "rescue.export_unavailable": "Export de secours indisponible dans ce contexte.",
+  "rescue.copy_success": "Diagnostic anonymisé copié dans le presse-papiers.",
+  "rescue.copy_error": "Copie du diagnostic impossible dans ce navigateur.",
+  "rescue.download_filename": "cami-sauvegarde-secours.zip"
 }
