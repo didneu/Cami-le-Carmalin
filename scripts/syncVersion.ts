@@ -120,6 +120,13 @@ export function bumpWorkspaceVersion(
     recordIfUpdated('src/data-engine/recordMappers.ts', next);
   }
 
+  // 7. public/docs/mode-d-emploi.html (Guide de démarrage v2 autonome)
+  if (fs.existsSync(path.resolve(rootDir, 'public/docs/mode-d-emploi.html'))) {
+    const prev = fs.readFileSync(path.resolve(rootDir, 'public/docs/mode-d-emploi.html'), 'utf8');
+    const next = prev.replace(oldLiteralRe, newVersion);
+    recordIfUpdated('public/docs/mode-d-emploi.html', next);
+  }
+
   return { oldVersion, newVersion, updatedFiles };
 }
 
@@ -186,6 +193,15 @@ export function checkWorkspaceVersionConsistency(rootDir: string = ROOT_DIR): {
     const mappersSrc = fs.readFileSync(mappersPath, 'utf8');
     if (!mappersSrc.includes(`DEFAULT_FALLBACK_APP_VERSION = '${version}'`)) {
       errors.push(`src/data-engine/recordMappers.ts n'expose pas DEFAULT_FALLBACK_APP_VERSION = '${version}'.`);
+    }
+  }
+
+  // 8. public/docs/mode-d-emploi.html (si présent)
+  const guidePath = path.resolve(rootDir, 'public/docs/mode-d-emploi.html');
+  if (fs.existsSync(guidePath)) {
+    const guideSrc = fs.readFileSync(guidePath, 'utf8');
+    if (!guideSrc.includes(`v${version}`) || !guideSrc.includes(`Version ${version}`)) {
+      errors.push(`public/docs/mode-d-emploi.html n'affiche pas la version ${version}.`);
     }
   }
 

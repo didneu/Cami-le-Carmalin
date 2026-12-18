@@ -370,3 +370,38 @@ test('ActionBar fixe — Mode readOnly: true retire du DOM tous les contrôles d
     harness.cleanup();
   }
 });
+
+test('ActionBar fixe — P1.3 : titre effacé si omis, Échap ignoré si tiroir/popover ouvert, zéro fuite avant mount()', () => {
+  const harness = installDomHarness();
+  try {
+    const bar = createFixedContextActionBar({
+      state: { activeRecordId: 'r1', activeRecordTitle: 'Ancien titre', expandedIds: new Set(['r1']), selectedIds: new Set() },
+    });
+    // Avant mount(), Échap ne doit PAS réagir (écouteur posé uniquement dans mount())
+    harness.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
+    assert.equal(bar.getState().activeRecordId, 'r1', 'Aucun écouteur keydown actif avant mount()');
+
+    const host = harness.document.createElement('div');
+    harness.document.body.appendChild(host);
+    bar.mount(host as unknown as HTMLElement);
+
+    // expandRecord sans titre ne doit pas fuiter l ancien titre
+    bar.expandRecord('r2');
+    assert.equal(bar.getState().activeRecordTitle, undefined);
+    assert.equal(bar.element.querySelector('.cami-action-bar-target')?.textContent, 'r2');
+
+    // Échap ignoré si un tiroir ou popover est ouvert
+    const drawerBackdrop = harness.document.createElement('div');
+    drawerBackdrop.className = 'cami-drawer-backdrop';
+    harness.document.body.appendChild(drawerBackdrop);
+    harness.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
+    assert.equal(bar.getState().activeRecordId, 'r2', 'Échap ignoré si un tiroir est ouvert');
+    drawerBackdrop.remove();
+
+    harness.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
+    assert.equal(bar.getState().activeRecordId, null);
+    bar.unmount();
+  } finally {
+    harness.cleanup();
+  }
+});

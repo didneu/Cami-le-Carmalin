@@ -1,8 +1,8 @@
 # Audit Complet & État des Lieux — Tranche 3.2 (Habillage, 4 Thèmes WCAG AA, Icônes Clay 3D, `i18n`/`DataDictionary`, Primitives `ui-kit`, Menus `Option M1`, 4 Modales de Portée, Coquille `Option 2A` & Guide v2)
 
 > **Date de l'audit :** `18/12/2026` · **Modèle d'exécution :** `Neon` (Prompt 12 — Audit N+1) · **Version applicative :** `v2.0.0.0` *(inchangée)*
-> **Statut de l'audit :** **`EN ATTENTE D'ARBITRAGE`** *(aucun fichier applicatif modifié durant l'audit — lecture seule stricte respectée)*
-> **Périmètre audité :** Prompts `1` à `11` (`Lots 3.2.1` à `3.2.10`) — `src/theme/*`, `src/i18n/*`, `src/ui-kit/*`, `src/appEntry.ts`, `index.html`, `public/docs/mode-d-emploi.html`, `src/__tests__/helpers/domTestHarness.ts` et les 10 suites de tests Tranche 3.2.
+> **Statut de l'audit :** **`✅ APPLIQUÉ` (`18/12/2026` — Option A complète + Arbitrages `1A` & `2A`)** — Tous les constats `P0.1`–`P0.5`, `P1.1`–`P1.9`, `P2.1`–`P2.3` et `D.1`–`D.3` ont été corrigés, vérifiés (`npm run lint` PASS, `125/125` tests PASS, `npm run check-version` PASS `v2.0.0.0`, `npm run build` PASS, recette navigateur Chromium desktop `1440×900` & mobile `390×844` sans erreur console) et documentés.
+> **Périmètre audité & assaini :** Prompts `1` à `11` (`Lots 3.2.1` à `3.2.10`) — `src/theme/*`, `src/i18n/*`, `src/ui-kit/*`, `src/appEntry.ts` (`111` l.), `scripts/syncVersion.ts`, `index.html`, `public/docs/mode-d-emploi.html`, `src/__tests__/helpers/domTestHarness.ts` et les 10 suites de tests Tranche 3.2.
 
 ---
 

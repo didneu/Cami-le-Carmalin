@@ -10,6 +10,7 @@
 
 import type { ButtonLabelMode } from '../contracts/core.ts';
 import { createIconSvg, createTrashIconSvg } from '../theme/icons.ts';
+import { resolveDoc } from './domUtils.ts';
 
 export type ButtonVariant = 'neutral' | 'primary' | 'success' | 'danger' | 'ghost' | 'icon-only';
 
@@ -26,6 +27,7 @@ export interface ButtonProps {
   loading?: boolean;
   className?: string;
   id?: string;
+  doc?: Document;
   onClick?: (event: Event) => void;
 }
 
@@ -40,11 +42,7 @@ export interface ButtonController {
 }
 
 export function createButton(props: ButtonProps): ButtonController {
-  const doc = typeof document !== 'undefined' ? document : null;
-  if (!doc) {
-    throw new Error('createButton requiert un Document actif.');
-  }
-  const activeDoc: Document = doc;
+  const activeDoc = resolveDoc(props.doc, 'createButton');
 
   const element = activeDoc.createElement('button') as HTMLButtonElement;
   element.type = props.type ?? 'button';

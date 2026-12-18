@@ -7,6 +7,7 @@
 
 import { i18n } from '../i18n/i18n.ts';
 import { createButton, type ButtonController } from './button.ts';
+import { resolveDoc } from './domUtils.ts';
 import {
   navigationOverlayStack,
   type NavigationOverlayStack,
@@ -32,11 +33,7 @@ export interface ConfirmDialogOptions {
 let confirmSeq = 0;
 
 export function openConfirmDialog(options: ConfirmDialogOptions): Promise<boolean> {
-  const maybeDoc = options.doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!maybeDoc) {
-    throw new Error('openConfirmDialog requiert un Document actif.');
-  }
-  const activeDoc: Document = maybeDoc;
+  const activeDoc = resolveDoc(options.doc, 'openConfirmDialog');
   const overlayStack = options.stack ?? navigationOverlayStack;
   const dialogId = options.id ?? `cami-confirm-${++confirmSeq}`;
   const titleId = `${dialogId}-title`;
@@ -152,6 +149,7 @@ export function openConfirmDialog(options: ConfirmDialogOptions): Promise<boolea
       const cancelBtn = createButton({
         label: options.cancelLabel ?? i18n.t('action.cancel'),
         variant: 'neutral',
+        doc: activeDoc,
         onClick: () => settle(false, 'close_button'),
       });
       cancelBtn.element.setAttribute('data-confirm-action', 'cancel');
@@ -160,8 +158,9 @@ export function openConfirmDialog(options: ConfirmDialogOptions): Promise<boolea
 
       if (isDouble && step === 1) {
         const continueBtn = createButton({
-          label: options.step1ContinueLabel ?? 'Continuer…',
+          label: options.step1ContinueLabel ?? i18n.t('confirm.continue'),
           variant: isDestructive ? 'danger' : 'primary',
+          doc: activeDoc,
           onClick: () => {
             step = 2;
             dialog.setAttribute('data-confirm-step', '2');
@@ -169,9 +168,7 @@ export function openConfirmDialog(options: ConfirmDialogOptions): Promise<boolea
             const warnEl = activeDoc.createElement('p');
             warnEl.className = 'cami-callout-explain';
             warnEl.setAttribute('data-confirm-step-panel', '2');
-            warnEl.textContent =
-              options.step2Message ??
-              'Confirmation finale requise : cette action est définitive.';
+            warnEl.textContent = options.step2Message ?? i18n.t('confirm.final_warning');
             step2Host.appendChild(warnEl);
             renderFooter();
           },
@@ -181,11 +178,12 @@ export function openConfirmDialog(options: ConfirmDialogOptions): Promise<boolea
         mountedButtons.push(continueBtn);
       } else {
         const finalLabel = isDouble
-          ? (options.step2ConfirmLabel ?? options.confirmLabel ?? 'Confirmer définitivement')
+          ? (options.step2ConfirmLabel ?? options.confirmLabel ?? i18n.t('confirm.final_button'))
           : (options.confirmLabel ?? i18n.t('action.confirm'));
         const confirmBtn = createButton({
           label: finalLabel,
           variant: isDestructive || isDouble ? 'danger' : 'primary',
+          doc: activeDoc,
           onClick: () => settle(true, 'programmatic'),
         });
         confirmBtn.element.setAttribute(

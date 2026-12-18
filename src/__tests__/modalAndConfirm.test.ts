@@ -260,8 +260,8 @@ test('Modal — Garde-fou dirty (×, Échap, backdrop, popstate) + ré-empilemen
 
     assert.equal(modal.isOpen(), true, 'La modale dirty reste ouverte après annulation sur popstate');
     assert.ok(
-      pushCalls.length > pushCountBeforePop + 1,
-      'Doit ré-empiler l état historique pour ne pas quitter l application'
+      pushCalls.length >= pushCountBeforePop + 1,
+      'Doit préserver la pile historique sans fermer la modale dirty'
     );
     assert.deepEqual(harness.window.history.state, { camiOverlayId: 'dirty-form' });
 
@@ -540,6 +540,73 @@ test('ModalStack — dispose() nettoie tous les écouteurs keydown/popstate (zé
     harness.window.dispatchEvent(new MockEvent('popstate'));
     assert.equal(closeCalls, 0);
     assert.equal(saveCalls, 0);
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('ModalStack — P0.2 (asyncHistory) : transition tiroir -> modale et annulation dirty popstate sans course', async () => {
+  const harness = installDomHarness({ asyncHistory: true });
+  try {
+    const stack = createNavigationOverlayStack({
+      win: harness.window as unknown as Window,
+      doc: harness.document as unknown as Document,
+    });
+
+    // 1. Transition tiroir -> modale : pop(drawer) suivi immédiatement de modal.open()
+    const drawerEl = harness.document.createElement('div') as unknown as HTMLElement;
+    stack.push({
+      id: 'drawer-async',
+      kind: 'drawer',
+      container: drawerEl,
+      onRequestClose: () => { stack.pop('drawer-async', 'programmatic'); },
+    });
+    const modal = createModal({
+      id: 'modal-after-drawer',
+      title: 'Modale après tiroir',
+      isFormModal: true,
+      scopeBadge: { scope: 'global' },
+      content: harness.document.createElement('div') as unknown as HTMLElement,
+      stack,
+      doc: harness.document as unknown as Document,
+    });
+
+    stack.pop('drawer-async', 'programmatic');
+    modal.open();
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    assert.equal(modal.isOpen(), true, 'La modale ouverte juste après fermeture du tiroir ne doit PAS être refermée');
+    assert.equal(stack.getDepth(), 1);
+    assert.deepEqual(harness.window.history.state, { camiOverlayId: 'modal-after-drawer' });
+
+    // 2. Retour Android asynchrone sur modale dirty + Annuler ConfirmDialog -> reste ouverte & historique cohérent
+    modal.setDirty(true);
+    harness.window.history.back();
+    await flushMicrotasks();
+    const confirmDlg = harness.document.querySelector('[data-confirm-dialog="true"]');
+    assert.ok(confirmDlg, 'popstate async sur modale dirty doit ouvrir ConfirmDialog');
+    (confirmDlg.querySelector('[data-confirm-action="cancel"]') as unknown as HTMLElement).click();
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    assert.equal(modal.isOpen(), true, 'La modale dirty reste ouverte après annulation');
+    assert.equal(stack.getDepth(), 1);
+    assert.deepEqual(harness.window.history.state, { camiOverlayId: 'modal-after-drawer' });
+
+    // 3. P2.3d : fermeture propre démonte scopeBadgeCtrl, réouverture le remonte proprement
+    modal.setDirty(false);
+    await modal.close('close_button');
+    await flushMicrotasks();
+    assert.equal(modal.isOpen(), false);
+    assert.equal(modal.element.querySelector('.cami-badge--scope'), null);
+
+    modal.open();
+    await flushMicrotasks();
+    assert.ok(modal.element.querySelector('.cami-badge--scope'), 'scopeBadge doit être remonté à la réouverture');
+
+    await modal.close('programmatic');
+    stack.dispose();
   } finally {
     harness.cleanup();
   }

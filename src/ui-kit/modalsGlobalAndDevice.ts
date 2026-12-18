@@ -10,8 +10,9 @@ import type { UserMenuPreferences, UserMenuPreset, UserProfile } from '../contra
 import type { LocalDeviceSettings } from '../contracts/store.ts';
 import type { AnonymizedDiagnosticReport, DeltaSyncTransportKind, I18nContract } from '../contracts/workers.ts';
 import { i18n as defaultI18n, isLanguageSelectorVisible } from '../i18n/i18n.ts';
-import { applyDensity, applyTheme } from '../theme/themeController.ts';
+import { applyDensity, applyTheme, applyZoomPrefs } from '../theme/themeController.ts';
 import { createButton, type ButtonController } from './button.ts';
+import { clampInt, resolveDoc } from './domUtils.ts';
 import { createField, type FieldController } from './field.ts';
 import { createModal, type ModalController } from './modal.ts';
 import { navigationOverlayStack, type NavigationOverlayStack, type OverlayCloseReason } from './modalStack.ts';
@@ -42,22 +43,23 @@ export interface DeviceSettingsModalOptions {
   readonly doc?: Document; readonly stack?: NavigationOverlayStack; readonly i18n?: I18nContract;
 }
 
-const DEFAULT_MENU_ACTIONS: readonly MenuActionDescriptor[] = [
-  { id: 'menu_main', label: 'Menu principal', locked: true }, { id: 'carnet_selector', label: 'Cartouche Carnet', locked: true },
-  { id: 'new_element', label: 'Nouvel élément', locked: true }, { id: 'display_filters', label: 'Affichage & Filtres', locked: true },
-  { id: 'tools', label: 'Outils', locked: true }, { id: 'quick_zoom', label: 'Agrandissement rapide' },
-  { id: 'print', label: 'Imprimer' }, { id: 'trash', label: 'Corbeille' },
-];
+function getDefaultMenuActions(t: I18nContract): readonly MenuActionDescriptor[] {
+  return [
+    { id: 'menu_main', label: t.t('modal1.menu_act_main'), locked: true },
+    { id: 'carnet_selector', label: t.t('modal1.menu_act_selector'), locked: true },
+    { id: 'new_element', label: t.t('modal1.menu_act_new'), locked: true },
+    { id: 'display_filters', label: t.t('modal1.menu_act_filters'), locked: true },
+    { id: 'tools', label: t.t('modal1.menu_act_tools'), locked: true },
+    { id: 'quick_zoom', label: t.t('modal1.menu_act_zoom') },
+    { id: 'print', label: t.t('modal1.menu_act_print') },
+    { id: 'trash', label: t.t('modal1.menu_act_trash') },
+  ];
+}
 const THEME_OPTIONS: readonly { id: ThemeId; key: string }[] = [
   { id: 'dark', key: 'modal1.theme_dark' }, { id: 'light', key: 'modal1.theme_light' },
   { id: 'forest', key: 'modal1.theme_forest' }, { id: 'leger', key: 'modal1.theme_leger' },
 ];
 
-const resolveDoc = (doc?: Document): Document => {
-  const active = doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!active) throw new Error('modalsGlobalAndDevice requiert un Document actif.');
-  return active;
-};
 const mkSection = (doc: Document, title: string): HTMLElement => {
   const sec = doc.createElement('section');
   sec.className = 'cami-settings-section';
@@ -67,10 +69,6 @@ const mkSection = (doc: Document, title: string): HTMLElement => {
   sec.appendChild(h3);
   return sec;
 };
-const clampInt = (raw: string, min: number, max: number, fallback: number): number => {
-  const n = Number.parseInt(raw, 10);
-  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
-};
 const formatBytesKb = (bytes: number): string => {
   const s = Number.isFinite(bytes) && bytes >= 0 ? bytes : 0;
   return s >= 1024 * 1024 ? `${(s / (1024 * 1024)).toFixed(1)} Mo` : `${Math.round(s / 1024)} Ko`;
@@ -78,19 +76,19 @@ const formatBytesKb = (bytes: number): string => {
 const mountField = (host: HTMLElement, list: FieldController[], opts: FieldOpts): FieldController => {
   const f = createField(opts); list.push(f); f.mount(host); return f;
 };
-const addBtn = (host: HTMLElement, list: ButtonController[], opts: Parameters<typeof createButton>[0], attr?: [string, string]): ButtonController => {
-  const b = createButton(opts);
+const addBtn = (doc: Document, host: HTMLElement, list: ButtonController[], opts: Parameters<typeof createButton>[0], attr?: [string, string]): ButtonController => {
+  const b = createButton({ doc, ...opts });
   if (attr) b.element.setAttribute(attr[0], attr[1]);
   b.mount(host); list.push(b); return b;
 };
 
 /** Modale 1 — Préférences générales & Synchronisation (portée globale). */
 export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): ModalController {
-  const doc = resolveDoc(options.doc);
+  const doc = resolveDoc(options.doc, 'openGlobalSettingsModal');
   const t = options.i18n ?? defaultI18n;
   const stack = options.stack ?? navigationOverlayStack;
   const initialTheme = options.globalPrefs.theme;
-  const catalog = options.availableMenuActions ?? DEFAULT_MENU_ACTIONS;
+  const catalog = options.availableMenuActions ?? getDefaultMenuActions(t);
 
   let draftProfile: UserProfile = {
     ...options.profile,
@@ -147,7 +145,7 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
     }
   };
   for (const opt of THEME_OPTIONS) {
-    const b = addBtn(themeGroup, btns, {
+    const b = addBtn(doc, themeGroup, btns, {
       label: t.t(opt.key), variant: opt.id === draftPrefs.theme ? 'primary' : 'neutral',
       onClick: () => { draftPrefs = { ...draftPrefs, theme: opt.id }; dirty = true; applyTheme(opt.id, doc); options.onThemePreview?.(opt.id); syncThemeBtns(); },
     }, ['data-theme-choice', opt.id]);
@@ -174,7 +172,7 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
     dirty = true;
   };
   const presetField = mountField(menuSec, fields, {
-    name: 'menu_preset', label: 'Préréglage', control: 'select', value: draftProfile.menuPrefs.preset, doc,
+    name: 'menu_preset', label: t.t('modal1.menu_preset_label'), control: 'select', value: draftProfile.menuPrefs.preset, doc,
     options: [
       { value: 'epure', label: t.t('modal1.menu_preset_epure') },
       { value: 'complet', label: t.t('modal1.menu_preset_complet') },
@@ -201,12 +199,12 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
       if (desc.locked) row.setAttribute('data-locked-action', 'true');
       const lbl = doc.createElement('span'); lbl.textContent = desc.label; row.appendChild(lbl);
       if (desc.locked) {
-        const tag = doc.createElement('span'); tag.className = 'cami-badge'; tag.textContent = 'Système · Toujours visible'; row.appendChild(tag);
+        const tag = doc.createElement('span'); tag.className = 'cami-badge'; tag.textContent = t.t('modal1.menu_locked_tag'); row.appendChild(tag);
       } else {
         const chk = doc.createElement('input') as HTMLInputElement;
         chk.type = 'checkbox'; chk.setAttribute('type', 'checkbox');
         chk.checked = draftProfile.menuPrefs.pinnedActionIds.includes(id);
-        chk.setAttribute('data-menu-pin', id); chk.setAttribute('aria-label', `Épingler ${desc.label}`);
+        chk.setAttribute('data-menu-pin', id); chk.setAttribute('aria-label', t.t('modal1.menu_pin_aria', { label: desc.label }));
         chk.addEventListener('change', () => {
           const next = new Set(draftProfile.menuPrefs.pinnedActionIds);
           if (chk.checked) next.add(id); else next.delete(id);
@@ -222,41 +220,41 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
         updateMenuPrefs({ preset: 'personnalise', actionOrder: next });
         renderMenuOrderList();
       };
-      addBtn(row, rowButtons, { label: '↑', variant: 'ghost', ariaLabel: `Monter ${desc.label}`, disabled: idx === 0, onClick: () => swap(idx - 1) }, ['data-menu-move', 'up']);
-      addBtn(row, rowButtons, { label: '↓', variant: 'ghost', ariaLabel: `Descendre ${desc.label}`, disabled: idx === orderedIds.length - 1, onClick: () => swap(idx + 1) }, ['data-menu-move', 'down']);
+      addBtn(doc, row, rowButtons, { label: '↑', variant: 'ghost', ariaLabel: t.t('modal1.menu_move_up_aria', { label: desc.label }), disabled: idx === 0, onClick: () => swap(idx - 1) }, ['data-menu-move', 'up']);
+      addBtn(doc, row, rowButtons, { label: '↓', variant: 'ghost', ariaLabel: t.t('modal1.menu_move_down_aria', { label: desc.label }), disabled: idx === orderedIds.length - 1, onClick: () => swap(idx + 1) }, ['data-menu-move', 'down']);
       orderListHost.appendChild(row);
     });
   }
   renderMenuOrderList();
   menuSec.appendChild(orderListHost);
-  addBtn(menuSec, btns, { label: t.t('modal1.menu_device_labels_link'), variant: 'ghost', onClick: () => options.onOpenDeviceLabelsSettings?.() }, ['data-action', 'open-device-labels']);
+  addBtn(doc, menuSec, btns, { label: t.t('modal1.menu_device_labels_link'), variant: 'ghost', onClick: () => options.onOpenDeviceLabelsSettings?.() }, ['data-action', 'open-device-labels']);
   content.appendChild(menuSec);
 
   // 4. Dossier externe, Synchronisation & Sécurité
   const syncSec = mkSection(doc, t.t('modal1.sync_section'));
   mountField(syncSec, fields, { name: 'root_folder_name', label: t.t('modal1.root_folder_name'), value: draftPrefs.rootFolderName, doc, onChange: (v) => { draftPrefs = { ...draftPrefs, rootFolderName: String(v).trim() || 'Cami-le-Carmalin' }; dirty = true; } });
   mountField(syncSec, fields, {
-    name: 'sync_transport', label: 'Support DeltaSync', control: 'select', value: draftPrefs.syncTransport, doc,
+    name: 'sync_transport', label: t.t('modal1.sync_transport_label'), control: 'select', value: draftPrefs.syncTransport, doc,
     options: [
-      { value: 'none', label: 'Aucun (local uniquement)' }, { value: 'local_folder', label: 'Dossier local' },
-      { value: 'google_drive', label: 'Google Drive' }, { value: 'android_saf', label: 'Android SAF' },
-      { value: 'onedrive', label: 'OneDrive' }, { value: 'php_server', label: 'Serveur PHP personnel' },
+      { value: 'none', label: t.t('modal1.sync_transport_none') }, { value: 'local_folder', label: t.t('modal1.sync_transport_local_folder') },
+      { value: 'google_drive', label: t.t('modal1.sync_transport_google_drive') }, { value: 'android_saf', label: t.t('modal1.sync_transport_android_saf') },
+      { value: 'onedrive', label: t.t('modal1.sync_transport_onedrive') }, { value: 'php_server', label: t.t('modal1.sync_transport_php_server') },
     ],
     onChange: (v) => { draftPrefs = { ...draftPrefs, syncTransport: String(v) as DeltaSyncTransportKind }; dirty = true; },
   });
-  mountField(syncSec, fields, { name: 'sync_heartbeat', label: 'Intervalle DeltaSync (secondes)', control: 'number', value: draftPrefs.syncHeartbeatSeconds, min: 5, max: 3600, doc, onChange: (v) => { draftPrefs = { ...draftPrefs, syncHeartbeatSeconds: clampInt(String(v), 5, 3600, 30) }; dirty = true; } });
+  mountField(syncSec, fields, { name: 'sync_heartbeat', label: t.t('modal1.sync_heartbeat_label'), control: 'number', value: draftPrefs.syncHeartbeatSeconds, min: 5, max: 3600, doc, onChange: (v) => { draftPrefs = { ...draftPrefs, syncHeartbeatSeconds: clampInt(String(v), 5, 3600, 30) }; dirty = true; } });
   mountField(syncSec, fields, { name: 'max_local_backups', label: t.t('modal1.max_backups'), control: 'number', value: draftPrefs.maxLocalBackups, min: 1, max: 50, doc, onChange: (v) => { draftPrefs = { ...draftPrefs, maxLocalBackups: clampInt(String(v), 1, 50, 10) }; dirty = true; } });
-  mountField(syncSec, fields, { name: 'vault_autolock', label: 'Délai verrouillage coffre (minutes)', control: 'number', value: draftPrefs.vaultAutoLockMinutes, min: 1, max: 240, doc, onChange: (v) => { draftPrefs = { ...draftPrefs, vaultAutoLockMinutes: clampInt(String(v), 1, 240, 15) }; dirty = true; } });
-  addBtn(syncSec, btns, { label: t.t('menu.backup_restore'), variant: 'neutral', onClick: () => options.onOpenBackupZip?.() }, ['data-action', 'open-backup-zip']);
+  mountField(syncSec, fields, { name: 'vault_autolock', label: t.t('modal1.vault_autolock_label'), control: 'number', value: draftPrefs.vaultAutoLockMinutes, min: 1, max: 240, doc, onChange: (v) => { draftPrefs = { ...draftPrefs, vaultAutoLockMinutes: clampInt(String(v), 1, 240, 15) }; dirty = true; } });
+  addBtn(doc, syncSec, btns, { label: t.t('menu.backup_restore'), variant: 'neutral', onClick: () => options.onOpenBackupZip?.() }, ['data-action', 'open-backup-zip']);
   content.appendChild(syncSec);
 
   const submitSave = async (): Promise<void> => {
-    saved = true; dirty = false;
     await options.onSave({ profile: draftProfile, globalPrefs: draftPrefs });
+    saved = true; dirty = false;
     await modal.close('programmatic');
   };
-  addBtn(footer, btns, { label: t.t('action.cancel'), variant: 'neutral', onClick: () => void modal.close('close_button') });
-  addBtn(footer, btns, { label: t.t('action.save'), variant: 'primary', onClick: () => void submitSave() }, ['data-action', 'save-global-settings']);
+  addBtn(doc, footer, btns, { label: t.t('action.cancel'), variant: 'neutral', onClick: () => void modal.close('close_button') });
+  addBtn(doc, footer, btns, { label: t.t('action.save'), variant: 'primary', onClick: () => void submitSave() }, ['data-action', 'save-global-settings']);
 
   const modal = createModal({
     id: 'cami-modal-global-settings', title: t.t('modal1.title'), scopeBadge: { scope: 'global' },
@@ -275,10 +273,12 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
 
 /** Modale 2 — Réglages de cet appareil & Diagnostic (portée appareil, zéro mot « Santé »). */
 export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): ModalController {
-  const doc = resolveDoc(options.doc);
+  const doc = resolveDoc(options.doc, 'openDeviceSettingsModal');
   const t = options.i18n ?? defaultI18n;
   const stack = options.stack ?? navigationOverlayStack;
   const initialDensity = options.settings.density;
+  const initialZoomPrefs = { ...options.settings.zoomPrefs };
+  const initialDevMode = options.settings.devMode;
   let draft: LocalDeviceSettings = {
     ...options.settings,
     zoomPrefs: { ...options.settings.zoomPrefs },
@@ -313,12 +313,16 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
 
   const calSec = mkSection(doc, t.t('modal2.calendar_prefs_section'));
   mountField(calSec, fields, {
-    name: 'calendar_height_mode', label: 'Hauteur des semaines', control: 'select', value: draft.calendarMonthPrefs.heightMode, doc,
-    options: [{ value: 'adaptive_week', label: 'Adaptatif par semaine' }, { value: 'weighted_month', label: 'Mois entier pondéré' }, { value: 'fixed', label: 'Hauteur fixe' }],
+    name: 'calendar_height_mode', label: t.t('modal2.cal_height_label'), control: 'select', value: draft.calendarMonthPrefs.heightMode, doc,
+    options: [
+      { value: 'adaptive_week', label: t.t('modal2.cal_height_adaptive') },
+      { value: 'weighted_month', label: t.t('modal2.cal_height_weighted') },
+      { value: 'fixed', label: t.t('modal2.cal_height_fixed') },
+    ],
     onChange: (v) => { draft = { ...draft, calendarMonthPrefs: { ...draft.calendarMonthPrefs, heightMode: String(v) as CalendarHeightMode } }; dirty = true; },
   });
   mountField(calSec, fields, {
-    name: 'calendar_max_items', label: 'Plafond d’éléments par case', control: 'number', value: draft.calendarMonthPrefs.maxItemsPerCell ?? 4, min: 1, max: 20, doc,
+    name: 'calendar_max_items', label: t.t('modal2.cal_max_items'), control: 'number', value: draft.calendarMonthPrefs.maxItemsPerCell ?? 4, min: 1, max: 20, doc,
     onChange: (v) => { draft = { ...draft, calendarMonthPrefs: { ...draft.calendarMonthPrefs, maxItemsPerCell: clampInt(String(v), 1, 20, 4) } }; dirty = true; },
   });
   content.appendChild(calSec);
@@ -333,8 +337,14 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
     box.className = 'cami-dev-inspector';
     box.setAttribute('data-dev-inspector', 'true');
     tierField = createField({
-      name: 'dev_tier_sim', label: 'Simulateur d’étages', control: 'select', value: draft.devTierSim ?? '', doc,
-      options: [{ value: '', label: 'Aucun (réel)' }, { value: 'gratuit', label: 'Gratuit' }, { value: 'plus', label: 'Plus' }, { value: 'complet', label: 'Complet' }, { value: 'expert', label: 'Expert' }],
+      name: 'dev_tier_sim', label: t.t('modal2.dev_tier_sim_label'), control: 'select', value: draft.devTierSim ?? '', doc,
+      options: [
+        { value: '', label: t.t('modal2.dev_tier_real') },
+        { value: 'gratuit', label: t.t('tier.gratuit') },
+        { value: 'plus', label: t.t('tier.plus') },
+        { value: 'complet', label: t.t('tier.complet') },
+        { value: 'expert', label: t.t('tier.expert') },
+      ],
       onChange: (v) => { const s = String(v); draft = { ...draft, devTierSim: s ? (s as LicenseTier) : null }; dirty = true; },
     });
     tierField.mount(box);
@@ -361,9 +371,9 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
   const rep = options.diagnosticReport;
   const rows: Array<[string, string]> = [
     [t.t('modal2.diagnostic_version'), rep.appVersion],
-    [t.t('modal2.diagnostic_opfs'), `${rep.storageMode} (${rep.storagePersisted ? 'persistant' : 'temporaire'})`],
+    [t.t('modal2.diagnostic_opfs'), `${rep.storageMode} (${t.t(rep.storagePersisted ? 'modal2.storage_persistent' : 'modal2.storage_temporary')})`],
     [t.t('modal2.diagnostic_quick_check'), rep.quickCheckStatus],
-    [t.t('modal2.diagnostic_quota'), `SQLite ${formatBytesKb(rep.quotaUsageBytes.sqliteBytes)} / Médias ${formatBytesKb(rep.quotaUsageBytes.mediaBytes)}`],
+    [t.t('modal2.diagnostic_quota'), t.t('modal2.quota_summary', { sqlite: formatBytesKb(rep.quotaUsageBytes.sqliteBytes), media: formatBytesKb(rep.quotaUsageBytes.mediaBytes) })],
     [t.t('modal2.diagnostic_sw'), rep.swState],
   ];
   for (const [k, v] of rows) {
@@ -380,7 +390,7 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
 
   const diagActions = doc.createElement('div');
   diagActions.className = 'cami-diag-actions';
-  addBtn(diagActions, btns, {
+  addBtn(doc, diagActions, btns, {
     label: t.t('modal2.diagnostic_copy'), variant: 'neutral',
     onClick: () => {
       if (options.onCopyDiagnosticReport) { void options.onCopyDiagnosticReport(rep); return; }
@@ -388,22 +398,28 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
       if (clip && typeof clip.writeText === 'function') void clip.writeText(JSON.stringify(rep, null, 2));
     },
   }, ['data-action', 'copy-diagnostic']);
-  addBtn(diagActions, btns, { label: t.t('modal2.diagnostic_export_zip'), variant: 'neutral', onClick: () => options.onExportBackupZip?.() }, ['data-action', 'export-zip']);
-  addBtn(diagActions, btns, { label: t.t('modal2.diagnostic_restore_opfs'), variant: 'neutral', onClick: () => options.onRestoreOpfsBackup?.() }, ['data-action', 'restore-opfs']);
+  addBtn(doc, diagActions, btns, { label: t.t('modal2.diagnostic_export_zip'), variant: 'neutral', onClick: () => options.onExportBackupZip?.() }, ['data-action', 'export-zip']);
+  addBtn(doc, diagActions, btns, { label: t.t('modal2.diagnostic_restore_opfs'), variant: 'neutral', onClick: () => options.onRestoreOpfsBackup?.() }, ['data-action', 'restore-opfs']);
   diagSec.appendChild(diagActions);
   content.appendChild(diagSec);
 
   const submitSave = async (): Promise<void> => {
-    saved = true; dirty = false; await options.onSave(draft); await modal.close('programmatic');
+    await options.onSave(draft);
+    saved = true; dirty = false;
+    await modal.close('programmatic');
   };
-  addBtn(footer, btns, { label: t.t('action.cancel'), variant: 'neutral', onClick: () => void modal.close('close_button') });
-  addBtn(footer, btns, { label: t.t('action.save'), variant: 'primary', onClick: () => void submitSave() }, ['data-action', 'save-device-settings']);
+  addBtn(doc, footer, btns, { label: t.t('action.cancel'), variant: 'neutral', onClick: () => void modal.close('close_button') });
+  addBtn(doc, footer, btns, { label: t.t('action.save'), variant: 'primary', onClick: () => void submitSave() }, ['data-action', 'save-device-settings']);
 
   const modal = createModal({
     id: 'cami-modal-device-settings', title: t.t('modal2.title'), scopeBadge: { scope: 'device' },
     content, footer, isFormModal: true, isDirty: () => dirty, onSaveShortcut: () => void submitSave(),
     onClose: (reason) => {
-      if (!saved) applyDensity(initialDensity, doc);
+      if (!saved) {
+        applyDensity(initialDensity, doc);
+        applyZoomPrefs(initialZoomPrefs, doc);
+        if (draft.devMode !== initialDevMode) options.onToggleDevMode?.(initialDevMode);
+      }
       zoomPanel.dispose(); tierField?.unmount();
       for (const f of fields) f.unmount();
       for (const b of btns) b.unmount();

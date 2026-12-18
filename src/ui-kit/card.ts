@@ -8,6 +8,7 @@
  */
 
 import type { CarnetToneId } from '../contracts/core.ts';
+import { isSafeImageUrl, resolveDoc } from './domUtils.ts';
 
 export interface CardProps {
   title?: string;
@@ -19,6 +20,7 @@ export interface CardProps {
   thumbnailSrc?: string;
   thumbnailAlt?: string;
   className?: string;
+  doc?: Document;
   onSelect?: (event: Event) => void;
 }
 
@@ -32,10 +34,7 @@ export interface CardController {
 }
 
 export function createCard(props: CardProps = {}): CardController {
-  const doc = typeof document !== 'undefined' ? document : null;
-  if (!doc) {
-    throw new Error('createCard requiert un Document actif.');
-  }
+  const doc = resolveDoc(props.doc, 'createCard');
 
   const element = doc.createElement('article') as HTMLElement;
   element.className = 'cami-card';
@@ -74,10 +73,8 @@ export function createCard(props: CardProps = {}): CardController {
     }
   }
 
-  // Vignette média loading="lazy" et decoding="async" (zéro balise si vide ou absente)
-  const hasValidThumbnail =
-    typeof props.thumbnailSrc === 'string' && props.thumbnailSrc.trim().length > 0;
-  if (hasValidThumbnail) {
+  // Vignette média loading="lazy" et decoding="async" (zéro balise si vide, absente ou URL non sûre)
+  if (isSafeImageUrl(props.thumbnailSrc)) {
     const img = doc.createElement('img') as HTMLImageElement;
     const cleanSrc = props.thumbnailSrc!.trim();
     const cleanAlt = props.thumbnailAlt ?? '';

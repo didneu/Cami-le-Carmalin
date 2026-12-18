@@ -11,6 +11,7 @@ import type { ProgressBusContract, ProgressEvent } from '../contracts/commands.t
 import type { I18nContract } from '../contracts/workers.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
 import { createButton, type ButtonController } from './button.ts';
+import { resolveDoc } from './domUtils.ts';
 
 export const PROGRESS_ANTI_FLICKER_MS = 250;
 export const PROGRESS_DONE_HOLD_MS = 250;
@@ -71,9 +72,7 @@ function isReducedMotionPreferred(win: Window | null): boolean {
 
 export function createProgressFeedback(options: ProgressFeedbackOptions = {}): ProgressFeedbackController {
   const win = options.win ?? (typeof window !== 'undefined' ? window : null);
-  const maybeDoc = options.doc ?? win?.document ?? (typeof document !== 'undefined' ? document : null);
-  if (!maybeDoc) throw new Error('createProgressFeedback requiert un Document actif.');
-  const doc: Document = maybeDoc;
+  const doc = resolveDoc(options.doc ?? win?.document, 'createProgressFeedback');
 
   const translator = options.i18n ?? defaultI18n;
   const nowFn = options.now ?? (() => Date.now());
@@ -173,7 +172,7 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
       const showCancel = Boolean(event.cancellable) && !state.finishing;
       if (showCancel && !dom.cancelBtn) {
         dom.cancelBtn = createButton({
-          label: translator.t('action.cancel'), variant: 'neutral', className: 'cami-progress-cancel-btn',
+          label: translator.t('action.cancel'), variant: 'neutral', className: 'cami-progress-cancel-btn', doc,
           onClick: () => handleCancelClick(state.operationId),
         });
         dom.cancelBtn.mount(dom.actionsEl);

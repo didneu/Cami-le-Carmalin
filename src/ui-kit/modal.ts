@@ -12,6 +12,7 @@ import type { CarnetToneId, SettingsScopeId } from '../contracts/core.ts';
 import { i18n } from '../i18n/i18n.ts';
 import { createBadge, type BadgeController } from './badge.ts';
 import { openConfirmDialog } from './confirmDialog.ts';
+import { resolveDoc } from './domUtils.ts';
 import {
   navigationOverlayStack,
   type NavigationOverlayStack,
@@ -55,11 +56,7 @@ export interface ModalController {
 let modalSeq = 0;
 
 export function createModal(props: ModalProps): ModalController {
-  const maybeDoc = props.doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!maybeDoc) {
-    throw new Error('createModal requiert un Document actif.');
-  }
-  const activeDoc: Document = maybeDoc;
+  const activeDoc = resolveDoc(props.doc, 'createModal');
   const overlayStack = props.stack ?? navigationOverlayStack;
   const modalId = props.id ?? `cami-modal-${++modalSeq}`;
   const titleId = `${modalId}-title`;
@@ -100,6 +97,7 @@ export function createModal(props: ModalProps): ModalController {
       kind: 'scope',
       scope: props.scopeBadge.scope,
       carnetName: props.scopeBadge.carnetName,
+      doc: activeDoc,
     });
     scopeBadgeCtrl.mount(headerMeta);
   }
@@ -177,6 +175,9 @@ export function createModal(props: ModalProps): ModalController {
     isOpenState = false;
     closeBtn.removeEventListener('click', onCloseBtnClick);
     backdrop.removeEventListener('click', onBackdropClick);
+    if (scopeBadgeCtrl) {
+      scopeBadgeCtrl.unmount();
+    }
     if (backdrop.parentNode) {
       backdrop.parentNode.removeChild(backdrop);
     }
@@ -217,6 +218,9 @@ export function createModal(props: ModalProps): ModalController {
   function open(): void {
     if (isOpenState) return;
     isOpenState = true;
+    if (scopeBadgeCtrl && !scopeBadgeCtrl.element.parentNode) {
+      headerMeta.insertBefore(scopeBadgeCtrl.element, headerMeta.firstChild ?? null);
+    }
     closeBtn.addEventListener('click', onCloseBtnClick);
     backdrop.addEventListener('click', onBackdropClick);
     activeDoc.body.appendChild(backdrop);

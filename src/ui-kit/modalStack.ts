@@ -116,6 +116,9 @@ export function createNavigationOverlayStack(options: NavigationOverlayStackOpti
   let attachedDoc: Document | null = null;
   let savedBodyOverflow: string | null = null;
   let pendingProgrammaticBacks = 0;
+  let deferredBacks = 0;
+  let flushScheduled = false;
+  let pendingPopstateGuardCount = 0;
   let disposed = false;
 
   const resolveWin = (): Window | null => options.win ?? (typeof window !== 'undefined' ? window : null);
@@ -170,6 +173,32 @@ export function createNavigationOverlayStack(options: NavigationOverlayStackOpti
     safeFocus(container);
   }
 
+  function flushDeferredBacks(): void {
+    flushScheduled = false;
+    if (disposed || pendingPopstateGuardCount > 0 || deferredBacks <= 0) return;
+    const win = resolveWin();
+    const count = deferredBacks;
+    deferredBacks = 0;
+    if (!win?.history) return;
+    if (count > 1 && typeof win.history.go === 'function') {
+      pendingProgrammaticBacks += 1;
+      try { win.history.go(-count); } catch { pendingProgrammaticBacks = Math.max(0, pendingProgrammaticBacks - 1); }
+      return;
+    }
+    if (typeof win.history.back === 'function') {
+      for (let i = 0; i < count; i += 1) {
+        pendingProgrammaticBacks += 1;
+        try { win.history.back(); } catch { pendingProgrammaticBacks = Math.max(0, pendingProgrammaticBacks - 1); }
+      }
+    }
+  }
+
+  function scheduleFlushDeferredBacks(): void {
+    if (flushScheduled || disposed || pendingPopstateGuardCount > 0 || deferredBacks <= 0) return;
+    flushScheduled = true;
+    queueMicrotask(flushDeferredBacks);
+  }
+
   const onPopState = (): void => {
     if (disposed) return;
     if (pendingProgrammaticBacks > 0) {
@@ -183,16 +212,28 @@ export function createNavigationOverlayStack(options: NavigationOverlayStackOpti
     const win = resolveWin();
     const restoreHistoryIfRefused = (): void => {
       if (disposed) return;
-      if (records.some((r) => r.entry.id === topId) && win?.history && typeof win.history.pushState === 'function') {
-        try { win.history.pushState({ camiOverlayId: topId }, ''); } catch { /* ignore */ }
+      if (records.some((r) => r.entry.id === topId) && win?.history) {
+        if (deferredBacks > 0 && typeof win.history.replaceState === 'function') {
+          deferredBacks -= 1;
+          try { win.history.replaceState({ camiOverlayId: topId }, ''); } catch { /* ignore */ }
+        } else if (typeof win.history.pushState === 'function') {
+          try { win.history.pushState({ camiOverlayId: topId }, ''); } catch { /* ignore */ }
+        }
       }
     };
 
     const result = topRec.entry.onRequestClose('history_back');
     if (result && typeof (result as Promise<void>).then === 'function') {
-      void (result as Promise<void>).then(restoreHistoryIfRefused, restoreHistoryIfRefused);
+      pendingPopstateGuardCount += 1;
+      const finish = (): void => {
+        restoreHistoryIfRefused();
+        pendingPopstateGuardCount = Math.max(0, pendingPopstateGuardCount - 1);
+        if (deferredBacks > 0) scheduleFlushDeferredBacks();
+      };
+      void (result as Promise<void>).then(finish, finish);
     } else {
       restoreHistoryIfRefused();
+      if (deferredBacks > 0) scheduleFlushDeferredBacks();
     }
   };
 
@@ -268,11 +309,19 @@ export function createNavigationOverlayStack(options: NavigationOverlayStackOpti
       const rec: InternalOverlayRecord = { entry, restoreFocusTo: triggerEl, hasHistoryState: false, zIndex: baseZIndex };
       records.push(rec);
 
-      if (win?.history && typeof win.history.pushState === 'function') {
-        try {
-          win.history.pushState({ camiOverlayId: entry.id }, '');
-          rec.hasHistoryState = true;
-        } catch { rec.hasHistoryState = false; }
+      if (win?.history) {
+        if (deferredBacks > 0 && typeof win.history.replaceState === 'function') {
+          deferredBacks -= 1;
+          try {
+            win.history.replaceState({ camiOverlayId: entry.id }, '');
+            rec.hasHistoryState = true;
+          } catch { rec.hasHistoryState = false; }
+        } else if (typeof win.history.pushState === 'function') {
+          try {
+            win.history.pushState({ camiOverlayId: entry.id }, '');
+            rec.hasHistoryState = true;
+          } catch { rec.hasHistoryState = false; }
+        }
       }
 
       syncZIndices();
@@ -289,9 +338,14 @@ export function createNavigationOverlayStack(options: NavigationOverlayStackOpti
       const doc = resolveDoc();
 
       syncZIndices();
-      if (reason !== 'history_back' && removed.hasHistoryState && win?.history && typeof win.history.back === 'function') {
-        pendingProgrammaticBacks += 1;
-        try { win.history.back(); } catch { pendingProgrammaticBacks = Math.max(0, pendingProgrammaticBacks - 1); }
+      if (
+        reason !== 'history_back' &&
+        removed.hasHistoryState &&
+        win?.history &&
+        (typeof win.history.back === 'function' || typeof win.history.go === 'function')
+      ) {
+        deferredBacks += 1;
+        scheduleFlushDeferredBacks();
       }
 
       if (records.length === 0) {
@@ -324,6 +378,9 @@ export function createNavigationOverlayStack(options: NavigationOverlayStackOpti
       disposed = true;
       records.length = 0;
       pendingProgrammaticBacks = 0;
+      deferredBacks = 0;
+      pendingPopstateGuardCount = 0;
+      flushScheduled = false;
       unlockBodyScroll(attachedDoc ?? resolveDoc());
       detachListeners();
       if (hadEntries) notify();

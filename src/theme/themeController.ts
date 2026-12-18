@@ -100,7 +100,7 @@ export function getActiveZoomPrefs(): DeviceZoomPrefs {
 /**
  * Applique le thème visuel sur le DOM (data-theme et meta theme-color) et le persiste dans le micro-cache.
  */
-export function applyTheme(theme: ThemeId, doc?: DocumentLike): ThemeId {
+export function applyTheme(theme: ThemeId, doc?: DocumentLike, persist = true): ThemeId {
   const safeTheme = normalizeThemeId(theme);
   const targetDoc = doc ?? (typeof document !== 'undefined' ? (document as unknown as DocumentLike) : undefined);
 
@@ -121,14 +121,14 @@ export function applyTheme(theme: ThemeId, doc?: DocumentLike): ThemeId {
     }
   }
 
-  writeVisualBootCache({ theme: safeTheme });
+  if (persist) writeVisualBootCache({ theme: safeTheme });
   return safeTheme;
 }
 
 /**
  * Applique la densité d'affichage sur le DOM (data-density) et la persiste dans le micro-cache.
  */
-export function applyDensity(density: DensityId, doc?: DocumentLike): DensityId {
+export function applyDensity(density: DensityId, doc?: DocumentLike, persist = true): DensityId {
   const safeDensity = normalizeDensityId(density);
   const targetDoc = doc ?? (typeof document !== 'undefined' ? (document as unknown as DocumentLike) : undefined);
 
@@ -136,7 +136,7 @@ export function applyDensity(density: DensityId, doc?: DocumentLike): DensityId 
     targetDoc.documentElement.setAttribute('data-density', safeDensity);
   }
 
-  writeVisualBootCache({ density: safeDensity });
+  if (persist) writeVisualBootCache({ density: safeDensity });
   return safeDensity;
 }
 
@@ -188,8 +188,8 @@ export function applyBootVisualCache(doc?: DocumentLike): {
   accent: string | null;
 } {
   const cache = readVisualBootCache();
-  applyTheme(cache.theme, doc);
-  applyDensity(cache.density, doc);
+  applyTheme(cache.theme, doc, false);
+  applyDensity(cache.density, doc, false);
   return {
     theme: cache.theme,
     density: cache.density,

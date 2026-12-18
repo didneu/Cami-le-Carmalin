@@ -441,3 +441,24 @@ test('UI Primitives — Card : Écouteur de sélection, détachement après unmo
     harness.cleanup();
   }
 });
+
+test('UI Primitives — P1.2 (doc explicite sans global) & P1.7a (filtrage URL image sécurisée sur Card)', () => {
+  const harness = installDomHarness();
+  const doc = harness.document as unknown as Document;
+  harness.cleanup(); // Supprime globalThis.document pour vérifier le passage explicite de doc
+
+  const btn = createButton({ label: 'Valider', variant: 'primary', doc });
+  assert.equal(btn.element.tagName, 'BUTTON');
+  const badge = createBadge({ kind: 'tier', tier: 'complet', doc });
+  assert.equal(badge.element.textContent, 'Complet');
+
+  // P1.7a : bloque javascript: et data:text/html, autorise https:, blob:, data:image/* et ./
+  for (const unsafe of ['javascript:alert(1)', 'data:text/html,<svg/onload=1>', 'vbscript:msgbox(1)']) {
+    const unsafeCard = createCard({ title: 'Unsafe', thumbnailSrc: unsafe, doc });
+    assert.equal(unsafeCard.element.querySelector('img'), null, `URL dangereuse bloquée : ${unsafe}`);
+  }
+  for (const safe of ['https://ex.org/a.webp', 'blob:https://ex.org/123', 'data:image/png;base64,AA==', './thumb.png']) {
+    const safeCard = createCard({ title: 'Safe', thumbnailSrc: safe, doc });
+    assert.ok(safeCard.element.querySelector('img'), `URL sûre autorisée : ${safe}`);
+  }
+});

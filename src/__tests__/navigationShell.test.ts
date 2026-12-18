@@ -224,14 +224,31 @@ test('headerOptionM1 — Sélecteur 5A liste plate (<= 3) vs sections pliables A
     header.closePopovers();
 
     // 5. Mode Lecture seule -> retrait complet des contrôles d'écriture + mention Lecture seule
+    //    Arbitrage 1A : + Nouveau Carnet reste piloté uniquement par canCreateCarnet (découplé de activeCarnet.readOnly)
     header.update({
       activeCarnet: { ...SAMPLE_CARNETS[0], readOnly: true },
+      canCreateCarnet: true,
       maxVisibleToolbarActions: 10,
     });
     assert.equal(harness.document.querySelector('[data-readonly-badge="true"]')?.textContent, 'Lecture seule');
     assert.equal(harness.document.querySelector('[data-action="carnet-settings"]'), null);
     assert.equal(harness.document.querySelector('[data-action-id="new_element"]'), null);
     assert.equal(harness.document.querySelector('[data-action-id="trash"]'), null);
+    harness.document.querySelector('.cami-header-cartouche')?.click();
+    assert.ok(
+      harness.document.querySelector('[data-action="new-carnet"]'),
+      'Arbitrage 1A : + Nouveau Carnet doit rester disponible même si le Carnet actif est en lecture seule'
+    );
+    header.closePopovers();
+
+    header.update({ activeCarnet: SAMPLE_CARNETS[0], canCreateCarnet: false });
+    harness.document.querySelector('.cami-header-cartouche')?.click();
+    assert.equal(
+      harness.document.querySelector('[data-action="new-carnet"]'),
+      null,
+      'Arbitrage 1A : canCreateCarnet: false masque + Nouveau Carnet'
+    );
+    header.closePopovers();
 
     // 6. Cas limite : aucun Carnet actif -> pas de crash, pas d'engrenage, pas de barre d'outils factice
     header.update({ activeCarnet: null, carnets: [], showToolbar: undefined });

@@ -202,7 +202,7 @@ export function createDefaultFieldRegistry(i18nSvc: I18nContract = i18n): FieldR
         ? i18nSvc.formatDate(v, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) || String(v)
         : String(v),
     { formControl: 'text' }),
-    makeDescriptor('boolean', i18nSvc, (v) => (Boolean(v) ? 'Oui' : 'Non'), { formControl: 'switch' }),
+    makeDescriptor('boolean', i18nSvc, (v) => (Boolean(v) ? i18nSvc.t('field.yes') : i18nSvc.t('field.no')), { formControl: 'switch' }),
     makeDescriptor('select', i18nSvc, (v, f) => resolveOptById(String(v), f.options, i18nSvc), { formControl: 'select' }),
     makeDescriptor('multi_select', i18nSvc, (v, f) =>
       Array.isArray(v)
@@ -210,10 +210,10 @@ export function createDefaultFieldRegistry(i18nSvc: I18nContract = i18n): FieldR
         : resolveOptById(String(v), f.options, i18nSvc),
     { formControl: 'text', supportsSorting: false }),
     makeDescriptor('media', i18nSvc, (v) => {
-      if (Array.isArray(v)) return `${v.length} média(s)`;
+      if (Array.isArray(v)) return `${v.length} ${i18nSvc.t('field.media_unit')}`;
       if (v && typeof v === 'object') {
         const o = v as Record<string, JsonValue>;
-        return String(o.name ?? o.title ?? o.mediaKind ?? 'Média');
+        return String(o.name ?? o.title ?? o.mediaKind ?? i18nSvc.t('field.media_single'));
       }
       return String(v);
     }, { formControl: 'text', supportsSorting: false, supportsFiltering: false }),
@@ -229,7 +229,7 @@ export function createDefaultFieldRegistry(i18nSvc: I18nContract = i18n): FieldR
       return withUnit(n !== null ? i18nSvc.formatNumber(n) || String(n) : String(v), f.unit);
     }, { formControl: 'number' }),
     makeDescriptor('relation', i18nSvc, (v) => {
-      if (Array.isArray(v)) return `${v.length} lié(s)`;
+      if (Array.isArray(v)) return `${v.length} ${i18nSvc.t('field.linked_unit')}`;
       if (v && typeof v === 'object') {
         const o = v as Record<string, JsonValue>;
         return String(o.title ?? o.label ?? o.id ?? EMPTY_CELL);
@@ -248,16 +248,12 @@ export function createDefaultFieldRegistry(i18nSvc: I18nContract = i18n): FieldR
       return withUnit(String(v), f.unit);
     }, { isComputedReadOnly: true }),
     makeDescriptor('formula', i18nSvc, (v, f) => {
-      if (typeof v === 'boolean') return v ? 'Oui' : 'Non';
-      if (typeof v === 'number') return withUnit(i18nSvc.formatNumber(v) || String(nVal(v)), f.unit);
+      if (typeof v === 'boolean') return v ? i18nSvc.t('field.yes') : i18nSvc.t('field.no');
+      if (typeof v === 'number') return withUnit(i18nSvc.formatNumber(v) || String(v), f.unit);
       return withUnit(String(v), f.unit);
     }, { isComputedReadOnly: true }),
   ];
 
   for (const descriptor of list) registry.register(descriptor);
   return registry;
-}
-
-function nVal(v: number): number {
-  return v;
 }

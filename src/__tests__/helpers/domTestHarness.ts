@@ -1,7 +1,7 @@
 /**
  * @file src/__tests__/helpers/domTestHarness.ts
  * @description Micro-harnais DOM pur TypeScript (Option 1A, 0 paquet npm)
- *   simulant document/window pour les tests Node (tsx --test) de la Tranche 3.2 (<= 420 lignes).
+ *   simulant document/window/history pour les tests Node (tsx --test) de la Tranche 3.2.
  */
 
 export class MockEvent {
@@ -45,6 +45,7 @@ export abstract class MockNode {
   parentNode: MockNode | null = null;
   readonly childNodes: MockNode[] = [];
   protected readonly _listeners = new Map<string, Set<(ev: any) => void>>();
+  protected readonly _listenerOptions = new Map<string, Map<(ev: any) => void, AddEventListenerOptions | boolean | undefined>>();
 
   get textContent(): string {
     return this.childNodes.map((n) => n.textContent).join('');
@@ -117,13 +118,21 @@ export abstract class MockNode {
     if (this.parentNode) this.parentNode.removeChild(this);
   }
 
-  addEventListener(type: string, listener: (ev: any) => void): void {
+  addEventListener(type: string, listener: (ev: any) => void, options?: AddEventListenerOptions | boolean): void {
     if (!this._listeners.has(type)) this._listeners.set(type, new Set());
     this._listeners.get(type)!.add(listener);
+    if (!this._listenerOptions.has(type)) this._listenerOptions.set(type, new Map());
+    this._listenerOptions.get(type)!.set(listener, options);
   }
 
   removeEventListener(type: string, listener: (ev: any) => void): void {
     this._listeners.get(type)?.delete(listener);
+    this._listenerOptions.get(type)?.delete(listener);
+  }
+
+  getEventListenerOptions(type: string): Array<AddEventListenerOptions | boolean | undefined> {
+    const map = this._listenerOptions.get(type);
+    return map ? Array.from(map.values()) : [];
   }
 
   dispatchEvent(event: MockEvent): boolean {
@@ -503,7 +512,9 @@ export class MockLocalStorage {
 export class MockHistory {
   private _stack: Array<{ state: any; title: string; url: string }> = [];
   private _idx = 0;
-  constructor(private readonly _win: MockWindow, initialUrl = 'http://localhost/') {
+  private readonly _async: boolean;
+  constructor(private readonly _win: MockWindow, initialUrl = 'http://localhost/', asyncHistory = false) {
+    this._async = asyncHistory;
     this._stack.push({ state: null, title: '', url: initialUrl });
   }
   get state(): any { return this._stack[this._idx]?.state ?? null; }
@@ -519,11 +530,15 @@ export class MockHistory {
   back(): void { this.go(-1); }
   forward(): void { this.go(1); }
   go(delta: number): void {
-    const next = this._idx + delta;
-    if (next >= 0 && next < this._stack.length) {
-      this._idx = next;
-      this._win.dispatchEvent(new MockEvent('popstate', { state: this.state }));
-    }
+    const apply = () => {
+      const next = this._idx + delta;
+      if (next >= 0 && next < this._stack.length) {
+        this._idx = next;
+        this._win.dispatchEvent(new MockEvent('popstate', { state: this.state }));
+      }
+    };
+    if (this._async) queueMicrotask(apply);
+    else apply();
   }
 }
 
@@ -537,9 +552,9 @@ export class MockWindow {
   private _rafTime = 0;
   private readonly _listeners = new Map<string, Set<(ev: any) => void>>();
 
-  constructor(url = 'http://localhost/') {
+  constructor(url = 'http://localhost/', asyncHistory = false) {
     this.document = new MockDocument();
-    this.history = new MockHistory(this, url);
+    this.history = new MockHistory(this, url, asyncHistory);
     this.localStorage = new MockLocalStorage();
   }
 
@@ -606,8 +621,12 @@ export interface DomHarnessInstance {
   cleanup: () => void;
 }
 
-export function installDomHarness(options?: { url?: string; mediaMatches?: Record<string, boolean> }): DomHarnessInstance {
-  const win = new MockWindow(options?.url);
+export function installDomHarness(options?: {
+  url?: string;
+  mediaMatches?: Record<string, boolean>;
+  asyncHistory?: boolean;
+}): DomHarnessInstance {
+  const win = new MockWindow(options?.url, Boolean(options?.asyncHistory));
   if (options?.mediaMatches) {
     for (const [k, v] of Object.entries(options.mediaMatches)) {
       win.setMediaMatch(k, v);

@@ -368,3 +368,39 @@ test('DataDictionary — Parité Zéro Trace stricte et purgeBriqueEntries', () 
   });
   assert.equal(afterPurgeB['facets.finances.montant_cents'].shortLabel, 'Finances & budgets');
 });
+
+test('P1.4 & P1.6 — Clés tier.*/fieldType.* dans fr.json, légende multi-table qualifiée, removeEntry et purgeCarnetEntries', () => {
+  const service = createI18nService();
+  // P1.4 : 4 tiers et 15 fieldType présents
+  for (const tier of ['gratuit', 'plus', 'complet', 'expert']) {
+    assert.notEqual(service.t(`tier.${tier}`), `tier.${tier}`);
+  }
+  for (const ft of [
+    'text', 'long_text', 'number', 'money_cents', 'date', 'datetime', 'boolean',
+    'select', 'multi_select', 'media', 'sensor_measure', 'relation', 'lookup', 'rollup', 'formula',
+  ]) {
+    assert.notEqual(service.t(`fieldType.${ft}`), `fieldType.${ft}`, `Clé manquante fieldType.${ft}`);
+  }
+
+  // P1.6 : exportLegendRows sans tableId qualifie les champs de table en tableId.fieldId
+  const dict = createDataDictionary(service);
+  const c1 = '01950000-0000-7000-8000-0000000000aa';
+  const c2 = '01950000-0000-7000-8000-0000000000bb';
+  dict.registerFieldsFromDefinitions(c1, [{ fieldId: 'code', type: 'text', customLabel: 'Code A', order: 1 }], 'tbl_a');
+  dict.registerFieldsFromDefinitions(c1, [{ fieldId: 'code', type: 'text', customLabel: 'Code B', order: 1 }], 'tbl_b');
+  dict.registerFieldsFromDefinitions(c2, [{ fieldId: 'note', type: 'text', customLabel: 'Note C2', order: 1 }]);
+
+  const legendMulti = dict.exportLegendRows({ carnetId: c1 });
+  assert.ok(legendMulti.some((r) => r[0] === 'tbl_a.code' && r[1] === 'Code A'));
+  assert.ok(legendMulti.some((r) => r[0] === 'tbl_b.code' && r[1] === 'Code B'));
+
+  // removeEntry ciblé
+  assert.equal(dict.removeEntry(c1, 'code', 'tbl_a'), true);
+  assert.equal(dict.removeEntry(c1, 'code', 'tbl_a'), false);
+  assert.equal(dict.exportLegendRows({ carnetId: c1 }).some((r) => r[0] === 'tbl_a.code'), false);
+
+  // purgeCarnetEntries supprime uniquement le Carnet c1
+  assert.equal(dict.purgeCarnetEntries(c1), 1);
+  assert.equal(dict.exportLegendRows({ carnetId: c1 }).some((r) => r[0] === 'tbl_b.code'), false);
+  assert.equal(dict.resolveLabelMap({ carnetId: c2 }).note.shortLabel, 'Note C2');
+});

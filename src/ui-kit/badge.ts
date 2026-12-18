@@ -16,6 +16,7 @@ import type {
 import type { LicenseTier } from '../contracts/entitlements.ts';
 import { createRecurrenceIconSvg } from '../theme/icons.ts';
 import { i18n } from '../i18n/i18n.ts';
+import { resolveDoc } from './domUtils.ts';
 
 export type BadgeKind =
   | 'status'
@@ -26,51 +27,49 @@ export type BadgeKind =
   | 'scope'
   | 'tier';
 
-export interface StatusBadgeProps {
+interface BadgeCommonProps {
+  readonly className?: string;
+  readonly doc?: Document;
+}
+
+export interface StatusBadgeProps extends BadgeCommonProps {
   readonly kind: 'status';
   readonly status: SystemStatusCode;
-  readonly className?: string;
 }
 
-export interface PriorityBadgeProps {
+export interface PriorityBadgeProps extends BadgeCommonProps {
   readonly kind: 'priority';
   readonly priority: PriorityCode;
-  readonly className?: string;
 }
 
-export interface StateBadgeProps {
+export interface StateBadgeProps extends BadgeCommonProps {
   readonly kind: 'state';
   readonly label: string;
   readonly toneId?: CarnetToneId;
-  readonly className?: string;
 }
 
-export interface RecurrenceBadgeProps {
+export interface RecurrenceBadgeProps extends BadgeCommonProps {
   readonly kind: 'recurrence';
   readonly isException?: boolean;
   readonly label?: string;
-  readonly className?: string;
 }
 
-export interface CounterBadgeProps {
+export interface CounterBadgeProps extends BadgeCommonProps {
   readonly kind: 'counter';
   readonly count: number;
   readonly hideWhenZero?: boolean;
   readonly label?: string;
-  readonly className?: string;
 }
 
-export interface ScopeBadgeProps {
+export interface ScopeBadgeProps extends BadgeCommonProps {
   readonly kind: 'scope';
   readonly scope: SettingsScopeId;
   readonly carnetName?: string;
-  readonly className?: string;
 }
 
-export interface TierBadgeProps {
+export interface TierBadgeProps extends BadgeCommonProps {
   readonly kind: 'tier';
   readonly tier: LicenseTier;
-  readonly className?: string;
 }
 
 export type BadgeProps =
@@ -90,11 +89,7 @@ export interface BadgeController {
 }
 
 export function createBadge(props: BadgeProps): BadgeController {
-  const doc = typeof document !== 'undefined' ? document : null;
-  if (!doc) {
-    throw new Error('createBadge requiert un Document actif.');
-  }
-  const activeDoc: Document = doc;
+  const activeDoc = resolveDoc(props.doc, 'createBadge');
 
   const element = activeDoc.createElement('span') as HTMLSpanElement;
 
@@ -142,7 +137,7 @@ export function createBadge(props: BadgeProps): BadgeController {
 
       case 'recurrence': {
         const isEx = Boolean(p.isException);
-        const tooltip = isEx ? 'occurrence modifiée' : 'élément récurrent';
+        const tooltip = i18n.t(isEx ? 'badge.recurrence_exception' : 'badge.recurrence_standard');
         element.setAttribute('title', tooltip);
         element.setAttribute('aria-label', tooltip);
         element.appendChild(

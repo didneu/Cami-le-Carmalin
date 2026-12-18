@@ -11,6 +11,7 @@ import type { I18nContract, OpfsBlockedCause } from '../contracts/workers.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
 import { createIconSvg } from '../theme/icons.ts';
 import { createButton, type ButtonController, type ButtonVariant } from './button.ts';
+import { mkEl, resolveDoc } from './domUtils.ts';
 
 export type BrowserFamily = 'firefox' | 'safari' | 'chromium' | 'other';
 
@@ -68,19 +69,6 @@ const BANNER_KIND_ORDER: Readonly<Record<PermanentBannerKind, number>> = {
   entitlement_readonly: 3,
 };
 
-function resolveDoc(doc?: Document): Document {
-  const active = doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!active) throw new Error('Ce composant UI-Kit requiert un Document actif.');
-  return active;
-}
-
-function mkEl(doc: Document, tag: string, className?: string, text?: string): HTMLElement {
-  const el = doc.createElement(tag);
-  if (className) el.className = className;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
 export function detectBrowserFamily(userAgent: string): BrowserFamily {
   const ua = typeof userAgent === 'string' ? userAgent.toLowerCase() : '';
   if (!ua) return 'other';
@@ -93,7 +81,7 @@ export function detectBrowserFamily(userAgent: string): BrowserFamily {
 export function createPermanentBannerStack(
   options: PermanentBannerStackOptions = {}
 ): PermanentBannerStackController {
-  const doc = resolveDoc(options.doc);
+  const doc = resolveDoc(options.doc, 'createPermanentBannerStack');
   const translator = options.i18n ?? defaultI18n;
   const root = mkEl(doc, 'div', 'cami-banner-stack') as HTMLDivElement;
   root.setAttribute('role', 'region');
@@ -140,7 +128,7 @@ export function createPermanentBannerStack(
     };
     const cfg = meta[banner.kind];
     const actionsEl = mkEl(doc, 'div', 'cami-banner-actions');
-    const btn = createButton({ label: translator.t(cfg.action), variant: cfg.variant, onClick: cfg.onClick });
+    const btn = createButton({ label: translator.t(cfg.action), variant: cfg.variant, doc, onClick: cfg.onClick });
     btn.mount(actionsEl);
     activeButtons.push(btn);
 
@@ -174,7 +162,10 @@ export function createPermanentBannerStack(
     const renderedKinds: PermanentBannerKind[] = [];
     for (const banner of sorted) {
       if (banner.visible !== true) continue;
-      if (banner.kind === 'pwa_update_ready' && (dismissedPwa || banner.deferredWhileModalOpen === true || modalOpen)) {
+      const isDeferred = options.isFormModalOpen
+        ? modalOpen && banner.deferredWhileModalOpen !== false
+        : banner.deferredWhileModalOpen === true;
+      if (banner.kind === 'pwa_update_ready' && (dismissedPwa || isDeferred)) {
         continue;
       }
       root.appendChild(renderBannerNode(banner));
@@ -215,7 +206,7 @@ export function createPermanentBannerStack(
 }
 
 export function createOpfsBlockedScreen(options: OpfsBlockedScreenOptions): OpfsBlockedScreenController {
-  const doc = resolveDoc(options.doc);
+  const doc = resolveDoc(options.doc, 'createOpfsBlockedScreen');
   const translator = options.i18n ?? defaultI18n;
   const ua = options.userAgent ?? (typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '');
   const browserFamily = detectBrowserFamily(ua);
@@ -267,7 +258,7 @@ export function createOpfsBlockedScreen(options: OpfsBlockedScreenOptions): Opfs
       blockB.appendChild(primaryEl);
 
       const details = mkEl(doc, 'details', 'cami-opfs-other-browsers');
-      details.appendChild(mkEl(doc, 'summary', undefined, 'Voir pour un autre navigateur'));
+      details.appendChild(mkEl(doc, 'summary', undefined, translator.t('opfs.other_browsers')));
       const otherList = mkEl(doc, 'ul');
       for (const item of hints) {
         if (item.family === browserFamily) continue;
@@ -282,7 +273,7 @@ export function createOpfsBlockedScreen(options: OpfsBlockedScreenOptions): Opfs
   }
 
   const retryButton = createButton({
-    label: translator.t('opfs.retry_button'), variant: 'primary', className: 'cami-opfs-retry-btn',
+    label: translator.t('opfs.retry_button'), variant: 'primary', className: 'cami-opfs-retry-btn', doc,
     onClick: () => options.onRetry(),
   });
   retryButton.mount(section);
@@ -295,7 +286,7 @@ export function createOpfsBlockedScreen(options: OpfsBlockedScreenOptions): Opfs
 }
 
 export function createEmptyState(options: EmptyStateOptions): EmptyStateController {
-  const doc = resolveDoc(options.doc);
+  const doc = resolveDoc(options.doc, 'createEmptyState');
   const section = mkEl(doc, 'section', 'cami-empty-state');
   section.setAttribute('role', 'status');
 
@@ -310,7 +301,7 @@ export function createEmptyState(options: EmptyStateOptions): EmptyStateControll
   let actionButton: ButtonController | null = null;
   if (options.readOnly !== true && options.actionLabel && options.actionLabel.trim().length > 0) {
     actionButton = createButton({
-      label: options.actionLabel, variant: 'primary', className: 'cami-empty-state-action',
+      label: options.actionLabel, variant: 'primary', className: 'cami-empty-state-action', doc,
       onClick: options.onAction ? () => options.onAction?.() : undefined,
     });
     actionButton.mount(section);

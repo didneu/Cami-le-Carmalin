@@ -8,6 +8,8 @@ import type { ButtonLabelMode } from '../contracts/core.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { i18n } from '../i18n/i18n.ts';
 import { createButton, type ButtonController, type ButtonVariant } from './button.ts';
+import { resolveDoc } from './domUtils.ts';
+import { navigationOverlayStack } from './modalStack.ts';
 
 export interface ActionBarItem {
   readonly id: string;
@@ -46,6 +48,7 @@ function mountActionButtons(
   isReadOnly: boolean,
   labelMode: ButtonLabelMode,
   bucket: ButtonController[],
+  activeDoc: Document,
   onAfterClick?: (id: string) => void
 ): void {
   for (const item of items) {
@@ -54,6 +57,7 @@ function mountActionButtons(
       label: item.label, iconId: item.iconId, trashIcon: item.trashIcon,
       variant: item.variant ?? 'neutral', labelMode,
       title: item.title ?? item.label, ariaLabel: item.ariaLabel, disabled: item.disabled,
+      doc: activeDoc,
       onClick: (ev) => { item.onClick?.(ev); onAfterClick?.(item.id); },
     });
     btn.element.setAttribute('data-action-id', item.id);
@@ -69,9 +73,7 @@ function clearButtonList(bucket: ButtonController[], host: HTMLElement): ButtonC
 }
 
 export function createToolbarActionBar(props: ToolbarActionBarProps): ToolbarActionBarController {
-  const maybeDoc = props.doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!maybeDoc) throw new Error('createToolbarActionBar requiert un Document actif.');
-  const activeDoc: Document = maybeDoc;
+  const activeDoc = resolveDoc(props.doc, 'createToolbarActionBar');
   let currentProps: ToolbarActionBarProps = { ...props };
   let mountedButtons: ButtonController[] = [];
   const element = activeDoc.createElement('div') as HTMLDivElement;
@@ -84,7 +86,7 @@ export function createToolbarActionBar(props: ToolbarActionBarProps): ToolbarAct
       for (const t of currentProps.className.trim().split(/\s+/).filter(Boolean)) element.classList.add(t);
     }
     if (currentProps.ariaLabel) element.setAttribute('aria-label', currentProps.ariaLabel);
-    mountActionButtons(currentProps.items, element, Boolean(currentProps.readOnly), currentProps.labelMode ?? 'icon_text', mountedButtons);
+    mountActionButtons(currentProps.items, element, Boolean(currentProps.readOnly), currentProps.labelMode ?? 'icon_text', mountedButtons, activeDoc);
   }
 
   render();
@@ -140,12 +142,12 @@ export interface FixedContextActionBarController {
 function defaultIndividualActions(i18nSvc: I18nContract): readonly ActionBarItem[] {
   return [
     { id: 'edit', label: i18nSvc.t('action.edit'), variant: 'primary', requiresWrite: true },
-    { id: 'sub_element', label: '+ Sous-élément', variant: 'neutral', requiresWrite: true },
+    { id: 'sub_element', label: i18nSvc.t('action.add_sub_item'), variant: 'neutral', requiresWrite: true },
     { id: 'duplicate', label: i18nSvc.t('action.duplicate'), variant: 'neutral', requiresWrite: true },
     { id: 'transfer_ics', label: i18nSvc.t('action.transfer_ics'), variant: 'ghost', requiresWrite: false },
     { id: 'move', label: i18nSvc.t('action.move'), variant: 'ghost', requiresWrite: true },
     { id: 'archive', label: i18nSvc.t('action.archive'), variant: 'ghost', requiresWrite: true },
-    { id: 'delete', label: 'Supprimer', trashIcon: true, variant: 'danger', requiresWrite: true },
+    { id: 'delete', label: i18nSvc.t('action.remove'), trashIcon: true, variant: 'danger', requiresWrite: true },
   ];
 }
 
@@ -167,9 +169,7 @@ function cloneState(s: FixedBarState): FixedBarState {
 }
 
 export function createFixedContextActionBar(props: FixedContextActionBarProps): FixedContextActionBarController {
-  const maybeDoc = props.doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!maybeDoc) throw new Error('createFixedContextActionBar requiert un Document actif.');
-  const activeDoc: Document = maybeDoc;
+  const activeDoc = resolveDoc(props.doc, 'createFixedContextActionBar');
 
   const i18nSvc = props.i18nService ?? i18n;
   let currentState = cloneState(props.state);
@@ -212,7 +212,7 @@ export function createFixedContextActionBar(props: FixedContextActionBarProps): 
   }
 
   function makeSingleBtn(label: string, actionId: string, onClick: () => void, title?: string): ButtonController {
-    const btn = createButton({ label, variant: title ? 'ghost' : 'neutral', labelMode: 'text_only', title, ariaLabel: title, onClick });
+    const btn = createButton({ label, variant: title ? 'ghost' : 'neutral', labelMode: 'text_only', title, ariaLabel: title, doc: activeDoc, onClick });
     btn.element.setAttribute('data-action-id', actionId);
     mountedButtons.push(btn);
     return btn;
@@ -258,7 +258,7 @@ export function createFixedContextActionBar(props: FixedContextActionBarProps): 
       leftZone.appendChild(targetLabel);
       mountActionButtons(
         props.individualActions ?? defaultIndividualActions(i18nSvc), actionsZone,
-        currentReadOnly, currentLabelMode, mountedButtons, (id) => props.onAction?.(id, cloneState(currentState))
+        currentReadOnly, currentLabelMode, mountedButtons, activeDoc, (id) => props.onAction?.(id, cloneState(currentState))
       );
       makeSingleBtn('×', 'close-active', () => { deactivateRecord(); }, i18nSvc.t('action.close')).mount(rightZone);
     } else {
@@ -269,7 +269,7 @@ export function createFixedContextActionBar(props: FixedContextActionBarProps): 
       leftZone.appendChild(countLabel);
       mountActionButtons(
         props.batchActions ?? defaultBatchActions(i18nSvc), actionsZone,
-        currentReadOnly, currentLabelMode, mountedButtons, (id) => props.onAction?.(id, cloneState(currentState))
+        currentReadOnly, currentLabelMode, mountedButtons, activeDoc, (id) => props.onAction?.(id, cloneState(currentState))
       );
       makeSingleBtn('×', 'clear-selection', () => { clearSelection(); }, i18nSvc.t('action.cancel')).mount(rightZone);
     }
@@ -282,7 +282,13 @@ export function createFixedContextActionBar(props: FixedContextActionBarProps): 
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape' || currentState.activeRecordId === null) return;
-    if (activeDoc.querySelector('.cami-modal-backdrop, .cami-modal') || props.isModalOpen?.()) return;
+    if (
+      navigationOverlayStack.getDepth() > 0 ||
+      activeDoc.querySelector('.cami-modal-backdrop, .cami-modal, .cami-drawer-backdrop, .cami-popover-backdrop') ||
+      props.isModalOpen?.()
+    ) {
+      return;
+    }
     deactivateRecord();
   };
 
@@ -294,7 +300,6 @@ export function createFixedContextActionBar(props: FixedContextActionBarProps): 
   }
 
   render();
-  toggleKeydown(true);
 
   return {
     get element(): HTMLDivElement { return element; },
@@ -303,7 +308,7 @@ export function createFixedContextActionBar(props: FixedContextActionBarProps): 
     expandRecord(recordId: string, title?: string): FixedBarState {
       const nextExp = new Set(currentState.expandedIds);
       nextExp.add(recordId);
-      return applyState({ activeRecordId: recordId, activeRecordTitle: title ?? currentState.activeRecordTitle, expandedIds: nextExp, selectedIds: currentState.selectedIds });
+      return applyState({ activeRecordId: recordId, activeRecordTitle: title, expandedIds: nextExp, selectedIds: currentState.selectedIds });
     },
     collapseRecord(recordId: string): FixedBarState {
       const nextExp = new Set(currentState.expandedIds);

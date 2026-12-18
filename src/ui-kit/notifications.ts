@@ -9,6 +9,7 @@ import type { UiNotification } from '../contracts/commands.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
 import { createButton, type ButtonController } from './button.ts';
+import { resolveDoc } from './domUtils.ts';
 
 export const INFO_AUTO_DISMISS_MS = 4000;
 export const UNDO_AUTO_DISMISS_MS = 6000;
@@ -62,12 +63,6 @@ interface ActiveToastEntry {
 
 let autoNotifSeq = 0;
 
-function resolveDoc(doc?: Document): Document {
-  const active = doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!active) throw new Error('NotificationStack requiert un Document actif.');
-  return active;
-}
-
 function makeParagraph(doc: Document, className: string, text: string): HTMLParagraphElement {
   const el = doc.createElement('p') as HTMLParagraphElement;
   el.className = className;
@@ -92,7 +87,7 @@ function normalizeNotification(notif: UiNotification): UiNotification {
 }
 
 export function createNotificationStack(options: NotificationStackOptions = {}): NotificationStackController {
-  const doc = resolveDoc(options.doc);
+  const doc = resolveDoc(options.doc, 'createNotificationStack');
   const translator = options.i18n ?? defaultI18n;
   const nowFn = options.now ?? (() => Date.now());
   const root = doc.createElement('div') as HTMLDivElement;
@@ -178,6 +173,7 @@ export function createNotificationStack(options: NotificationStackOptions = {}):
         label: translator.t(actionLabelKey, notif.params),
         variant: notif.level === 'undo' ? 'primary' : 'neutral',
         className: 'cami-toast-action-btn',
+        doc,
         onClick: () => {
           options.onAction?.(actionId, notif);
           if (notif.level !== 'critical') dismiss(entry.id);
@@ -277,7 +273,7 @@ export function createNotificationStack(options: NotificationStackOptions = {}):
 }
 
 export function createExplainCallout(options: ExplainCalloutOptions): ExplainCalloutController {
-  const doc = resolveDoc(options.doc);
+  const doc = resolveDoc(options.doc, 'createExplainCallout');
   const el = doc.createElement('div') as HTMLDivElement;
   el.className = 'cami-callout-explain';
   el.setAttribute('role', 'status');
@@ -293,7 +289,7 @@ export function createExplainCallout(options: ExplainCalloutOptions): ExplainCal
     if (actionBtn) { actionBtn.unmount(); actionBtn = null; }
     if (label && label.trim().length > 0) {
       actionBtn = createButton({
-        label, variant: 'neutral', className: 'cami-callout-explain-action',
+        label, variant: 'neutral', className: 'cami-callout-explain-action', doc,
         onClick: options.onAction ? () => options.onAction?.() : undefined,
       });
       actionBtn.mount(el);

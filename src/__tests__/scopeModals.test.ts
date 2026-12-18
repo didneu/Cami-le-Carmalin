@@ -202,6 +202,8 @@ test('zoomPanelAndPinch — Pas 5 %, saisie clampée, Réinitialiser 100 %, Ctrl
       onChange: (next) => { latest = next; panel.setPrefs(next); },
       doc,
     });
+    const touchMoveOpts = (target as unknown as { getEventListenerOptions(t: string): unknown[] }).getEventListenerOptions('touchmove');
+    assert.deepEqual(touchMoveOpts[0], { passive: false }, 'P0.4 : touchmove doit être enregistré avec { passive: false }');
 
     // 1 doigt -> laissé intact (scroll normal)
     const oneFinger = new MockEvent('touchmove', { cancelable: true, touches: [{ clientX: 10, clientY: 10 }] });
@@ -511,6 +513,115 @@ test('Modale 4 (Référentiels partagés) — Portée partagée, 2 Annuaires + L
     assert.equal(addedLegalName, 'Studio Sud');
 
     await modal.close('programmatic');
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('P0.5 & P1.5 — Rollback Modale 2 à l annulation, validation Modale 3 & Modale 4 (affiliation, déduplication)', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+
+    // 1. P0.5 : Modale 2 modifie zoom + densité + devMode puis annule -> tout est restauré
+    const devEvents: boolean[] = [];
+    const m2 = openDeviceSettingsModal({
+      settings: sampleDeviceSettings(false),
+      diagnosticReport: sampleDiagReport(),
+      doc,
+      stack,
+      onToggleDevMode: (on) => devEvents.push(on),
+      onSave: () => {},
+    });
+    (m2.element.querySelector('[data-zoom-step="data-plus"]') as HTMLElement).click();
+    assert.equal(harness.document.documentElement.style.getPropertyValue('--cami-scale-data'), '1.05');
+    const dens = m2.element.querySelector('select[name="density"]') as HTMLSelectElement;
+    dens.value = 'comfort';
+    dens.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const devCb = m2.element.querySelector('[data-dev-mode-toggle="true"]') as HTMLInputElement;
+    devCb.checked = true;
+    devCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.deepEqual(devEvents, [true]);
+
+    const closeP = m2.close('close_button');
+    (harness.document.querySelector('[data-confirm-action="confirm"]') as unknown as HTMLElement).click();
+    assert.equal(await closeP, true);
+    assert.equal(harness.document.documentElement.style.getPropertyValue('--cami-scale-data'), '1', 'Zoom restauré');
+    assert.equal(harness.document.documentElement.getAttribute('data-density'), 'normal', 'Densité restaurée');
+    assert.deepEqual(devEvents, [true, false], 'devMode restauré à l annulation');
+
+    // 2. P1.5 : Modale 3 refuse un nom vide (aria-invalid), synchronise optMod.enabled & teinte live
+    let savedCarnet: CarnetSettingsData | null = null;
+    const m3 = openCarnetSettingsModal({
+      carnet: { ...sampleCarnet(false), enabledModuleIds: [] },
+      optionalModules: [{ id: 'finances', label: 'Finances', enabled: true }],
+      doc,
+      stack,
+      onSave: (next) => { savedCarnet = next; },
+    });
+    const nameInput = m3.element.querySelector('input[name="carnet_name"]') as HTMLInputElement;
+    nameInput.value = '   ';
+    nameInput.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    (m3.element.querySelector('[data-action="save-carnet-settings"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(savedCarnet, null, 'Nom vide doit bloquer l enregistrement');
+    assert.equal(nameInput.getAttribute('aria-invalid'), 'true');
+
+    nameInput.value = 'Carnet Valide';
+    nameInput.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    (m3.element.querySelector('.cami-tone-swatch[data-carnet-tone="7"]') as HTMLElement).click();
+    assert.equal(m3.element.querySelector('.cami-modal')?.getAttribute('data-carnet-tone'), '7', 'Teinte live sur la modale');
+    (m3.element.querySelector('[data-action="save-carnet-settings"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal((savedCarnet as CarnetSettingsData | null)?.name, 'Carnet Valide');
+    assert.deepEqual((savedCarnet as CarnetSettingsData | null)?.enabledModuleIds, ['finances']);
+
+    // 3. P1.5 : Modale 4 validation champs requis, reset, affiliation, pas de "· " vide & déduplication
+    let lastLists: { carnetCategories: string[]; icsRecipients: string[] } | null = null;
+    const m4 = openSharedCatalogsModal({
+      catalogs: {
+        physicalPersons: [],
+        legalEntities: [{ id: 'pl-1', facet: { legalName: 'Atelier Nord' } }],
+        carnetCategories: ['Personnel'],
+        icsRecipients: ['team@ex.fr'],
+      },
+      doc,
+      stack,
+      onUpdateSharedLists: (next) => { lastLists = next; },
+    });
+    // Pas de séparateur "· " si email vide
+    const legalRowText = m4.element.querySelector('[data-catalog-list="person_legal"]')?.textContent ?? '';
+    assert.equal(legalRowText.includes('·  ·'), false);
+
+    // Ajout personne vide -> erreur, aucun ajout
+    (m4.element.querySelector('[data-action="add-physical-person"]') as HTMLElement).click();
+    assert.equal(m4.element.querySelector('input[name="phys_first"]')?.getAttribute('aria-invalid'), 'true');
+
+    // Ajout personne avec affiliation + vérification reset des champs & compteur miroir
+    const pf = m4.element.querySelector('input[name="phys_first"]') as HTMLInputElement;
+    const pl = m4.element.querySelector('input[name="phys_last"]') as HTMLInputElement;
+    const affSel = m4.element.querySelector('select[name="phys_affiliated_entity"]') as HTMLSelectElement;
+    pf.value = 'Lina';
+    pl.value = 'Moreau';
+    affSel.value = 'pl-1';
+    (m4.element.querySelector('[data-action="add-physical-person"]') as HTMLElement).click();
+    assert.equal(pf.value, '', 'Champ prénom réinitialisé');
+    assert.equal(pl.value, '', 'Champ nom réinitialisé');
+    assert.ok((m4.element.querySelector('[data-catalog-list="person_legal"]')?.textContent ?? '').includes('1 affilié(s)'));
+
+    // Déduplication insensible à la casse catégories & ICS
+    const catIn = m4.element.querySelector('input[name="new_carnet_cat"]') as HTMLInputElement;
+    catIn.value = 'personnel';
+    (m4.element.querySelector('[data-action="add-category"]') as HTMLElement).click();
+    assert.equal(lastLists, null, 'Doublon catégorie ignoré');
+    const icsIn = m4.element.querySelector('input[name="new_ics_recipient"]') as HTMLInputElement;
+    icsIn.value = 'TEAM@EX.FR';
+    (m4.element.querySelector('[data-action="add-ics-recipient"]') as HTMLElement).click();
+    assert.equal(lastLists, null, 'Doublon ICS ignoré');
+
+    await m4.close('programmatic');
     stack.dispose();
   } finally {
     harness.cleanup();

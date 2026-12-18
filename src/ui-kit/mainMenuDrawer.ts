@@ -9,6 +9,7 @@
 
 import type { I18nContract } from '../contracts/workers.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
+import { mkEl, resolveDoc } from './domUtils.ts';
 import { navigationOverlayStack, type NavigationOverlayStack, type OverlayCloseReason } from './modalStack.ts';
 
 export const DEV_MODE_CLICK_TARGET = 5;
@@ -41,21 +42,8 @@ export interface MainMenuDrawerController {
   dispose(): void;
 }
 
-function resolveDoc(doc?: Document): Document {
-  const active = doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!active) throw new Error('createMainMenuDrawer requiert un Document actif.');
-  return active;
-}
-
-function mkEl(doc: Document, tag: string, className?: string, text?: string): HTMLElement {
-  const el = doc.createElement(tag);
-  if (className) el.className = className;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
 export function createMainMenuDrawer(props: MainMenuDrawerProps): MainMenuDrawerController {
-  const doc = resolveDoc(props.doc);
+  const doc = resolveDoc(props.doc, 'createMainMenuDrawer');
   const t = props.i18n ?? defaultI18n;
   const overlayStack = props.stack ?? navigationOverlayStack;
   const getNow = props.now ?? (() => Date.now());

@@ -12,6 +12,7 @@ import type { I18nContract } from '../contracts/workers.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
 import { createIconSvg } from '../theme/icons.ts';
 import { createButton, type ButtonController } from './button.ts';
+import { mkEl, resolveDoc } from './domUtils.ts';
 
 export interface BeforeInstallPromptLike {
   prompt(): Promise<unknown> | void;
@@ -41,19 +42,6 @@ export interface FirstRunScreenController {
 
 const GUIDE_HREF = './docs/mode-d-emploi.html';
 
-function resolveDoc(doc?: Document): Document {
-  const active = doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!active) throw new Error('createFirstRunScreen requiert un Document actif.');
-  return active;
-}
-
-function mkEl(doc: Document, tag: string, className?: string, text?: string): HTMLElement {
-  const el = doc.createElement(tag);
-  if (className) el.className = className;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
 export function isStandaloneMode(override?: boolean, win?: Window): boolean {
   if (typeof override === 'boolean') return override;
   const activeWin = win ?? (typeof window !== 'undefined' ? window : undefined);
@@ -76,7 +64,7 @@ export function detectIosSafari(override?: boolean, userAgent?: string): boolean
 }
 
 export function createFirstRunScreen(props: FirstRunScreenProps): FirstRunScreenController {
-  const doc = resolveDoc(props.doc);
+  const doc = resolveDoc(props.doc, 'createFirstRunScreen');
   const t = props.i18n ?? defaultI18n;
   let currentPromptEvent = props.installPromptEvent ?? null;
   let mountedButtons: ButtonController[] = [];
@@ -109,6 +97,7 @@ export function createFirstRunScreen(props: FirstRunScreenProps): FirstRunScreen
       label: `+ ${t.t('firstRun.create_first_carnet')}`,
       variant: 'primary',
       className: 'cami-first-run-create-btn',
+      doc,
       onClick: () => props.onCreateFirstCarnet(),
     });
     createBtn.element.setAttribute('data-first-run-action', 'create-carnet');
@@ -119,6 +108,7 @@ export function createFirstRunScreen(props: FirstRunScreenProps): FirstRunScreen
       label: t.t('firstRun.import_backup'),
       variant: 'neutral',
       className: 'cami-first-run-import-btn',
+      doc,
       onClick: () => props.onImportBackup(),
     });
     importBtn.element.setAttribute('data-first-run-action', 'import-backup');
@@ -147,6 +137,7 @@ export function createFirstRunScreen(props: FirstRunScreenProps): FirstRunScreen
           label: t.t('firstRun.install_button'),
           variant: 'neutral',
           className: 'cami-first-run-install-btn',
+          doc,
           onClick: () => {
             if (currentPromptEvent) void currentPromptEvent.prompt();
             props.onInstallClick?.();
@@ -175,7 +166,6 @@ export function createFirstRunScreen(props: FirstRunScreenProps): FirstRunScreen
     },
     mount(container): void {
       container.appendChild(section);
-      render();
     },
     unmount(): void {
       for (const btn of mountedButtons) btn.unmount();

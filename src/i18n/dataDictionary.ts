@@ -42,6 +42,8 @@ export interface DataDictionaryRegistry {
     tableId?: UUIDv7 | null
   ): void;
   purgeBriqueEntries(carnetId: UUIDv7, briqueId: string): number;
+  purgeCarnetEntries(carnetId: UUIDv7): number;
+  removeEntry(carnetId: UUIDv7 | null, fieldId: string, tableId?: UUIDv7 | null): boolean;
   listEntries(scope: DataDictionaryScope): DataDictionaryEntry[];
   resolveLabelMap(scope: DataDictionaryScope): DataDictionaryLabelMap;
   exportLegendRows(scope: DataDictionaryScope): DataDictionaryLegendRow[];
@@ -191,6 +193,32 @@ export function createDataDictionary(i18nService: I18nContract): DataDictionaryR
     return purgedCount;
   }
 
+  function purgeCarnetEntries(carnetId: UUIDv7): number {
+    let purgedCount = 0;
+    for (const [key, entry] of entriesByKey.entries()) {
+      if (entry.carnetId === carnetId) {
+        entriesByKey.delete(key);
+        purgedCount += 1;
+      }
+    }
+    return purgedCount;
+  }
+
+  function removeEntry(carnetId: UUIDv7 | null, fieldId: string, tableId: UUIDv7 | null = null): boolean {
+    let removed = false;
+    for (const [key, entry] of entriesByKey.entries()) {
+      if (
+        entry.carnetId === carnetId &&
+        entry.fieldId === fieldId &&
+        (entry.tableId ?? null) === (tableId ?? null)
+      ) {
+        entriesByKey.delete(key);
+        removed = true;
+      }
+    }
+    return removed;
+  }
+
   function listEntries(scope: DataDictionaryScope): DataDictionaryEntry[] {
     const enabledBriques = new Set(scope.enabledBriqueIds ?? []);
     const matched: DataDictionaryEntry[] = [];
@@ -235,9 +263,10 @@ export function createDataDictionary(i18nService: I18nContract): DataDictionaryR
     for (const entry of listEntries(scope)) deduped.set(entryOutputKey(scope, entry), entry);
 
     const rows: DataDictionaryLegendRow[] = [];
-    for (const entry of deduped.values()) {
+    for (const [outKey, entry] of deduped.entries()) {
       const resolved = resolveEntryText(entry);
-      rows.push([entry.fieldId, resolved.shortLabel, resolved.description, entry.valueType, entry.unit ?? '']);
+      const code = scope.tableId === undefined && entry.tableId ? `${entry.tableId}.${entry.fieldId}` : outKey;
+      rows.push([code, resolved.shortLabel, resolved.description, entry.valueType, entry.unit ?? '']);
     }
     rows.sort((a, b) => a[0].localeCompare(b[0], 'fr'));
     return rows;
@@ -248,6 +277,8 @@ export function createDataDictionary(i18nService: I18nContract): DataDictionaryR
     registerEntries,
     registerFieldsFromDefinitions,
     purgeBriqueEntries,
+    purgeCarnetEntries,
+    removeEntry,
     listEntries,
     resolveLabelMap,
     exportLegendRows,

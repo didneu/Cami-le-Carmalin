@@ -1,7 +1,7 @@
 # Prompts d'Exécution Autonomes — Étape 3 · Tranche 3.2 (Habillage, 4 Thèmes WCAG AA, Icônes Clay 3D, `i18n`/`DataDictionary`, Primitives `ui-kit`, Menus `Option M1`, 4 Modales de Portée, Coquille Interactive & Guide v2)
 
 > **Cadre verrouillé (`Phases 6 & 7 🔒 VERROUILLÉES`, `17/12/2026`) :**
-> - **État d'avancement :** **Prompts 1 à 6 / 11 `✅ EXÉCUTÉS` le 17/12/2026** (`Lots 3.2.1 à 3.2.6`). Prochain prompt prêt pour nouveau chat vierge : **Prompt 7 : Lot 3.2.7 (`[Neon]`)**.
+> - **État d'avancement :** **Prompts 1 à 12 / 12 `✅ EXÉCUTÉS & ASSAINIS` le 18/12/2026** (`Lots 3.2.1 à 3.2.10` + `Prompt 12 Audit N+1 Option A + 1A + 2A`). **Tranche `3.2` clôturée et stabilisée**, prête pour le cadrage et l'exécution de la **Tranche `3.3` (Micro-Noyau, `CommandBus`, `ProgressBus`, `EntitlementGate` & Écran d'Accueil)**.
 > - **Version courante :** **`v2.0.0.0`** — **ne jamais incrémenter `APP_VERSION`** durant la Tranche `3.2` (sauf demande explicite ultérieure du développeur).
 > - **Options verrouillées :**
 >   - **Option `1A`** : micro-harnais DOM pur TypeScript (`src/__tests__/helpers/domTestHarness.ts`, **`0` nouvelle dépendance npm**) pour tester `src/theme/` et `src/ui-kit/` sous Node (`tsx --test`).

@@ -13,6 +13,7 @@ import type { DeltaSyncStatus, I18nContract } from '../contracts/workers.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
 import { createBrandLogoSvg, createIconSvg } from '../theme/icons.ts';
 import { createButton, type ButtonController, type ButtonVariant } from './button.ts';
+import { mkEl, resolveDoc } from './domUtils.ts';
 import { navigationOverlayStack, type NavigationOverlayStack, type OverlayCloseReason } from './modalStack.ts';
 
 export interface HeaderCarnetSummary {
@@ -55,24 +56,6 @@ export interface HeaderOptionM1Controller {
 const DEFAULT_MOBILE_MAX_ACTIONS = 4;
 const ESSENTIAL_ACTION_IDS = new Set(['new_element', 'display_filters', 'tools', 'trash']);
 const UNCATEGORIZED_KEY = '__uncategorized__';
-const SECURITY_EXPLANATIONS: Readonly<Record<HeaderSecurityState, string>> = {
-  unsecured: 'Vos données locales ne sont ni verrouillées au démarrage ni chiffrées.',
-  locked_unencrypted: 'Le verrouillage local protège l’accès sur cet appareil sans chiffrement du Carnet.',
-  carnet_encrypted: 'Le Carnet actif est chiffré localement avant sauvegarde.',
-  all_encrypted: 'Tous vos Carnets sensibles et sauvegardes sont chiffrés.',
-};
-
-function resolveDoc(doc?: Document): Document {
-  const active = doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!active) throw new Error('createHeaderOptionM1 requiert un Document actif.');
-  return active;
-}
-function mkEl(doc: Document, tag: string, className?: string, text?: string): HTMLElement {
-  const el = doc.createElement(tag);
-  if (className) el.className = className;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
 function detectSmallViewport(override?: boolean): boolean {
   if (typeof override === 'boolean') return override;
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -112,7 +95,7 @@ function formatSyncLabel(status: DeltaSyncStatus | undefined, t: I18nContract): 
 }
 
 export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderOptionM1Controller {
-  const doc = resolveDoc(initialProps.doc);
+  const doc = resolveDoc(initialProps.doc, 'createHeaderOptionM1');
   const t = initialProps.i18n ?? defaultI18n;
   const overlayStack = initialProps.stack ?? navigationOverlayStack;
   let props: HeaderOptionM1Props = { ...initialProps };
@@ -175,7 +158,7 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
   }
 
   function addPopoverBtn(host: HTMLElement, label: string, variant: ButtonVariant, onClick: () => void, attrs: Record<string, string>, iconId?: string, trashIcon?: boolean): ButtonController {
-    const btn = createButton({ label, variant, iconId, trashIcon, labelMode: 'icon_text', onClick });
+    const btn = createButton({ label, variant, iconId, trashIcon, labelMode: 'icon_text', doc, onClick });
     for (const [k, v] of Object.entries(attrs)) btn.element.setAttribute(k, v);
     btn.mount(host);
     popoverButtons.push(btn);
@@ -238,7 +221,7 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
       panel.appendChild(listWrap);
       const footerActions = mkEl(doc, 'div', 'cami-carnet-selector-actions');
       const activeReadOnly = props.activeCarnet?.readOnly === true;
-      if (props.canCreateCarnet !== false && !activeReadOnly) {
+      if (props.canCreateCarnet !== false) {
         addPopoverBtn(footerActions, `+ ${t.t('action.new_carnet')}`, 'primary', () => { closePopovers(); props.onCreateCarnet?.(); }, { 'data-action': 'new-carnet' });
       }
       if (props.activeCarnet && !activeReadOnly) {
@@ -252,7 +235,7 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
     openOverlayPopover('cami-security-panel-h1', t.t('security.configure'), (panel) => {
       panel.setAttribute('data-security-panel', 'true');
       panel.appendChild(mkEl(doc, 'strong', 'cami-security-panel-title', t.t(`security.${props.securityState}`)));
-      panel.appendChild(mkEl(doc, 'p', 'cami-security-panel-desc', SECURITY_EXPLANATIONS[props.securityState]));
+      panel.appendChild(mkEl(doc, 'p', 'cami-security-panel-desc', t.t(`security.explain_${props.securityState}`)));
       const actions = mkEl(doc, 'div', 'cami-security-panel-actions');
       if (props.canLockNow && props.onLockNow) {
         addPopoverBtn(actions, t.t('security.lock_now'), 'primary', () => { closePopovers(); props.onLockNow?.(); }, { 'data-action': 'lock-now' });
@@ -285,7 +268,7 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
       for (const item of directActions) {
         const label = item.trashIcon && typeof item.counter === 'number' && item.counter > 0 ? `${item.label} (${item.counter})` : item.label;
         const btn = createButton({
-          label, iconId: item.iconId, trashIcon: item.trashIcon, variant: item.variant ?? 'neutral', labelMode,
+          label, iconId: item.iconId, trashIcon: item.trashIcon, variant: item.variant ?? 'neutral', labelMode, doc,
           onClick: () => { item.onClick?.(); props.onToolbarAction?.(item.id); },
         });
         btn.element.setAttribute('data-action-id', item.id);
@@ -294,7 +277,7 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
       }
       if (overflowActions.length > 0) {
         const moreBtn = createButton({
-          label: '…', variant: 'ghost', labelMode: 'text_only', ariaLabel: t.t('nav.overflow_more'), title: t.t('nav.overflow_more'),
+          label: '…', variant: 'ghost', labelMode: 'text_only', ariaLabel: t.t('nav.overflow_more'), title: t.t('nav.overflow_more'), doc,
           onClick: () => openOverlayPopover('cami-toolbar-overflow', t.t('nav.overflow_more'), (panel) => {
             panel.setAttribute('data-toolbar-overflow-menu', 'true');
             for (const ov of overflowActions) {
@@ -323,7 +306,7 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
     leftZone.appendChild(createBrandLogoSvg({ sizePx: 32, id: 'brand-logo', ariaLabel: t.t('app.name'), doc }));
     const menuBtn = createButton({
       label: '☰', variant: 'ghost', labelMode: 'text_only', ariaLabel: t.t('nav.open_menu'), title: t.t('nav.open_menu'),
-      className: 'cami-header-menu-btn', onClick: () => props.onOpenMenu?.(),
+      className: 'cami-header-menu-btn', doc, onClick: () => props.onOpenMenu?.(),
     });
     menuBtn.element.setAttribute('data-action', 'open-menu');
     menuBtn.mount(leftZone);
@@ -349,7 +332,7 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
     if (active && !isReadOnly) {
       const gearBtn = createButton({
         label: '⚙', variant: 'ghost', labelMode: 'text_only', ariaLabel: t.t('modal3.open_for_carnet'), title: t.t('modal3.open_for_carnet'),
-        className: 'cami-header-settings-btn', onClick: () => props.onOpenCarnetSettings?.(active.id),
+        className: 'cami-header-settings-btn', doc, onClick: () => props.onOpenCarnetSettings?.(active.id),
       });
       gearBtn.element.setAttribute('data-action', 'carnet-settings');
       gearBtn.mount(leftZone);
@@ -371,13 +354,13 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
     const rightZone = mkEl(doc, 'div', 'cami-header-right');
     const authBtn = createButton({
       id: 'btn-header-auth',
-      label: props.authState?.label ?? (props.authState?.isAuthenticated ? 'Compte connecté' : 'Connexion'),
-      variant: 'neutral', labelMode: props.buttonLabelMode ?? 'icon_text', onClick: () => props.onAuthClick?.(),
+      label: props.authState?.label ?? (props.authState?.isAuthenticated ? t.t('nav.auth_connected') : t.t('nav.auth_login')),
+      variant: 'neutral', labelMode: props.buttonLabelMode ?? 'icon_text', doc, onClick: () => props.onAuthClick?.(),
     });
     authBtn.mount(rightZone);
     mountedButtons.push(authBtn);
     if (props.syncStatus?.needsReconnectDrive === true) {
-      const reconnectBtn = createButton({ label: t.t('nav.reconnect_drive'), variant: 'primary', onClick: () => props.onReconnectDrive?.() });
+      const reconnectBtn = createButton({ label: t.t('nav.reconnect_drive'), variant: 'primary', doc, onClick: () => props.onReconnectDrive?.() });
       reconnectBtn.element.setAttribute('data-action', 'reconnect-drive');
       reconnectBtn.mount(rightZone);
       mountedButtons.push(reconnectBtn);
@@ -396,7 +379,10 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
   render();
   return {
     get element(): HTMLElement { return headerEl; },
-    mount(container): void { container.appendChild(headerEl); render(); },
+    mount(container): void {
+      container.appendChild(headerEl);
+      updateHeaderTotalHeight(props.showToolbar !== undefined ? props.showToolbar : props.activeCarnet !== null);
+    },
     unmount(): void {
       closePopovers();
       for (const btn of mountedButtons) btn.unmount();

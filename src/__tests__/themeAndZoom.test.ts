@@ -174,7 +174,13 @@ test('Theme & Zoom — Application du thème, de la densité et de meta[name="th
     assert.equal(d2, 'comfort');
     assert.equal(doc.documentElement.getAttribute('data-density'), 'comfort');
 
-    // Boot cache automatique
+    // Boot cache automatique (P2.3a : ne réécrit pas localStorage si vierge)
+    clearVisualBootCache();
+    assert.equal(harness.window.localStorage.length, 0);
+    const cleanBoot = applyBootVisualCache(doc);
+    assert.deepEqual(cleanBoot, { theme: 'dark', density: 'normal', accent: null });
+    assert.equal(harness.window.localStorage.length, 0, 'P2.3a : applyBootVisualCache ne doit rien écrire dans localStorage');
+
     writeVisualBootCache({ theme: 'forest', density: 'normal', accent: '3' });
     const bootResult = applyBootVisualCache(doc);
     assert.deepEqual(bootResult, { theme: 'forest', density: 'normal', accent: '3' });

@@ -545,12 +545,23 @@ test('PermanentBannerStack — ordre 1 > 2 > 3, report MAJ PWA si modale formula
     asHtml(stack.element.querySelector('.cami-banner-close')).click();
     assert.deepEqual(stack.getVisibleKinds(), ['multi_tab_standby', 'entitlement_readonly']);
 
-    // deferredWhileModalOpen explicite reporte aussi pwa_update_ready
-    stack.setBanners([{ kind: 'pwa_update_ready', priority: 2, visible: true, deferredWhileModalOpen: true }]);
-    assert.deepEqual(stack.getVisibleKinds(), []);
+    stack.unmount();
     assert.equal(harness.document.documentElement.style.getPropertyValue('--cami-banner-height'), '0px');
 
-    stack.unmount();
+    // P1.8a : deferredWhileModalOpen: true reporte tant que la modale est ouverte puis réapparaît dès fermeture
+    modalOpen = true;
+    const stackDeferred = createPermanentBannerStack({
+      doc: harness.document as unknown as Document,
+      isFormModalOpen: () => modalOpen,
+    });
+    stackDeferred.mount(harness.document.body as unknown as HTMLElement);
+    stackDeferred.setBanners([{ kind: 'pwa_update_ready', priority: 2, visible: true, deferredWhileModalOpen: true }]);
+    assert.deepEqual(stackDeferred.getVisibleKinds(), []);
+    assert.equal(harness.document.documentElement.style.getPropertyValue('--cami-banner-height'), '0px');
+    modalOpen = false;
+    stackDeferred.refresh();
+    assert.deepEqual(stackDeferred.getVisibleKinds(), ['pwa_update_ready']);
+    stackDeferred.unmount();
     assert.equal(harness.document.documentElement.style.getPropertyValue('--cami-banner-height'), '0px');
   } finally {
     harness.cleanup();

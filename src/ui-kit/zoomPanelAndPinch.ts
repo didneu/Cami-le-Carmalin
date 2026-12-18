@@ -11,6 +11,7 @@ import {
   applyZoomPrefs, clampDataScalePct, clampUiScalePct, stepZoomPct,
 } from '../theme/themeController.ts';
 import { createButton, type ButtonController } from './button.ts';
+import { resolveDoc } from './domUtils.ts';
 import { createField } from './field.ts';
 
 export interface ZoomControlPanelOptions {
@@ -40,12 +41,6 @@ export interface DataPinchZoomHandle { detach(): void; }
 interface TouchPointLike { readonly clientX?: number; readonly clientY?: number; }
 interface TouchEventLike extends Event { readonly touches?: ArrayLike<TouchPointLike>; readonly cancelable: boolean; }
 
-function resolveDoc(doc?: Document): Document {
-  const active = doc ?? (typeof document !== 'undefined' ? document : null);
-  if (!active) throw new Error('zoomPanelAndPinch requiert un Document actif.');
-  return active;
-}
-
 function normalizePrefs(prefs: Partial<DeviceZoomPrefs>): DeviceZoomPrefs {
   return {
     dataScalePct: clampDataScalePct(prefs.dataScalePct ?? 100),
@@ -73,7 +68,7 @@ export function attachZoomKeyboardShortcut(doc: Document, onReset: () => void): 
 
 /** Panneau unique réutilisable d'agrandissement dissocié (Modale 2 + tiroir Affichage & Filtres). */
 export function createZoomControlPanel(options: ZoomControlPanelOptions): ZoomControlPanelController {
-  const doc = resolveDoc(options.doc);
+  const doc = resolveDoc(options.doc, 'createZoomControlPanel');
   const t = options.i18n ?? defaultI18n;
   let current = normalizePrefs(options.initialPrefs);
   const root = doc.createElement('div') as HTMLDivElement;
@@ -102,7 +97,7 @@ export function createZoomControlPanel(options: ZoomControlPanelOptions): ZoomCo
       commit(isData ? { dataScalePct: nextVal } : { uiScalePct: nextVal }, true);
     };
     const minusBtn = createButton({
-      label: '-', variant: 'neutral', ariaLabel: isData ? 'Réduire données (-5 %)' : 'Réduire interface (-5 %)', onClick: () => step(-1),
+      label: '-', variant: 'neutral', ariaLabel: t.t(isData ? 'zoom.aria_data_minus' : 'zoom.aria_ui_minus'), doc, onClick: () => step(-1),
     });
     minusBtn.element.setAttribute('data-zoom-step', `${kind}-minus`);
     minusBtn.mount(controls);
@@ -115,7 +110,7 @@ export function createZoomControlPanel(options: ZoomControlPanelOptions): ZoomCo
     inputEl.setAttribute('max', String(isData ? DATA_SCALE_MAX_PCT : UI_SCALE_MAX_PCT));
     inputEl.setAttribute('step', '1');
     inputEl.setAttribute('data-zoom-input', kind);
-    inputEl.setAttribute('aria-label', isData ? 'Pourcentage données' : 'Pourcentage interface');
+    inputEl.setAttribute('aria-label', t.t(isData ? 'zoom.aria_data_input' : 'zoom.aria_ui_input'));
     const validateInput = (): void => {
       const parsed = Number.parseFloat(String(inputEl.value).trim());
       if (!Number.isFinite(parsed)) { syncUi(); return; }
@@ -142,7 +137,7 @@ export function createZoomControlPanel(options: ZoomControlPanelOptions): ZoomCo
     controls.appendChild(pctSuffix);
 
     const plusBtn = createButton({
-      label: '+', variant: 'neutral', ariaLabel: isData ? 'Agrandir données (+5 %)' : 'Agrandir interface (+5 %)', onClick: () => step(1),
+      label: '+', variant: 'neutral', ariaLabel: t.t(isData ? 'zoom.aria_data_plus' : 'zoom.aria_ui_plus'), doc, onClick: () => step(1),
     });
     plusBtn.element.setAttribute('data-zoom-step', `${kind}-plus`);
     plusBtn.mount(controls);
@@ -161,7 +156,7 @@ export function createZoomControlPanel(options: ZoomControlPanelOptions): ZoomCo
   pinchField.control.setAttribute('data-zoom-pinch-toggle', 'true');
   pinchField.mount(root);
   const resetBtn = createButton({
-    label: t.t('zoom.reset'), variant: 'neutral', onClick: () => commit({ dataScalePct: 100, uiScalePct: 100 }, true),
+    label: t.t('zoom.reset'), variant: 'neutral', doc, onClick: () => commit({ dataScalePct: 100, uiScalePct: 100 }, true),
   });
   resetBtn.element.setAttribute('data-zoom-reset', 'true');
   resetBtn.mount(root);
@@ -204,7 +199,7 @@ export function createZoomControlPanel(options: ZoomControlPanelOptions): ZoomCo
 
 /** Geste tactile 2 doigts (`touches.length === 2`, si `pinchEnabled`) sur `dataScalePct` uniquement. */
 export function attachDataPinchZoom(options: DataPinchZoomOptions): DataPinchZoomHandle {
-  const doc = resolveDoc(options.doc);
+  const doc = resolveDoc(options.doc, 'attachDataPinchZoom');
   let active = false;
   let startDistance = 0;
   let startScalePct = 100;
@@ -255,10 +250,10 @@ export function attachDataPinchZoom(options: DataPinchZoomOptions): DataPinchZoo
     if (active && (!te.touches || te.touches.length < 2)) { active = false; hidePill(); }
   };
 
-  options.target.addEventListener('touchstart', onTouchStart);
-  options.target.addEventListener('touchmove', onTouchMove);
-  options.target.addEventListener('touchend', onTouchEnd);
-  options.target.addEventListener('touchcancel', onTouchEnd);
+  options.target.addEventListener('touchstart', onTouchStart, { passive: true });
+  options.target.addEventListener('touchmove', onTouchMove, { passive: false });
+  options.target.addEventListener('touchend', onTouchEnd, { passive: true });
+  options.target.addEventListener('touchcancel', onTouchEnd, { passive: true });
   return {
     detach(): void {
       active = false;
