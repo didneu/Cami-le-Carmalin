@@ -21,6 +21,7 @@ import type {
   CanonicalSpace,
   DuplicateClassification,
   RecordKind,
+  SpaceKind,
   SyncEntityTable,
   VaultEnvelope,
   ZipExtractedEntry,
@@ -301,6 +302,111 @@ export interface DataWorkerProgressNotification {
 
 /** Enveloppe de message descendant reçu depuis `DataWorker`. */
 export type DataWorkerMessage = DataWorkerResponse | DataWorkerProgressNotification;
+
+// ---------------------------------------------------------------------------
+// 4.1 COMMANDES RPC DATA-WORKER ÉTENDUES (MICRO-NOYAU TRANCHE 3.3)
+// ---------------------------------------------------------------------------
+
+/** Requête RPC `get_record` : lecture unitaire d'une fiche par identifiant. */
+export interface DataWorkerGetRecordRequest {
+  readonly requestId: string;
+  readonly kind: 'get_record';
+  readonly recordId: UUIDv7;
+  readonly includeDeleted?: boolean;
+}
+
+/** Réponse RPC de succès `get_record`. */
+export interface DataWorkerGetRecordResponse {
+  readonly requestId: string;
+  readonly kind: 'get_record';
+  readonly ok: true;
+  readonly record: CanonicalRecord | null;
+}
+
+/** Requête RPC `get_space` : lecture d'un espace déclaratif par identifiant. */
+export interface DataWorkerGetSpaceRequest {
+  readonly requestId: string;
+  readonly kind: 'get_space';
+  readonly spaceId: UUIDv7 | 'app_global_preferences';
+  readonly includeDeleted?: boolean;
+}
+
+/** Réponse RPC de succès `get_space`. */
+export interface DataWorkerGetSpaceResponse {
+  readonly requestId: string;
+  readonly kind: 'get_space';
+  readonly ok: true;
+  readonly space: CanonicalSpace | null;
+}
+
+/** Requête RPC `list_spaces` : liste des espaces déclaratifs par catégorie optionnelle. */
+export interface DataWorkerListSpacesRequest {
+  readonly requestId: string;
+  readonly kind: 'list_spaces';
+  readonly spaceKind?: SpaceKind;
+  readonly includeDeleted?: boolean;
+}
+
+/** Réponse RPC de succès `list_spaces`. */
+export interface DataWorkerListSpacesResponse {
+  readonly requestId: string;
+  readonly kind: 'list_spaces';
+  readonly ok: true;
+  readonly spaces: readonly CanonicalSpace[];
+}
+
+/** Requête RPC `query_links` : interrogation du graphe relationnel autour d'une fiche. */
+export interface DataWorkerQueryLinksRequest {
+  readonly requestId: string;
+  readonly kind: 'query_links';
+  readonly recordId: UUIDv7;
+  readonly direction?: 'outgoing' | 'incoming' | 'both';
+  readonly relationType?: string;
+  readonly scopeCarnetId?: UUIDv7 | null;
+  readonly includeDeleted?: boolean;
+}
+
+/** Réponse RPC de succès `query_links`. */
+export interface DataWorkerQueryLinksResponse {
+  readonly requestId: string;
+  readonly kind: 'query_links';
+  readonly ok: true;
+  readonly links: readonly CanonicalLink[];
+  readonly incomingCount: number;
+}
+
+/** Requête RPC `delete_carnet_zero_trace` : suppression Zéro Trace d'un Carnet. */
+export interface DataWorkerDeleteCarnetRequest {
+  readonly requestId: string;
+  readonly kind: 'delete_carnet_zero_trace';
+  readonly carnetId: UUIDv7;
+}
+
+/** Réponse RPC de succès `delete_carnet_zero_trace`. */
+export interface DataWorkerDeleteCarnetResponse {
+  readonly requestId: string;
+  readonly kind: 'delete_carnet_zero_trace';
+  readonly ok: true;
+  readonly carnetId: UUIDv7;
+  readonly deletedRecordsCount: number;
+  readonly deletedLinksCount: number;
+}
+
+/** Union des 5 requêtes RPC étendues préparées pour DataWorkerRequest (raccordement complet Tranche 3.3). */
+export type DataWorkerExtendedRequest =
+  | DataWorkerGetRecordRequest
+  | DataWorkerGetSpaceRequest
+  | DataWorkerListSpacesRequest
+  | DataWorkerQueryLinksRequest
+  | DataWorkerDeleteCarnetRequest;
+
+/** Union des 5 réponses RPC de succès étendues préparées pour DataWorkerSuccessResponse (raccordement complet Tranche 3.3). */
+export type DataWorkerExtendedSuccessResponse =
+  | DataWorkerGetRecordResponse
+  | DataWorkerGetSpaceResponse
+  | DataWorkerListSpacesResponse
+  | DataWorkerQueryLinksResponse
+  | DataWorkerDeleteCarnetResponse;
 
 // ---------------------------------------------------------------------------
 // 5. PROTOCOLE RPC COMPUTE-WORKER (CALCULS LOURDS, CRYPTO, ZIP, RÉCURRENCES)

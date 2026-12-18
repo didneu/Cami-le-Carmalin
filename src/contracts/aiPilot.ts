@@ -31,7 +31,6 @@ import type {
   CommandBusContract,
   UiNotification,
 } from './commands.ts';
-import type { DomContainerLike } from './plugins.ts';
 import type {
   PaginatedRecordsPage,
   PaginatedRecordsQuery,
@@ -238,8 +237,15 @@ export interface AiUserConfig {
   readonly unknownFields?: UnknownFieldsBag;
 }
 
+/** Forme structurelle minimale d'un conteneur DOM compatible Worker (`ANNEXE_2 §12.2`). */
+export interface AiDomContainerLike {
+  readonly nodeType: number;
+  readonly isConnected: boolean;
+  textContent: string | null;
+}
+
 /** Contexte de montage du futur module paresseux `import()` « Parler à Cami ». */
-export interface AiPilotMountContext<TContainer = DomContainerLike> {
+export interface AiPilotMountContext<TContainer = AiDomContainerLike> {
   readonly container: TContainer;
   readonly queryBus: QueryBusContract;
   readonly commandBus: CommandBusContract;
@@ -249,7 +255,7 @@ export interface AiPilotMountContext<TContainer = DomContainerLike> {
 }
 
 /** Contrat du futur module satellite paresseux « Parler à Cami » (`0` octet au boot). */
-export interface AiPilotContract<TContainer = DomContainerLike> {
+export interface AiPilotContract<TContainer = AiDomContainerLike> {
   mount(ctx: AiPilotMountContext<TContainer>): void | Promise<void>;
   unmount(): void | Promise<void>;
   isReady(): boolean;

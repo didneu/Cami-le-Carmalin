@@ -31,6 +31,7 @@ import type {
 } from './extensibility.ts';
 import type { CapabilityId } from './entitlements.ts';
 import type { CommandBusContract, ProgressBusContract } from './commands.ts';
+import type { QueryBusContract, UiActionBusContract } from './aiPilot.ts';
 
 // ---------------------------------------------------------------------------
 // 1. ABSTRACTION DE CONTENEUR COMPATIBLE DOM & WEB WORKER (STRICT TS)
@@ -73,6 +74,8 @@ export interface BriqueMountContext<TContainer = DomContainerLike> {
   readonly enabledModules: readonly string[];
   readonly commandBus?: CommandBusContract;
   readonly progressBus?: ProgressBusContract;
+  readonly queryBus?: QueryBusContract;
+  readonly uiActionBus?: UiActionBusContract;
   readonly signal?: AbortSignal;
 }
 
@@ -120,6 +123,8 @@ export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly savedView?: SavedViewConfig | null;
   readonly commandBus?: CommandBusContract;
   readonly progressBus?: ProgressBusContract;
+  readonly queryBus?: QueryBusContract;
+  readonly uiActionBus?: UiActionBusContract;
   readonly signal?: AbortSignal;
 }
 
