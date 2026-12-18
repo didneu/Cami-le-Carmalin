@@ -121,7 +121,7 @@ test('Field — setError() pose aria-invalid="true" et aria-describedby, puis ne
     assert.equal(field.control.disabled, false);
 
     field.unmount();
-    assert.equal(field.element.parentNode, null);
+    assert.ok(field.element.parentNode === null, 'Champ démonté du DOM');
     field.control.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
     assert.equal(changeCount, 0, 'Les écouteurs doivent être détachés après unmount()');
 

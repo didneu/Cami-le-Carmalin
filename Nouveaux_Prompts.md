@@ -713,6 +713,7 @@ SPÉCIFICATIONS DÉTAILLÉES
      - Clic sur `[ J'ai déjà mes données (Restaurer / Synchroniser) ]` ➔ déclenche `onRestoreOrSync` (ou `onImportBackup` par repli) ;
      - Masquage strict de l'encart d'installation en `isStandalone: true` ;
      - Cycle complet `mount` ➔ saisie ➔ `unmount` ➔ `mount` propre sans fuite DOM.
+   • **Garde-fou anti-gel (`REGLES_CONCEPTION_DEV.md §6`) :** vérifier d'abord les APIs réellement exposées par `domTestHarness.ts` (aucune référence à une propriété absente), comparer les nœuds DOM via scalaires ou `assert.ok(a === b)` (jamais `assert.equal` sur nœuds/harnais) et encadrer chaque test par `try { ... } finally { harness.cleanup(); }`.
 
 VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
 1. `npm run lint`
@@ -785,11 +786,13 @@ SPÉCIFICATIONS DÉTAILLÉES
      1. Rejet `CommandBus` (`READ_ONLY_CARNET`) ➔ notification persistante `4B` (`blocked`) affichée dans `NotificationStack` ;
      2. Saisie de titre vide lors de la création d'élément ➔ refusée proprement sans écriture SQLite ;
      3. Bascule répétée `10` fois entre 2 Carnets + `unmount()` ➔ DOM nettoyé et aucune accumulation d'écouteurs clavier/bus (1 seul `Undo` par `Ctrl+Z`, jamais 10).
+   • **Garde-fous anti-gel & anti-réentrance (`REGLES_CONCEPTION_DEV.md §2 & §6`) :** protéger les gestionnaires de bus (`CommandBus`/`QueryBus`/`UiActionBus`) et observateurs contre toute réentrance infinie ; dans les tests, vérifier au préalable les APIs réelles de `domTestHarness.ts`/`NodeSqliteTestDriver`, proscrire `assert.equal`/`deepEqual` sur objets DOM/pilotes (comparer des scalaires ou `===`), et libérer systématiquement `renderer.unmount()`, `driver.close()` et `harness.cleanup()` dans `try ... finally`.
 
 VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
 1. `npm run lint`
 2. `npm run test:guard`
 3. `npx tsx --test src/__tests__/universalRenderer.test.ts`
+   • *(En exécution directe via `npx tsx --test`, toujours passer `--test-timeout=15000` ; zéro réessai aveugle en cas de timeout, isoler `--test-name-pattern`.)*
 
 CHECKLIST D'ACCEPTATION
 - [ ] `src/renderer/universalRenderer.ts` et `src/renderer/shellModalsBridge.ts` respectent le DAG strict (zéro import de `views`, `briques`, `templates`) et `<= 600` l. chacun.
@@ -865,6 +868,7 @@ SPÉCIFICATIONS DÉTAILLÉES
      - Vérifier `standby_other_tab` ➔ affiche le bandeau permanent multi-onglets ;
      - Vérifier que `ComputeWorkerClient` n'est pas instancié au boot (`0 Mo` au repos) ;
      - Vérifier le démontage complet `unmount()` (`root.childNodes.length === 0`, `0` fuite).
+   • **Garde-fous anti-gel, verrous & anti-boucle (`REGLES_CONCEPTION_DEV.md §2, §3 & §6`) :** dans `pwaAndTabsController.ts`, garantir qu'aucun rechargement `controllerchange` ne boucle sans clic explicite sur `[ Actualiser ]` et que la bascule de leadership OPFS n'acquiert aucun verrou réentrant ; dans `appShell.test.ts`, proscrire `assert.*Equal` sur DOM/contrôleurs et exécuter `unmount()` + `cleanup()` + `close()` dans `try ... finally`.
 
 ▸ 5. Vérifications complètes de fin de lot + Recette navigateur réelle :
    • Exécuter dans cet ordre exact :
@@ -917,7 +921,9 @@ DÉROULEMENT STRICT EN 5 ÉTAPES OBLIGATOIRES
      - sécurité : XSS/`innerHTML`, `eval()`/`new Function()`, zéro `window.alert`/`confirm`/`open`, rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` sur `actorKind: 'ai'`, exclusion `vault_scope` sur `QueryBus` Cloud IA, zéro donnée personnelle dans le ring buffer `20` erreurs de `crashGuard.ts`, zéro clé API en clair ;
      - hygiène UI/CSS/`i18n` : zéro classe `.cami-*` orpheline, clés `t()` + `{{var}}`, zéro texte UI français en dur hors `t()`, `{ passive: false }` sur `touchmove`, zéro `🗑️`/`scale()` hors `#brand-logo`, ARIA/clavier, vocabulaire générique (« élément / sous-élément », « Carnet », « Calendriers »), libellé `.ics` + mention de confidentialité locale exacts en Modale 1 et Écran d'Accueil Option 1, absence de champ mot de passe au 1ᵉʳ lancement ;
      - tests négatifs obligatoires : annulation/rollback compensatoire `CommandBatch`, saisies vides/invalides, cycles ouvrir/fermer/rouvrir & bascules de Carnets + `unmount()` / `URL.revokeObjectURL` / `AbortSignal` ;
-     - invariants applicables de `REGLES_CONCEPTION_DEV.md §6` : `structuredClone()`, courses `requestSeq` & anti-double-soumission, `Action ➔ Undo ➔ Redo` + plafonds `30`/`60`, `ComputeWorker` dormant à `0 Mo` au boot, `0` octet IA au boot, étanchéité `readOnly` (retrait DOM + rejet `CommandBus`), `LAST_ADMIN_PROTECTED`, 3 écrans OPFS sans RAM volatil, multi-onglets `shutdown_for_handoff`, plafonds `<= 600` l. et dérives specs/doc.
+     - invariants applicables de `REGLES_CONCEPTION_DEV.md §6` : `structuredClone()`, courses `requestSeq` & anti-double-soumission, `Action ➔ Undo ➔ Redo` + plafonds `30`/`60`, `ComputeWorker` dormant à `0 Mo` au boot, `0` octet IA au boot, étanchéité `readOnly` (retrait DOM + rejet `CommandBus`), `LAST_ADMIN_PROTECTED`, 3 écrans OPFS sans RAM volatil, multi-onglets `shutdown_for_handoff`, plafonds `<= 600` l. et dérives specs/doc ;
+     - anti-gel, anti-réentrance & timeouts (`REGLES_CONCEPTION_DEV.md §2, §3, §6` & `REGLES_EVOLUTIONS.md §2.10.1`) : présence `--test-timeout=15000` sur tous les scripts `test*` de `package.json`, `inspect.custom`/gardes `Proxy`/purge `cleanup()` dans `src/__tests__/helpers/`, zéro `assert.*Equal` sur objets DOM/circulaires, zéro boucle `controllerchange`/observateur/verrou imbriqué.
+   • **Contrôle supplémentaire par exception — Conformité règles & décisions documentaires :** via les Tables des matières (`REGLES_EVOLUTIONS.md §1.1`), vérifier le respect effectif dans la Tranche 3.3 des règles normatives (`REGLES_PROJET`, `REGLES_EVOLUTIONS`, `REGLES_CONCEPTION_DEV`, `REGLES_UI`) et des décisions/arbitrages applicables (`Arbitrage n°29`, `Strategie`, `ANNEXE_1`/`2`/`3`, `Inventaire` 26 paramètres, `Inventaire_Chronologique`) ; ne consigner dans `Audit_Etat_Situation_Tranche_3_3.md` et ne corriger (après accord) que les seuls écarts détectés (`P0`/`P1`/`D`), ou 1 ligne de périmètre `✅ 0 écart` si tout est conforme.
    • Exécuter une **recette en navigateur réel** (desktop `1440×900` + mobile `390×844`, `0` erreur console) couvrant l'Écran d'Accueil Option 1, la création d'un Carnet, l'ajout/édition/`Undo`/`Redo` d'un élément, Modale 1 (`.ics` + mention confidentialité) et Modale 2 (diagnostic réel non figé).
    • INTERDICTION de modifier un fichier applicatif (`src/`, `index.html`, `public/`, tests, config) durant l'audit.
 
@@ -972,7 +978,8 @@ DÉROULEMENT STRICT EN 5 ÉTAPES OBLIGATOIRES
      5. Charge, fuites mémoire (`unmount()`, `Blob URL` révoquées, `AbortSignal`) et **budget du bundle principal `dist/`** (poids du Micro-Noyau au boot, `ComputeWorker` dormant à `0 Mo` au repos, `0` octet de code IA au boot, zéro import horizontal, zéro dépendance superflue) ;
      6. **Conformité production hors-ligne de `dist/` et `dist/sw.js`** : `base: './'`, zéro chemin absolu `/...`, zéro `COOP/COEP` / `SharedArrayBuffer`, précache complet de `dist/sw.js` (tous les chunks JS/CSS, `.wasm`, `docs/mode-d-emploi.html`, icônes manifeste), absence de `skipWaiting()` automatique dans `install` ;
      7. Étanchéité permissions & secrets : verrou double `readOnly` (DOM + `CommandBus`), isolation `visibility: 'private'` même entre admins, `LAST_ADMIN_PROTECTED`, non-fuite `vault_scope` dans CSV/JSON/diagnostics/`target_label_snapshot`/`QueryBus` Cloud IA, rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` ;
-     8. Migrations SQLite incrémentales (copie pré-migration OPFS + `PRAGMA quick_check`), bascule multi-onglets `opfs-sahpool` (`shutdown_for_handoff`), et conformité `architectureGuard.test.ts` (plafonds `<= 600` l., XSS, CSS `.cami-*`, `i18n`, vocabulaire, `touchmove`, GitHub `< 10 Mo` & `.gitignore`).
+     8. Migrations SQLite incrémentales (copie pré-migration OPFS + `PRAGMA quick_check`), bascule multi-onglets `opfs-sahpool` (`shutdown_for_handoff`), et conformité `architectureGuard.test.ts` (plafonds `<= 600` l., XSS, CSS `.cami-*`, `i18n`, vocabulaire, `touchmove`, GitHub `< 10 Mo` & `.gitignore`) ;
+     9. Résilience anti-cycle, anti-deadlock & anti-gel transversal (`REGLES_CONCEPTION_DEV.md §2, §3 & §6`) : garde `visited` + plafond d'itérations sur tout parcours WBS/graphe, `timeoutMs` + `AbortSignal` sur RPC Workers, `ROLLBACK` transactionnel garanti, absence de réentrance `navigator.locks`/`controllerchange`/observateurs/écho onglets, isolation complète des tests (`try ... finally` + purge `rAF`/timers/globaux), `inspect.custom` sur helpers et `--test-timeout=15000` dans `package.json`.
    • **RECETTE EN NAVIGATEUR RÉEL SUR `dist/` (OBLIGATOIRE POUR `Prompt N+2`) :**
      - Servir le vrai build de production `dist/` (via `vite preview` / serveur statique local) et vérifier dans Chromium headless / Playwright (**`0` erreur console** et **`0` requête réseau externe**) les 4 configurations obligatoires :
        1. **Desktop (`1440×900`)** : boot complet, First-Run Option 1, création Carnet, CRUD + `Ctrl+Z`/`Ctrl+Y`, Modales 1–4, export `.zip` ;
@@ -980,6 +987,7 @@ DÉROULEMENT STRICT EN 5 ÉTAPES OBLIGATOIRES
        3. **Mode hors-ligne simulé (`offline: true` après 1ʳᵉ visite et activation SW)** : rechargement complet 100 % fonctionnel depuis le cache `dist/sw.js` + ouverture `./docs/mode-d-emploi.html` hors-ligne ;
        4. **Émulation `@media print` A4** : vérification du masquage propre de l'interface système (en-tête, tiroir, bandeaux, toasts) et lisibilité du contenu imprimable.
    • Vérifier la cohérence globale de la documentation avant ouverture de l'Étape 4 (`/ARCHITECTURE_MAP.md`, `/REPRISE_TRAVAIL.md`, `/regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md` §1, `/regles-evolutions/Strategie_Reimplantation_FromScratch_Mere_Declarative.md`, `/regles-evolutions/Resume_Suivi_Global_Projet.md`, `/regles-evolutions/Inventaire_Chronologique_Points_A_Definir_Ou_Modifier.md`) ainsi que `/REGLE_SYSTEME_AI_STUDIO.md` (`REGLES_PROJET.md §2.0` — clôture de jalon complet : proposer uniquement si une mise à jour est nécessaire, sans éditer sans accord).
+   • **Contrôle supplémentaire par exception — Conformité intégrale règles & décisions de l'Étape 3 :** via les Tables des matières (`REGLES_EVOLUTIONS.md §1.1`) et le Bloc Exécutif `§1`, vérifier qu'aucune règle normative ni décision/arbitrage documentaire acté de l'Étape 3 (`Tranches 3.1 + 3.2 + 3.3`) n'est omis ou contredit dans le code ; n'inscrire dans `Audit_Etat_Situation_Etape_3.md` et ne corriger (après accord) que les seuls écarts constatés (`P0`/`P1`/`D`), ou 1 ligne de périmètre `✅ 0 écart` si tout est conforme.
    • INTERDICTION de modifier un fichier applicatif (`src/`, `index.html`, `public/`, tests, config) ni un fichier de règles durant l'audit.
 
 2. SAUVEGARDE RÉUTILISABLE EN CHAT VIERGE & SYNTHÈSE

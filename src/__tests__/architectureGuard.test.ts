@@ -12,7 +12,8 @@
  *      multi-langues src/i18n, vocabulaire générique (hors clés template. et archetype.), { passive: false } sur touchmove+preventDefault.
  *   7. Service Worker public/sw.js (zéro skipWaiting() dans install), validation JSON automatique de src/templates,
  *      contrôle prod hors-ligne dist/ & dist/sw.js (chemins ./ et précache complet dès présence de dist/), SAF §5.1 et APP_VERSION.
- *   8. Auto-tests unitaires synthétiques prouvant le déclenchement effectif de chaque détecteur.
+ *   8. Anti-gel des tests : inspect.custom & gardes Proxy/cleanup sur helpers, --test-timeout dans package.json, et assertions DOM sûres.
+ *   9. Auto-tests unitaires synthétiques prouvant le déclenchement effectif de chaque détecteur.
  */
 
 import test from 'node:test';
@@ -617,6 +618,145 @@ export function validateDistOfflineBundle(distDirAbs: string): string[] {
   return violations;
 }
 
+export function validateTestHarnessesAntiFreeze(helpers: Map<string, string>): string[] {
+  const violations: string[] = [];
+  for (const [rel, content] of helpers.entries()) {
+    if (!content.includes("Symbol.for('nodejs.util.inspect.custom')") && !content.includes('Symbol.for("nodejs.util.inspect.custom")')) {
+      violations.push(
+        `Helper de test ${rel} doit implémenter [Symbol.for('nodejs.util.inspect.custom')]() pour prévenir tout gel util.inspect()`
+      );
+    }
+    if (rel.endsWith('/domTestHarness.ts')) {
+      if (/\bnew\s+Proxy\s*\(/.test(content)) {
+        if (!/typeof\s+prop\s*!==\s*['"]string['"]|typeof\s+prop\s*===\s*['"]string['"]/.test(content)) {
+          violations.push(`${rel} doit garder chaque piège Proxy contre les clés symbol`);
+        }
+        if (!/prop\s*===\s*['"]then['"]/.test(content)) {
+          violations.push(`${rel} doit garder chaque Proxy contre la résolution Promise ("then")`);
+        }
+      }
+      if (!/_rafQueue\.clear\s*\(\)/.test(content)) {
+        violations.push(`${rel} doit purger _rafQueue.clear() lors du cleanup()/dispose()`);
+      }
+    }
+  }
+  return violations;
+}
+
+export function validatePackageTestTimeouts(pkgJson: { scripts?: Record<string, string> }): string[] {
+  const violations: string[] = [];
+  const scripts = pkgJson.scripts || {};
+  for (const [name, cmd] of Object.entries(scripts)) {
+    if (name === 'test' || name.startsWith('test:')) {
+      if (!/--test-timeout=\d+/.test(cmd)) {
+        violations.push(`Script "${name}" dans package.json doit définir --test-timeout=<ms> (anti-gel)`);
+      }
+    }
+  }
+  return violations;
+}
+
+function splitTopLevelArgs(argList: string): string[] {
+  const args: string[] = [];
+  let cur = '';
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < argList.length; i += 1) {
+    const ch = argList[i];
+    if (quote) {
+      cur += ch;
+      if (ch === '\\') {
+        if (i + 1 < argList.length) {
+          cur += argList[i + 1];
+          i += 1;
+        }
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      cur += ch;
+      continue;
+    }
+    if (ch === '(' || ch === '[' || ch === '{') {
+      depth += 1;
+      cur += ch;
+      continue;
+    }
+    if (ch === ')' || ch === ']' || ch === '}') {
+      depth = Math.max(0, depth - 1);
+      cur += ch;
+      continue;
+    }
+    if (ch === ',' && depth === 0) {
+      args.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim().length > 0) args.push(cur.trim());
+  return args;
+}
+
+function normalizeAssertArgExpr(rawArg: string): string {
+  let expr = rawArg.trim();
+  while (/\s+as\s+[A-Za-z0-9_<>\[\]|&\s.]+$/.test(expr)) {
+    expr = expr.replace(/\s+as\s+[A-Za-z0-9_<>\[\]|&\s.]+$/, '').trim();
+  }
+  return expr.replace(/!+$/, '').trim();
+}
+
+export function detectUnsafeDomAssertions(relPosix: string, content: string): string[] {
+  const cleaned = stripComments(content, false);
+  const violations: string[] = [];
+  const callStartRe = /\bassert\s*\.\s*(equal|notEqual|strictEqual|deepEqual|notDeepEqual)\s*\(/g;
+  const domRefExprRe =
+    /(?:^|\.)(?:parentNode|parentElement|nextElementSibling|previousElementSibling|firstElementChild|lastElementChild|activeElement|documentElement|body|document|element)$|^(?:harness|driver|doc|container)$/;
+
+  let m: RegExpExecArray | null;
+  while ((m = callStartRe.exec(cleaned)) !== null) {
+    const openIdx = cleaned.indexOf('(', m.index);
+    let depth = 0;
+    let quote: string | null = null;
+    let endIdx = -1;
+    for (let i = openIdx; i < cleaned.length; i += 1) {
+      const ch = cleaned[i];
+      if (quote) {
+        if (ch === '\\') {
+          i += 1;
+        } else if (ch === quote) {
+          quote = null;
+        }
+        continue;
+      }
+      if (ch === "'" || ch === '"' || ch === '`') {
+        quote = ch;
+        continue;
+      }
+      if (ch === '(') depth += 1;
+      else if (ch === ')') {
+        depth -= 1;
+        if (depth === 0) {
+          endIdx = i;
+          break;
+        }
+      }
+    }
+    if (endIdx <= openIdx) continue;
+    const args = splitTopLevelArgs(cleaned.slice(openIdx + 1, endIdx));
+    const compared = args.slice(0, 2).map(normalizeAssertArgExpr);
+    if (compared.some((expr) => domRefExprRe.test(expr))) {
+      violations.push(
+        `Assertion assert.${m[1]}() sur référence DOM/harnais interdite dans ${relPosix} (utiliser assert.ok(a === b, '...'))`
+      );
+    }
+  }
+  return violations;
+}
+
 // ---------------------------------------------------------------------------
 // 1. CONTRÔLES RÉELS SUR LE DÉPÔT COURANT
 // ---------------------------------------------------------------------------
@@ -852,6 +992,38 @@ test('Garde-fou v2 — Classes CSS .cami-*, i18n (clés, placeholders, parité, 
   // 6. Conformité bundle hors-ligne dist/ & dist/sw.js (contrôlé automatiquement dès que dist/ existe)
   const distViolations = validateDistOfflineBundle(path.join(rootDir, 'dist'));
   assert.deepEqual(distViolations, [], `Violations bundle prod hors-ligne :\n${distViolations.join('\n')}`);
+});
+
+test('Garde-fou v2 — Anti-gel des tests (harnais inspect.custom & Proxy, --test-timeout dans package.json, assertions DOM sûres)', () => {
+  const rootDir = process.cwd();
+  const helpersDir = path.join(rootDir, 'src', '__tests__', 'helpers');
+  const helpers = new Map<string, string>();
+  if (fs.existsSync(helpersDir)) {
+    for (const absFile of collectFilesRecursive(helpersDir, ['.ts'], new Set())) {
+      const rel = toPosix(path.relative(rootDir, absFile));
+      helpers.set(rel, fs.readFileSync(absFile, 'utf8'));
+    }
+  }
+  const helperIssues = validateTestHarnessesAntiFreeze(helpers);
+  assert.deepEqual(helperIssues, [], helperIssues.join('\n'));
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8')) as {
+    scripts?: Record<string, string>;
+  };
+  const timeoutIssues = validatePackageTestTimeouts(pkg);
+  assert.deepEqual(timeoutIssues, [], timeoutIssues.join('\n'));
+
+  const testsDir = path.join(rootDir, 'src', '__tests__');
+  const domAssertIssues: string[] = [];
+  if (fs.existsSync(testsDir)) {
+    for (const entry of fs.readdirSync(testsDir).sort()) {
+      if (!entry.endsWith('.test.ts') || entry === 'architectureGuard.test.ts') continue;
+      const rel = `src/__tests__/${entry}`;
+      const content = fs.readFileSync(path.join(testsDir, entry), 'utf8');
+      domAssertIssues.push(...detectUnsafeDomAssertions(rel, content));
+    }
+  }
+  assert.deepEqual(domAssertIssues, [], domAssertIssues.join('\n'));
 });
 
 // ---------------------------------------------------------------------------
@@ -1102,4 +1274,33 @@ test('Auto-test nouveaux garde-fous — CSS orphelines, i18n/parité/vocabulaire
     }),
     []
   );
+});
+
+test('Auto-test détecteurs anti-gel — harnais sans inspect.custom, Proxy non gardé, scripts sans timeout et assertions DOM circulaires', () => {
+  const helperBad = validateTestHarnessesAntiFreeze(
+    new Map([['src/__tests__/helpers/domTestHarness.ts', 'export class X { constructor() { new Proxy({}, {}); } }']])
+  );
+  assert.equal(helperBad.length, 4, 'Doit signaler absence inspect.custom, gardes Proxy symbol/then et purge _rafQueue');
+
+  const timeoutBad = validatePackageTestTimeouts({
+    scripts: {
+      test: 'tsx --test src/__tests__/a.test.ts',
+      'test:ui': 'tsx --test --test-timeout=15000 src/__tests__/b.test.ts',
+      build: 'vite build',
+    },
+  });
+  assert.equal(timeoutBad.length, 1, 'Doit exiger --test-timeout sur chaque script test*');
+  assert.ok(timeoutBad[0].includes('"test"'));
+
+  const badDomAsserts = detectUnsafeDomAssertions(
+    'src/__tests__/fake.test.ts',
+    [
+      'assert.equal(a.nextElementSibling, b);',
+      'assert.equal(btn.element.parentNode, container);',
+      'assert.equal(harness.document.activeElement, closeBtn as unknown as any);',
+      'assert.equal(btn.element.textContent, "OK");',
+      'assert.ok(a.nextElementSibling === b);',
+    ].join('\n')
+  );
+  assert.equal(badDomAsserts.length, 3, 'Doit bloquer uniquement les comparaisons de références DOM/harnais');
 });

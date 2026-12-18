@@ -312,8 +312,8 @@ test('DOM Harness — Simulation complète du DOM, des événements, de history 
 
     assert.equal(div.className, 'c1 c2');
     assert.equal(div.getAttribute('data-my-custom-val'), 'bonjour');
-    assert.equal(div.closest('#test-id'), div);
-    assert.equal(document.querySelector('.c1.c2'), div);
+    assert.ok(div.closest('#test-id') === div);
+    assert.ok(document.querySelector('.c1.c2') === div);
     assert.equal(document.querySelectorAll('body div').length, 1);
 
     // Événements
@@ -357,7 +357,7 @@ test('DOM Harness — Simulation complète du DOM, des événements, de history 
   }
 
   // Vérifier la restauration propre de globalThis
-  assert.equal(g.window, initialWin);
-  assert.equal(g.document, undefined);
-  assert.equal(g.localStorage, undefined);
+  assert.ok(g.window === initialWin);
+  assert.ok(g.document === undefined);
+  assert.ok(g.localStorage === undefined);
 });

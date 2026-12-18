@@ -359,7 +359,7 @@ test('ModalStack — FocusTrap cyclique (Tab / Shift+Tab) et restauration du foc
     triggerBtn.textContent = 'Ouvrir';
     harness.document.body.appendChild(triggerBtn as unknown as any);
     triggerBtn.focus();
-    assert.equal(harness.document.activeElement, triggerBtn as unknown as any);
+    assert.ok(harness.document.activeElement === (triggerBtn as unknown as any));
 
     const content = harness.document.createElement('div') as unknown as HTMLElement;
     const inputEl = harness.document.createElement('input') as unknown as HTMLInputElement;
@@ -382,30 +382,30 @@ test('ModalStack — FocusTrap cyclique (Tab / Shift+Tab) et restauration du foc
 
     const closeBtn = modal.element.querySelector('.btn-modal-close') as HTMLButtonElement;
     // Focus initial : premier élément focalisable dans la modale (.btn-modal-close)
-    assert.equal(harness.document.activeElement, closeBtn as unknown as any);
+    assert.ok(harness.document.activeElement === (closeBtn as unknown as any));
 
     // Tab : closeBtn -> inputEl -> saveBtn (saute disabledBtn) -> closeBtn (boucle)
     const tab1 = dispatchKey(harness.document, 'Tab');
     assert.equal(tab1.defaultPrevented, true);
-    assert.equal(harness.document.activeElement, inputEl as unknown as any);
+    assert.ok(harness.document.activeElement === (inputEl as unknown as any));
 
     dispatchKey(harness.document, 'Tab');
-    assert.equal(harness.document.activeElement, saveBtn as unknown as any);
+    assert.ok(harness.document.activeElement === (saveBtn as unknown as any));
 
     dispatchKey(harness.document, 'Tab');
-    assert.equal(harness.document.activeElement, closeBtn as unknown as any);
+    assert.ok(harness.document.activeElement === (closeBtn as unknown as any));
 
     // Shift+Tab : closeBtn -> saveBtn (boucle inverse) -> inputEl
     const shiftTab1 = dispatchKey(harness.document, 'Tab', { shiftKey: true });
     assert.equal(shiftTab1.defaultPrevented, true);
-    assert.equal(harness.document.activeElement, saveBtn as unknown as any);
+    assert.ok(harness.document.activeElement === (saveBtn as unknown as any));
 
     dispatchKey(harness.document, 'Tab', { shiftKey: true });
-    assert.equal(harness.document.activeElement, inputEl as unknown as any);
+    assert.ok(harness.document.activeElement === (inputEl as unknown as any));
 
     // Fermeture -> restauration du focus au bouton déclencheur
     await modal.close('close_button');
-    assert.equal(harness.document.activeElement, triggerBtn as unknown as any);
+    assert.ok(harness.document.activeElement === (triggerBtn as unknown as any));
 
     stack.dispose();
   } finally {

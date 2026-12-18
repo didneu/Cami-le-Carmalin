@@ -144,6 +144,10 @@ export abstract class MockNode {
     }
     return !event.defaultPrevented;
   }
+
+  [Symbol.for('nodejs.util.inspect.custom')](): string {
+    return `<${this.nodeName}>`;
+  }
 }
 
 export class MockTextNode extends MockNode {
@@ -233,6 +237,7 @@ function createStyleProxy(decl: MockCSSStyleDeclaration): any {
   return new Proxy(decl, {
     get(target, prop: string | symbol) {
       if (typeof prop === 'string') {
+        if (prop === 'then') return undefined;
         if (prop in target || typeof (target as any)[prop] === 'function') {
           return (target as any)[prop];
         }
@@ -352,16 +357,19 @@ export class MockElement extends MockNode {
     this.ownerDocument = ownerDoc;
     this.classList = new MockClassList(this);
     this.dataset = new Proxy({}, {
-      get: (_, prop: string) => {
+      get: (_, prop: string | symbol) => {
+        if (typeof prop !== 'string' || prop === 'then') return undefined;
         const a = 'data-' + prop.replace(/([A-Z])/g, '-$1').toLowerCase();
         return this.getAttribute(a) ?? undefined;
       },
-      set: (_, prop: string, val: any) => {
+      set: (_, prop: string | symbol, val: any) => {
+        if (typeof prop !== 'string') return false;
         const a = 'data-' + prop.replace(/([A-Z])/g, '-$1').toLowerCase();
         this.setAttribute(a, String(val));
         return true;
       },
-      deleteProperty: (_, prop: string) => {
+      deleteProperty: (_, prop: string | symbol) => {
+        if (typeof prop !== 'string') return false;
         const a = 'data-' + prop.replace(/([A-Z])/g, '-$1').toLowerCase();
         this.removeAttribute(a);
         return true;
@@ -370,14 +378,38 @@ export class MockElement extends MockNode {
     this.style = createStyleProxy(new MockCSSStyleDeclaration());
   }
 
+  [Symbol.for('nodejs.util.inspect.custom')](): string {
+    const idPart = this.id ? `#${this.id}` : '';
+    const clsPart = this.className ? `.${this.className.trim().split(/\s+/).slice(0, 2).join('.')}` : '';
+    return `<MockElement ${this.tagName.toLowerCase()}${idPart}${clsPart}>`;
+  }
+
   get id(): string { return this.getAttribute('id') || ''; }
   set id(val: string) { this.setAttribute('id', val); }
 
   get className(): string { return this.getAttribute('class') || ''; }
   set className(val: string) { this.setAttribute('class', val); }
 
+  get parentElement(): MockElement | null {
+    return this.parentNode && this.parentNode.nodeType === 1 ? (this.parentNode as MockElement) : null;
+  }
+
   get children(): MockElement[] {
     return this.childNodes.filter((n) => n.nodeType === 1) as MockElement[];
+  }
+
+  get firstElementChild(): MockElement | null {
+    for (const c of this.childNodes) {
+      if (c.nodeType === 1) return c as MockElement;
+    }
+    return null;
+  }
+
+  get lastElementChild(): MockElement | null {
+    for (let i = this.childNodes.length - 1; i >= 0; i -= 1) {
+      if (this.childNodes[i].nodeType === 1) return this.childNodes[i] as MockElement;
+    }
+    return null;
   }
 
   get nextElementSibling(): MockElement | null {
@@ -626,6 +658,16 @@ export class MockWindow {
     }
     return !event.defaultPrevented;
   }
+
+  dispose(): void {
+    this._rafQueue.clear();
+    this._listeners.clear();
+    this._media.clear();
+  }
+
+  [Symbol.for('nodejs.util.inspect.custom')](): string {
+    return `<MockWindow raf=${this._rafQueue.size}>`;
+  }
 }
 
 export interface DomHarnessInstance {
@@ -674,6 +716,7 @@ export function installDomHarness(options?: {
     document: doc,
     flushRaf: win.flushRaf.bind(win),
     cleanup: () => {
+      win.dispose();
       for (const [k, o] of origs.entries()) {
         if (o.exists && o.desc) Object.defineProperty(g, k, o.desc);
         else delete g[k];

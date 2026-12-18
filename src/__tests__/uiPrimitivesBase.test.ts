@@ -177,7 +177,7 @@ test('UI Primitives — Button : Cycle mount() / unmount(), détachement écoute
     harness.document.body.appendChild(container);
 
     btn.mount(container as unknown as HTMLElement);
-    assert.equal(btn.element.parentNode, container);
+    assert.ok(btn.element.parentNode === (container as unknown as ParentNode), 'Bouton monté dans container');
 
     // Clic monté
     btn.element.click();
@@ -185,7 +185,7 @@ test('UI Primitives — Button : Cycle mount() / unmount(), détachement écoute
 
     // Démontage
     btn.unmount();
-    assert.equal(btn.element.parentNode, null);
+    assert.ok(btn.element.parentNode === null, 'Bouton démonté du DOM');
 
     // Clic après unmount -> aucun incrément
     btn.element.click();
@@ -414,7 +414,7 @@ test('UI Primitives — Card : Écouteur de sélection, détachement après unmo
 
     const container = harness.document.createElement('div');
     card.mount(container as unknown as HTMLElement);
-    assert.equal(card.element.parentNode, container);
+    assert.ok(card.element.parentNode === (container as unknown as ParentNode), 'Carte montée dans container');
 
     // Clic monté
     card.element.click();
@@ -422,7 +422,7 @@ test('UI Primitives — Card : Écouteur de sélection, détachement après unmo
 
     // Démontage
     card.unmount();
-    assert.equal(card.element.parentNode, null);
+    assert.ok(card.element.parentNode === null, 'Carte démontée du DOM');
 
     // Clic après unmount -> écouteur détaché
     card.element.click();

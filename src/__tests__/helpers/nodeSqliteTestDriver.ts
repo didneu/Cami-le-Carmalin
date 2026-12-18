@@ -141,6 +141,10 @@ export class NodeSqliteTestDriver implements SqlStorageDriver {
       this.db.close();
     }
   }
+
+  [Symbol.for('nodejs.util.inspect.custom')](): string {
+    return `NodeSqliteTestDriver(open=${this.db.isOpen}, txDepth=${this.transactionDepth})`;
+  }
 }
 
 /** Crée une instance isolée de `NodeSqliteTestDriver` (`:memory:` par défaut). */

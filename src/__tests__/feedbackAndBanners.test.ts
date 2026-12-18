@@ -244,7 +244,7 @@ test('NotificationStack — blocked (4B persistant + dédupliqué + raccourci), 
     });
     assert.equal(stack.getActive().length, 1);
     assert.equal(stack.element.querySelectorAll('.cami-toast--blocked').length, 1);
-    assert.equal(harness.document.activeElement, blockedEl);
+    assert.ok(harness.document.activeElement === (blockedEl as unknown as any), 'Focus déplacé sur l’alerte bloquante');
     assert.ok(blockedEl.querySelector('.cami-toast-why')?.textContent.includes('règles du Carnet'));
 
     // Clic sur bouton raccourci -> callback + fermeture
@@ -299,7 +299,7 @@ test('NotificationStack — blocked (4B persistant + dédupliqué + raccourci), 
     asHtml(callout.element.querySelector('.cami-callout-explain-action')).click();
     assert.equal(calloutClicked, 1);
     callout.unmount();
-    assert.equal(callout.element.parentNode, null);
+    assert.ok(callout.element.parentNode === null, 'Encart démonté du DOM');
 
     // unmount() annule les timers en attente sans fuite Node
     stack.push({ id: 'pending-timer', level: 'info', titleKey: 'notify.saved', persistent: false, autoDismissMs: 60000 });
