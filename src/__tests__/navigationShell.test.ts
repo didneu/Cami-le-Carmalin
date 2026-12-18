@@ -1,0 +1,394 @@
+/**
+ * @file src/__tests__/navigationShell.test.ts
+ * @description Tests unitaires de la Tranche 3.2 (Lot 3.2.9a) :
+ *   - `headerOptionM1` : découplage `#btn-header-auth` / `#header-sync-badge` + `Reconnecter Drive`,
+ *     badge partage absent en solo / présent en multi-utilisateurs, pastille `Option H1` 4 états
+ *     et masquage `unsecured`, sélecteur `5A` liste plate (<= 3) vs catégories pliables `A1`/`B1` (> 3),
+ *     retrait écriture en `readOnly`, débordement `…` sans muter `menuPrefs`, `.trash-icon-svg` sans `🗑️`,
+ *     cas limite aucun Carnet actif.
+ *   - `mainMenuDrawer` : 6 entrées exactes, absence stricte du mot « Santé », lien `<a target="_blank" rel="noopener noreferrer">`,
+ *     fermeture Retour Android (`popstate`), bascule Mode Développeur au 5e clic rapide (<= 2 500 ms).
+ *   - `firstRunScreen` : conseil installation hors `standalone`, masquage strict en `standalone`,
+ *     bouton `[ Installer ]`, iOS hint, lien Guide et absence de double `#brand-logo`.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { HeaderSecurityState } from '../contracts/core.ts';
+import type { UserMenuPreferences } from '../contracts/extensibility.ts';
+import { installDomHarness } from './helpers/domTestHarness.ts';
+import { createNavigationOverlayStack } from '../ui-kit/modalStack.ts';
+import { createHeaderOptionM1, type HeaderCarnetSummary } from '../ui-kit/headerOptionM1.ts';
+import { createMainMenuDrawer } from '../ui-kit/mainMenuDrawer.ts';
+import { createFirstRunScreen } from '../ui-kit/firstRunScreen.ts';
+
+const SAMPLE_CARNETS: HeaderCarnetSummary[] = [
+  { id: 'c1', name: 'Maison', iconId: '1B', toneId: '1', categoryId: 'perso', categoryLabel: 'Personnel', visibility: 'private' },
+  { id: 'c2', name: 'Courses', iconId: '2B', toneId: '2', categoryId: 'perso', categoryLabel: 'Personnel', visibility: 'shared' },
+  { id: 'c3', name: 'Clients', iconId: '3B', toneId: '3', categoryId: 'pro', categoryLabel: 'Professionnel', visibility: 'public' },
+  { id: 'c4', name: 'Vrac', iconId: '4B', toneId: '4', categoryId: null, categoryLabel: null, visibility: 'private' },
+];
+
+function flushMicrotasks(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+test('headerOptionM1 — Découplage auth/sync, Reconnecter Drive, badge partage solo/multi, et pastille H1 4 états', () => {
+  const harness = installDomHarness();
+  try {
+    const stack = createNavigationOverlayStack({
+      win: harness.window as unknown as Window,
+      doc: harness.document as unknown as Document,
+    });
+
+    let authClicks = 0;
+    let reconnectClicks = 0;
+    let syncClicks = 0;
+    let lockNowClicks = 0;
+    let configSecClicks = 0;
+
+    const header = createHeaderOptionM1({
+      activeCarnet: SAMPLE_CARNETS[1],
+      carnets: SAMPLE_CARNETS.slice(0, 3),
+      multiUserEnabled: false,
+      securityState: 'unsecured',
+      showUnsecuredBadge: true,
+      canLockNow: true,
+      authState: { isAuthenticated: true, label: 'Alice' },
+      syncStatus: {
+        transport: 'google_drive',
+        state: 'auth_expired',
+        lastSuccessAtMs: null,
+        pendingOpsCount: 2,
+        needsReconnectDrive: true,
+      },
+      stack,
+      doc: harness.document as unknown as Document,
+      onAuthClick: () => { authClicks += 1; },
+      onReconnectDrive: () => { reconnectClicks += 1; },
+      onSyncBadgeClick: () => { syncClicks += 1; },
+      onLockNow: () => { lockNowClicks += 1; },
+      onConfigureSecurity: () => { configSecClicks += 1; },
+    });
+    header.mount(harness.document.body as unknown as HTMLElement);
+
+    // Découplage strict #btn-header-auth / #header-sync-badge + Reconnecter Drive
+    const authBtn = harness.document.getElementById('btn-header-auth');
+    const syncBadge = harness.document.getElementById('header-sync-badge');
+    const reconnectBtn = harness.document.querySelector('[data-action="reconnect-drive"]');
+    assert.ok(authBtn);
+    assert.ok(syncBadge);
+    assert.notEqual(authBtn, syncBadge);
+    assert.ok(reconnectBtn, 'Reconnecter Drive doit apparaître quand needsReconnectDrive: true');
+    assert.equal(reconnectBtn.textContent?.includes('Reconnecter Drive'), true);
+    authBtn.click();
+    reconnectBtn.click();
+    syncBadge.click();
+    assert.equal(authClicks, 1);
+    assert.equal(reconnectClicks, 1);
+    assert.equal(syncClicks, 1);
+
+    // Badge de partage strictement absent en solo
+    assert.equal(harness.document.querySelector('.cami-header-visibility-badge'), null);
+
+    // Activation multi-utilisateurs -> badge de partage affiché
+    header.update({
+      multiUserEnabled: true,
+      syncStatus: { transport: 'google_drive', state: 'idle', lastSuccessAtMs: Date.now(), pendingOpsCount: 0, needsReconnectDrive: false },
+    });
+    assert.equal(harness.document.querySelector('[data-action="reconnect-drive"]'), null);
+    const visBadge = harness.document.querySelector('.cami-header-visibility-badge');
+    assert.ok(visBadge);
+    assert.equal(visBadge.textContent, 'Partagé');
+
+    // Pastille H1 : 4 états + clic mini-panneau + masquage unsecured
+    const states: HeaderSecurityState[] = ['unsecured', 'locked_unencrypted', 'carnet_encrypted', 'all_encrypted'];
+    for (const st of states) {
+      header.update({ securityState: st, showUnsecuredBadge: true });
+      const pill = harness.document.querySelector('.cami-security-pill');
+      assert.ok(pill, `Pastille H1 attendue pour ${st}`);
+      assert.equal(pill.getAttribute('data-security-state'), st);
+    }
+
+    // Clic sur pastille -> ouvre mini-panneau H1 avec Verrouiller maintenant & Configurer la sécurité…
+    const pillBtn = harness.document.querySelector('.cami-security-pill');
+    assert.ok(pillBtn);
+    pillBtn.click();
+    const secPanel = harness.document.querySelector('[data-security-panel="true"]');
+    assert.ok(secPanel);
+    const lockBtn = secPanel.querySelector('[data-action="lock-now"]');
+    assert.ok(lockBtn);
+    lockBtn.click();
+    assert.equal(lockNowClicks, 1);
+
+    const pillBtnAgain = harness.document.querySelector('.cami-security-pill');
+    assert.ok(pillBtnAgain);
+    pillBtnAgain.click();
+    const cfgBtn = harness.document.querySelector('[data-action="configure-security"]');
+    assert.ok(cfgBtn);
+    cfgBtn.click();
+    assert.equal(configSecClicks, 1);
+
+    // Masquage propre de unsecured si showUnsecuredBadge: false
+    header.update({ securityState: 'unsecured', showUnsecuredBadge: false });
+    assert.equal(harness.document.querySelector('.cami-security-pill'), null);
+
+    header.unmount();
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('headerOptionM1 — Sélecteur 5A liste plate (<= 3) vs sections pliables A1/B1 (> 3), readOnly, débordement … et aucun Carnet', () => {
+  const harness = installDomHarness();
+  try {
+    const stack = createNavigationOverlayStack({
+      win: harness.window as unknown as Window,
+      doc: harness.document as unknown as Document,
+    });
+
+    const menuPrefs: UserMenuPreferences = {
+      preset: 'personnalise',
+      pinnedActionIds: ['new_element', 'display_filters'],
+      actionOrder: ['new_element', 'display_filters', 'tools', 'export_csv', 'print', 'trash'],
+    };
+    const prefsSnapshot = JSON.stringify(menuPrefs);
+
+    const header = createHeaderOptionM1({
+      activeCarnet: SAMPLE_CARNETS[0],
+      carnets: SAMPLE_CARNETS.slice(0, 3),
+      securityState: 'carnet_encrypted',
+      trashCount: 3,
+      menuPrefs,
+      maxVisibleToolbarActions: 3,
+      isSmallScreen: true,
+      toolbarActions: [
+        { id: 'new_element', label: 'Nouvel élément', iconId: '1B', requiresWrite: true, essential: true },
+        { id: 'display_filters', label: 'Affichage & Filtres', iconId: '2B', essential: true },
+        { id: 'tools', label: 'Outils', iconId: '3B', essential: true },
+        { id: 'export_csv', label: 'Exporter CSV', iconId: '4B', requiresWrite: false },
+        { id: 'print', label: 'Imprimer', iconId: '5B', requiresWrite: false },
+        { id: 'trash', label: 'Corbeille', trashIcon: true, requiresWrite: true, essential: true, counter: 3 },
+      ],
+      stack,
+      doc: harness.document as unknown as Document,
+    });
+    header.mount(harness.document.body as unknown as HTMLElement);
+
+    // 1. Hauteur header CSS exposée + empreinte data-carnet-tone
+    assert.ok(harness.document.documentElement.style.getPropertyValue('--cami-header-total-height'));
+    const cartouche = harness.document.querySelector('.cami-header-cartouche');
+    assert.ok(cartouche);
+    assert.equal(cartouche.getAttribute('data-carnet-tone'), '1');
+
+    // 2. Sélecteur 5A <= 3 Carnets -> liste plate
+    cartouche.click();
+    const flatList = harness.document.querySelector('[data-carnet-list-mode="flat"]');
+    assert.ok(flatList, '<= 3 Carnets doit afficher une liste plate');
+    assert.equal(harness.document.querySelector('[data-action="open-carnet-settings"]') !== null, true);
+
+    // 3. > 3 Carnets avec catégories -> sections pliables/dépliables + Sans catégorie
+    header.update({ carnets: SAMPLE_CARNETS });
+    const cartouche2 = harness.document.querySelector('.cami-header-cartouche');
+    assert.ok(cartouche2);
+    cartouche2.click();
+    const catList = harness.document.querySelector('[data-carnet-list-mode="categorized"]');
+    assert.ok(catList, '> 3 Carnets avec catégories doit afficher des sections pliables');
+    const groups = catList.querySelectorAll('.cami-carnet-category-group');
+    assert.equal(groups.length, 3);
+    assert.equal(groups[2].getAttribute('data-category-key'), '__uncategorized__');
+    const toggleBtn = groups[0].querySelector('.cami-carnet-category-toggle');
+    const itemsDiv = groups[0].querySelector('.cami-carnet-category-items');
+    assert.ok(toggleBtn);
+    assert.ok(itemsDiv);
+    assert.equal(toggleBtn.getAttribute('aria-expanded'), 'true');
+    toggleBtn.click();
+    assert.equal(toggleBtn.getAttribute('aria-expanded'), 'false');
+    assert.equal(itemsDiv.hasAttribute('hidden'), true);
+    header.closePopovers();
+
+    // 4. Débordement … sans jamais muter menuPrefs + zéro emoji 🗑️
+    const directBtns = harness.document.querySelectorAll('.cami-header-toolbar-items button[data-action-id]');
+    assert.equal(directBtns.length, 3, 'Doit plafonner les boutons directs à maxVisibleToolbarActions');
+    const overflowBtn = harness.document.querySelector('[data-action="toolbar-overflow"]');
+    assert.ok(overflowBtn, 'Le bouton … de débordement doit être affiché');
+    overflowBtn.click();
+    const overflowMenu = harness.document.querySelector('[data-toolbar-overflow-menu="true"]');
+    assert.ok(overflowMenu);
+    assert.ok(overflowMenu.querySelector('.trash-icon-svg'), 'La Corbeille doit utiliser .trash-icon-svg');
+    assert.equal(harness.document.body.innerHTML.includes('🗑️'), false, 'Zéro emoji corbeille dans le DOM');
+    assert.equal(JSON.stringify(menuPrefs), prefsSnapshot, 'menuPrefs ne doit jamais être muté');
+    header.closePopovers();
+
+    // 5. Mode Lecture seule -> retrait complet des contrôles d'écriture + mention Lecture seule
+    header.update({
+      activeCarnet: { ...SAMPLE_CARNETS[0], readOnly: true },
+      maxVisibleToolbarActions: 10,
+    });
+    assert.equal(harness.document.querySelector('[data-readonly-badge="true"]')?.textContent, 'Lecture seule');
+    assert.equal(harness.document.querySelector('[data-action="carnet-settings"]'), null);
+    assert.equal(harness.document.querySelector('[data-action-id="new_element"]'), null);
+    assert.equal(harness.document.querySelector('[data-action-id="trash"]'), null);
+
+    // 6. Cas limite : aucun Carnet actif -> pas de crash, pas d'engrenage, pas de barre d'outils factice
+    header.update({ activeCarnet: null, carnets: [], showToolbar: undefined });
+    assert.equal(harness.document.querySelector('[data-action="carnet-settings"]'), null);
+    assert.equal(harness.document.querySelector('.cami-header-toolbar'), null);
+
+    header.unmount();
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('mainMenuDrawer — 6 entrées exactes, zéro Santé, lien Guide sécurisé, Retour 5C et 5 clics rapides Mode Dev', async () => {
+  const harness = installDomHarness();
+  try {
+    const stack = createNavigationOverlayStack({
+      win: harness.window as unknown as Window,
+      doc: harness.document as unknown as Document,
+    });
+
+    let nowMs = 1000;
+    const devToggles: boolean[] = [];
+    const drawer = createMainMenuDrawer({
+      appVersion: '2.0.0.0',
+      currentDevMode: false,
+      stack,
+      doc: harness.document as unknown as Document,
+      now: () => nowMs,
+      onToggleDevMode: (enabled) => devToggles.push(enabled),
+    });
+
+    drawer.open();
+    assert.equal(drawer.isOpen(), true);
+    assert.equal(drawer.element.querySelector('nav[role="navigation"]')?.getAttribute('aria-label'), 'Menu principal');
+
+    // 6 entrées exactes (5 boutons + 1 lien Guide)
+    const entries = drawer.element.querySelectorAll('[data-menu-entry]');
+    assert.equal(entries.length, 6);
+    assert.equal(/sant[ée]/i.test(drawer.element.textContent), false, 'Zéro mot Santé dans le menu');
+
+    // Lien Guide sécurisé sans window.open
+    const guideLink = drawer.element.querySelector('[data-menu-entry="guide-link"]');
+    assert.ok(guideLink);
+    assert.equal(guideLink.tagName, 'A');
+    assert.equal(guideLink.getAttribute('href'), './docs/mode-d-emploi.html');
+    assert.equal(guideLink.getAttribute('target'), '_blank');
+    assert.equal(guideLink.getAttribute('rel'), 'noopener noreferrer');
+
+    // 4 clics rapides -> rien ; 5e clic rapide (<= 2 500 ms) -> active Mode Dev
+    const versionTrigger = drawer.element.querySelector('[data-dev-mode-trigger="true"]') as HTMLElement | null;
+    assert.ok(versionTrigger);
+    for (let i = 0; i < 4; i += 1) {
+      nowMs += 200;
+      versionTrigger.click();
+    }
+    assert.deepEqual(devToggles, [], '4 clics ne doivent pas déclencher Mode Développeur');
+    nowMs += 200;
+    versionTrigger.click();
+    assert.deepEqual(devToggles, [true], 'Le 5e clic rapide doit activer Mode Développeur');
+    assert.equal(drawer.getDevMode(), true);
+
+    // 5 clics espacés de > 2 500 ms -> ne déclenchent rien
+    nowMs += 5000;
+    for (let i = 0; i < 5; i += 1) {
+      nowMs += 3000;
+      versionTrigger.click();
+    }
+    assert.deepEqual(devToggles, [true], '5 clics trop espacés ne doivent rien déclencher');
+
+    // Fermeture par Retour Android (popstate)
+    harness.window.history.back();
+    await flushMicrotasks();
+    assert.equal(drawer.isOpen(), false);
+    assert.equal(stack.getDepth(), 0);
+
+    drawer.dispose();
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('firstRunScreen — Standalone vs navigateur, Installer, iOS hint, lien Guide et unicité #brand-logo', () => {
+  const harness = installDomHarness();
+  try {
+    let created = 0;
+    let imported = 0;
+    let promptCalls = 0;
+
+    // 1. Hors standalone, avec prompt d'installation et iOS Safari
+    const screen = createFirstRunScreen({
+      appVersion: '2.0.0.0',
+      isStandalone: false,
+      canPromptInstall: true,
+      installPromptEvent: { prompt: () => { promptCalls += 1; } },
+      isIosSafari: true,
+      doc: harness.document as unknown as Document,
+      win: harness.window as unknown as Window,
+      onCreateFirstCarnet: () => { created += 1; },
+      onImportBackup: () => { imported += 1; },
+    });
+    screen.mount(harness.document.body as unknown as HTMLElement);
+
+    assert.ok(screen.element.querySelector('[data-install-advice="true"]'));
+    const installBtn = screen.element.querySelector('[data-first-run-action="install-app"]') as HTMLElement | null;
+    assert.ok(installBtn);
+    installBtn.click();
+    assert.equal(promptCalls, 1);
+    assert.ok(screen.element.querySelector('[data-ios-install-hint="true"]'));
+
+    const guide = screen.element.querySelector('[data-first-run-guide="true"]');
+    assert.ok(guide);
+    assert.equal(guide.getAttribute('href'), './docs/mode-d-emploi.html');
+    assert.equal(guide.getAttribute('target'), '_blank');
+    assert.equal(guide.getAttribute('rel'), 'noopener noreferrer');
+
+    (screen.element.querySelector('[data-first-run-action="create-carnet"]') as HTMLElement | null)?.click();
+    (screen.element.querySelector('[data-first-run-action="import-backup"]') as HTMLElement | null)?.click();
+    assert.equal(created, 1);
+    assert.equal(imported, 1);
+
+    // Cohabitation avec headerOptionM1 : exactement 1 seul #brand-logo dans le document
+    const header = createHeaderOptionM1({
+      activeCarnet: null,
+      carnets: [],
+      securityState: 'unsecured',
+      doc: harness.document as unknown as Document,
+    });
+    header.mount(harness.document.body as unknown as HTMLElement);
+    assert.equal(harness.document.querySelectorAll('#brand-logo').length, 1);
+    assert.equal(harness.document.querySelectorAll('.cami-first-run-logo').length, 1);
+    header.unmount();
+    screen.unmount();
+
+    // 2. Mode standalone -> conseil d'installation strictement absent du DOM
+    const standaloneScreen = createFirstRunScreen({
+      appVersion: '2.0.0.0',
+      isStandalone: true,
+      canPromptInstall: true,
+      isIosSafari: true,
+      doc: harness.document as unknown as Document,
+      onCreateFirstCarnet: () => {},
+      onImportBackup: () => {},
+    });
+    standaloneScreen.mount(harness.document.body as unknown as HTMLElement);
+    assert.equal(standaloneScreen.element.querySelector('[data-install-advice="true"]'), null);
+    assert.equal(standaloneScreen.element.querySelector('[data-first-run-action="install-app"]'), null);
+    standaloneScreen.unmount();
+
+    // 3. Garde statique : zéro window.open() dans les 3 nouveaux modules
+    const rootDir = process.cwd();
+    for (const rel of ['src/ui-kit/headerOptionM1.ts', 'src/ui-kit/mainMenuDrawer.ts', 'src/ui-kit/firstRunScreen.ts']) {
+      const code = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+      assert.equal(/\bwindow\s*\.\s*open\b/.test(code), false, `${rel} interdit window.open()`);
+    }
+  } finally {
+    harness.cleanup();
+  }
+});
