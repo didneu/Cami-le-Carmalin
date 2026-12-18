@@ -18,11 +18,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { HeaderSecurityState } from '../contracts/core.ts';
 import type { UserMenuPreferences } from '../contracts/extensibility.ts';
-import { installDomHarness } from './helpers/domTestHarness.ts';
+import { MockEvent, installDomHarness } from './helpers/domTestHarness.ts';
 import { createNavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import { createHeaderOptionM1, type HeaderCarnetSummary } from '../ui-kit/headerOptionM1.ts';
 import { createMainMenuDrawer } from '../ui-kit/mainMenuDrawer.ts';
-import { createFirstRunScreen } from '../ui-kit/firstRunScreen.ts';
+import { createFirstRunScreen, type FirstRunProfileDraft } from '../ui-kit/firstRunScreen.ts';
 
 const SAMPLE_CARNETS: HeaderCarnetSummary[] = [
   { id: 'c1', name: 'Maison', iconId: '1B', toneId: '1', categoryId: 'perso', categoryLabel: 'Personnel', visibility: 'private' },
@@ -367,7 +367,7 @@ test('firstRunScreen — Standalone vs navigateur, Installer, iOS hint, lien Gui
     assert.equal(guide.getAttribute('rel'), 'noopener noreferrer');
 
     (screen.element.querySelector('[data-first-run-action="create-carnet"]') as HTMLElement | null)?.click();
-    (screen.element.querySelector('[data-first-run-action="import-backup"]') as HTMLElement | null)?.click();
+    (screen.element.querySelector('[data-first-run-action="restore-sync"]') as HTMLElement | null)?.click();
     assert.equal(created, 1);
     assert.equal(imported, 1);
 
@@ -405,6 +405,94 @@ test('firstRunScreen — Standalone vs navigateur, Installer, iOS hint, lien Gui
       const code = fs.readFileSync(path.join(rootDir, rel), 'utf8');
       assert.equal(/\bwindow\s*\.\s*open\b/.test(code), false, `${rel} interdit window.open()`);
     }
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('firstRunScreen Option 1 — Profil local rapide facultatif, confidentialité, zéro mot de passe, préservation setInstallPrompt et cycle mount/unmount', () => {
+  const harness = installDomHarness();
+  try {
+    const createdDrafts: Array<FirstRunProfileDraft | undefined> = [];
+    const profileChanges: FirstRunProfileDraft[] = [];
+    let restoreSyncCalls = 0;
+    let importBackupCalls = 0;
+
+    const screen = createFirstRunScreen({
+      appVersion: '2.0.0.0',
+      isStandalone: false,
+      doc: harness.document as unknown as Document,
+      win: harness.window as unknown as Window,
+      onProfileChange: (d) => profileChanges.push(d),
+      onCreateFirstCarnet: (d) => createdDrafts.push(d),
+      onRestoreOrSync: () => { restoreSyncCalls += 1; },
+      onImportBackup: () => { importBackupCalls += 1; },
+    });
+    screen.mount(harness.document.body as unknown as HTMLElement);
+
+    // 1. Présence des 2 champs facultatifs, mention confidentialité sous les champs et zéro type="password"
+    const profileSection = screen.element.querySelector('section.cami-first-run-profile[data-first-run-profile="true"]');
+    assert.ok(profileSection, 'Encart profil local Option 1 attendu');
+    const nameInput = profileSection.querySelector('input[name="first_run_display_name"]') as HTMLInputElement | null;
+    const emailInput = profileSection.querySelector('input[name="first_run_email"]') as HTMLInputElement | null;
+    assert.ok(nameInput, 'Champ Nom affiché attendu');
+    assert.ok(emailInput, 'Champ Adresse e-mail attendu');
+    assert.equal(nameInput.getAttribute('type'), 'text');
+    assert.equal(emailInput.getAttribute('type'), 'email');
+    assert.equal(screen.element.querySelectorAll('input[type="password"]').length, 0, 'Zéro champ mot de passe/PIN au 1er lancement');
+
+    const privacyNotice = profileSection.querySelector('p.cami-profile-privacy-notice[data-privacy-notice="profile-local"]');
+    assert.ok(privacyNotice, 'Mention discrète de confidentialité attendue');
+    const gridEl = profileSection.querySelector('.cami-first-run-profile-grid');
+    assert.ok(gridEl);
+    assert.ok(gridEl.nextElementSibling === privacyNotice, 'La mention de confidentialité doit suivre directement les deux champs');
+
+    // 2. Clic créer avec champs vides -> accepté sans erreur, passe { displayName: '', email: '' }
+    const createBtn = screen.element.querySelector('[data-first-run-action="create-carnet"]') as HTMLElement | null;
+    assert.ok(createBtn);
+    createBtn.click();
+    assert.deepEqual(createdDrafts, [{ displayName: '', email: '' }]);
+
+    // 3. Saisie Marie + marie@exemple.fr, puis setInstallPrompt() -> saisie préservée et transmise
+    nameInput.value = 'Marie';
+    nameInput.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    emailInput.value = 'marie@exemple.fr';
+    emailInput.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    assert.deepEqual(screen.getProfileDraft(), { displayName: 'Marie', email: 'marie@exemple.fr' });
+    assert.equal(profileChanges.length >= 2, true);
+
+    screen.setInstallPrompt({ prompt: () => {} });
+    assert.ok(screen.element.querySelector('[data-first-run-action="install-app"]'), 'Le bouton Installer doit apparaître');
+    assert.deepEqual(screen.getProfileDraft(), { displayName: 'Marie', email: 'marie@exemple.fr' });
+    const nameAfterPrompt = screen.element.querySelector('input[name="first_run_display_name"]') as HTMLInputElement | null;
+    const emailAfterPrompt = screen.element.querySelector('input[name="first_run_email"]') as HTMLInputElement | null;
+    assert.equal(nameAfterPrompt?.value, 'Marie');
+    assert.equal(emailAfterPrompt?.value, 'marie@exemple.fr');
+
+    (screen.element.querySelector('[data-first-run-action="create-carnet"]') as HTMLElement | null)?.click();
+    assert.deepEqual(createdDrafts[1], { displayName: 'Marie', email: 'marie@exemple.fr' });
+
+    // 4. Bouton Restaurer / Synchroniser -> appelle onRestoreOrSync en priorité (sans appeler onImportBackup)
+    const restoreBtn = screen.element.querySelector('[data-first-run-action="restore-sync"]') as HTMLElement | null;
+    assert.ok(restoreBtn);
+    assert.equal(restoreBtn.textContent, "J'ai déjà mes données (Restaurer / Synchroniser)");
+    restoreBtn.click();
+    assert.equal(restoreSyncCalls, 1);
+    assert.equal(importBackupCalls, 0);
+
+    // 5. Cycle complet mount -> saisie -> unmount -> mount propre sans fuite DOM
+    screen.unmount();
+    assert.equal(harness.document.body.querySelector('.cami-first-run'), null);
+    assert.equal(screen.element.childNodes.length, 0);
+
+    screen.mount(harness.document.body as unknown as HTMLElement);
+    assert.ok(harness.document.body.querySelector('.cami-first-run'));
+    assert.deepEqual(screen.getProfileDraft(), { displayName: 'Marie', email: 'marie@exemple.fr' });
+    (screen.element.querySelector('[data-first-run-action="create-carnet"]') as HTMLElement | null)?.click();
+    assert.deepEqual(createdDrafts[2], { displayName: 'Marie', email: 'marie@exemple.fr' });
+
+    screen.unmount();
+    assert.equal(harness.document.body.childNodes.length, 0);
   } finally {
     harness.cleanup();
   }

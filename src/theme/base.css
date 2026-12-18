@@ -916,12 +916,43 @@ textarea.cami-field-control {
   border-top: 4px solid var(--cami-danger);
 }
 
+.cami-first-run-profile {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  padding: calc(var(--cami-space-3) * var(--cami-scale-ui));
+  text-align: left;
+  background-color: var(--cami-surface-alt);
+  border: 1px solid var(--cami-border);
+  border-radius: var(--cami-radius-md);
+}
+
+.cami-first-run-profile-title {
+  margin: 0;
+  font-size: calc(var(--cami-font-md) * var(--cami-scale-ui));
+  font-weight: 700;
+  color: var(--cami-ink);
+}
+
+.cami-first-run-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+}
+
+.cami-first-run-profile-grid .cami-field {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
 .cami-first-run-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+  width: 100%;
 }
 
 .cami-zoom-pinch-pill {
@@ -1579,6 +1610,10 @@ textarea.cami-field-control {
     left: 12px;
     width: auto;
   }
+
+  .cami-first-run-profile-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* --- Compléments structurels des primitives & modales (parité 100 % classes .cami-*) --- */
@@ -1627,10 +1662,16 @@ textarea.cami-field-control {
 .cami-opfs-retry-btn,
 .cami-empty-state-action,
 .cami-first-run-create-btn,
-.cami-first-run-import-btn,
+.cami-first-run-restore-btn,
 .cami-first-run-install-btn,
 .cami-progress-cancel-btn {
   flex-shrink: 0;
+}
+
+.cami-first-run-restore-btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
 }
 
 .cami-empty-state-icon,
