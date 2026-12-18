@@ -1822,6 +1822,130 @@ textarea.cami-field-control {
   color: var(--cami-ink-muted);
 }
 
+/* --------------------------------------------------------------------------
+ * 10c. ESPACE DE TRAVAIL DÉCLARATIF (UniversalRenderer & Sauvegarde .zip)
+ * -------------------------------------------------------------------------- */
+.cami-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-4) * var(--cami-scale-ui));
+  width: min(1120px, 100%);
+  margin: 0 auto;
+  padding: calc(var(--cami-space-4) * var(--cami-scale-ui));
+}
+
+.cami-workspace-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+  padding-bottom: calc(var(--cami-space-3) * var(--cami-scale-ui));
+  border-bottom: 2px solid var(--cami-carnet-tone, var(--cami-accent));
+}
+
+.cami-workspace-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-workspace-title {
+  margin: 0;
+  font-size: calc(var(--cami-font-xl) * var(--cami-scale-ui));
+  color: var(--cami-ink);
+}
+
+.cami-workspace-readonly-badge {
+  background-color: var(--cami-surface-elevated);
+  color: var(--cami-ink-muted);
+  border-color: var(--cami-border-strong);
+}
+
+.cami-workspace-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-workspace-search-input {
+  min-width: 220px;
+}
+
+.cami-workspace-quick-create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  padding: calc(var(--cami-space-3) * var(--cami-scale-ui));
+  background-color: var(--cami-surface-alt);
+  border: 1px solid var(--cami-border);
+  border-radius: var(--cami-radius-md);
+}
+
+.cami-workspace-quick-create-input {
+  flex: 1 1 240px;
+}
+
+.cami-workspace-quick-create-error {
+  flex: 1 1 100%;
+  margin: 0;
+  min-height: 0;
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  font-weight: 600;
+  color: var(--cami-danger);
+}
+
+.cami-workspace-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: calc(var(--cami-space-3) * var(--cami-scale-data));
+}
+
+.cami-workspace-card-meta,
+.cami-workspace-card-fields,
+.cami-workspace-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-data));
+}
+
+.cami-workspace-card-field-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
+.cami-workspace-card-actions {
+  padding-top: calc(var(--cami-space-2) * var(--cami-scale-data));
+  border-top: 1px solid var(--cami-border);
+}
+
+.cami-workspace-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+  padding: calc(var(--cami-space-2) * var(--cami-scale-ui)) 0;
+}
+
+.cami-workspace-page-info {
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+  font-weight: 600;
+}
+
+.cami-workspace-plugin-host {
+  min-width: 0;
+  width: 100%;
+}
+
+.cami-workspace-backup-modal {
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

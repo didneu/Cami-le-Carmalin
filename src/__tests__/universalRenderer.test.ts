@@ -1,0 +1,468 @@
+/**
+ * @file src/__tests__/universalRenderer.test.ts
+ * @description Tests bout-en-bout de `UniversalRenderer` et `ShellModalsBridge` (Lot 3.3.10)
+ *   sur SQLite réel (`NodeSqliteTestDriver` + `DataWorker`) et `domTestHarness`.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { DataWorkerRequest } from '../contracts/workers.ts';
+import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
+import type { ViewPlugin } from '../contracts/plugins.ts';
+import { generateUuidV7 } from '../compute/uuidv7.ts';
+import { createDataWorkerController, type DataWorkerDriverLike } from '../data-engine/data.worker.ts';
+import { createDataWorkerClient, type WorkerPortLike } from '../data-engine/dataWorkerClient.ts';
+import { createCommandBus } from '../kernel/commandBus.ts';
+import { createCrashGuard } from '../kernel/crashGuard.ts';
+import { createEntitlementGate } from '../kernel/entitlementGate.ts';
+import { createProgressBus } from '../kernel/progressBus.ts';
+import { createQueryBus, createUiActionBus } from '../kernel/queryAndUiBus.ts';
+import { createDefaultSoloAdminProfile, createUserContext } from '../kernel/userContext.ts';
+import { navigationOverlayStack } from '../ui-kit/modalStack.ts';
+import {
+  clearRegisteredViewPlugins, createUniversalRenderer, registerViewPlugin, type UniversalRendererController,
+} from '../renderer/universalRenderer.ts';
+import { installDomHarness, MockEvent, type DomHarnessInstance } from './helpers/domTestHarness.ts';
+import { createNodeSqliteTestDriver, type NodeSqliteTestDriver } from './helpers/nodeSqliteTestDriver.ts';
+
+function toWorkerDriver(base: NodeSqliteTestDriver): DataWorkerDriverLike {
+  return {
+    exec: (sql, params) => base.exec(sql, params),
+    query: (sql, params) => base.query(sql, params),
+    queryOne: (sql, params) => base.queryOne(sql, params),
+    transaction: (fn) => base.transaction(fn),
+    getUserVersion: () => base.getUserVersion(),
+    setUserVersion: (v) => base.setUserVersion(v),
+    quickCheck: () => base.quickCheck(),
+    close: () => {},
+    writePreMigrationSnapshot: async () => 'cami_pre_migration_v0.sqlite',
+    restorePreMigrationSnapshot: async () => true,
+  };
+}
+
+function createWorkerBridge(baseDriver: NodeSqliteTestDriver) {
+  let portRef: WorkerPortLike | null = null;
+  let terminated = false;
+  const controller = createDataWorkerController({
+    openDriver: async () => toWorkerDriver(baseDriver),
+    postMessage: (msg) => {
+      if (terminated) return;
+      const cloned = structuredClone(msg);
+      queueMicrotask(() => { if (!terminated) portRef?.onmessage?.({ data: cloned }); });
+    },
+  });
+  const client = createDataWorkerClient({
+    timeoutMs: 5_000,
+    workerFactory: () => {
+      portRef = {
+        onmessage: null, onerror: null, onmessageerror: null,
+        postMessage(rawReq) {
+          if (terminated) return;
+          const clonedReq = structuredClone(rawReq) as DataWorkerRequest;
+          void (async () => {
+            const rawResp = await controller.handleRequest(clonedReq);
+            if (terminated) return;
+            const clonedResp = structuredClone(rawResp);
+            queueMicrotask(() => { if (!terminated) portRef?.onmessage?.({ data: clonedResp }); });
+          })();
+        },
+        terminate() { terminated = true; portRef = null; },
+      };
+      return portRef;
+    },
+  });
+  return { client, controller };
+}
+
+const flush = (ms = 20): Promise<void> => new Promise((r) => setTimeout(r, ms));
+async function waitUntil(pred: () => boolean, timeoutMs = 2000): Promise<void> {
+  const start = Date.now();
+  while (!pred()) {
+    if (Date.now() - start > timeoutMs) throw new Error('waitUntil_timeout');
+    await flush(15);
+  }
+}
+
+function clearOverlayStack(): void {
+  while (navigationOverlayStack.getTop()) {
+    const top = navigationOverlayStack.getTop();
+    if (!top) break;
+    navigationOverlayStack.pop(top.id, 'programmatic');
+  }
+}
+
+function makeCarnetSpace(id: string, name: string, opts: { visibility?: 'private' | 'public'; ownerUserId?: string | null; templateId?: string | null } = {}): CanonicalSpace {
+  return {
+    id, kind: 'carnet', name, templateId: opts.templateId ?? null,
+    payload: {
+      categoryId: null, iconId: '1B', toneId: '2', timeMode: 'none', defaultViewId: 'liste',
+      enabledModules: [], hideCompletedByDefault: false, hideArchivableByDefault: false, hideRecurrencesByDefault: false,
+      customFields: [], savedViews: [],
+      access: { visibility: opts.visibility ?? 'private', ownerUserId: opts.ownerUserId ?? null, acl: {} },
+      trashPolicy: { autoPurgeDays: null, warnMediaThresholdMb: 50, warnItemsThreshold: 200 },
+      archivePolicy: { includeArchivesInSearchByDefault: false, autoSuggestAfterDays: null, coldMediaOffloadEnabled: false, requireSealForProbativeRecords: false },
+      settings: {},
+    },
+    fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null,
+  };
+}
+
+function makeElementRecord(carnetId: string, title: string, nowMs = Date.now()): CanonicalRecord {
+  return {
+    id: generateUuidV7(nowMs), ownerCarnetId: carnetId, parentId: null, kind: 'element', rankKey: 'n',
+    title, timeMode: 'none', startLocal: null, endLocal: null, startTz: null, endTz: null,
+    startUtcMs: null, endUtcMs: null, dueLocal: null, dueUtcMs: null, reminders: [],
+    statusCode: 'active', priorityCode: 'normale', facets: {}, fieldHlc: {},
+    vaultScope: null, encryptedPayload: null, schemaVersion: 1, createdBy: null, updatedBy: null,
+    createdAtMs: nowMs, updatedAtMs: nowMs, hlcUpdated: '', archivedAtMs: null, archivePackId: null,
+    sealedHash: null, recurrenceOriginKey: null, trashedAtMs: null, deletedAt: null,
+  };
+}
+
+async function setupEnv(userCtxOverride?: ReturnType<typeof createUserContext>) {
+  const harness: DomHarnessInstance = installDomHarness();
+  const driver = createNodeSqliteTestDriver();
+  const { client } = createWorkerBridge(driver);
+  await client.init();
+  const userContext = userCtxOverride ?? createUserContext();
+  const entitlementGate = createEntitlementGate();
+  const commandBus = createCommandBus({ dataPort: client, userContext, entitlementGate });
+  const queryBus = createQueryBus({ dataPort: client });
+  const uiActionBus = createUiActionBus();
+  const progressBus = createProgressBus();
+  const crashGuard = createCrashGuard({ doc: harness.document as unknown as Document, win: harness.window as unknown as Window });
+  const rootEl = harness.document.createElement('div');
+  harness.document.body.appendChild(rootEl);
+  const root = rootEl as unknown as HTMLElement;
+  return { harness, driver, client, userContext, entitlementGate, commandBus, queryBus, uiActionBus, progressBus, crashGuard, root };
+}
+
+test('First-Run Option 1 -> profil Claire -> 1er Carnet -> ajout élément -> Ctrl+Z Undo -> Ctrl+Y Redo sur SQLite', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    renderer = createUniversalRenderer({
+      dataPort: env.client, commandBus: env.commandBus, queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus, progressBus: env.progressBus, userContext: env.userContext,
+      entitlementGate: env.entitlementGate, crashGuard: env.crashGuard,
+      doc: env.harness.document as unknown as Document, win: env.harness.window as unknown as Window,
+    });
+    await renderer.mount(env.root);
+
+    assert.ok(env.root.querySelector('.cami-first-run') !== null, 'First-Run Option 1 affiché au démarrage vierge');
+    const nameInput = env.root.querySelector('input[name="first_run_display_name"]') as any;
+    const emailInput = env.root.querySelector('input[name="first_run_email"]') as any;
+    assert.ok(nameInput !== null && emailInput !== null);
+    nameInput.value = 'Claire';
+    nameInput.dispatchEvent(new MockEvent('input', { bubbles: true }));
+    emailInput.value = 'claire@example.fr';
+    emailInput.dispatchEvent(new MockEvent('input', { bubbles: true }));
+
+    const createBtn = env.root.querySelector('[data-first-run-action="create-carnet"]') as any;
+    createBtn.click();
+
+    await waitUntil(() => env.root.querySelector('.cami-workspace') !== null);
+    const profiles = await env.queryBus.listSpaces('user_profile');
+    assert.equal(profiles.length, 1);
+    assert.equal(profiles[0].name, 'Claire');
+
+    const carnets = await env.queryBus.listSpaces('carnet');
+    assert.equal(carnets.length, 1);
+    const carnetId = carnets[0].id;
+
+    const quickInput = env.root.querySelector('[data-quick-create-input="true"]') as any;
+    const quickBtn = env.root.querySelector('[data-action="quick-create-submit"]') as any;
+    quickInput.value = 'Acheter du pain';
+    quickBtn.click();
+
+    await waitUntil(() => env.root.querySelectorAll('[data-record-id]').length === 1);
+    assert.ok((env.root.querySelector('[data-record-id]')?.textContent ?? '').includes('Acheter du pain'));
+
+    env.harness.document.dispatchEvent(new MockEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    await waitUntil(() => env.root.querySelectorAll('[data-record-id]').length === 0);
+    const afterUndo = await env.queryBus.queryRecords({ ownerCarnetId: carnetId, limit: 30, offset: 0 });
+    assert.equal(afterUndo.page.totalCount, 0);
+
+    env.harness.document.dispatchEvent(new MockEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true, cancelable: true }));
+    await waitUntil(() => env.root.querySelectorAll('[data-record-id]').length === 1);
+    const afterRedo = await env.queryBus.queryRecords({ ownerCarnetId: carnetId, limit: 30, offset: 0 });
+    assert.equal(afterRedo.page.totalCount, 1);
+  } finally {
+    renderer?.unmount();
+    clearOverlayStack();
+    clearRegisteredViewPlugins();
+    env.crashGuard.dispose();
+    env.progressBus.dispose();
+    env.client.terminate();
+    env.driver.close();
+    env.harness.cleanup();
+  }
+});
+
+test('Étanchéité stricte readOnly : 0 contrôle d écriture dans le DOM (UserContext standard & EntitlementGate)', async () => {
+  const ownerId = generateUuidV7(1000);
+  const stdUser = createDefaultSoloAdminProfile({
+    userId: generateUuidV7(2000), displayName: 'Lecteur', role: 'standard', defaultPublicCarnetAccess: 'read',
+  });
+  const env = await setupEnv(createUserContext({ initialUsers: [stdUser], activeUserId: stdUser.userId }));
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const publicCarnet = makeCarnetSpace(generateUuidV7(3000), 'Carnet Public', { visibility: 'public', ownerUserId: ownerId });
+    await env.client.upsertSpace(publicCarnet);
+    await env.client.upsertRecord(makeElementRecord(publicCarnet.id, 'Élément consultable'));
+
+    renderer = createUniversalRenderer({
+      dataPort: env.client, commandBus: env.commandBus, queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus, progressBus: env.progressBus, userContext: env.userContext,
+      entitlementGate: env.entitlementGate, crashGuard: env.crashGuard,
+      doc: env.harness.document as unknown as Document, win: env.harness.window as unknown as Window,
+    });
+    await renderer.mount(env.root);
+
+    const ws = env.root.querySelector('.cami-workspace');
+    assert.equal(ws?.getAttribute('data-readonly'), 'true');
+    assert.ok(env.root.querySelectorAll('[data-readonly-badge="true"]').length >= 1);
+    assert.equal(env.root.querySelectorAll('[data-quick-create-input="true"]').length, 0);
+    assert.equal(env.root.querySelectorAll('[data-action="quick-create-submit"]').length, 0);
+    assert.equal(env.root.querySelectorAll('[data-record-action="toggle-status"]').length, 0);
+    assert.equal(env.root.querySelectorAll('[data-record-action="trash"]').length, 0);
+    assert.equal(env.root.querySelectorAll('[data-action="carnet-settings"]').length, 0);
+    assert.equal(env.root.querySelectorAll('[data-action-id="new_element"]').length, 0);
+
+    // Vérifie aussi le verrouillage EntitlementGate sur template payant en offre gratuite
+    const admin = createDefaultSoloAdminProfile({ userId: ownerId, role: 'admin' });
+    env.userContext.setUsers([admin], admin.userId);
+    env.entitlementGate.setDevSimulatedTier('gratuit');
+    const proCarnet = makeCarnetSpace(generateUuidV7(4000), 'Carnet Pro', { visibility: 'private', ownerUserId: ownerId, templateId: 'template:31' });
+    await env.client.upsertSpace(proCarnet);
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: proCarnet.id });
+    assert.equal(env.root.querySelector('.cami-workspace')?.getAttribute('data-readonly'), 'true');
+    assert.equal(env.root.querySelectorAll('[data-quick-create-input="true"]').length, 0);
+  } finally {
+    renderer?.unmount();
+    clearOverlayStack();
+    env.crashGuard.dispose();
+    env.progressBus.dispose();
+    env.client.terminate();
+    env.driver.close();
+    env.harness.cleanup();
+  }
+});
+
+test('UiActionBus, AppContextSnapshot et injection ViewPlugin paresseux (mount + unmount)', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const c1 = makeCarnetSpace(generateUuidV7(1000), 'Alpha', { ownerUserId: ownerId });
+    const c2 = makeCarnetSpace(generateUuidV7(1010), 'Bêta', { ownerUserId: ownerId });
+    await env.client.upsertSpace(c1);
+    await env.client.upsertSpace(c2);
+    await env.client.upsertRecord(makeElementRecord(c1.id, 'Dentiste jeudi', 1100));
+    await env.client.upsertRecord(makeElementRecord(c1.id, 'Arroser plantes', 1200));
+    await env.client.upsertRecord(makeElementRecord(c2.id, 'Facture fibre', 1300));
+
+    renderer = createUniversalRenderer({
+      dataPort: env.client, commandBus: env.commandBus, queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus, progressBus: env.progressBus, userContext: env.userContext,
+      entitlementGate: env.entitlementGate, crashGuard: env.crashGuard,
+      doc: env.harness.document as unknown as Document, win: env.harness.window as unknown as Window,
+    });
+    await renderer.mount(env.root);
+
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c2.id });
+    assert.equal(env.uiActionBus.getContextSnapshot().activeCarnetId, c2.id);
+    assert.equal(env.uiActionBus.getContextSnapshot().activeCarnetName, 'Bêta');
+    assert.equal(env.root.querySelector('.cami-workspace-title')?.textContent, 'Bêta');
+
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c1.id });
+    await env.uiActionBus.dispatchUiAction({ kind: 'apply_filters', searchQuery: 'Dentiste' });
+    assert.equal(env.uiActionBus.getContextSnapshot().searchQuery, 'Dentiste');
+    assert.equal(env.root.querySelectorAll('[data-record-id]').length, 1);
+
+    await env.uiActionBus.dispatchUiAction({ kind: 'reset_filters' });
+    assert.equal(env.uiActionBus.getContextSnapshot().searchQuery, '');
+    assert.equal(env.root.querySelectorAll('[data-record-id]').length, 2);
+
+    let pluginMounts = 0;
+    let pluginUnmounts = 0;
+    const mockPlugin: ViewPlugin<HTMLElement> = {
+      id: 'kanban_mock', labelKey: 'modal3.view_kanban', iconId: '1B',
+      mount(ctx) {
+        pluginMounts += 1;
+        const marker = env.harness.document.createElement('div');
+        marker.setAttribute('data-mock-plugin', ctx.carnetId);
+        (ctx.container as any).appendChild(marker);
+      },
+      unmount() { pluginUnmounts += 1; },
+    };
+    registerViewPlugin('kanban_mock', async () => mockPlugin);
+    await env.uiActionBus.dispatchUiAction({ kind: 'switch_view', viewId: 'kanban_mock' });
+    assert.equal(pluginMounts, 1);
+    assert.ok(env.root.querySelector('[data-mock-plugin]') !== null);
+
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c2.id });
+    assert.equal(pluginUnmounts, 1);
+  } finally {
+    renderer?.unmount();
+    clearOverlayStack();
+    clearRegisteredViewPlugins();
+    env.crashGuard.dispose();
+    env.progressBus.dispose();
+    env.client.terminate();
+    env.driver.close();
+    env.harness.cleanup();
+  }
+});
+
+test('Pont réel des 4 Modales, diagnostic réel crashGuard, export/import ZIP + révocation URL', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  let createUrlCalls = 0;
+  let revokeUrlCalls = 0;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const carnet = makeCarnetSpace(generateUuidV7(1000), 'Carnet Principal', { ownerUserId: ownerId });
+    await env.client.upsertSpace(carnet);
+    env.crashGuard.recordError('data_worker', 'SQLITE_BUSY_RETRY');
+
+    renderer = createUniversalRenderer({
+      dataPort: env.client, commandBus: env.commandBus, queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus, progressBus: env.progressBus, userContext: env.userContext,
+      entitlementGate: env.entitlementGate, crashGuard: env.crashGuard,
+      doc: env.harness.document as unknown as Document, win: env.harness.window as unknown as Window,
+      urlApi: {
+        createObjectURL() { createUrlCalls += 1; return `blob:mock-${createUrlCalls}`; },
+        revokeObjectURL() { revokeUrlCalls += 1; },
+      },
+    });
+    await renderer.mount(env.root);
+    const bridge = renderer.getBridge()!;
+
+    // Modale 1 : thème persisté
+    const m1 = await bridge.openGlobalModal();
+    const lightBtn = env.harness.document.querySelector('[data-theme-choice="light"]') as any;
+    assert.ok(lightBtn !== null);
+    lightBtn.click();
+    const save1 = env.harness.document.querySelector('[data-action="save-global-settings"]') as any;
+    assert.ok(save1 !== null);
+    save1.click();
+    await waitUntil(() => !m1.isOpen());
+    const prefs = await env.queryBus.getSpace('app_global_preferences');
+    assert.equal(prefs?.payload?.theme, 'light');
+
+    // Modale 2 : diagnostic réel crashGuard présent dans le DOM
+    const m2 = await bridge.openDeviceModal();
+    const diagText = env.harness.document.querySelector('[data-diagnostic-panel="true"]')?.textContent ?? '';
+    assert.ok(diagText.includes('SQLITE_BUSY_RETRY'));
+    const save2 = env.harness.document.querySelector('[data-action="save-device-settings"]') as any;
+    assert.ok(save2 !== null);
+    save2.click();
+    await waitUntil(() => !m2.isOpen());
+    const devSettings = await bridge.readDeviceSettings();
+    assert.ok(devSettings.deviceId.length > 0);
+
+    // Modale 3 & Modale 4
+    const m3 = await bridge.openCarnetModal(carnet.id);
+    assert.ok(m3 !== null);
+    await m3!.close('programmatic');
+    const m4 = await bridge.openSharedModal();
+    await m4.close('programmatic');
+
+    // Export / Import ZIP avec révocation Blob URL systématique
+    const exp = await bridge.exportBackupZip();
+    assert.equal(createUrlCalls, 1);
+    assert.equal(revokeUrlCalls, 1);
+    assert.ok(exp.byteLength > 0);
+    const rawExp = await env.client.exportBackupZip({ appVersion: '2.0.0.0' });
+    const imp = await bridge.importBackupZip(rawExp.zipBytes, 'smart_merge', false);
+    assert.ok(imp.carnets >= 1);
+  } finally {
+    renderer?.unmount();
+    clearOverlayStack();
+    env.crashGuard.dispose();
+    env.progressBus.dispose();
+    env.client.terminate();
+    env.driver.close();
+    env.harness.cleanup();
+  }
+});
+
+test('3 catégories négatives (rejet 4B, titre vide sans SQLite, 10 bascules sans fuite écouteurs)', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const c1 = makeCarnetSpace(generateUuidV7(1000), 'Carnet Un', { ownerUserId: ownerId });
+    const c2 = makeCarnetSpace(generateUuidV7(1010), 'Carnet Deux', { ownerUserId: ownerId });
+    await env.client.upsertSpace(c1);
+    await env.client.upsertSpace(c2);
+    await env.client.upsertRecord(makeElementRecord(c1.id, 'Élément protégé'));
+
+    renderer = createUniversalRenderer({
+      dataPort: env.client, commandBus: env.commandBus, queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus, progressBus: env.progressBus, userContext: env.userContext,
+      entitlementGate: env.entitlementGate, crashGuard: env.crashGuard,
+      doc: env.harness.document as unknown as Document, win: env.harness.window as unknown as Window,
+    });
+    await renderer.mount(env.root);
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c1.id });
+
+    // Négatif 2 : titre vide refusé proprement sans écriture SQLite
+    const quickInput = env.root.querySelector('[data-quick-create-input="true"]') as any;
+    const quickBtn = env.root.querySelector('[data-action="quick-create-submit"]') as any;
+    quickInput.value = '   ';
+    quickBtn.click();
+    await flush(20);
+    assert.ok((env.root.querySelector('[data-quick-create-error="true"]')?.textContent ?? '').length > 0);
+    const beforeBlocked = await env.queryBus.queryRecords({ ownerCarnetId: c1.id, limit: 30, offset: 0 });
+    assert.equal(beforeBlocked.page.totalCount, 1);
+
+    // Négatif 1 : rejet CommandBus READ_ONLY_CARNET -> notification persistante 4B (blocked)
+    env.entitlementGate.setMode('downgraded_readonly');
+    const trashBtn = env.root.querySelector('[data-record-action="trash"]') as any;
+    trashBtn.click();
+    await waitUntil(() => env.root.querySelector('[data-level="blocked"]') !== null);
+    assert.equal(env.root.querySelector('[data-level="blocked"]')?.getAttribute('data-level'), 'blocked');
+    env.entitlementGate.setMode('dev_unrestricted');
+    await renderer.refresh();
+
+    // Négatif 3 : bascule répétée 10 fois entre 2 Carnets + 1 Undo + unmount() propre
+    for (let i = 0; i < 10; i += 1) {
+      await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: i % 2 === 0 ? c2.id : c1.id });
+    }
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c1.id });
+
+    const qi = env.root.querySelector('[data-quick-create-input="true"]') as any;
+    const qb = env.root.querySelector('[data-action="quick-create-submit"]') as any;
+    qi.value = 'Item A'; qb.click();
+    await waitUntil(() => env.root.querySelectorAll('[data-record-id]').length === 2);
+    const qi2 = env.root.querySelector('[data-quick-create-input="true"]') as any;
+    const qb2 = env.root.querySelector('[data-action="quick-create-submit"]') as any;
+    qi2.value = 'Item B'; qb2.click();
+    await waitUntil(() => env.root.querySelectorAll('[data-record-id]').length === 3);
+
+    // 1 seul Ctrl+Z ne doit annuler que Item B (1 undo, jamais 10)
+    env.harness.document.dispatchEvent(new MockEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    await waitUntil(() => env.root.querySelectorAll('[data-record-id]').length === 2);
+    const afterOneUndo = await env.queryBus.queryRecords({ ownerCarnetId: c1.id, limit: 30, offset: 0 });
+    assert.equal(afterOneUndo.page.totalCount, 2);
+
+    // unmount() nettoie le DOM et détache les écouteurs clavier
+    renderer.unmount();
+    assert.ok(env.root.querySelector('.cami-app-shell') === null);
+    env.harness.document.dispatchEvent(new MockEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    await flush(25);
+    const afterUnmountKey = await env.queryBus.queryRecords({ ownerCarnetId: c1.id, limit: 30, offset: 0 });
+    assert.equal(afterUnmountKey.page.totalCount, 2);
+  } finally {
+    renderer?.unmount();
+    clearOverlayStack();
+    clearRegisteredViewPlugins();
+    env.crashGuard.dispose();
+    env.progressBus.dispose();
+    env.client.terminate();
+    env.driver.close();
+    env.harness.cleanup();
+  }
+});
