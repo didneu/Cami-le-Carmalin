@@ -1,0 +1,469 @@
+/**
+ * @file src/__tests__/computeWorker.test.ts
+ * @description Tests bout-en-bout du Worker paresseux `ComputeWorker` & `ComputeWorkerClient` (Lot 3.3.4) :
+ *   - Preuve de `0 Mo` RAM au boot (`isRunning() === false`, `getSpawnCount() === 0`) ;
+ *   - Spawn paresseux au 1er appel, réutilisation sur appel immédiat, arrêt auto après inactivité, respawn propre ;
+ *   - Round-trip `structuredClone()` + transfert zéro-copie sur `zip_create` -> `zip_extract` + `ProgressEvent` ;
+ *   - Évaluation `rollup_evaluate` sur les 7 agrégations dont `sum_cents` entier exact sans dérive flottante ;
+ *   - 3 catégories de tests négatifs (`AbortSignal` + timeout `COMPUTE_WORKER_TIMEOUT`, `NOT_IMPLEMENTED` / entrées invalides,
+ *     cycle `request -> terminate() en vol -> dispose()`).
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { ProgressEvent } from '../contracts/commands.ts';
+import type { ComputeWorkerRequest } from '../contracts/workers.ts';
+import {
+  createComputeWorkerController,
+  evaluateRollupAggregation,
+  type ComputeWorkerControllerOptions,
+} from '../compute/compute.worker.ts';
+import {
+  COMPUTE_WORKER_ABORTED_CODE,
+  COMPUTE_WORKER_TERMINATED_CODE,
+  COMPUTE_WORKER_TIMEOUT_CODE,
+  ComputeWorkerRpcError,
+  DEFAULT_COMPUTE_IDLE_TERMINATE_MS,
+  DEFAULT_COMPUTE_WORKER_TIMEOUT_MS,
+  createComputeWorkerClient,
+  type ComputeWorkerClientOptions,
+  type ComputeWorkerErrorEvent,
+  type WorkerPortLike,
+} from '../compute/computeWorkerClient.ts';
+import { bytesToUtf8, utf8ToBytes } from '../compute/zipEngine.ts';
+
+interface BridgeOptions {
+  readonly controllerOptions?: Omit<ComputeWorkerControllerOptions, 'postMessage'>;
+  readonly clientOptions?: Omit<ComputeWorkerClientOptions, 'workerFactory'>;
+  readonly responseDelayMs?: number;
+  readonly suppressResponse?: boolean;
+}
+
+function createComputeStructuredCloneBridge(options: BridgeOptions = {}) {
+  let activePort: WorkerPortLike | null = null;
+  let activePortTerminated = false;
+  let clonedRequestCount = 0;
+  let clonedResponseCount = 0;
+  let clonedProgressCount = 0;
+  let terminatedPortCount = 0;
+  const recordedTransfers: Transferable[][] = [];
+
+  const controller = createComputeWorkerController({
+    postMessage: (msg) => {
+      if (activePortTerminated || !activePort) return;
+      const cloned = structuredClone(msg);
+      clonedProgressCount += 1;
+      const targetPort = activePort;
+      queueMicrotask(() => {
+        if (!activePortTerminated && activePort === targetPort) {
+          targetPort.onmessage?.({ data: cloned });
+        }
+      });
+    },
+    ...options.controllerOptions,
+  });
+
+  const client = createComputeWorkerClient({
+    timeoutMs: 5_000,
+    ...options.clientOptions,
+    workerFactory: () => {
+      let thisTerminated = false;
+      activePortTerminated = false;
+      const port: WorkerPortLike = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(rawReq, transfer) {
+          if (thisTerminated) return;
+          if (transfer && transfer.length > 0) recordedTransfers.push([...transfer]);
+          const clonedReq = structuredClone(
+            rawReq,
+            transfer && transfer.length > 0 ? { transfer } : undefined
+          ) as ComputeWorkerRequest;
+          clonedRequestCount += 1;
+
+          if (options.suppressResponse) return;
+          const dispatch = async () => {
+            if (options.responseDelayMs && options.responseDelayMs > 0) {
+              await new Promise((r) => setTimeout(r, options.responseDelayMs));
+            }
+            if (thisTerminated) return;
+            const rawResp = await controller.handleRequest(clonedReq);
+            if (thisTerminated) return;
+            const clonedResp = structuredClone(rawResp);
+            clonedResponseCount += 1;
+            port.onmessage?.({ data: clonedResp });
+          };
+          queueMicrotask(() => {
+            void dispatch();
+          });
+        },
+        terminate() {
+          if (thisTerminated) return;
+          thisTerminated = true;
+          activePortTerminated = true;
+          terminatedPortCount += 1;
+        },
+      };
+      activePort = port;
+      return port;
+    },
+  });
+
+  return {
+    client,
+    controller,
+    triggerRuntimeError: (message: string) => {
+      activePort?.onerror?.({ message, error: new Error(message) });
+    },
+    getStats: () => ({
+      clonedRequestCount,
+      clonedResponseCount,
+      clonedProgressCount,
+      terminatedPortCount,
+      recordedTransfers,
+    }),
+  };
+}
+
+test('ComputeWorkerClient — invariant paresseux strict (0 Mo au boot, reuse, idle-terminate, respawn)', async () => {
+  assert.equal(DEFAULT_COMPUTE_WORKER_TIMEOUT_MS, 30_000);
+  assert.equal(DEFAULT_COMPUTE_IDLE_TERMINATE_MS, 60_000);
+
+  const bridge = createComputeStructuredCloneBridge({
+    clientOptions: { idleTerminateMs: 30 },
+  });
+
+  try {
+    // Preuve 0 Mo au boot : aucun spawn dans le constructeur
+    assert.equal(bridge.client.isRunning(), false);
+    assert.equal(bridge.client.getSpawnCount(), 0);
+    assert.equal(bridge.client.getPendingCount(), 0);
+
+    // 1er appel -> spawn paresseux
+    const r1 = await bridge.client.evaluateRollup({
+      targetFieldId: 'f_amount',
+      aggregation: 'sum_cents',
+      values: [10, 20],
+    });
+    assert.equal(r1.result, 30);
+    assert.equal(bridge.client.isRunning(), true);
+    assert.equal(bridge.client.getSpawnCount(), 1);
+
+    // 2e appel immédiat -> réutilisation du même Worker (spawnCount === 1)
+    const r2 = await bridge.client.evaluateRollup({
+      targetFieldId: 'f_count',
+      aggregation: 'count',
+      values: ['a', 'b'],
+    });
+    assert.equal(r2.result, 2);
+    assert.equal(bridge.client.isRunning(), true);
+    assert.equal(bridge.client.getSpawnCount(), 1);
+
+    // Attente au-delà de idleTerminateMs (30 ms) -> arrêt automatique et libération RAM
+    await new Promise((r) => setTimeout(r, 65));
+    assert.equal(bridge.client.isRunning(), false);
+    assert.equal(bridge.getStats().terminatedPortCount, 1);
+    assert.equal(bridge.client.getSpawnCount(), 1);
+
+    // 3e appel après arrêt -> respawn propre (spawnCount === 2)
+    const r3 = await bridge.client.evaluateRollup({
+      targetFieldId: 'f_amount',
+      aggregation: 'sum_cents',
+      values: [40, 5],
+    });
+    assert.equal(r3.result, 45);
+    assert.equal(bridge.client.isRunning(), true);
+    assert.equal(bridge.client.getSpawnCount(), 2);
+  } finally {
+    bridge.client.dispose();
+  }
+});
+
+test('ComputeWorker — round-trip structuredClone() sur zip_create -> zip_extract (texte + binaire) & ProgressEvent', async () => {
+  const bridge = createComputeStructuredCloneBridge({
+    clientOptions: { idleTerminateMs: 0 },
+  });
+  const progressEvents: ProgressEvent[] = [];
+  const unsubscribe = bridge.client.onProgress((ev) => progressEvents.push(ev));
+
+  try {
+    const textPayload = utf8ToBytes('Bonjour Cami le Carmalin — archive UTF-8 éàù 🚀\n'.repeat(8));
+    const binaryPayload = new Uint8Array([0x00, 0xff, 0x7f, 0x80, 0x13, 0x37, 0xca, 0xfe]);
+
+    const created = await bridge.client.createZip([
+      { path: 'docs/note.txt', data: textPayload, mtimeMs: 1_765_300_000_000 },
+      { path: 'bin/sample.dat', data: binaryPayload, mtimeMs: 1_765_300_000_000 },
+    ]);
+    assert.equal(created.ok, true);
+    assert.ok(created.zipBytes instanceof Uint8Array);
+    assert.ok(created.zipBytes.byteLength > 30);
+
+    // Extraction avec transfert zéro-copie d'une copie dédiée
+    const transferCopy = new Uint8Array(created.zipBytes);
+    const extracted = await bridge.client.extractZip(transferCopy, {
+      transfer: [transferCopy.buffer],
+    });
+    assert.equal(extracted.entries.length, 2);
+    assert.equal(extracted.entries[0].path, 'docs/note.txt');
+    assert.equal(bytesToUtf8(extracted.entries[0].data), bytesToUtf8(textPayload));
+    assert.equal(extracted.entries[1].path, 'bin/sample.dat');
+    assert.deepEqual(extracted.entries[1].data, binaryPayload);
+
+    assert.equal(bridge.getStats().recordedTransfers.length, 1);
+    assert.equal(progressEvents.length, 4);
+    assert.equal(progressEvents[0].source, 'compute_worker');
+    assert.equal(progressEvents[0].presentation, 'panel');
+    assert.equal(progressEvents[0].done, false);
+    assert.equal(progressEvents[1].done, true);
+    assert.equal(progressEvents[2].source, 'compute_worker');
+    assert.equal(progressEvents[2].presentation, 'panel');
+    assert.equal(progressEvents[3].done, true);
+  } finally {
+    unsubscribe();
+    bridge.client.dispose();
+  }
+});
+
+test('ComputeWorker — rollup_evaluate sur les 7 agrégations (exactitude centimes INTEGER sans dérive flottante)', async () => {
+  const bridge = createComputeStructuredCloneBridge();
+
+  try {
+    // 1. count
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f1', aggregation: 'count', values: [1, 'x', null, 0] })).result,
+      3
+    );
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f1', aggregation: 'count', values: [] })).result,
+      0
+    );
+
+    // 2. sum
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f2', aggregation: 'sum', values: [10, 20.5, -5, null] })).result,
+      25.5
+    );
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f2', aggregation: 'sum', values: [] })).result,
+      0
+    );
+
+    // 3. sum_cents : arithmétique entière exacte aux centimes (zéro dérive 0.1 + 0.2)
+    const centsOk = await bridge.client.evaluateRollup({
+      targetFieldId: 'f_cents',
+      aggregation: 'sum_cents',
+      values: [10, 20, 30],
+    });
+    assert.equal(centsOk.result, 60);
+    assert.equal(Number.isInteger(centsOk.result), true);
+
+    assert.equal(
+      (await bridge.client.evaluateRollup({
+        targetFieldId: 'f_cents',
+        aggregation: 'sum_cents',
+        values: [150, -45, null, -5],
+      })).result,
+      100
+    );
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f_cents', aggregation: 'sum_cents', values: [] })).result,
+      0
+    );
+    assert.equal(
+      evaluateRollupAggregation('sum_cents', [10.9, 20.1, null, Number.NaN]),
+      30
+    );
+
+    // 4. avg
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f_avg', aggregation: 'avg', values: [10, 20, 30, null] })).result,
+      20
+    );
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f_avg', aggregation: 'avg', values: [] })).result,
+      null
+    );
+
+    // 5 & 6. min / max (numérique et lexicographique)
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f_min', aggregation: 'min', values: [42, -3, 18, null] })).result,
+      -3
+    );
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f_max', aggregation: 'max', values: [42, -3, 18, null] })).result,
+      42
+    );
+    assert.equal(
+      (await bridge.client.evaluateRollup({
+        targetFieldId: 'f_date',
+        aggregation: 'min',
+        values: ['2026-03-01', null, '2026-01-15', '2026-02-10'],
+      })).result,
+      '2026-01-15'
+    );
+    assert.equal(
+      (await bridge.client.evaluateRollup({
+        targetFieldId: 'f_date',
+        aggregation: 'max',
+        values: ['2026-03-01', null, '2026-01-15', '2026-02-10'],
+      })).result,
+      '2026-03-01'
+    );
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f_empty', aggregation: 'min', values: [null, null] })).result,
+      null
+    );
+
+    // 7. concat
+    assert.equal(
+      (await bridge.client.evaluateRollup({
+        targetFieldId: 'f_concat',
+        aggregation: 'concat',
+        values: ['Alpha', '', '  ', null, 'Bêta', 42],
+      })).result,
+      'Alpha, Bêta, 42'
+    );
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f_concat', aggregation: 'concat', values: [] })).result,
+      ''
+    );
+  } finally {
+    bridge.client.dispose();
+  }
+});
+
+test('ComputeWorker — tests négatifs (1: AbortSignal & timeout, 2: NOT_IMPLEMENTED & entrées invalides, 3: terminate -> dispose)', async () => {
+  // Catégorie 1 : AbortSignal pré-annulé (0 spawn) & en vol + timeout watchdog (COMPUTE_WORKER_TIMEOUT)
+  const silentBridge = createComputeStructuredCloneBridge({
+    suppressResponse: true,
+    clientOptions: { timeoutMs: 35, idleTerminateMs: 0 },
+  });
+  const workerErrors: ComputeWorkerErrorEvent[] = [];
+  const offError = silentBridge.client.onWorkerError((err) => workerErrors.push(err));
+
+  try {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await assert.rejects(
+      () => silentBridge.client.evaluateRollup({ targetFieldId: 'f', aggregation: 'count', values: [1] }, { signal: preAborted.signal }),
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === COMPUTE_WORKER_ABORTED_CODE
+    );
+    assert.equal(silentBridge.client.getSpawnCount(), 0);
+    assert.equal(silentBridge.client.isRunning(), false);
+
+    const inFlightAbort = new AbortController();
+    const abortedPromise = silentBridge.client.evaluateRollup(
+      { targetFieldId: 'f', aggregation: 'count', values: [1] },
+      { signal: inFlightAbort.signal, timeoutMs: 5_000 }
+    );
+    assert.equal(silentBridge.client.getPendingCount(), 1);
+    inFlightAbort.abort();
+    await assert.rejects(
+      () => abortedPromise,
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === COMPUTE_WORKER_ABORTED_CODE
+    );
+    assert.equal(silentBridge.client.getPendingCount(), 0);
+
+    // Timeout watchdog -> rejet COMPUTE_WORKER_TIMEOUT + notification onWorkerError(source: 'rpc_timeout')
+    await assert.rejects(
+      () => silentBridge.client.evaluateRollup({ targetFieldId: 'f', aggregation: 'sum', values: [1, 2] }),
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === COMPUTE_WORKER_TIMEOUT_CODE
+    );
+    assert.equal(silentBridge.client.getPendingCount(), 0);
+    assert.equal(workerErrors.length, 1);
+    assert.equal(workerErrors[0].source, 'rpc_timeout');
+    assert.equal(workerErrors[0].code, COMPUTE_WORKER_TIMEOUT_CODE);
+
+    // Erreur runtime du Worker -> onWorkerError(source: 'compute_worker')
+    silentBridge.triggerRuntimeError('Crash synthétique ComputeWorker');
+    assert.equal(workerErrors.length, 2);
+    assert.equal(workerErrors[1].source, 'compute_worker');
+  } finally {
+    offError();
+    silentBridge.client.dispose();
+  }
+
+  // Catégorie 2 : opération différée Étapes 4-5 (formula_evaluate -> NOT_IMPLEMENTED) & rollup vides/NaN/null/unsafe
+  const bridge = createComputeStructuredCloneBridge({ responseDelayMs: 25 });
+  try {
+    await assert.rejects(
+      () =>
+        bridge.client.request({
+          kind: 'formula_evaluate',
+          ast: { kind: 'literal', value: 42 },
+          context: {},
+        }),
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === 'NOT_IMPLEMENTED'
+    );
+
+    // Hook registerHandler permet le branchement futur sans erreur
+    bridge.controller.registerHandler('formula_evaluate', (req) => ({
+      requestId: req.requestId,
+      kind: 'formula_evaluate',
+      ok: true,
+      result: 42,
+    }));
+    const customRes = await bridge.client.request({
+      kind: 'formula_evaluate',
+      ast: { kind: 'literal', value: 42 },
+      context: {},
+    });
+    assert.equal(customRes.result, 42);
+
+    // Entrées rollup_evaluate vides / NaN / Infinity / null
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f', aggregation: 'sum', values: [null, Number.NaN, Infinity] })).result,
+      0
+    );
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f', aggregation: 'avg', values: [null, Number.NaN] })).result,
+      null
+    );
+    assert.equal(
+      (await bridge.client.evaluateRollup({ targetFieldId: 'f', aggregation: 'sum_cents', values: [null, Number.NaN] })).result,
+      0
+    );
+    await assert.rejects(
+      () =>
+        bridge.client.evaluateRollup({
+          targetFieldId: 'f',
+          aggregation: 'sum_cents',
+          values: [1e20],
+        }),
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === 'ROLLUP_UNSAFE_INTEGER'
+    );
+
+    // Catégorie 3 : cycle complet request -> terminate() en vol -> dispose()
+    const inFlight1 = bridge.client.evaluateRollup({ targetFieldId: 'f', aggregation: 'sum_cents', values: [5, 10] });
+    const inFlight2 = bridge.client.evaluateRollup({ targetFieldId: 'f', aggregation: 'count', values: ['a'] });
+    assert.equal(bridge.client.getPendingCount(), 2);
+    assert.equal(bridge.client.isRunning(), true);
+
+    bridge.client.terminate();
+    assert.equal(bridge.client.getPendingCount(), 0);
+    assert.equal(bridge.client.isRunning(), false);
+
+    await assert.rejects(
+      () => inFlight1,
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === COMPUTE_WORKER_TERMINATED_CODE
+    );
+    await assert.rejects(
+      () => inFlight2,
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === COMPUTE_WORKER_TERMINATED_CODE
+    );
+
+    bridge.client.dispose();
+    assert.equal(bridge.client.isDisposed(), true);
+    assert.equal(bridge.client.isRunning(), false);
+
+    const spawnsBeforeDisposedCall = bridge.client.getSpawnCount();
+    await assert.rejects(
+      () => bridge.client.evaluateRollup({ targetFieldId: 'f', aggregation: 'count', values: [1] }),
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === COMPUTE_WORKER_TERMINATED_CODE
+    );
+    assert.equal(bridge.client.getSpawnCount(), spawnsBeforeDisposedCall);
+  } finally {
+    bridge.client.dispose();
+  }
+});
