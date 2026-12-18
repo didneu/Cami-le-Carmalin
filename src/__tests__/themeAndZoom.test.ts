@@ -287,7 +287,7 @@ test('Theme & Zoom — Resynchronisation depuis les magasins canoniques (spaces 
   }
 });
 
-test('DOM Harness — Simulation complète du DOM, des événements, de history et nettoyage', () => {
+test('DOM Harness — Simulation complète du DOM, des événements, de history et nettoyage', async () => {
   const g = globalThis as any;
   const initialWin = g.window;
 
@@ -334,6 +334,8 @@ test('DOM Harness — Simulation complète du DOM, des événements, de history 
     window.history.pushState({ step: 2 }, 'Step 2', '/step2');
     assert.equal(window.history.length, 3);
     window.history.back();
+    assert.equal(popstateFired, false, 'popstate doit être asynchrone par défaut (fidèle navigateur)');
+    await Promise.resolve();
     assert.equal(popstateFired, true);
 
     // matchMedia

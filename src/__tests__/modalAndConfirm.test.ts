@@ -252,6 +252,7 @@ test('Modal — Garde-fou dirty (×, Échap, backdrop, popstate) + ré-empilemen
     // 2. Tentative par Retour Android (popstate) -> annuler ré-empile history.pushState
     const pushCountBeforePop = pushCalls.length;
     harness.window.history.back();
+    await flushMicrotasks();
     const confirmOnPop = harness.document.querySelector('[data-confirm-dialog="true"]');
     assert.ok(confirmOnPop, 'popstate sur modale dirty doit ouvrir ConfirmDialog');
     confirmOnPop.querySelector('[data-confirm-action="cancel"]')?.click();

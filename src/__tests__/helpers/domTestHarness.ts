@@ -513,7 +513,7 @@ export class MockHistory {
   private _stack: Array<{ state: any; title: string; url: string }> = [];
   private _idx = 0;
   private readonly _async: boolean;
-  constructor(private readonly _win: MockWindow, initialUrl = 'http://localhost/', asyncHistory = false) {
+  constructor(private readonly _win: MockWindow, initialUrl = 'http://localhost/', asyncHistory = true) {
     this._async = asyncHistory;
     this._stack.push({ state: null, title: '', url: initialUrl });
   }
@@ -552,7 +552,7 @@ export class MockWindow {
   private _rafTime = 0;
   private readonly _listeners = new Map<string, Set<(ev: any) => void>>();
 
-  constructor(url = 'http://localhost/', asyncHistory = false) {
+  constructor(url = 'http://localhost/', asyncHistory = true) {
     this.document = new MockDocument();
     this.history = new MockHistory(this, url, asyncHistory);
     this.localStorage = new MockLocalStorage();
@@ -626,7 +626,7 @@ export function installDomHarness(options?: {
   mediaMatches?: Record<string, boolean>;
   asyncHistory?: boolean;
 }): DomHarnessInstance {
-  const win = new MockWindow(options?.url, Boolean(options?.asyncHistory));
+  const win = new MockWindow(options?.url, options?.asyncHistory ?? true);
   if (options?.mediaMatches) {
     for (const [k, v] of Object.entries(options.mediaMatches)) {
       win.setMediaMatch(k, v);

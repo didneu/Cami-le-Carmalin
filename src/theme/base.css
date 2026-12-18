@@ -1570,6 +1570,114 @@ textarea.cami-field-control {
   }
 }
 
+/* --- Compléments structurels des primitives & modales (parité 100 % classes .cami-*) --- */
+.cami-btn-label {
+  display: inline-block;
+  line-height: 1.2;
+}
+
+.cami-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cami-space-2);
+  min-width: 0;
+}
+
+.cami-field-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cami-space-1);
+  max-width: 100%;
+  color: var(--cami-ink);
+}
+
+.cami-badge--field {
+  background: var(--cami-surface-alt);
+  color: var(--cami-ink-muted);
+  border-color: var(--cami-border);
+}
+
+.cami-confirm-backdrop {
+  background: var(--cami-backdrop);
+}
+
+.cami-confirm-dialog {
+  max-width: 480px;
+}
+
+.cami-confirm-step-host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cami-space-3);
+}
+
+.cami-toast-action-btn,
+.cami-callout-explain-action,
+.cami-opfs-retry-btn,
+.cami-empty-state-action,
+.cami-first-run-create-btn,
+.cami-first-run-import-btn,
+.cami-first-run-install-btn,
+.cami-progress-cancel-btn {
+  flex-shrink: 0;
+}
+
+.cami-empty-state-icon,
+.cami-first-run-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cami-first-run-version {
+  font-size: var(--cami-font-xs);
+  color: var(--cami-ink-subtle);
+}
+
+.cami-header-menu-btn,
+.cami-header-settings-btn,
+.cami-toolbar-overflow {
+  flex-shrink: 0;
+}
+
+.cami-header-cartouche-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cami-header-visibility-badge {
+  font-size: var(--cami-font-xs);
+}
+
+.cami-carnet-selector-5a,
+.cami-security-panel-h1 {
+  min-width: 240px;
+}
+
+.cami-main-menu-drawer {
+  overscroll-behavior: contain;
+}
+
+.cami-modal-global-settings,
+.cami-modal-device-settings,
+.cami-modal-carnet-settings,
+.cami-modal-shared-catalogs {
+  max-width: 680px;
+}
+
+.cami-progress-feedback,
+.cami-progress-thin-slot,
+.cami-progress-panel-slot {
+  display: block;
+}
+
+.cami-progress--indeterminate .cami-progress-thin-fill,
+.cami-progress--indeterminate .cami-progress-panel-fill {
+  width: 38%;
+  animation: cami-progress-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1585,7 +1693,9 @@ textarea.cami-field-control {
   }
 
   .cami-progress-thin[data-indeterminate="true"] .cami-progress-thin-fill,
-  .cami-progress-panel[data-indeterminate="true"] .cami-progress-panel-fill {
+  .cami-progress-panel[data-indeterminate="true"] .cami-progress-panel-fill,
+  .cami-progress--indeterminate .cami-progress-thin-fill,
+  .cami-progress--indeterminate .cami-progress-panel-fill {
     width: 100%;
     transform: none;
     animation: none;

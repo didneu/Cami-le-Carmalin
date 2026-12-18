@@ -354,12 +354,14 @@ test('dataWorkerClient — corrélation RPC, ProgressEvent, AbortSignal, watchdo
         onerror: null,
         onmessageerror: null,
         postMessage(msg) {
-          sent.push(msg);
-          const req = msg as { requestId: string; kind: string; entityId?: string };
+          // Vérification réelle de sérialisation inter-thread (structuredClone) sur toute requête Worker
+          const clonedReq = structuredClone(msg);
+          sent.push(clonedReq);
+          const req = clonedReq as { requestId: string; kind: string; entityId?: string };
           if (req.kind === 'quick_check') {
             queueMicrotask(() => {
               portRef?.onmessage?.({
-                data: {
+                data: structuredClone({
                   kind: 'progress_event',
                   event: {
                     operationId: req.requestId,
@@ -370,22 +372,22 @@ test('dataWorkerClient — corrélation RPC, ProgressEvent, AbortSignal, watchdo
                     percent: 50,
                     cancellable: false,
                   } satisfies ProgressEvent,
-                },
+                }),
               });
               portRef?.onmessage?.({
-                data: { requestId: req.requestId, kind: 'quick_check', ok: true, status: 'ok' },
+                data: structuredClone({ requestId: req.requestId, kind: 'quick_check', ok: true, status: 'ok' }),
               });
             });
           } else if (req.kind === 'delete_tombstone') {
             queueMicrotask(() => {
               portRef?.onmessage?.({
-                data: { requestId: req.requestId, kind: 'delete_tombstone', ok: true, entityId: req.entityId ?? '' },
+                data: structuredClone({ requestId: req.requestId, kind: 'delete_tombstone', ok: true, entityId: req.entityId ?? '' }),
               });
             });
           } else if (req.kind === 'get_diagnostic_report') {
             queueMicrotask(() => {
               portRef?.onmessage?.({
-                data: {
+                data: structuredClone({
                   requestId: req.requestId,
                   kind: 'get_diagnostic_report',
                   ok: true,
@@ -408,7 +410,7 @@ test('dataWorkerClient — corrélation RPC, ProgressEvent, AbortSignal, watchdo
                     counts: { carnets: 1, records: 2, links: 0, mediaBlobs: 0 },
                     recentErrors: [],
                   },
-                },
+                }),
               });
             });
           }

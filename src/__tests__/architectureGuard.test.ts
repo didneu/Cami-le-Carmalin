@@ -6,9 +6,13 @@
  *   2. Plafonds de volumétrie v2 (code, tests et documentation cadre) et Tables des matières enrichies.
  *   3. Zéro couleur codée en dur hors src/theme/ (tolérance explicite <meta name="theme-color">).
  *   4. Zéro donnée métier dans localStorage (exceptions bornées : visualBootCache <= 3 clés, migration v1 lecture seule).
- *   5. Zéro eval()/new Function() et zéro dépendance bannie dans package.json.
- *   6. Cohérence SAF (source unique REGLES_CONCEPTION_DEV.md §5.1) et versionnage (syncVersion.ts).
- *   7. Auto-tests unitaires synthétiques prouvant le déclenchement effectif de chaque détecteur.
+ *   5. Zéro eval()/new Function(), zéro injection XSS (innerHTML/outerHTML/insertAdjacentHTML/document.write/javascript:),
+ *      zéro window.alert/confirm/open, zéro emoji 🗑️, zéro scale() hors #brand-logo & .cami-progress-*-fill, zéro dépendance bannie.
+ *   6. Zéro classe CSS .cami-* orpheline (modules TS vs src/theme/*.css), clés littérales t('...') + placeholders {{var}} + parité
+ *      multi-langues src/i18n, vocabulaire générique (hors clés template. et archetype.), { passive: false } sur touchmove+preventDefault.
+ *   7. Service Worker public/sw.js (zéro skipWaiting() dans install), validation JSON automatique de src/templates,
+ *      contrôle prod hors-ligne dist/ & dist/sw.js (chemins ./ et précache complet dès présence de dist/), SAF §5.1 et APP_VERSION.
+ *   8. Auto-tests unitaires synthétiques prouvant le déclenchement effectif de chaque détecteur.
  */
 
 import test from 'node:test';
@@ -296,6 +300,318 @@ export function detectForbiddenPackages(pkgJson: {
     .map((dep) => `Dépendance bannie détectée dans package.json : "${dep}"`);
 }
 
+export function detectOrphanCamiClasses(tsModules: Map<string, string>, cssContent: string): string[] {
+  const cleanedCss = stripComments(cssContent, false);
+  const definedClasses = new Set<string>();
+  const cssRe = /\.(cami-[a-z0-9_-]+)/g;
+  let cm: RegExpExecArray | null;
+  while ((cm = cssRe.exec(cleanedCss)) !== null) {
+    definedClasses.add(cm[1]);
+  }
+
+  const violations: string[] = [];
+  const uiLayers = new Set<V2Layer>(['theme', 'ui-kit', 'renderer', 'views', 'briques', 'entry']);
+  const assignPatterns = [
+    /\.className\s*=\s*['"`]([^'"`${}]+)['"`]/g,
+    /\.classList\.(?:add|remove|toggle)\s*\(([^)]+)\)/g,
+    /\b(?:el|createEl)\s*\(\s*[^,]+,\s*['"`]([^'"`${}]+)['"`]/g,
+    /\.setAttribute\s*\(\s*['"]class['"]\s*,\s*['"`]([^'"`${}]+)['"`]\s*\)/g,
+  ];
+
+  for (const [rel, content] of tsModules.entries()) {
+    if (!uiLayers.has(classifyV2Layer(rel))) continue;
+    const cleaned = stripComments(content, false);
+    const seenInFile = new Set<string>();
+    for (const pattern of assignPatterns) {
+      pattern.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(cleaned)) !== null) {
+        const rawBlock = match[1];
+        const tokenRe = /\b(cami-[a-z0-9_-]+)\b/g;
+        let tm: RegExpExecArray | null;
+        while ((tm = tokenRe.exec(rawBlock)) !== null) {
+          const cls = tm[1];
+          if (cls.startsWith('cami-ico-') || cls.endsWith('-')) continue;
+          if (!definedClasses.has(cls) && !seenInFile.has(cls)) {
+            seenInFile.add(cls);
+            violations.push(`Classe CSS .${cls} utilisée dans ${rel} mais absente de src/theme/*.css`);
+          }
+        }
+      }
+    }
+  }
+  return violations;
+}
+
+export function flattenI18nCatalog(source: Record<string, unknown>, prefix = '', out: Record<string, string> = {}): Record<string, string> {
+  for (const [k, v] of Object.entries(source)) {
+    const full = prefix ? `${prefix}.${k}` : k;
+    if (typeof v === 'string') {
+      out[full] = v;
+    } else if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+      flattenI18nCatalog(v as Record<string, unknown>, full, out);
+    }
+  }
+  return out;
+}
+
+function extractPlaceholders(template: string): string[] {
+  const vars = new Set<string>();
+  const re = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(template)) !== null) vars.add(m[1]);
+  return Array.from(vars).sort();
+}
+
+export function detectI18nIssues(
+  tsModules: Map<string, string>,
+  locales: Map<string, Record<string, string>>
+): string[] {
+  const violations: string[] = [];
+  const fr = locales.get('fr');
+  if (!fr) {
+    return ['Catalogue de référence src/i18n/fr.json introuvable'];
+  }
+
+  // 1. Contrôle des clés littérales t('...') et placeholders {{var}} dans le code TS
+  const callRe = /\b(?:i18n\.)?t\(\s*['"]([a-zA-Z0-9_.-]+)['"](?:\s*,\s*\{([^}]*)\})?/g;
+  for (const [rel, content] of tsModules.entries()) {
+    const cleaned = stripComments(content, false);
+    callRe.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = callRe.exec(cleaned)) !== null) {
+      const key = m[1];
+      const tpl = fr[key] ?? fr[`${key}_one`] ?? fr[`${key}_other`] ?? fr[`${key}_zero`];
+      if (typeof tpl !== 'string') {
+        violations.push(`Clé i18n manquante dans fr.json : "${key}" (appelée dans ${rel})`);
+        continue;
+      }
+      const reqVars = extractPlaceholders(tpl);
+      if (reqVars.length > 0 && m[2] !== undefined) {
+        for (const v of reqVars) {
+          if (!new RegExp(`\\b${v}\\b`).test(m[2])) {
+            violations.push(`Placeholder {{${v}}} manquant dans l'appel t('${key}', ...) dans ${rel}`);
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Parité multi-langues (clés + valeurs non vides + placeholders identiques) dès présence d'autres <lang>.json
+  const frKeys = Object.keys(fr).sort();
+  for (const [lang, catalog] of locales.entries()) {
+    if (lang === 'fr') continue;
+    for (const key of frKeys) {
+      const val = catalog[key];
+      if (typeof val !== 'string' || val.trim().length === 0) {
+        violations.push(`Clé i18n manquante ou vide dans ${lang}.json : "${key}"`);
+        continue;
+      }
+      const frVars = extractPlaceholders(fr[key]);
+      const langVars = extractPlaceholders(val);
+      if (frVars.join(',') !== langVars.join(',')) {
+        violations.push(
+          `Placeholders divergents pour "${key}" dans ${lang}.json (attendu: ${frVars.join(',') || 'aucun'}, trouvé: ${langVars.join(',') || 'aucun'})`
+        );
+      }
+    }
+  }
+
+  return violations;
+}
+
+export function detectGenericVocabularyViolations(locales: Map<string, Record<string, string>>): string[] {
+  const violations: string[] = [];
+  const taskWordRe = /(?<![\p{L}\p{N}_])(?:sous-)?t[aâ]ches?(?![\p{L}\p{N}_])/iu;
+  const healthWordRe = /(?<![\p{L}\p{N}_])sant[eé](?![\p{L}\p{N}_])/iu;
+  for (const [lang, catalog] of locales.entries()) {
+    for (const [key, value] of Object.entries(catalog)) {
+      // Exception explicite : les libellés propres à un Carnet/Template dédié à la gestion de tâches sont autorisés
+      if (key.startsWith('template.') || key.startsWith('archetype.')) continue;
+      if (taskWordRe.test(value)) {
+        violations.push(`Vocabulaire générique interdit ("tâche/sous-tâche") dans ${lang}.json["${key}"] : "${value}"`);
+      }
+      if (key.startsWith('menu.') && healthWordRe.test(value)) {
+        violations.push(`Entrée de menu "Santé" interdite dans ${lang}.json["${key}"] : "${value}"`);
+      }
+    }
+  }
+  return violations;
+}
+
+export function detectUnsafeTouchMovePassive(relPosix: string, content: string): string[] {
+  const cleaned = stripComments(content, false);
+  if (!/preventDefault\s*\(/.test(cleaned)) return [];
+  const violations: string[] = [];
+  const startRe = /addEventListener\s*\(\s*['"]touchmove['"]/g;
+  let m: RegExpExecArray | null;
+  while ((m = startRe.exec(cleaned)) !== null) {
+    const openIdx = cleaned.indexOf('(', m.index);
+    let depth = 0;
+    let endIdx = -1;
+    for (let i = openIdx; i < cleaned.length; i += 1) {
+      const ch = cleaned[i];
+      if (ch === '(') depth += 1;
+      else if (ch === ')') {
+        depth -= 1;
+        if (depth === 0) {
+          endIdx = i;
+          break;
+        }
+      }
+    }
+    const callArgs = endIdx > openIdx ? cleaned.slice(openIdx + 1, endIdx) : '';
+    if (!/\bpassive\s*:\s*false\b/.test(callArgs)) {
+      violations.push(
+        `Écouteur touchmove avec preventDefault() sans { passive: false } dans ${relPosix}`
+      );
+    }
+  }
+  return violations;
+}
+
+export function detectForbiddenDomAndSecurityPatterns(relPosix: string, content: string): string[] {
+  const violations: string[] = [];
+  const isCss = relPosix.endsWith('.css');
+  const cleaned = stripComments(content, false);
+
+  if (/\u{1F5D1}/u.test(content)) {
+    violations.push(`Emoji corbeille 🗑️ interdit dans ${relPosix} (utiliser .trash-icon-svg)`);
+  }
+
+  if (isCss) {
+    // Vérifie qu'aucune règle CSS n'utilise scale() hors #brand-logo et .cami-progress-*-fill (barre 60 fps GPU)
+    const ruleRe = /([^{}]+)\{([^{}]+)\}/g;
+    let m: RegExpExecArray | null;
+    while ((m = ruleRe.exec(cleaned)) !== null) {
+      const selector = m[1].trim();
+      const body = m[2];
+      if (/\bscale(?:X|Y|3d)?\s*\(/i.test(body)) {
+        const allowed =
+          selector.includes('#brand-logo') ||
+          selector.includes('.cami-progress-thin-fill') ||
+          selector.includes('.cami-progress-panel-fill');
+        if (!allowed) {
+          violations.push(`Effet CSS scale() interdit hors #brand-logo dans ${relPosix} (sélecteur : ${selector})`);
+        }
+      }
+    }
+    return violations;
+  }
+
+  // Fichiers TypeScript applicatifs
+  if (/\bwindow\s*\.\s*(?:alert|confirm|open)\s*\(/.test(cleaned)) {
+    violations.push(`Boîte système bloquante interdite (window.alert/confirm/open) dans ${relPosix}`);
+  }
+  if (relPosix !== 'src/theme/icons.ts') {
+    const innerRe = /\.innerHTML\s*=\s*([^\n;]+)/g;
+    let im: RegExpExecArray | null;
+    while ((im = innerRe.exec(cleaned)) !== null) {
+      const rhs = im[1].trim();
+      if (!/^(['"`])\s*\1$/.test(rhs)) {
+        violations.push(`Injection innerHTML non vide interdite dans ${relPosix} (utiliser DOM natif / textContent)`);
+      }
+    }
+  }
+  if (/\.outerHTML\s*=/.test(cleaned) || /\.insertAdjacentHTML\s*\(/.test(cleaned) || /\bdocument\s*\.\s*write\s*\(/.test(cleaned)) {
+    violations.push(`Injection HTML brute (outerHTML/insertAdjacentHTML/document.write) interdite dans ${relPosix}`);
+  }
+  if (relPosix !== 'src/ui-kit/domUtils.ts' && /['"`]\s*javascript\s*:/i.test(cleaned)) {
+    violations.push(`URL javascript: interdite dans ${relPosix}`);
+  }
+  if (/transform\s*[:=][^;\n]*\bscale(?:X|Y|3d)?\s*\(/i.test(cleaned)) {
+    violations.push(`Effet transform: scale() interdit en TypeScript dans ${relPosix}`);
+  }
+
+  return violations;
+}
+
+export function detectSwInstallSkipWaiting(swContent: string): string[] {
+  const cleaned = stripComments(swContent, false);
+  const installIdx = cleaned.search(/addEventListener\s*\(\s*['"]install['"]/);
+  if (installIdx === -1) return [];
+  const nextListenerIdx = cleaned.slice(installIdx + 1).search(/self\s*\.\s*addEventListener\s*\(/);
+  const installSection =
+    nextListenerIdx === -1 ? cleaned.slice(installIdx) : cleaned.slice(installIdx, installIdx + 1 + nextListenerIdx);
+  if (/\bskipWaiting\s*\(/.test(installSection)) {
+    return ['public/sw.js ne doit jamais appeler skipWaiting() automatiquement dans install (uniquement sur message SKIP_WAITING)'];
+  }
+  return [];
+}
+
+export function validateTemplateManifestJson(relPosix: string, rawJson: unknown): string[] {
+  const violations: string[] = [];
+  if (!rawJson || typeof rawJson !== 'object' || Array.isArray(rawJson)) {
+    return [`Manifeste template invalide (objet JSON requis) : ${relPosix}`];
+  }
+  const obj = rawJson as Record<string, unknown>;
+  if (typeof obj.id !== 'string' || obj.id.trim().length === 0) {
+    violations.push(`Manifeste template ${relPosix} : champ "id" chaîne non vide obligatoire`);
+  }
+  const hasName =
+    (typeof obj.name === 'string' && obj.name.trim().length > 0) ||
+    (typeof obj.nameKey === 'string' && obj.nameKey.trim().length > 0);
+  if (!hasName) {
+    violations.push(`Manifeste template ${relPosix} : champ "name" ou "nameKey" obligatoire`);
+  }
+  if (typeof obj.category !== 'string' || obj.category.trim().length === 0) {
+    violations.push(`Manifeste template ${relPosix} : champ "category" obligatoire`);
+  }
+  if (typeof obj.temporalRegime !== 'string' || obj.temporalRegime.trim().length === 0) {
+    violations.push(`Manifeste template ${relPosix} : champ "temporalRegime" obligatoire`);
+  }
+  if (obj.defaultModules !== undefined && !Array.isArray(obj.defaultModules)) {
+    violations.push(`Manifeste template ${relPosix} : "defaultModules" doit être un tableau`);
+  }
+  if (obj.fields !== undefined && !Array.isArray(obj.fields)) {
+    violations.push(`Manifeste template ${relPosix} : "fields" doit être un tableau`);
+  }
+  return violations;
+}
+
+export function validateDistOfflineBundle(distDirAbs: string): string[] {
+  if (!fs.existsSync(distDirAbs)) return [];
+  const violations: string[] = [];
+
+  const indexPath = path.join(distDirAbs, 'index.html');
+  if (!fs.existsSync(indexPath)) {
+    violations.push('dist/index.html manquant dans le build de production');
+  } else {
+    const html = fs.readFileSync(indexPath, 'utf8');
+    if (/\b(?:src|href)\s*=\s*["']\/(?!\/)/i.test(html)) {
+      violations.push('dist/index.html contient un chemin absolu commençant par "/" (base "./" obligatoire pour GitHub Pages / hors-ligne)');
+    }
+  }
+
+  const swPath = path.join(distDirAbs, 'sw.js');
+  if (!fs.existsSync(swPath)) {
+    violations.push('dist/sw.js manquant dans le build de production');
+    return violations;
+  }
+  const swContent = fs.readFileSync(swPath, 'utf8');
+  if (/const\s+SW_PRECACHE_MANIFEST\s*=\s*\[\s*\]/.test(swContent)) {
+    violations.push('dist/sw.js conserve un SW_PRECACHE_MANIFEST vide après build');
+  }
+  violations.push(...detectSwInstallSkipWaiting(swContent));
+
+  const assetsDir = path.join(distDirAbs, 'assets');
+  if (fs.existsSync(assetsDir)) {
+    for (const entry of fs.readdirSync(assetsDir)) {
+      if (!/\.(?:js|css|wasm)$/i.test(entry)) continue;
+      if (!swContent.includes(`./assets/${entry}`)) {
+        violations.push(`Asset buildé non précaché dans dist/sw.js : ./assets/${entry}`);
+      }
+    }
+  }
+
+  const guidePath = path.join(distDirAbs, 'docs', 'mode-d-emploi.html');
+  if (fs.existsSync(guidePath) && !swContent.includes('./docs/mode-d-emploi.html')) {
+    violations.push('Guide autonome ./docs/mode-d-emploi.html non référencé dans dist/sw.js');
+  }
+
+  return violations;
+}
+
 // ---------------------------------------------------------------------------
 // 1. CONTRÔLES RÉELS SUR LE DÉPÔT COURANT
 // ---------------------------------------------------------------------------
@@ -457,6 +773,82 @@ test('Garde-fou v2 — Tables des matières enrichies, source unique SAF (§5.1)
   assert.deepEqual(versionCheck.errors, [], `Incohérence de version : ${versionCheck.errors.join(' | ')}`);
 });
 
+test('Garde-fou v2 — Classes CSS .cami-*, i18n (clés, placeholders, parité, vocabulaire), touchmove passive, anti-XSS/scale/sw.js, templates & dist/', () => {
+  const rootDir = process.cwd();
+  const srcDir = path.join(rootDir, 'src');
+
+  const tsModules = new Map<string, string>();
+  for (const absFile of collectFilesRecursive(srcDir, ['.ts'])) {
+    const rel = toPosix(path.relative(rootDir, absFile));
+    tsModules.set(rel, fs.readFileSync(absFile, 'utf8'));
+  }
+
+  const cssFiles = collectFilesRecursive(path.join(srcDir, 'theme'), ['.css']);
+  const combinedCss = cssFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+
+  // 1. Zéro classe .cami-* orpheline
+  const orphanCss = detectOrphanCamiClasses(tsModules, combinedCss);
+  assert.deepEqual(orphanCss, [], `Classes CSS orphelines détectées :\n${orphanCss.join('\n')}`);
+
+  // 2. Clés i18n, placeholders {{var}}, parité multi-langues et vocabulaire générique
+  const i18nDir = path.join(srcDir, 'i18n');
+  const locales = new Map<string, Record<string, string>>();
+  if (fs.existsSync(i18nDir)) {
+    for (const file of fs.readdirSync(i18nDir)) {
+      if (!file.endsWith('.json')) continue;
+      const lang = file.replace(/\.json$/, '');
+      const parsed = JSON.parse(fs.readFileSync(path.join(i18nDir, file), 'utf8')) as Record<string, unknown>;
+      locales.set(lang, flattenI18nCatalog(parsed));
+    }
+  }
+  const i18nIssues = detectI18nIssues(tsModules, locales);
+  assert.deepEqual(i18nIssues, [], `Incohérences i18n détectées :\n${i18nIssues.join('\n')}`);
+
+  const vocabIssues = detectGenericVocabularyViolations(locales);
+  assert.deepEqual(vocabIssues, [], `Écarts de vocabulaire générique :\n${vocabIssues.join('\n')}`);
+
+  // 3. touchmove { passive: false }, anti-XSS (innerHTML/outerHTML/javascript:), window.alert/confirm/open, 🗑️, scale()
+  const securityAndUiViolations: string[] = [];
+  for (const [rel, content] of tsModules.entries()) {
+    securityAndUiViolations.push(...detectUnsafeTouchMovePassive(rel, content));
+    securityAndUiViolations.push(...detectForbiddenDomAndSecurityPatterns(rel, content));
+  }
+  for (const cssFile of cssFiles) {
+    const rel = toPosix(path.relative(rootDir, cssFile));
+    securityAndUiViolations.push(...detectForbiddenDomAndSecurityPatterns(rel, fs.readFileSync(cssFile, 'utf8')));
+  }
+  for (const [lang, catalog] of locales.entries()) {
+    for (const [k, v] of Object.entries(catalog)) {
+      if (/\u{1F5D1}/u.test(v)) {
+        securityAndUiViolations.push(`Emoji corbeille 🗑️ interdit dans src/i18n/${lang}.json["${k}"]`);
+      }
+    }
+  }
+  assert.deepEqual(securityAndUiViolations, [], `Violations sécurité/UI :\n${securityAndUiViolations.join('\n')}`);
+
+  // 4. Service Worker public/sw.js : zéro skipWaiting() dans install
+  const swPath = path.join(rootDir, 'public', 'sw.js');
+  assert.equal(fs.existsSync(swPath), true, 'public/sw.js doit exister');
+  const swViolations = detectSwInstallSkipWaiting(fs.readFileSync(swPath, 'utf8'));
+  assert.deepEqual(swViolations, [], swViolations.join('\n'));
+
+  // 5. Validation structurelle automatique des manifestes JSON dès que src/templates/ est peuplé
+  const templatesDir = path.join(srcDir, 'templates');
+  if (fs.existsSync(templatesDir)) {
+    const templateViolations: string[] = [];
+    for (const jsonFile of collectFilesRecursive(templatesDir, ['.json'])) {
+      const rel = toPosix(path.relative(rootDir, jsonFile));
+      const parsed = JSON.parse(fs.readFileSync(jsonFile, 'utf8')) as unknown;
+      templateViolations.push(...validateTemplateManifestJson(rel, parsed));
+    }
+    assert.deepEqual(templateViolations, [], templateViolations.join('\n'));
+  }
+
+  // 6. Conformité bundle hors-ligne dist/ & dist/sw.js (contrôlé automatiquement dès que dist/ existe)
+  const distViolations = validateDistOfflineBundle(path.join(rootDir, 'dist'));
+  assert.deepEqual(distViolations, [], `Violations bundle prod hors-ligne :\n${distViolations.join('\n')}`);
+});
+
 // ---------------------------------------------------------------------------
 // 2. AUTO-TESTS UNITAIRES SYNTHÉTIQUES DES DÉTECTEURS
 // ---------------------------------------------------------------------------
@@ -610,5 +1002,98 @@ test('Auto-test détecteurs couleurs, localStorage, eval() et dépendances banni
   assert.ok(
     detectForbiddenPackages({ dependencies: { react: '^19.0.0', tailwindcss: '^4.0.0' } }).length === 2,
     'Doit bloquer les dépendances bannies'
+  );
+});
+
+test('Auto-test nouveaux garde-fous — CSS orphelines, i18n/parité/vocabulaire, touchmove passive, XSS/scale, sw.js & templates', () => {
+  // 1. Classes CSS .cami-* orphelines
+  const cssCheck = detectOrphanCamiClasses(
+    new Map([['src/ui-kit/demo.ts', "el.className = 'cami-btn cami-fantome';"]]),
+    '.cami-btn { display: inline-flex; }'
+  );
+  assert.equal(cssCheck.length, 1);
+  assert.ok(cssCheck[0].includes('.cami-fantome'));
+
+  // 2. i18n : clé manquante, placeholder manquant, parité multi-langues
+  const frCat = { 'action.save': 'Enregistrer', 'scope.carnet': 'Carnet {{name}}' };
+  const enCat = { 'action.save': 'Save', 'scope.carnet': 'Notebook {{wrong}}' };
+  const i18nErrs = detectI18nIssues(
+    new Map([
+      ['src/ui-kit/a.ts', "const a = i18n.t('cle.inexistante'); const b = t('scope.carnet', { id: 1 });"],
+    ]),
+    new Map([
+      ['fr', frCat],
+      ['en', enCat],
+    ])
+  );
+  assert.ok(i18nErrs.some((e) => e.includes('cle.inexistante')), 'Doit détecter une clé t() absente de fr.json');
+  assert.ok(i18nErrs.some((e) => e.includes('{{name}}')), 'Doit détecter un placeholder {{var}} manquant');
+  assert.ok(i18nErrs.some((e) => e.includes('Placeholders divergents')), 'Doit détecter la divergence multi-langues');
+
+  // 3. Vocabulaire générique : bloque "tâche" sur clé générique, mais AUTORISE template.* / archetype.*
+  const vocabErrs = detectGenericVocabularyViolations(
+    new Map([
+      [
+        'fr',
+        {
+          'action.new': 'Nouvelle tâche',
+          'menu.health': 'Santé',
+          'template.tasks.item_label': 'Tâche / sous-tâche du Carnet',
+          'archetype.todo.title': 'Gestion des tâches quotidiennes',
+        },
+      ],
+    ])
+  );
+  assert.equal(vocabErrs.length, 2, 'Doit bloquer uniquement les clés génériques et autoriser template.*/archetype.*');
+  assert.ok(vocabErrs.some((e) => e.includes('action.new')));
+  assert.ok(vocabErrs.some((e) => e.includes('menu.health')));
+
+  // 4. touchmove avec preventDefault() sans { passive: false }
+  assert.equal(
+    detectUnsafeTouchMovePassive('src/ui-kit/pinch.ts', "el.addEventListener('touchmove', (e) => { e.preventDefault(); });").length,
+    1
+  );
+  assert.equal(
+    detectUnsafeTouchMovePassive('src/ui-kit/pinch.ts', "el.addEventListener('touchmove', (e) => { e.preventDefault(); }, { passive: false });").length,
+    0
+  );
+
+  // 5. Sécurité XSS, boîtes système, emoji 🗑️ et scale()
+  assert.ok(detectForbiddenDomAndSecurityPatterns('src/views/x.ts', 'el.innerHTML = userInput;').length > 0);
+  assert.equal(detectForbiddenDomAndSecurityPatterns('src/views/x.ts', "el.innerHTML = '';").length, 0);
+  assert.equal(detectForbiddenDomAndSecurityPatterns('src/theme/icons.ts', 'sprite.innerHTML = allSymbols;').length, 0);
+  assert.ok(detectForbiddenDomAndSecurityPatterns('src/views/x.ts', "el.insertAdjacentHTML('beforeend', s);").length > 0);
+  assert.ok(detectForbiddenDomAndSecurityPatterns('src/views/x.ts', "const u = 'javascript:alert(1)';").length > 0);
+  assert.equal(detectForbiddenDomAndSecurityPatterns('src/ui-kit/domUtils.ts', "if (lower.startsWith('javascript:')) return null;").length, 0);
+  assert.ok(detectForbiddenDomAndSecurityPatterns('src/views/x.ts', "window.confirm('ok?');").length > 0);
+  assert.ok(detectForbiddenDomAndSecurityPatterns('src/views/x.ts', "const icon = '🗑️';").length > 0);
+  assert.ok(detectForbiddenDomAndSecurityPatterns('src/theme/base.css', '.cami-btn:hover { transform: scale(1.05); }').length > 0);
+  assert.equal(detectForbiddenDomAndSecurityPatterns('src/theme/base.css', '#brand-logo:hover { transform: scale(1.06); }').length, 0);
+  assert.equal(detectForbiddenDomAndSecurityPatterns('src/theme/base.css', '.cami-progress-thin-fill { transform: scaleX(var(--r)); }').length, 0);
+
+  // 6. Service Worker install skipWaiting()
+  assert.equal(
+    detectSwInstallSkipWaiting("self.addEventListener('install', () => { self.skipWaiting(); });").length,
+    1
+  );
+  assert.equal(
+    detectSwInstallSkipWaiting(
+      "self.addEventListener('install', () => {}); self.addEventListener('message', (e) => { if (e.data.type === 'SKIP_WAITING') self.skipWaiting(); });"
+    ).length,
+    0
+  );
+
+  // 7. Validation manifeste JSON template
+  assert.ok(validateTemplateManifestJson('src/templates/bad.json', { id: '' }).length >= 3);
+  assert.deepEqual(
+    validateTemplateManifestJson('src/templates/ok.json', {
+      id: 'carnet-1',
+      name: 'Carnet d’échéances',
+      category: 'particulier',
+      temporalRegime: 'deadline',
+      defaultModules: ['priorites'],
+      fields: [],
+    }),
+    []
   );
 });
