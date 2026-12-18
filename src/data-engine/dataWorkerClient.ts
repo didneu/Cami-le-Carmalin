@@ -8,7 +8,13 @@
 
 import type { HlcTimestamp, JsonValue, UUIDv7 } from '../contracts/core.ts';
 import type { ProgressEvent } from '../contracts/commands.ts';
-import type { SyncEntityTable } from '../contracts/store.ts';
+import type {
+  CanonicalLink,
+  CanonicalRecord,
+  CanonicalSpace,
+  SpaceKind,
+  SyncEntityTable,
+} from '../contracts/store.ts';
 import type {
   AnonymizedErrorSource,
   DataDictionaryLabelMap,
@@ -17,6 +23,7 @@ import type {
   DataWorkerResponse,
   DataWorkerSuccessResponse,
   DiagnosticRuntimeInfo,
+  PaginatedRecordsQuery,
 } from '../contracts/workers.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 
@@ -66,6 +73,10 @@ export type DataWorkerResultFor<K extends DataWorkerRequest['kind']> = Extract<
   DataWorkerSuccessResponse,
   { kind: K }
 >;
+
+export type QueryLinksParams = Omit<DataWorkerRequestPayload<'query_links'>, 'kind'>;
+export type ExportBackupZipParams = Omit<DataWorkerRequestPayload<'export_backup_zip'>, 'kind'>;
+export type ImportBackupZipParams = Omit<DataWorkerRequestPayload<'import_backup_zip'>, 'kind'>;
 
 export class DataWorkerRpcError extends Error {
   readonly code: string;
@@ -222,6 +233,107 @@ export class DataWorkerClient {
 
   quickCheck(options?: DataWorkerCallOptions): Promise<DataWorkerResultFor<'quick_check'>> {
     return this.request({ kind: 'quick_check' }, options);
+  }
+
+  queryRecords(
+    query: PaginatedRecordsQuery,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'query_records'>> {
+    return this.request({ kind: 'query_records', query }, options);
+  }
+
+  getRecord(
+    recordId: UUIDv7,
+    includeDeleted?: boolean,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'get_record'>> {
+    return this.request(
+      includeDeleted !== undefined ? { kind: 'get_record', recordId, includeDeleted } : { kind: 'get_record', recordId },
+      options
+    );
+  }
+
+  upsertRecord(
+    record: CanonicalRecord,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'upsert_record'>> {
+    return this.request({ kind: 'upsert_record', record }, options);
+  }
+
+  getSpace(
+    spaceId: UUIDv7 | 'app_global_preferences',
+    includeDeleted?: boolean,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'get_space'>> {
+    return this.request(
+      includeDeleted !== undefined ? { kind: 'get_space', spaceId, includeDeleted } : { kind: 'get_space', spaceId },
+      options
+    );
+  }
+
+  listSpaces(
+    spaceKind?: SpaceKind,
+    includeDeleted?: boolean,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'list_spaces'>> {
+    return this.request(
+      {
+        kind: 'list_spaces',
+        ...(spaceKind !== undefined ? { spaceKind } : {}),
+        ...(includeDeleted !== undefined ? { includeDeleted } : {}),
+      },
+      options
+    );
+  }
+
+  upsertSpace(
+    space: CanonicalSpace,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'upsert_space'>> {
+    return this.request({ kind: 'upsert_space', space }, options);
+  }
+
+  queryLinks(
+    params: QueryLinksParams,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'query_links'>> {
+    return this.request({ kind: 'query_links', ...params }, options);
+  }
+
+  upsertLink(
+    link: CanonicalLink,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'upsert_link'>> {
+    return this.request({ kind: 'upsert_link', link }, options);
+  }
+
+  purgeBriqueFacet(
+    carnetId: UUIDv7,
+    briqueId: string,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'purge_brique_facet'>> {
+    return this.request({ kind: 'purge_brique_facet', carnetId, briqueId }, options);
+  }
+
+  deleteCarnetZeroTrace(
+    carnetId: UUIDv7,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'delete_carnet_zero_trace'>> {
+    return this.request({ kind: 'delete_carnet_zero_trace', carnetId }, options);
+  }
+
+  exportBackupZip(
+    params: ExportBackupZipParams = {},
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'export_backup_zip'>> {
+    return this.request({ kind: 'export_backup_zip', ...params }, options);
+  }
+
+  importBackupZip(
+    params: ImportBackupZipParams,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'import_backup_zip'>> {
+    return this.request({ kind: 'import_backup_zip', ...params }, options);
   }
 
   async getDeviceKv<T extends JsonValue = JsonValue>(

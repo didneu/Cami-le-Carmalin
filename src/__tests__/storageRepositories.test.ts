@@ -734,7 +734,7 @@ test('spacesRepository local_device_kv & DataWorker handlers — zéro entrée s
     });
     assert.equal(purgeRes.ok && purgeRes.kind === 'purge_brique_facet' ? purgeRes.purgedCount : -1, 1);
 
-    // P1.1 : delete_tombstone + export_backup_zip sans codec -> ZIP_CODEC_NOT_CONFIGURED
+    // P1.1 : delete_tombstone + Option Z1 (nativeZipCodec par défaut, null explicite -> ZIP_CODEC_NOT_CONFIGURED)
     const delRecRes = await controller.handleRequest({
       requestId: 'req-7',
       kind: 'delete_tombstone',
@@ -743,15 +743,21 @@ test('spacesRepository local_device_kv & DataWorker handlers — zéro entrée s
     });
     assert.equal(delRecRes.ok && delRecRes.kind === 'delete_tombstone' ? delRecRes.entityId : '', recId);
 
-    const noCodecZip = await controller.handleRequest({ requestId: 'req-8', kind: 'export_backup_zip' });
+    const controllerNoZip = createDataWorkerController({
+      openDriver: async () => workerDriver,
+      postMessage: () => {},
+      zipCodec: null,
+      now: () => 1_765_200_050_000,
+    });
+    await controllerNoZip.handleRequest({ requestId: 'req-nz1', kind: 'init' });
+    const noCodecZip = await controllerNoZip.handleRequest({ requestId: 'req-8', kind: 'export_backup_zip' });
     assert.equal(noCodecZip.ok, false);
     assert.equal(!noCodecZip.ok ? noCodecZip.code : '', 'ZIP_CODEC_NOT_CONFIGURED');
 
-    // Arbitrage 3.1 + P1.1 : export/import ZIP fonctionnels avec zipCodec injecté + quickCheckStatus sur init
+    // Option Z1 : export/import ZIP fonctionnels sans injecter options.zipCodec + quickCheckStatus sur init
     const controllerWithZip = createDataWorkerController({
       openDriver: async () => workerDriver,
       postMessage: () => {},
-      zipCodec: nativeZipCodec,
       now: () => 1_765_200_100_000,
     });
     const initZipRes = await controllerWithZip.handleRequest({ requestId: 'req-z1', kind: 'init' });

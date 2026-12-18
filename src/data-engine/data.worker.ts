@@ -9,7 +9,7 @@
 
 import type { HlcTimestamp } from '../contracts/core.ts';
 import type { ProgressEvent } from '../contracts/commands.ts';
-import type { ZipCodecContract } from '../contracts/store.ts';
+import type { ZipCodecContract, SpaceKind } from '../contracts/store.ts';
 import type {
   DataDictionaryLabelMap,
   DataWorkerErrorResponse,
@@ -21,6 +21,7 @@ import type {
 } from '../contracts/workers.ts';
 import { createHlcClock, parseHlc, type HlcClock } from '../compute/hlc.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
+import { nativeZipCodec } from '../compute/zipEngine.ts';
 import { exportCanonicalBackupZip } from './backupZipExporter.ts';
 import { importCanonicalBackupZip } from './backupZipImporter.ts';
 import { buildAnonymizedDiagnosticReport } from './diagnosticReport.ts';
@@ -36,17 +37,38 @@ import {
   hasExistingSchemaObjects,
 } from './recordMappers.ts';
 import {
+  countIncomingLinks,
   deleteLinkTombstone,
   deleteRecordTombstone,
+  getLinksForRecord,
+  getRecordById,
   purgeBriqueFacetZeroTrace,
   queryRecordsPage,
   upsertLink,
   upsertRecord,
 } from './recordsRepository.ts';
 import { CURRENT_DB_SCHEMA_VERSION, initializeCanonicalDatabase } from './schemaDdl.ts';
-import { deleteSpaceTombstone, getDeviceKv, setDeviceKv, upsertSpace } from './spacesRepository.ts';
+import {
+  deleteCarnetZeroTrace,
+  deleteSpaceTombstone,
+  getDeviceKv,
+  getSpaceById,
+  listSpacesByKind,
+  setDeviceKv,
+  upsertSpace,
+} from './spacesRepository.ts';
 import type { SqlStorageDriver } from './sqlDriver.ts';
 import { appendSyncOp, type SyncWriteContext } from './syncJournalWriter.ts';
+
+const ALL_SPACE_KINDS: readonly SpaceKind[] = [
+  'carnet',
+  'meta_carnet',
+  'user_profile',
+  'user_blueprint',
+  'user_module',
+  'shared_catalog',
+  'app_global_preferences',
+];
 
 export interface DataWorkerDriverLike extends SqlStorageDriver {
   writePreMigrationSnapshot(fromVersion: number): Promise<string>;
@@ -72,8 +94,8 @@ export interface DataWorkerControllerOptions {
   readonly openDriver?: (dbName?: string) => Promise<DataWorkerDriverLike>;
   readonly postMessage?: (message: DataWorkerMessage) => void;
   readonly now?: () => number;
-  /** Codec ZIP injecté par le consommateur afin de préserver le DAG étanche de `src/data-engine/`. */
-  readonly zipCodec?: ZipCodecContract;
+  /** Codec ZIP utilisé par défaut (`nativeZipCodec`, Option Z1), surchargeable ou désactivable (`null`) en test. */
+  readonly zipCodec?: ZipCodecContract | null;
   /** Version applicative propagée au rapport de diagnostic et aux exports `.zip`. */
   readonly appVersion?: string;
 }
@@ -144,7 +166,7 @@ export function createDataWorkerController(
   const openDriver = options.openDriver ?? ((dbName?: string): Promise<OpfsSahpoolDriver> => openOpfsSahpoolDriver(dbName));
   const postOut = options.postMessage ?? ((msg: DataWorkerMessage) => getWorkerGlobalScope()?.postMessage(msg));
   const nowFn = options.now ?? Date.now;
-  const zipCodec = options.zipCodec;
+  const zipCodec = options.zipCodec === undefined ? nativeZipCodec : options.zipCodec;
 
   let activeDriver: DataWorkerDriverLike | null = null;
   let dictionaryLabels: DataDictionaryLabelMap = {};
@@ -348,15 +370,48 @@ export function createDataWorkerController(
           const page = queryRecordsPage(requireDriver(), request.query);
           return { requestId: request.requestId, kind: 'query_records', ok: true, page };
         }
+        case 'get_record': {
+          const record = getRecordById(requireDriver(), request.recordId, {
+            includeDeleted: request.includeDeleted,
+          });
+          return { requestId: request.requestId, kind: 'get_record', ok: true, record };
+        }
         case 'upsert_record': {
           const driver = requireDriver();
           const saved = upsertRecord(driver, request.record, resolveSyncContext(driver, request.record.hlcUpdated));
           return { requestId: request.requestId, kind: 'upsert_record', ok: true, recordId: saved.id, hlc: saved.hlcUpdated };
         }
+        case 'get_space': {
+          const space = getSpaceById(requireDriver(), request.spaceId, {
+            includeDeleted: request.includeDeleted,
+          });
+          return { requestId: request.requestId, kind: 'get_space', ok: true, space };
+        }
+        case 'list_spaces': {
+          const driver = requireDriver();
+          const opts = { includeDeleted: request.includeDeleted };
+          const spaces = request.spaceKind
+            ? listSpacesByKind(driver, request.spaceKind, opts)
+            : ALL_SPACE_KINDS.flatMap((kind) => listSpacesByKind(driver, kind, opts)).sort((a, b) =>
+                a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+              );
+          return { requestId: request.requestId, kind: 'list_spaces', ok: true, spaces };
+        }
         case 'upsert_space': {
           const driver = requireDriver();
           const saved = upsertSpace(driver, request.space, resolveSyncContext(driver, request.space.hlcUpdated));
           return { requestId: request.requestId, kind: 'upsert_space', ok: true, spaceId: saved.id, hlc: saved.hlcUpdated };
+        }
+        case 'query_links': {
+          const driver = requireDriver();
+          const links = getLinksForRecord(driver, request.recordId, {
+            direction: request.direction === 'both' ? 'all' : request.direction,
+            relationType: request.relationType,
+            scopeCarnetId: request.scopeCarnetId,
+            includeDeleted: request.includeDeleted,
+          });
+          const incomingCount = countIncomingLinks(driver, request.recordId);
+          return { requestId: request.requestId, kind: 'query_links', ok: true, links, incomingCount };
         }
         case 'upsert_link': {
           const driver = requireDriver();
@@ -369,6 +424,18 @@ export function createDataWorkerController(
           const driver = requireDriver();
           const res = purgeBriqueFacetZeroTrace(driver, request.carnetId, request.briqueId, resolveSyncContext(driver));
           return { requestId: request.requestId, kind: 'purge_brique_facet', ok: true, purgedCount: res.purgedRecordsCount };
+        }
+        case 'delete_carnet_zero_trace': {
+          const driver = requireDriver();
+          const res = deleteCarnetZeroTrace(driver, request.carnetId, resolveSyncContext(driver));
+          return {
+            requestId: request.requestId,
+            kind: 'delete_carnet_zero_trace',
+            ok: true,
+            carnetId: request.carnetId,
+            deletedRecordsCount: res.deletedRecordsCount,
+            deletedLinksCount: res.deletedLinksCount,
+          };
         }
         case 'get_device_kv':
           return { requestId: request.requestId, kind: 'get_device_kv', ok: true, value: getDeviceKv(requireDriver(), request.key) };

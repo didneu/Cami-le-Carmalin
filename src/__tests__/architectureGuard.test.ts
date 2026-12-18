@@ -154,7 +154,12 @@ export function analyzeImportGraph(modules: Map<string, string>): string[] {
       if (fromLayer === 'data-engine') {
         const isAllowedCompute =
           toLayer === 'compute' &&
-          ['src/compute/uuidv7.ts', 'src/compute/hlc.ts', 'src/compute/rankKey.ts'].includes(toRel);
+          [
+            'src/compute/uuidv7.ts',
+            'src/compute/hlc.ts',
+            'src/compute/rankKey.ts',
+            'src/compute/zipEngine.ts',
+          ].includes(toRel);
         if (!['contracts', 'data-engine'].includes(toLayer) && !isAllowedCompute) {
           violations.push(`Violation DAG : src/data-engine/ (${fromRel}) ne doit pas importer ${toRel} (${toLayer})`);
         }
@@ -899,35 +904,36 @@ test('Auto-test détecteur DAG — détecte cycles (statique/dynamique), imports
   );
   assert.ok(v1Leak.some((v) => v.includes('archive v1')), 'Doit bloquer tout import de reference_historique_v1');
 
-  // Assertions DAG data-engine <-> compute (sens strictement unidirectionnel, 3 utilitaires purs autorisés)
+  // Assertions DAG data-engine <-> compute (sens strictement unidirectionnel, 4 utilitaires purs autorisés dont Option Z1)
   const dataEngineAllowedCompute = analyzeImportGraph(
     new Map([
       [
         'src/data-engine/store.ts',
-        "import { uuidv7 } from '../compute/uuidv7.ts';\nimport { hlc } from '../compute/hlc.ts';\nimport { rankKey } from '../compute/rankKey.ts';",
+        "import { uuidv7 } from '../compute/uuidv7.ts';\nimport { hlc } from '../compute/hlc.ts';\nimport { rankKey } from '../compute/rankKey.ts';\nimport { zip } from '../compute/zipEngine.ts';",
       ],
       ['src/compute/uuidv7.ts', 'export const uuidv7 = () => "";'],
       ['src/compute/hlc.ts', 'export const hlc = () => "";'],
       ['src/compute/rankKey.ts', 'export const rankKey = () => "";'],
+      ['src/compute/zipEngine.ts', 'export const zip = () => {};'],
     ])
   );
   assert.deepEqual(
     dataEngineAllowedCompute,
     [],
-    'data-engine doit pouvoir importer uuidv7.ts, hlc.ts et rankKey.ts sans violation'
+    'data-engine doit pouvoir importer uuidv7.ts, hlc.ts, rankKey.ts et zipEngine.ts (Option Z1) sans violation'
   );
 
   const dataEngineForbiddenCompute = analyzeImportGraph(
     new Map([
-      ['src/data-engine/store.ts', "import { zip } from '../compute/zipEngine.ts';"],
-      ['src/compute/zipEngine.ts', 'export const zip = () => {};'],
+      ['src/data-engine/store.ts', "import { expand } from '../compute/recurrenceEngine.ts';"],
+      ['src/compute/recurrenceEngine.ts', 'export const expand = () => [];'],
     ])
   );
   assert.ok(
     dataEngineForbiddenCompute.some((v) =>
-      v.includes('src/data-engine/ (src/data-engine/store.ts) ne doit pas importer src/compute/zipEngine.ts')
+      v.includes('src/data-engine/ (src/data-engine/store.ts) ne doit pas importer src/compute/recurrenceEngine.ts')
     ),
-    'data-engine ne doit pas pouvoir importer d’autres modules compute (ex. zipEngine.ts)'
+    'data-engine ne doit pas pouvoir importer d’autres modules compute (ex. recurrenceEngine.ts)'
   );
 
   const computeToDataEngineBlocked = analyzeImportGraph(

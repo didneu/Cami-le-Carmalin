@@ -239,7 +239,8 @@ export type DataWorkerRequest =
       readonly runtimeInfo?: DiagnosticRuntimeInfo;
     }
   | { readonly requestId: string; readonly kind: 'sync_dictionary_labels'; readonly labels: DataDictionaryLabelMap }
-  | { readonly requestId: string; readonly kind: 'shutdown_for_handoff' };
+  | { readonly requestId: string; readonly kind: 'shutdown_for_handoff' }
+  | DataWorkerExtendedRequest;
 
 /** Réponse de succès retournée par `DataWorker` au thread principal. */
 export type DataWorkerSuccessResponse =
@@ -281,7 +282,8 @@ export type DataWorkerSuccessResponse =
   | { readonly requestId: string; readonly kind: 'restore_pre_migration_backup'; readonly ok: true }
   | { readonly requestId: string; readonly kind: 'get_diagnostic_report'; readonly ok: true; readonly report: AnonymizedDiagnosticReport }
   | { readonly requestId: string; readonly kind: 'sync_dictionary_labels'; readonly ok: true }
-  | { readonly requestId: string; readonly kind: 'shutdown_for_handoff'; readonly ok: true };
+  | { readonly requestId: string; readonly kind: 'shutdown_for_handoff'; readonly ok: true }
+  | DataWorkerExtendedSuccessResponse;
 
 /** Réponse d'erreur retournée par `DataWorker` au thread principal. */
 export interface DataWorkerErrorResponse {
