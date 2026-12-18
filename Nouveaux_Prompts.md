@@ -1,807 +1,1004 @@
-# Prompts d'Exécution Autonomes — Étape 3 · Tranche 3.2 (Habillage, 4 Thèmes WCAG AA, Icônes Clay 3D, `i18n`/`DataDictionary`, Primitives `ui-kit`, Menus `Option M1`, 4 Modales de Portée, Coquille Interactive & Guide v2)
+# Nouveaux Prompts — Étape 3 · Tranche 3.3 (Micro-Noyau, 9ᵉ Prise Jour 1, ComputeWorker, UniversalRenderer, Accueil Option 1 & Audits N+1 / N+2)
 
-> **Cadre verrouillé (`Phases 6 & 7 🔒 VERROUILLÉES`, `17/12/2026`) :**
-> - **État d'avancement :** **Prompts 1 à 12 / 12 `✅ EXÉCUTÉS & ASSAINIS` le 18/12/2026** (`Lots 3.2.1 à 3.2.10` + `Prompt 12 Audit N+1 Option A + 1A + 2A`). **Tranche `3.2` clôturée et stabilisée**, prête pour le cadrage et l'exécution de la **Tranche `3.3` (Micro-Noyau, `CommandBus`, `ProgressBus`, `EntitlementGate` & Écran d'Accueil)**.
-> - **Version courante :** **`v2.0.0.0`** — **ne jamais incrémenter `APP_VERSION`** durant la Tranche `3.2` (sauf demande explicite ultérieure du développeur).
-> - **Options verrouillées :**
->   - **Option `1A`** : micro-harnais DOM pur TypeScript (`src/__tests__/helpers/domTestHarness.ts`, **`0` nouvelle dépendance npm**) pour tester `src/theme/` et `src/ui-kit/` sous Node (`tsx --test`).
->   - **Option `2A`** : câblage propre de `src/appEntry.ts` (`<= 120` lignes) dès le lot `3.2.10` pour monter la **coquille applicative réelle** (En-tête `Option M1` + Menu `☰` + Écran `First-Run` + aperçu interactif des 4 Modales, des 4 Thèmes WCAG AA, de l'agrandissement dissocié et du Mode Développeur `5` clics) avec **strictement zéro donnée métier factice et zéro bouton grisé/muet**.
-> - **Découpage complet :** **`11` micro-prompts de code** (`3.2.1`, `3.2.2`, `3.2.3`, `3.2.4`, `3.2.5`, `3.2.6`, `3.2.7`, `3.2.8`, `3.2.9a`, `3.2.9b`, `3.2.10`) + **`1` Prompt final obligatoire `Prompt 12 (N+1)` d'Audit complet en 5 étapes `[Neon]`** (`/REGLES_PROJET.md §1.2`, point 6).
-> - **Planning prudent Free Tier :** voir [`/regles-evolutions/Planning_Execution_Prompts_FreeTier.md`](./regles-evolutions/Planning_Execution_Prompts_FreeTier.md) (`3` jours prudents, discipline par défaut **« `1` prompt = `1` nouveau chat vierge »** après **Push GitHub**).
-> - **Mode d'emploi Obsidian :** chaque prompt ci-dessous est encapsulé dans un bloc brut à 4 accents graves sans nom de langage pour copie en 1 clic. Copier **un seul prompt à la fois**, dans l'ordre exact `1 ➔ 12`, puis effectuer un **Push GitHub** après chaque validation.
+> **Périmètre verrouillé (Phases 6–8, 18/12/2026) :** 11 micro-prompts de code (`Lots 3.3.1` à `3.3.11`, **Option `Z1`** retenue pour `nativeZipCodec` dans `DataWorker`, `0` nouvelle dépendance npm) + **`Prompt 12 (N+1)`** d'audit complet de la Tranche `3.3` + **`Prompt 13 (N+2)`** d'audit global transversal clôturant l'intégralité de l'**Étape 3** (`Tranches 3.1 + 3.2 + 3.3`).
+> **Versionnage :** `APP_VERSION` reste figée à **`v2.0.0.0`** sur toute la série (aucun bump sans demande explicite).
+> **Planning Free Tier :** voir `/regles-evolutions/Planning_Execution_Prompts_FreeTier.md` (discipline par défaut : **1 prompt = 1 nouveau chat vierge** après Push GitHub).
 
 ---
 
-## ⁠1 ⁠Prompt 1 : Lot 3.2.1 — Design Tokens CSS Natifs WCAG AA, Base/Cadrage `Option 8A` & Impression A4 (`src/theme/`) [Hydrogen] — ✅ Exécuté (17/12/2026)
+## Prompt 1 : Lot 3.3.1 — Contrats 9ᵉ Prise Jour 1 « Parler à Cami », `CommandBatch`, `AI_HUMAN_CONFIRMATION_REQUIRED` & Capacités IA (`src/contracts/`)
 
 ````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
-COMPARTIMENT DAG : src/theme/ (3 fichiers CSS natifs purs — zéro Tailwind, zéro paquet npm)
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge recommandé)
+COMPARTIMENT DAG : src/contracts/ (0 octet runtime strict) + test dédié src/__tests__/contractsZeroRuntime.test.ts
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Poser les 3 feuilles CSS natives officielles de « Cami le Carmalin » dans `src/theme/` :
-1. `src/theme/tokens.css` : catalogue intégral des Design Tokens `--cami-*` vérifiés WCAG 2.1 AA pour les 4 thèmes officiels (`dark`, `light`, `forest`, `leger`), 8 Statuts système verrouillés (dont `Archivable` sarcelle), 5 Priorités, Récurrence, WBS, 12 teintes de Carnet (`data-carnet-tone="1".."12"`), boutons 3D biseautés, typographie 100 % système, 3 densités, agrandissement dissocié (`--cami-scale-data` / `--cami-scale-ui`) et hiérarchie `z-index`.
-2. `src/theme/base.css` : socle typographique, reset sobre, cadrage viewport exact `Option 8A` (ascenseurs fixes sur PC / masqués sur tactile), styles des boutons 3D biseautés sans `scale()`, plancher tactile `44×44 px`, animations GPU `60 fps` de `progress-feedback`, styles normalisés des primitives `ui-kit`, en-tête `Option M1`, Menu `☰`, barre fixe unique, 4 Modales, notifications `4B`/`.cami-callout-explain`, bandeaux permanents, écrans OPFS et `First-Run`.
-3. `src/theme/print.css` : feuille `@media print` A4 sobre (fond `#ffffff`, encre `#000000`, suppression ombres/dégradés 3D, masquage de tout le chrome interactif).
+Poser dans `src/contracts/` (strictement 0 octet runtime en production) les contrats purs de la 9ᵉ Prise Extensible Jour 1 (« Parler à Cami », Arbitrage n°29) : bus déclaratifs `QueryBusContract` et `UiActionBusContract`, instantané `AppContextSnapshot`, lots atomiques `CommandBatch`, sécurité IA en 3 niveaux (`AiSafetyTier`, `AiActorKind`, rejet `AI_HUMAN_CONFIRMATION_REQUIRED`), adaptateur agnostique `AiProviderAdapter`, configuration utilisateur `AiUserConfig` / `EncryptedApiKeyEnvelope`, et capacités atomiques `feature:ai_assistant` / `service:ai_assistant`.
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_UI.md` (§1.4, §1.5, §2.1 à §2.6, §3.1, §3.4, §4.1, §4.2, §5.1 à §5.4).
-▸ Lire `/src/__tests__/architectureGuard.test.ts` (règles `detectHardcodedColors` et interdiction Tailwind).
+▸ Lire les sections pertinentes de `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.4, §5.2) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§10, §11, §12.2).
+▸ Lire `/src/contracts/commands.ts`, `/src/contracts/entitlements.ts`, `/src/contracts/extensibility.ts`, `/src/contracts/workers.ts` et `/src/__tests__/contractsZeroRuntime.test.ts`.
 
-FICHIERS À CRÉER / MODIFIER
-1. CRÉER `src/theme/tokens.css` :
-   • Déclarer les jetons exacts de `REGLES_UI.md §2.4` sur `:root, :root[data-theme="dark"]`, `:root[data-theme="light"]`, `:root[data-theme="forest"]` et `:root[data-theme="leger"]` avec `color-scheme: dark` (`dark`, `forest`) ou `color-scheme: light` (`light`, `leger`) :
-     - Fonds & surfaces : `--cami-bg`, `--cami-surface`, `--cami-surface-alt`, `--cami-surface-active`, `--cami-backdrop`, `--cami-border`, `--cami-border-strong`.
-     - Encres & accents : `--cami-ink`, `--cami-ink-muted`, `--cami-ink-subtle`, `--cami-accent`, `--cami-focus`, `--cami-accent-solid`, `--cami-accent-on-solid`, `--cami-success`, `--cami-success-solid`, `--cami-success-on-solid`, `--cami-warning`, `--cami-warning-bg`, `--cami-warning-ink`, `--cami-danger`, `--cami-danger-solid`, `--cami-danger-on-solid`, `--cami-info`.
-     - Valeurs hexadécimales exactes de `REGLES_UI.md §2.4` (aucune approximation : ex. `dark` `#0b1120`/`#172033`/`#1e293b`/`#334155`/`#64748b`/`#f8fafc`/`#cbd5e1`/`#94a3b8`/`#38bdf8`/`#0369a1` ; `light` `#f8fafc`/`#ffffff`/`#f1f5f9`/`#cbd5e1`/`#64748b`/`#0f172a`/`#334155`/`#475569`/`#1d4ed8` ; `forest` `#0d1a16`/`#142620`/`#1c332b`/`#2b473c`/`#5b8273`/`#f0f7f4`/`#c6ddd3`/`#95b8a9`/`#34d399`/`#047857` ; `leger` `#dfe5ee`/`#edf1f7`/`#e2e8f0`/`#b9c4d4`/`#64748b`/`#0f172a`/`#1e293b`/`#334155`/`#1d4ed8`).
-     - Jetons des 8 Statuts verrouillés (`--cami-status-{active,nouveau,en_attente,bloque,reporte,termine,archivable,supprime}-{bg,fg,border}` — polarité sombre `dark`/`forest` vs claire `light`/`leger`, incluant `Archivable` Sarcelle `#042f2e`/`#99f6e4`/`#14b8a6` sombre et `#ccfbf1`/`#115e59`/`#0f766e` clair).
-     - Jetons des 5 Priorités (`--cami-prio-{normale,important,urgent,critique,super}-{bg,fg,border}`), Récurrence (`--cami-recurrence-{bg,fg,border}`), WBS (`--cami-tree-{branch,leaf}-{bg,border,fg}`).
-     - 12 teintes nommées de Carnet (`--cami-carnet-tone-1` à `--cami-carnet-tone-12`, adaptées aux polarités sombre et claire) + sélecteurs `[data-carnet-tone="1"]` … `[data-carnet-tone="12"]` exposant `--cami-carnet-tone`.
-     - Jetons des boutons 3D biseautés (`--cami-btn-{neutral,primary,success,danger}-{bg-top,bg-bottom,fg,border}`) conformes aux hex exacts de `REGLES_UI.md §2.4` + `--cami-btn-3d-shadow`, `--cami-btn-3d-shadow-hover`, `--cami-btn-3d-shadow-active`.
-     - Typographie 100 % système (`--cami-font-sans`, `--cami-font-xs: 12px`, `sm: 13px`, `md: 14px`, `lg: 17px`, `xl: 22px`, `--cami-line-height: 1.45`), rayons (`sm: 5px`, `md: 8px`, `lg: 12px`, `full: 9999px`), ombres (`--cami-shadow-{sm,md,lg}`).
-     - Agrandissement dissocié : `--cami-scale-data: 1`, `--cami-scale-ui: 1`, variables de layout `--cami-header-total-height: 0px`, `--cami-banner-height: 0px`, `--cami-active-bar-height: 0px`.
-     - 3 profils de densité : `:root[data-density="compact"]`, `:root, :root[data-density="normal"]`, `:root[data-density="comfort"]` ajustant `--cami-space-1` à `--cami-space-6` et `--cami-control-height`.
-     - Hiérarchie `z-index` exacte : `--cami-z-base: 0`, `header: 100`, `drawer: 200`, `banner: 250`, `selection-bar: 300`, `modal-base: 400`, `toast: 500`, `critical-alert: 600`.
-2. CRÉER `src/theme/base.css` :
-   • Consommer uniquement les jetons `var(--cami-*)` (aucune couleur codée en dur en dehors de `tokens.css` et `print.css`).
-   • Mise en page racine `100dvh`, zones sûres `env(safe-area-inset-*)`, cadrage viewport fixe `Option 8A` (`.cami-viewport-main` à `height: calc(100dvh - var(--cami-header-total-height) - var(--cami-banner-height) - var(--cami-active-bar-height)); overflow: auto; overscroll-behavior: contain;`), en-têtes `position: sticky`, règles `@media (pointer: fine)` (ascenseurs visibles collés aux bords) vs `@media (pointer: coarse)` (`scrollbar-width: none`, `::-webkit-scrollbar { display: none; }`, `touch-action: pan-x pan-y`, plancher tactile `min-width: 44px; min-height: 44px;` même en `compact` ou `--cami-scale-ui: 0.75`).
-   • Application de l'agrandissement dissocié SANS JAMAIS utiliser `transform: scale()` : `.cami-ui-zone` dimensionne ses tailles/espacements via `calc(... * var(--cami-scale-ui))` et `.cami-data-zone` via `calc(... * var(--cami-scale-data))`.
-   • Boutons 3D biseautés `.cami-btn` (`neutral`, `primary`, `success`, `danger`, `ghost`, `icon-only`) : variation de teinte/ombre au survol, enfoncement `transform: translateY(1px)` + `--cami-btn-3d-shadow-active` au clic, **strictement zéro `scale()`** sur les contrôles interactifs.
-   • Seule exception ludique : `#brand-logo` (léger rebond/animation douce au survol, immédiatement neutralisée sous `@media (prefers-reduced-motion: reduce)`).
-   • Anneau de focus universel `:focus-visible { outline: 2px solid var(--cami-focus); outline-offset: 2px; }`.
-   • Classes complètes pour toutes les primitives et écrans Tranche `3.2` : `.cami-badge`, `.cami-card`, `.cami-field`, `.cami-action-bar`, `.cami-modal-backdrop`, `.cami-modal`, `.btn-modal-close`, `.cami-drawer`, `.cami-header`, `.cami-header-cartouche`, `.cami-header-toolbar`, `.cami-security-pill`, `.cami-toast-stack`, `.cami-toast`, `.cami-callout-explain`, `.cami-banner-stack`, `.cami-banner`, `.cami-progress-thin`, `.cami-progress-panel` (animation GPU-only `transform: scaleX(...)` et `transform: translateX(...)` pour le flux continu indéterminé, sans clignotement sous `prefers-reduced-motion`), `.cami-opfs-screen`, `.cami-empty-state`, `.cami-first-run`, `.cami-zoom-pinch-pill`, `.cami-tabs`, `.cami-drag-handle-invisible` (`opacity: 0; pointer-events: none;` ou invisible conformément à `REGLES_UI.md §4.1`).
-   • Règles responsive smartphone `<= 640px` : en-tête principal sur `2` lignes maximum, zéro débordement horizontal, cartes et modales respirantes.
-3. CRÉER `src/theme/print.css` :
-   • Bloc `@media print` forçant `background: #ffffff !important; color: #000000 !important; box-shadow: none !important; text-shadow: none !important;`, supprimant les dégradés 3D, bordures propres, et masquant `.cami-header`, `.cami-drawer`, `.cami-banner-stack`, `.cami-action-bar`, `.cami-toast-stack`, `.cami-progress-thin`, `.cami-progress-panel`, `.cami-no-print`, `.btn-modal-close` et les boutons d'action.
-4. NE PAS modifier `index.html` ni supprimer `src/theme/shell.css` dans ce lot (la bascule propre se fait au lot `3.2.10` afin de ne jamais casser l'aperçu intermédiaire).
+FICHIERS CIBLÉS (3 fichiers source + 1 fichier test)
+1. CRÉER `src/contracts/aiPilot.ts` (cible <= 260 lignes)
+2. MODIFIER `src/contracts/commands.ts` (plafond <= 600 lignes)
+3. MODIFIER `src/contracts/entitlements.ts` (plafond <= 600 lignes)
+4. MODIFIER `src/__tests__/contractsZeroRuntime.test.ts` (mise à jour de `EXPECTED_CONTRACT_FILES` de 8 à 9 fichiers)
 
-CAS LIMITES À VÉRIFIER
-• Thème `leger` : aucun texte blanc ou délavé sur fond clair (`#dfe5ee`/`#edf1f7`), contraste `>= 8.4:1`.
-• Thème `forest` : fond sapin sombre `#0d1a16`/`#142620`, bordure `--cami-border-strong: #5b8273`, focus `#34d399`, bouton plein `#047857` / `#ffffff`.
-• Densité `compact` + `--cami-scale-ui: 0.75` sous `@media (pointer: coarse)` : chaque cible interactive conserve impérativement `min-width: 44px; min-height: 44px;`.
-• `@media (prefers-reduced-motion: reduce)` : désactive transitions, animation `#brand-logo` et mouvement continu de la barre indéterminée (remplacé par état statique lisible).
-• Zéro `scale(` sur `:hover` / `:active` hors `#brand-logo` ; zéro `@import` distant ni police externe.
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/contracts/aiPilot.ts` (types et interfaces uniquement — zéro `const`, `let`, `var`, `function`, `class`, `enum`, uniquement `import type`) :
+   • `AiSafetyTier` : `0 | 1 | 2` (0 = lecture seule / navigation, 1 = mutation réversible couverte par `Undo`, 2 = action destructive ou sensible exigeant une confirmation humaine réelle).
+   • `AiActorKind` : `'human' | 'ai'`.
+   • `CommandBatch` :
+     - `batchId: UUIDv7`
+     - `carnetId: UUIDv7 | null`
+     - `labelKey: string`
+     - `actorKind?: AiActorKind`
+     - `actorUserId?: UUIDv7 | null`
+     - `idempotencyToken?: string`
+     - `commands: readonly AppCommand[]`
+   • `QueryRecordsRequest` : étend ou compose `PaginatedRecordsQuery` avec `requestSeq?: number`, `actorKind?: AiActorKind`, `cloudContext?: boolean`, `allowVaultOptInCarnetIds?: readonly UUIDv7[]`.
+   • `QueryLinksRequest` : `{ recordId: UUIDv7; direction?: 'outgoing' | 'incoming' | 'both'; relationType?: string; scopeCarnetId?: UUIDv7 | null; includeDeleted?: boolean }`.
+   • `QuerySchemaSummary` : `{ carnetId: UUIDv7 | null; tableId?: UUIDv7 | null; fields: readonly FieldDefinition[]; dictionary: readonly DataDictionaryEntry[] }`.
+   • `QueryBusContract` :
+     - `queryRecords(req: QueryRecordsRequest): Promise<{ readonly page: PaginatedRecordsPage; readonly requestSeq: number; readonly excludedVaultCount: number }>`
+     - `getRecord(recordId: UUIDv7, opts?: { readonly includeDeleted?: boolean; readonly actorKind?: AiActorKind; readonly cloudContext?: boolean }): Promise<CanonicalRecord | null>`
+     - `getSpace(spaceId: UUIDv7 | 'app_global_preferences'): Promise<CanonicalSpace | null>`
+     - `listSpaces(kind?: SpaceKind, opts?: { readonly includeDeleted?: boolean; readonly actorKind?: AiActorKind; readonly cloudContext?: boolean }): Promise<readonly CanonicalSpace[]>`
+     - `queryLinks(req: QueryLinksRequest): Promise<readonly CanonicalLink[]>`
+     - `getSchemaSummary(carnetId: UUIDv7 | null, tableId?: UUIDv7 | null): Promise<QuerySchemaSummary>`
+   • `UiAction` (union discriminée déclarative, zéro sélecteur CSS ni clic simulé) :
+     - `{ readonly kind: 'open_carnet'; readonly carnetId: UUIDv7; readonly tableId?: UUIDv7 | null }`
+     - `{ readonly kind: 'open_home' }`
+     - `{ readonly kind: 'open_record'; readonly recordId: UUIDv7; readonly carnetId?: UUIDv7 | null }`
+     - `{ readonly kind: 'switch_view'; readonly viewId: string; readonly savedViewId?: UUIDv7 | null }`
+     - `{ readonly kind: 'apply_filters'; readonly searchQuery?: string; readonly statusFilter?: readonly SystemStatusCode[]; readonly includeArchived?: boolean; readonly includeTrashed?: boolean }`
+     - `{ readonly kind: 'reset_filters' }`
+     - `{ readonly kind: 'open_modal'; readonly modalId: 'global' | 'device' | 'carnet' | 'shared' | 'backup_zip' }`
+     - `{ readonly kind: 'close_top_overlay' }`
+     - `{ readonly kind: 'notify'; readonly notification: UiNotification }`
+   • `AppContextSnapshot` :
+     - `activeCarnetId: UUIDv7 | null`
+     - `activeCarnetName: string | null`
+     - `activeTableId: UUIDv7 | null`
+     - `activeViewId: string | null`
+     - `selectedRecordIds: readonly UUIDv7[]`
+     - `searchQuery: string`
+     - `statusFilter: readonly SystemStatusCode[]`
+     - `readOnly: boolean`
+     - `isVaultLocked: boolean`
+     - `locale: SupportedLocale`
+     - `aiReadOnlyMode: boolean`
+     - `aiCapabilityEnabled: boolean`
+   • `UiActionBusContract` :
+     - `dispatchUiAction(action: UiAction): Promise<boolean>`
+     - `registerHandler<K extends UiAction['kind']>(kind: K, handler: (action: Extract<UiAction, { readonly kind: K }>) => void | boolean | Promise<void | boolean>): () => void`
+     - `getContextSnapshot(): AppContextSnapshot`
+     - `updateContextSnapshot(patch: Partial<AppContextSnapshot>): void`
+     - `subscribeContext(listener: (snapshot: AppContextSnapshot) => void): () => void`
+   • `AiProviderKind` : `'gemini_byok' | 'openai_compatible_byok' | 'anthropic_byok' | 'local_ollama' | 'os_native_ai' | 'managed_service'`.
+   • `AiToolDescriptor` : `{ readonly name: string; readonly descriptionKey: string; readonly safetyTier: AiSafetyTier; readonly inputSchema: JsonObject }`.
+   • `AiTurnMessage` : `{ readonly role: 'user' | 'assistant' | 'tool'; readonly content: string; readonly createdAtMs: number; readonly toolName?: string; readonly untrustedDataTagged?: boolean }`.
+   • `AiProviderRequest` & `AiProviderResponse` : échanges structurés avec `signal?: AbortSignal`, `maxToolSteps: number`, `tools: readonly AiToolDescriptor[]`, `estimatedInputTokens?: number`, `estimatedOutputTokens?: number`.
+   • `AiProviderAdapter` : `{ readonly id: string; readonly kind: AiProviderKind; readonly requiresNetwork: boolean; readonly corsCompatibleInPwa: boolean; isAvailable(): Promise<boolean>; runTurn(req: AiProviderRequest): Promise<AiProviderResponse> }`.
+   • `EncryptedApiKeyEnvelope` : `{ readonly version: 1; readonly providerKind: AiProviderKind; readonly algorithm: 'AES-GCM-256'; readonly kdf: 'PBKDF2-SHA256'; readonly saltB64: string; readonly ivB64: string; readonly ciphertextB64: string; readonly updatedAtMs: number }` (jamais de clé API en clair).
+   • `AiUserConfig` : `{ readonly enabled: boolean; readonly readOnlyDefault: boolean; readonly preferredProvider: AiProviderKind | null; readonly syncEncryptedKeyAcrossDevices: boolean; readonly encryptedApiKeyEnvelope?: EncryptedApiKeyEnvelope | null; readonly vaultOptInCarnetIds: readonly UUIDv7[]; readonly monthlyTokenAlertThreshold?: number | null; readonly unknownFields?: UnknownFieldsBag }`.
+   • `AiPilotContract` : interface du futur module paresseux `import()` (`mount`, `unmount`, `isReady`, `setReadOnlyMode`, `abortActiveTurn`).
 
-VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
-1. `npm run lint`
+▸ 2. `src/contracts/commands.ts` :
+   • Importer uniquement en `import type { AiActorKind, CommandBatch } from './aiPilot.ts';` (attention : éviter tout cycle runtime, et s'assurer que `aiPilot.ts` n'importe `AppCommand` / `UiNotification` qu'en `import type`, ce qui est strictement légal en TypeScript `0` octet). Vérifier que `architectureGuard.test.ts` ne détecte aucun cycle DFS entre `commands.ts` et `aiPilot.ts` !
+   • ATTENTION CRITIQUE AU GARDE-FOU DAG (`architectureGuard.test.ts`) : le détecteur DFS de cycles inspecte TOUS les imports `.ts` y compris `import type`. Il est donc **INTERDIT** que `commands.ts` importe `aiPilot.ts` pendant que `aiPilot.ts` importe `commands.ts` !
+   • SOLUTION PROPRE SANS CYCLE :
+     - Déclarer `AiActorKind` (`'human' | 'ai'`), `AiSafetyTier` (`0 | 1 | 2`) et `CommandBatch` directement dans `src/contracts/commands.ts` (puisque `CommandBatch` compose `AppCommand` et est consommé par `CommandBusContract.dispatchBatch`).
+     - Dans `src/contracts/aiPilot.ts`, importer `import type { AiActorKind, AiSafetyTier, CommandBatch, UiNotification } from './commands.ts';` (sens unique `aiPilot.ts ➔ commands.ts`, zéro cycle !), et ré-exporter en `export type { AiActorKind, AiSafetyTier, CommandBatch } from './commands.ts';` si utile.
+   • Dans `src/contracts/commands.ts` :
+     - Ajouter `readonly actorKind?: AiActorKind;` à `AppCommandBase`.
+     - Ajouter `| 'AI_HUMAN_CONFIRMATION_REQUIRED'` à `CommandErrorCode`.
+     - Ajouter `dispatchBatch(batch: CommandBatch): Promise<CommandExecutionResult>;` à `CommandBusContract`.
+
+▸ 3. `src/contracts/entitlements.ts` :
+   • Ajouter explicitement dans `CapabilityId` les littéraux documentés :
+     - `| 'feature:ai_assistant'`
+     - `| 'service:ai_assistant'`
+   • Conserver toutes les capacités existantes et les modèles génériques `` `feature:${string}` `` / `` `service:${string}` `` sans rupture.
+
+▸ 4. `src/__tests__/contractsZeroRuntime.test.ts` :
+   • Ajouter `'aiPilot.ts'` dans `EXPECTED_CONTRACT_FILES` (9 fichiers au total) et mettre à jour le message/titre de test (`8` ➔ `9` fichiers).
+
+CAS LIMITES & INVARIANTS À GARANTIR
+• Zéro cycle dans le graphe d'imports de `src/contracts/` (vérifié par `architectureGuard.test.ts` DFS 3 couleurs).
+• Compilation `esbuild` de `src/contracts/index.ts` et `src/contracts/aiPilot.ts` strictement vide (`0` octet runtime).
+• Compatibilité stricte avec `tsconfig.json` ET `tsconfig.worker.json` (aucun type DOM exclusif comme `HTMLElement` dans `src/contracts/`).
+• Zéro clé API en clair dans `AiUserConfig` / `EncryptedApiKeyEnvelope`.
+
+VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
+1. `npm run lint` (`tsc --noEmit && tsc -p tsconfig.worker.json --noEmit`)
 2. `npm run test:guard`
-3. `npm run test:ui`
+3. `npm run test:domain`
 
 CHECKLIST D'ACCEPTATION
-- [ ] `src/theme/tokens.css`, `src/theme/base.css` et `src/theme/print.css` créés (CSS natif pur, zéro Tailwind, zéro police distante).
-- [ ] Tous les hexadécimaux WCAG AA des 4 thèmes (`dark`, `light`, `forest`, `leger`), 8 Statuts (dont `Archivable` sarcelle), 5 Priorités, 12 teintes `data-carnet-tone` et boutons 3D biseautés correspondent exactement à `REGLES_UI.md §2.4`.
-- [ ] Cadrage viewport `Option 8A`, agrandissement dissocié sans `transform: scale()`, plancher `44×44 px` tactile, animations GPU `scaleX`/`translateX` et `prefers-reduced-motion` présents dans `base.css`.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 % sans erreur ; `APP_VERSION` reste `v2.0.0.0`.
+- [ ] `src/contracts/aiPilot.ts` existe, ne contient que des `export type`/`export interface` et `<= 260` lignes.
+- [ ] `src/contracts/commands.ts` expose `AiActorKind`, `AiSafetyTier`, `CommandBatch`, `actorKind?`, `'AI_HUMAN_CONFIRMATION_REQUIRED'` et `dispatchBatch(batch)`.
+- [ ] `src/contracts/entitlements.ts` expose `'feature:ai_assistant'` et `'service:ai_assistant'`.
+- [ ] `src/__tests__/contractsZeroRuntime.test.ts` passe avec les 9 fichiers et `0` octet esbuild.
+- [ ] `npm run lint`, `npm run test:guard` et `npm run test:domain` passent à 100 % sans erreur.
+- [ ] `APP_VERSION` reste à `v2.0.0.0`.
 ````
 
 ---
 
-## ⁠2 ⁠Prompt 2 : Lot 3.2.2 — Micro-Cache Anti-Flash, Contrôleur Thèmes/Zoom & Micro-Harnais DOM Pur (`Option 1A`) [Flash] — ✅ Exécuté (17/12/2026)
+## Prompt 2 : Lot 3.3.2 — Extension Contrats Plugins, 5 RPC `DataWorker` & Export Barrel (`src/contracts/`)
 
 ````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge)
-COMPARTIMENT DAG : src/theme/ + helper de test src/__tests__/helpers/ (Option 1A — 0 paquet npm)
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge recommandé)
+COMPARTIMENT DAG : src/contracts/ (0 octet runtime strict)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Implémenter le contrôleur runtime des thèmes/densité/agrandissement dissocié et son micro-cache anti-flash strict (`<= 3` clés), puis créer le micro-harnais DOM pur TypeScript (`Option 1A`, zéro dépendance npm) qui servira à tester toute la Tranche `3.2` sous Node (`tsx --test`).
+Compléter les contrats de plugins (`src/contracts/plugins.ts`), exposer les 5 commandes RPC manquantes du `DataWorker` (`src/contracts/workers.ts`) nécessaires au Micro-Noyau (`CommandBus`, `QueryBus`, `UniversalRenderer`), et ré-exporter `aiPilot.ts` dans le barrel `src/contracts/index.ts` en maintenant l'invariant strict 0 octet runtime.
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/src/contracts/core.ts` (`ThemeId`, `DensityId`, `CarnetToneId`) et `/src/contracts/store.ts` (`DeviceZoomPrefs`).
-▸ Lire `/src/__tests__/architectureGuard.test.ts` (en particulier `detectForbiddenLocalStorage` lignes 239–270 et `detectHardcodedColors` lignes 220–237).
-▸ Lire `/package.json` (scripts `test` et `test:ui`).
+▸ Lire `/src/contracts/plugins.ts`, `/src/contracts/workers.ts`, `/src/contracts/index.ts`, `/src/contracts/aiPilot.ts` ainsi que les signatures exportées de `/src/data-engine/recordsRepository.ts` (`getRecordById`, `getLinksForRecord`, `countIncomingLinks`) et `/src/data-engine/spacesRepository.ts` (`getSpaceById`, `listSpacesByKind`, `deleteCarnetZeroTrace`).
 
-FICHIERS À CRÉER / MODIFIER
-1. CRÉER `src/theme/visualBootCache.ts` (`<= 200` lignes) :
-   • Micro-cache visuel jetable strictement borné aux **3 seules clés** autorisées dans `localStorage` :
-     - `'cami_v2_theme'` (`ThemeId`),
-     - `'cami_v2_accent'` (identifiant symbolique de teinte `CarnetToneId` ou chaîne vide),
-     - `'cami_v2_density'` (`DensityId`).
-   • **Contrainte mécanique `architectureGuard.test.ts` :** appeler `localStorage.getItem` / `setItem` / `removeItem` uniquement avec ces 3 clés littérales (jamais de 4ᵉ clé, **interdiction absolue de `localStorage.clear()`**), encapsulé dans `try/catch` défensif (navigation privée / quota / Node sans `localStorage`).
-   • Exporter `normalizeThemeId(raw: unknown): ThemeId` assurant la migration transparente v1 (`'sombre' ➔ 'dark'`, `'clair' ➔ 'light'`, `'leger' ➔ 'leger'`, `'forest' ➔ 'forest'`, repli défensif `'dark'`), `normalizeDensityId(raw: unknown): DensityId` (repli `'normal'`), `readVisualBootCache()`, `writeVisualBootCache(patch)`, `clearVisualBootCache()` (via 3 `removeItem` explicites, jamais `.clear()`).
-2. CRÉER `src/theme/themeController.ts` (`<= 280` lignes) :
-   • Table des 4 couleurs `<meta name="theme-color">` (`dark: '#0b1120'`, `light: '#f8fafc'`, `forest: '#0d1a16'`, `leger: '#dfe5ee'` — autorisé car dans `src/theme/`).
-   • Constantes bornées exactes : `DATA_SCALE_MIN_PCT = 50`, `DATA_SCALE_MAX_PCT = 200`, `UI_SCALE_MIN_PCT = 75`, `UI_SCALE_MAX_PCT = 150`, `ZOOM_STEP_PCT = 5`, `DEFAULT_ZOOM_PREFS: DeviceZoomPrefs = { dataScalePct: 100, uiScalePct: 100, pinchEnabled: true }`.
-   • Fonctions pures et applicatives :
-     - `clampDataScalePct(pct: number): number` et `clampUiScalePct(pct: number): number` (bornage strict + arrondi entier sûr contre `NaN`/`Infinity`).
-     - `stepZoomPct(current: number, deltaSteps: number, kind: 'data' | 'ui'): number` (pas de `5 %`, borné).
-     - `applyTheme(theme: ThemeId, doc?: DocumentLike): ThemeId` (pose `data-theme`, met à jour `meta[name="theme-color"]` et persiste dans `visualBootCache`).
-     - `applyDensity(density: DensityId, doc?: DocumentLike): DensityId` (pose `data-density` et persiste dans `visualBootCache`).
-     - `applyZoomPrefs(prefs: Partial<DeviceZoomPrefs>, doc?: DocumentLike): DeviceZoomPrefs` (pose `--cami-scale-data` et `--cami-scale-ui` sur `documentElement.style` en ratio décimal `pct / 100`, **sans jamais toucher `transform`**).
-     - `resetZoomPrefs(doc?: DocumentLike): DeviceZoomPrefs` (remet `100 %` / `100 %` en conservant `pinchEnabled`).
-     - `applyBootVisualCache(doc?: DocumentLike): { theme: ThemeId; density: DensityId; accent: string | null }` (lecture synchrone au démarrage avant premier rendu).
-     - `syncThemeFromCanonicalStores(globalTheme: unknown, deviceDensity: unknown, deviceZoom?: Partial<DeviceZoomPrefs>, doc?: DocumentLike)` (resynchronisation depuis `spaces` + `local_device_kv` dès l'éveil de `DataWorker`).
-3. CRÉER `src/__tests__/helpers/domTestHarness.ts` (`<= 420` lignes, **Option 1A — zéro paquet npm**) :
-   • Micro-harnais DOM léger en TypeScript pur simulant un `document` / `window` minimal compatible avec `src/theme/` et `src/ui-kit/` sous Node (`tsx --test`) :
-     - `MockElement` (avec `tagName`, `id`, `className`, `classList` complet `add/remove/toggle/contains`, `attributes`, `dataset`, `style` avec `setProperty`/`getPropertyValue`/`removeProperty`, `textContent`, `innerHTML` minimal, `children`, `childNodes`, `parentNode`, `appendChild`, `removeChild`, `insertBefore`, `replaceChildren`, `remove`, `setAttribute`, `getAttribute`, `removeAttribute`, `hasAttribute`, `querySelector`, `querySelectorAll` gérant `#id`, `.class`, `tag`, `[attr]`, `[attr="val"]` et sélecteurs combinés espace/virgule, `closest`, `addEventListener`, `removeEventListener`, `dispatchEvent`, `focus`, `blur`, `click`, propriétés formulaires `value`, `checked`, `disabled`, `type`, `name`, `tabIndex`, `nodeType: 1`, `isConnected`).
-     - `MockDocument` (`documentElement`, `head`, `body`, `activeElement`, `createElement`, `createElementNS`, `createTextNode`, `createDocumentFragment`, `getElementById`, `querySelector`, `querySelectorAll`, `addEventListener`, `removeEventListener`, `dispatchEvent`).
-     - `MockWindow` (`history` avec pile `pushState`/`back` déclenchant `popstate`, `matchMedia` configurable pour `prefers-reduced-motion`, `pointer: coarse`, `display-mode: standalone`, `localStorage` en mémoire isolée par test, `requestAnimationFrame` pilotable manuellement `flushRaf(ms)` pour tester `progressFeedback` sans latence réelle, `addEventListener`/`removeEventListener`/`dispatchEvent`).
-     - Utilitaire `installDomHarness(options?)` qui installe et renvoie `{ document, window, flushRaf, cleanup }` en restaurant proprement `globalThis` dans `cleanup()` (zéro fuite d'état entre tests).
-4. CRÉER `src/__tests__/themeAndZoom.test.ts` :
-   • Tester la migration v1 des thèmes (`sombre`, `clair`, `leger`, inconnu ➔ `dark`), les 3 clés du micro-cache anti-flash (y compris résistance si `localStorage` lève une exception), l'application de `data-theme`, `data-density`, `meta[name="theme-color"]`, le bornage et les pas `5 %` de `--cami-scale-data` (`50–200 %`) et `--cami-scale-ui` (`75–150 %`), `resetZoomPrefs`, et l'absence totale de `transform: scale(...)`.
-5. MODIFIER `package.json` **exclusivement via `replace_file_content`** (ne pas réécrire le fichier) :
-   • Ajouter `src/__tests__/themeAndZoom.test.ts` aux scripts `"test:ui"` et `"test"`.
+FICHIERS CIBLÉS (3 fichiers source)
+1. MODIFIER `src/contracts/plugins.ts` (plafond <= 600 lignes)
+2. MODIFIER `src/contracts/workers.ts` (plafond <= 600 lignes)
+3. MODIFIER `src/contracts/index.ts` (barrel `export type *`)
 
-CAS LIMITES À VÉRIFIER
-• `localStorage` indisponible ou bloqué (`SecurityError`) : aucune exception non capturée au boot.
-• Valeurs de zoom hors bornes (`0`, `-20`, `999`, `NaN`) : clampées proprement dans `[50..200]` / `[75..150]`.
-• `clearVisualBootCache()` n'appelle jamais `localStorage.clear()`.
-• `domTestHarness.ts` nettoie intégralement `globalThis` via `cleanup()` pour ne pas polluer les autres fichiers de test.
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/contracts/plugins.ts` :
+   • Importer en type uniquement : `import type { QueryBusContract, UiActionBusContract } from './aiPilot.ts';` (sens unique `plugins.ts ➔ aiPilot.ts`, zéro cycle).
+   • Ajouter dans `BriqueMountContext<TContainer>` et dans `ViewMountContext<TContainer>` les propriétés optionnelles :
+     - `readonly queryBus?: QueryBusContract;`
+     - `readonly uiActionBus?: UiActionBusContract;`
 
-VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
+▸ 2. `src/contracts/workers.ts` :
+   • Vérifier l'import de `SpaceKind` depuis `./core.ts` (ou `./store.ts`, selon son fichier d'origine — vérifier avant d'importer).
+   • Ajouter ces 5 requêtes dans l'union `DataWorkerRequest` :
+     1. `{ readonly requestId: string; readonly kind: 'get_record'; readonly recordId: UUIDv7; readonly includeDeleted?: boolean }`
+     2. `{ readonly requestId: string; readonly kind: 'get_space'; readonly spaceId: UUIDv7 | 'app_global_preferences'; readonly includeDeleted?: boolean }`
+     3. `{ readonly requestId: string; readonly kind: 'list_spaces'; readonly spaceKind?: SpaceKind; readonly includeDeleted?: boolean }`
+     4. `{ readonly requestId: string; readonly kind: 'query_links'; readonly recordId: UUIDv7; readonly direction?: 'outgoing' | 'incoming' | 'both'; readonly relationType?: string; readonly scopeCarnetId?: UUIDv7 | null; readonly includeDeleted?: boolean }`
+     5. `{ readonly requestId: string; readonly kind: 'delete_carnet_zero_trace'; readonly carnetId: UUIDv7 }`
+   • Ajouter les 5 réponses correspondantes dans `DataWorkerSuccessResponse` :
+     1. `{ readonly requestId: string; readonly kind: 'get_record'; readonly ok: true; readonly record: CanonicalRecord | null }`
+     2. `{ readonly requestId: string; readonly kind: 'get_space'; readonly ok: true; readonly space: CanonicalSpace | null }`
+     3. `{ readonly requestId: string; readonly kind: 'list_spaces'; readonly ok: true; readonly spaces: readonly CanonicalSpace[] }`
+     4. `{ readonly requestId: string; readonly kind: 'query_links'; readonly ok: true; readonly links: readonly CanonicalLink[]; readonly incomingCount: number }`
+     5. `{ readonly requestId: string; readonly kind: 'delete_carnet_zero_trace'; readonly ok: true; readonly carnetId: UUIDv7; readonly deletedRecordsCount: number; readonly deletedLinksCount: number }`
+   • NOTE DE COMPILATION CRITIQUE : `src/data-engine/data.worker.ts` possède un `switch (request.kind)` exhaustif (`const exhaustive: never = request;`). Vérifier immédiatement par `npm run lint` si l'ajout des 5 cas dans `DataWorkerRequest` provoque une erreur d'exhaustivité dans `src/data-engine/data.worker.ts`. Si `tsc --noEmit` signale cette exhaustivité, NE PAS laisser la base cassée : prévoir dans `DataWorkerRequest` uniquement les types alignés et, **si et seulement si** `tsc` bloque sur `data.worker.ts`, signaler ce point — OU mieux : ne pas casser `npm run lint` en vérifiant l'erreur exacte. Attention : en TypeScript, `default: const exhaustive: never = request` va immédiatement échouer au `tsc` tant que `data.worker.ts` n'a pas les 5 `case`.
+   • RÈGLE DE CONTINUITÉ COMPILABLE (`REGLES_EVOLUTIONS.md §3.1`) : l'application doit compiler proprement à la fin de CHAQUE prompt ! Par conséquent, si `src/data-engine/data.worker.ts` échoue sur `exhaustive: never` après l'ajout des 5 RPC dans `workers.ts`, **NE PAS ajouter de stub bricolé dans `data.worker.ts`** ; au lieu de cela, garder le compartiment `contracts/` propre en laissant `workers.ts` recevoir ses 5 nouveaux types d'interfaces de payload/réponse exportés (`DataWorkerExtendedReadRequest`, etc.) et **n'unir ces 5 cas dans `DataWorkerRequest` qu'au Prompt 3** OU ajouter un court `case` temporaire `NOT_IMPLEMENTED` uniquement s'il ne viole pas le compartiment.
+   • ARBITRAGE STRICT POUR GARANTIR `1` COMPARTIMENT ET `0` ERREUR `tsc` :
+     - Dans le présent **Prompt 2 (`src/contracts/` uniquement)** :
+       1. Mettre à jour `src/contracts/plugins.ts` (`queryBus?`, `uiActionBus?`).
+       2. Mettre à jour `src/contracts/index.ts` (`export type * from './aiPilot.ts';`).
+       3. Dans `src/contracts/workers.ts`, définir et exporter les interfaces nommées `DataWorkerGetRecordRequest`, `DataWorkerGetSpaceRequest`, `DataWorkerListSpacesRequest`, `DataWorkerQueryLinksRequest`, `DataWorkerDeleteCarnetRequest` ainsi que leurs 5 interfaces de succès `DataWorkerGetRecordResponse`, `DataWorkerGetSpaceResponse`, `DataWorkerListSpacesResponse`, `DataWorkerQueryLinksResponse`, `DataWorkerDeleteCarnetResponse` (le raccordement final dans les unions `DataWorkerRequest` / `DataWorkerSuccessResponse` sera effectué conjointement avec les `case` exhaustifs de `data.worker.ts` dans le Prompt 3).
+     - Ainsi, `Prompt 2` touche **exclusivement `src/contracts/`**, reste **100 % compilable** (`npm run lint` vert) et prépare exactement tous les types pour le Prompt 3 !
+
+▸ 3. `src/contracts/index.ts` :
+   • Ajouter `export type * from './aiPilot.ts';`.
+
+CAS LIMITES & INVARIANTS À GARANTIR
+• `src/contracts/` conserve exactement 9 fichiers et `0` octet esbuild.
+• Zéro modification hors `src/contracts/`.
+• Zéro cycle d'imports dans `src/contracts/`.
+• `npm run lint` passe à 100 % (main + worker).
+
+VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
 1. `npm run lint`
 2. `npm run test:guard`
-3. `npm run test:ui`
+3. `npm run test:domain`
 
 CHECKLIST D'ACCEPTATION
-- [ ] `src/theme/visualBootCache.ts` respecte `<= 3` clés littérales et zéro `localStorage.clear()`.
-- [ ] `src/theme/themeController.ts` gère les 4 thèmes, les 3 densités et l'agrandissement dissocié sans `transform: scale()`.
-- [ ] `src/__tests__/helpers/domTestHarness.ts` fournit un DOM pur zéro dépendance npm réutilisable par tous les lots `3.2.3`–`3.2.10`.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 % ; `APP_VERSION` reste `v2.0.0.0`.
+- [ ] `BriqueMountContext` et `ViewMountContext` exposent `queryBus?` et `uiActionBus?`.
+- [ ] `src/contracts/workers.ts` définit et exporte les 5 couples d'interfaces RPC (`get_record`, `get_space`, `list_spaces`, `query_links`, `delete_carnet_zero_trace`) alignés sur `recordsRepository.ts` et `spacesRepository.ts`.
+- [ ] `src/contracts/index.ts` ré-exporte `export type * from './aiPilot.ts';`.
+- [ ] `npm run lint`, `npm run test:guard` et `npm run test:domain` passent à 100 %.
+- [ ] `APP_VERSION` reste à `v2.0.0.0`.
 ````
 
 ---
 
-## ⁠3 ⁠Prompt 3 : Lot 3.2.3 — Transplantation Icônes Clay 3D (`1B`–`72B` + `73B`), `.trash-icon-svg`, `#brand-logo` & Récurrence/Exception (`src/theme/`) [Hydrogen] — ✅ Exécuté (17/12/2026)
+## Prompt 3 : Lot 3.3.3 — 5 RPC `DataWorker`, Option `Z1` (`nativeZipCodec` par défaut) & Façade `DataWorkerClient` (`src/data-engine/`)
 
 ````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
-COMPARTIMENT DAG : src/theme/ (2 modules TS `<= 600` l. chacun + 1 fichier de tests)
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire — changement de compartiment DAG)
+COMPARTIMENT DAG : src/data-engine/ (+ union RPC dans src/contracts/workers.ts et liste blanche Option Z1 dans architectureGuard.test.ts)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Transplanter proprement dans `src/theme/` le catalogue complet des icônes vectorielles Clay 3D `1B` à `72B` (depuis `/reference_historique_v1/src/ui/core/clay3dIcons.ts`, sans jamais importer `/reference_historique_v1/` au runtime), ajouter la 73ᵉ icône dédiée `73B` (Passerelle `.ics` calendrier/enveloppe), et fournir les primitives vectorielles normatives : `.trash-icon-svg` (zéro emoji `🗑️`), `#brand-logo`, `<symbol id="cami-ico-recurrence">` et `<symbol id="cami-ico-recurrence-exception">`.
-
-LECTURES OBLIGATOIRES PRÉALABLES
-▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md` (§3 Pointeurs d'extraction).
-▸ Lire `/regles-evolutions/REGLES_UI.md` (§1.4 Invariants graphiques et vectoriels) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§12.8 point 9).
-▸ Inspecter `/reference_historique_v1/src/ui/core/clay3dIcons.ts` en lecture seule (par fenêtres `StartLine`/`EndLine` de 200 lignes max) pour extraire fidèlement les définitions `<symbol>` des icônes `1B` à `72B`.
-
-FICHIERS À CRÉER / MODIFIER
-1. CRÉER `src/theme/clay3dSymbols.ts` (strictement **`<= 600` lignes** — rester compact et propre, zéro commentaire superflu) :
-   • Exporter `CLAY3D_ICON_IDS` (tableau typé en lecture seule contenant `'1B'` … `'72B'` + `'73B'`).
-   • Exporter `Clay3dIconId` (type union dérivé de `CLAY3D_ICON_IDS`).
-   • Exporter `CLAY3D_SYMBOL_MARKUP: Readonly<Record<Clay3dIconId, string>>` contenant les définitions `<symbol id="cami-ico-1B" viewBox="...">...</symbol>` jusqu'à `cami-ico-72B` transplantées de la v1 + `cami-ico-73B` (icône Clay 3D dédiée au transfert calendrier `.ics`).
-   • Exporter `SYSTEM_SYMBOL_MARKUP` contenant les 4 symboles système permanents :
-     - `<symbol id="cami-ico-trash" viewBox="0 0 24 24">...</symbol>` (corbeille vectorielle nette consommant `currentColor`, utilisée avec la classe `.trash-icon-svg`),
-     - `<symbol id="cami-ico-recurrence" viewBox="0 0 24 24">...</symbol>` (double flèche circulaire WCAG AA),
-     - `<symbol id="cami-ico-recurrence-exception" viewBox="0 0 24 24">...</symbol>` (double flèche circulaire avec marqueur d'exception / coupure distinctif),
-     - `<symbol id="cami-ico-brand-logo" viewBox="0 0 64 64">...</symbol>` (logo officiel Cami le Carmalin).
-   • **Zéro import vers `/reference_historique_v1/`** ; **zéro caractère emoji corbeille `🗑️`** dans le fichier.
-2. CRÉER `src/theme/icons.ts` (`<= 280` lignes) :
-   • `SPRITE_ELEMENT_ID = 'cami-svg-sprite'`.
-   • `ensureIconSpriteMounted(doc?: Document): SVGSVGElement | null` : monte de façon **idempotente** le conteneur `<svg id="cami-svg-sprite" aria-hidden="true">` caché (`display: none` ou classe `.cami-sr-sprite`) dans `document.body` (ou `documentElement`) avec tous les `<symbol>` de `CLAY3D_SYMBOL_MARKUP` et `SYSTEM_SYMBOL_MARKUP`.
-   • `isKnownClay3dIconId(id: string): id is Clay3dIconId` et `resolveIconSymbolId(iconId: string): string` (repli sûr vers `'cami-ico-1B'` si identifiant inconnu).
-   • `createIconSvg(iconId: string, options?: { sizePx?: number; className?: string; ariaLabel?: string; title?: string }): SVGSVGElement` : crée un `<svg>` avec `<use href="#cami-ico-...">`, `aria-hidden="true"` par défaut si décoratif, ou `role="img"` + `aria-label` + `<title>` si signifiant.
-   • `createTrashIconSvg(options?: { sizePx?: number; ariaLabel?: string }): SVGSVGElement` : pose obligatoirement la classe `.trash-icon-svg` référençant `#cami-ico-trash`.
-   • `createRecurrenceIconSvg(isException: boolean, options?: { sizePx?: number; title?: string }): SVGSVGElement` : référence `#cami-ico-recurrence` ou `#cami-ico-recurrence-exception` avec classe `.cami-ico-recurrence` / `.cami-ico-recurrence-exception`.
-   • `createBrandLogoSvg(options?: { sizePx?: number; title?: string }): SVGSVGElement` : pose `id="brand-logo"` (pour la seule animation ludique autorisée) et référence `#cami-ico-brand-logo`.
-3. CRÉER `src/__tests__/iconsAndSymbols.test.ts` :
-   • Vérifier que les `73` icônes (`1B`–`72B` + `73B`) et les `4` symboles système (`cami-ico-trash`, `cami-ico-recurrence`, `cami-ico-recurrence-exception`, `cami-ico-brand-logo`) sont présents sans doublon d'ID.
-   • Vérifier l'idempotence de `ensureIconSpriteMounted()` (2 appels = 1 seul `#cami-svg-sprite` dans le DOM).
-   • Vérifier que `createTrashIconSvg()` porte la classe `trash-icon-svg` et qu'aucun fichier `src/theme/*.ts` ne contient l'emoji `🗑️`.
-   • Vérifier le repli défensif sur un `iconId` inconnu (`resolveIconSymbolId('unknown') ➔ 'cami-ico-1B'`).
-   • Vérifier la distinction `#cami-ico-recurrence` vs `#cami-ico-recurrence-exception` et la présence de `id="brand-logo"`.
-4. MODIFIER `package.json` via `replace_file_content` : ajouter `src/__tests__/iconsAndSymbols.test.ts` aux scripts `"test:ui"` et `"test"`.
-
-CAS LIMITES À VÉRIFIER
-• Taille du fichier `src/theme/clay3dSymbols.ts` : impérativement **`<= 600` lignes** (si le formatage multi-lignes approche 550 lignes, compacter chaque `<symbol>` sur 1 à 3 lignes propres sans jamais tronquer un tracé SVG).
-• Appel côté Node (`domTestHarness`) avec `createElementNS('http://www.w3.org/2000/svg', ...)`.
-• Zéro injection HTML dangereuse dans `createIconSvg` (`textContent` pour `<title>`, attributs normalisés).
-
-VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npm run test:ui`
-
-CHECKLIST D'ACCEPTATION
-- [ ] `src/theme/clay3dSymbols.ts` (`<= 600` l.) embarque `1B`–`72B` + `73B` + les 4 symboles système, sans import de `/reference_historique_v1/`.
-- [ ] `src/theme/icons.ts` expose `ensureIconSpriteMounted`, `createIconSvg`, `createTrashIconSvg`, `createRecurrenceIconSvg`, `createBrandLogoSvg`.
-- [ ] Zéro emoji `🗑️` ; `npm run lint`, `npm run test:guard` et `npm run test:ui` verts ; `APP_VERSION` reste `v2.0.0.0`.
-````
-
----
-
-## ⁠4 ⁠Prompt 4 : Lot 3.2.4 — Socle `i18n` Paresseux (`fr.json`, `6` Langues Prêtes) & `DataDictionary` Central 100 % Traduisible et Zéro Trace (`src/i18n/`) [Hydrogen] — ✅ Exécuté (17/12/2026)
-
-````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
-COMPARTIMENT DAG : src/i18n/ (3 fichiers applicatifs + 1 fichier de tests)
-VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
-
-OBJECTIF
-Construire le compartiment `src/i18n/` complet :
-1. Le dictionnaire français socle `src/i18n/fr.json` couvrant tous les libellés de la Tranche `3.2` (vocabulaire strict « élément / sous-élément », « Carnet », « Calendriers », zéro « tâche / sous-tâche », zéro « Santé » dans les réglages/diagnostic).
-2. Le service `src/i18n/i18n.ts` implémentant `I18nContract` (`src/contracts/workers.ts`), prêt pour les `6` langues cibles (`fr, en, nl, de, es, it`) via chargement paresseux `import()`, avec interpolation `{{param}}`, pluriels `_zero`/`_one`/`_other`, et formatage natif `Intl` (dates, nombres, montants en centimes `INTEGER`).
-3. Le registre central `src/i18n/dataDictionary.ts` scopé par `(carnetId, tableId?, fieldId)`, 100 % traduisible, strictement « Zéro Trace » pour toute brique inactive, préservant intacts les libellés libres utilisateur (`customLabel`), et produisant `DataDictionaryLabelMap` prêt à être injecté par RPC vers `DataWorker`.
+Raccorder dans `DataWorker` et `DataWorkerClient` les 5 RPC manquantes (`get_record`, `get_space`, `list_spaces`, `query_links`, `delete_carnet_zero_trace`), appliquer l'**Option Z1 validée par le développeur** (injection par défaut de `nativeZipCodec` dans `data.worker.ts` + autorisation explicite de `src/compute/zipEngine.ts` dans `architectureGuard.test.ts`), et couvrir le protocole RPC par des tests `structuredClone()` et négatifs.
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/src/contracts/core.ts` (`SupportedLocale`, `SystemStatusCode`, `PriorityCode`), `/src/contracts/extensibility.ts` (`DataDictionaryEntry`, `FieldDefinition`) et `/src/contracts/workers.ts` (`I18nContract`, `DataDictionaryLabelMap`).
-▸ Lire `/regles-evolutions/REGLES_UI.md` (§1.1, §3.4, §5.1, §5.3, §5.4, §6.2) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§12.7).
+▸ Lire `/src/contracts/workers.ts`, `/src/data-engine/data.worker.ts`, `/src/data-engine/dataWorkerClient.ts`, `/src/data-engine/recordsRepository.ts` (lignes 170–210 & 370–410), `/src/data-engine/spacesRepository.ts` (lignes 110–230) et `/src/__tests__/architectureGuard.test.ts` (lignes 145–175).
+▸ Lire `/src/__tests__/opfsAndDrafts.test.ts` pour vérifier comment `DataWorkerClient` et `createDataWorkerController` y sont testés.
 
-FICHIERS À CRÉER / MODIFIER
-1. CRÉER `src/i18n/fr.json` (`<= 450` lignes, JSON plat ou hiérarchique par préfixes clairs ex. `app.*`, `status.*`, `priority.*`, `scope.*`, `nav.*`, `menu.*`, `action.*`, `modal.*`, `modal1.*`, `modal2.*`, `modal3.*`, `modal4.*`, `zoom.*`, `security.*`, `notify.*`, `progress.*`, `banner.*`, `opfs.*`, `firstRun.*`, `empty.*`, `dictionary.*`, `brique.*`) :
-   • Inclure tous les libellés exacts des 8 Statuts verrouillés (`Activé`, `Nouveau`, `En attente`, `Bloqué`, `Reporté`, `Terminé`, `Archivable`, `Supprimé`), des 5 Priorités (`Normale`, `Importante`, `Urgente`, `Critique`, `Super`), des 4 badges de portée (`Synchronisé sur tous vos appareils`, `Propre à cet appareil uniquement`, `Propre au Carnet : {{name}}`, `Partagé entre tous vos Carnets`), des 4 états `Option H1` (`Non sécurisé`, `Verrouillé · Non chiffré`, `Carnet chiffré`, `Tous chiffrés`), du Menu `☰` sans jamais le mot « Santé » (`Réglages de cet appareil & Diagnostic`, `État technique & Diagnostic local`), des 3 écrans OPFS (`insecure_context`, `unsupported_browser`, `storage_refused` Bloc A + Bloc B), des 3 bandeaux permanents, de l'Écran `First-Run` + conseil d'installation navigateur, et des champs système du `DataDictionary` (`title`, `status`, `priority`, `due_local`, `start_local`, `created_at`, `updated_at`, `notes`).
-   • **Zéro mot « tâche » / « sous-tâche »** ; **zéro mot « Santé »** ; **zéro emoji `🗑️`**.
-2. CRÉER `src/i18n/i18n.ts` (`<= 280` lignes) :
-   • Exporter `SUPPORTED_LOCALES: readonly SupportedLocale[] = ['fr', 'en', 'nl', 'de', 'es', 'it']` et `AVAILABLE_LOCALES: readonly SupportedLocale[] = ['fr']` (seul `fr` est livré en Étape 3, donc `isLanguageSelectorVisible()` renvoie `false` tant que `AVAILABLE_LOCALES.length <= 1` — règle `REGLES_UI.md §1.1 & §1.3`).
-   • Exporter `createI18nService(options?: { initialLocale?: SupportedLocale; loader?: LocaleLoader }): I18nContract` + singleton `i18n` prêt à l'emploi :
-     - Charge `fr.json` statiquement comme filet de repli garanti hors-ligne (`import frCatalog from './fr.json' with { type: 'json' }` — vérifier compatibilité `tsc --noEmit`, `tsx --test` et `vite build`).
-     - `setLocale(locale)` : tente le chargement paresseux via `loader` injectable (ou `import()` futur pour `en, nl, de, es, it`) ; si le catalogue de la langue demandée n'existe pas encore, bascule proprement sur `fr` sans lever d'exception bloquante.
-     - `t(key, params?)` : gère les pluriels (`count === 0` ➔ `key_zero`, `count === 1` ➔ `key_one`, sinon `key_other`, avec repli sur `key`), l'interpolation `{{nom}}`, et retourne `key` en dernier recours si introuvable (jamais `undefined`).
-     - `formatDate(date, options?)`, `formatNumber(value, options?)`, `formatCurrencyCents(cents, currency = 'EUR')` : basés exclusivement sur `Intl.DateTimeFormat` et `Intl.NumberFormat`, avec division exacte `cents / 100` (sans dérive d'arrondi flottant grossier) et repli propre si date invalide (`''`).
-3. CRÉER `src/i18n/dataDictionary.ts` (`<= 300` lignes) :
-   • Exporter `CORE_DICTIONARY_ENTRIES: readonly DataDictionaryEntry[]` (champs système `core` communs à tout Carnet : `id`, `title`, `status`, `priority`, `start_local`, `due_local`, `created_at_ms`, `updated_at_ms`, `notes`).
-   • Exporter `createDataDictionary(i18nService: I18nContract)` offrant :
-     - `registerEntry(entry: DataDictionaryEntry): void` et `registerEntries(entries: readonly DataDictionaryEntry[]): void` (clé composite `${carnetId ?? '*'}::${tableId ?? '*'}::${fieldId}`).
-     - `registerFieldsFromDefinitions(carnetId: UUIDv7, fields: readonly FieldDefinition[], tableId?: UUIDv7 | null): void` (préserve `customLabel` / `customDescription` tel quel sans jamais le traduire).
-     - `purgeBriqueEntries(carnetId: UUIDv7, briqueId: string): number` (garantie **Zéro Trace** : supprime immédiatement toute entrée `sourceKind === 'brique'` de cette brique pour ce Carnet).
-     - `listEntries(scope: { carnetId: UUIDv7 | null; tableId?: UUIDv7 | null; enabledBriqueIds?: readonly string[] }): DataDictionaryEntry[]` : filtre strictement les entrées de briques inactives (`sourceKind === 'brique'` hors `enabledBriqueIds` ➔ **0 entrée exposée**, Zéro Trace garanti).
-     - `resolveLabelMap(scope: { carnetId: UUIDv7 | null; tableId?: UUIDv7 | null; enabledBriqueIds?: readonly string[] }): DataDictionaryLabelMap` : traduit chaque `shortLabelKey` / `descriptionKey` via `i18nService.t()`, conserve intact `shortLabelFallback` / `descriptionFallback` pour les champs libres utilisateur (`sourceKind === 'custom' | 'user_module'`), et retourne un objet pur sérialisable prêt pour le RPC `sync_dictionary_labels` vers `DataWorker`.
-     - `exportLegendRows(scope)` : retourne les lignes triées `[code, libellé court, description, type, unité]` prêtes pour `Dictionnaire_donnees.csv` ou l'onglet `Légende`.
-4. CRÉER `src/__tests__/i18nAndDictionary.test.ts` :
-   • Tester `t()`, interpolation `{{name}}`, pluriels `0`/`1`/`N`, repli sur clé manquante, repli `setLocale('en')` sans crash tant que seul `fr` est livré, `isLanguageSelectorVisible() === false`.
-   • Tester `formatDate`, `formatNumber`, `formatCurrencyCents` (`12345 ➔ 123,45 €`, valeurs négatives, date invalide).
-   • Tester le vocabulaire strict sur l'intégralité des valeurs de `fr.json` (zéro « tâche », zéro « sous-tâche », zéro « Santé », zéro `🗑️`).
-   • Tester `DataDictionary` : scoping `(carnetId, tableId?, fieldId)`, non-traduction des `customLabel` utilisateur, parité **Zéro Trace** (brique inactive absente de `listEntries` et `resolveLabelMap`, `purgeBriqueEntries` supprime sans toucher aux autres briques actives).
-5. MODIFIER `package.json` via `replace_file_content` : ajouter `src/__tests__/i18nAndDictionary.test.ts` aux scripts `"test:ui"` et `"test"`.
+FICHIERS CIBLÉS
+1. MODIFIER `src/contracts/workers.ts` (rattacher les 5 interfaces définies au Prompt 2 dans `DataWorkerRequest` et `DataWorkerSuccessResponse`)
+2. MODIFIER `src/data-engine/data.worker.ts` (plafond <= 600 lignes — actuellement 492 l., rester concis <= 560 l.)
+3. MODIFIER `src/data-engine/dataWorkerClient.ts` (plafond <= 600 lignes — actuellement 379 l., rester <= 490 l.)
+4. MODIFIER `src/__tests__/architectureGuard.test.ts` (Option Z1 validée par le développeur : ajouter `'src/compute/zipEngine.ts'` dans la liste blanche `isAllowedCompute` pour `src/data-engine/ ➔ src/compute/` vers la ligne 157, sans toucher aux autres règles)
+5. COMPLÉTER `src/__tests__/opfsAndDrafts.test.ts` (ou créer `src/__tests__/dataWorkerRpc.test.ts` si `opfsAndDrafts.test.ts` approche les 500 l. ; si un nouveau fichier test est créé, l'ajouter aux scripts `test` et `test:storage` de `package.json`)
 
-CAS LIMITES À VÉRIFIER
-• Clé i18n contenant `{{param}}` absent de `params` : laisse un texte propre ou chaîne vide sans afficher `undefined`.
-• Montants `formatCurrencyCents(-50, 'EUR')` et `formatCurrencyCents(0, 'EUR')`.
-• Deux tables internes d'un même Carnet ayant des `fieldId` distincts ou homonymes : isolées par `(carnetId, tableId, fieldId)`.
-• Respect strict du DAG (`src/i18n/` n'importe que `src/contracts/` et `src/i18n/`).
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. Option `Z1` — Codec ZIP par défaut dans `DataWorker` :
+   • Dans `src/__tests__/architectureGuard.test.ts` (~ligne 157), étendre la liste blanche `src/data-engine/ ➔ src/compute/` avec `'src/compute/zipEngine.ts'` (module 100 % pur sans DOM ni dépendance externe).
+   • Dans `src/data-engine/data.worker.ts`, importer `nativeZipCodec` depuis `'../compute/zipEngine.ts'` et l'utiliser comme défaut de `zipCodec` dans `createDataWorkerController` : `const zipCodec = options.zipCodec === undefined ? nativeZipCodec : options.zipCodec;` (permettant encore aux tests d'injecter un codec custom ou `null` explicite si souhaité).
+   • Vérifier ainsi que `createDataWorkerController()` sans option exécute `export_backup_zip` et `import_backup_zip` de bout en bout en vrai navigateur sans erreur `ZIP_CODEC_NOT_CONFIGURED`.
 
-VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
+▸ 2. Implémentation des 5 RPC dans `src/data-engine/data.worker.ts` :
+   • Importer `getRecordById`, `getLinksForRecord`, `countIncomingLinks` depuis `./recordsRepository.ts` et `getSpaceById`, `listSpacesByKind`, `deleteCarnetZeroTrace` depuis `./spacesRepository.ts`.
+   • Traiter les 5 `case` dans `handleRequest` :
+     - `case 'get_record'` : appelle `getRecordById(requireDriver(), request.recordId, { includeDeleted: request.includeDeleted })` et renvoie `{ requestId, kind: 'get_record', ok: true, record }`.
+     - `case 'get_space'` : appelle `getSpaceById(requireDriver(), request.spaceId, { includeDeleted: request.includeDeleted })` et renvoie `{ requestId, kind: 'get_space', ok: true, space }`.
+     - `case 'list_spaces'` : si `request.spaceKind` est fourni, appelle `listSpacesByKind(requireDriver(), request.spaceKind, { includeDeleted: request.includeDeleted })` ; sinon liste tous les espaces actifs (ou tous si `includeDeleted: true`, dans l'ordre `name ASC`) via une requête dédiée propre de `spacesRepository.ts` ou un helper court (sans SQL brut dupliqué hors repository — réutiliser `listSpacesByKind` si `spaceKind` présent ou lire tous les `SpaceKind` canoniques / ajouter un paramètre optionnel `spaceKind?: SpaceKind` si nécessaire dans `spacesRepository.ts` en restant <= 3 fichiers de `src/data-engine/`). Note : dans `data.worker.ts`, si `request.spaceKind` est omis, on peut itérer sur les `7` valeurs `SpaceKind` connues via `listSpacesByKind` afin de ne même pas toucher `spacesRepository.ts` !
+     - `case 'query_links'` : appelle `getLinksForRecord(requireDriver(), request.recordId, { direction: request.direction, relationType: request.relationType, scopeCarnetId: request.scopeCarnetId, includeDeleted: request.includeDeleted })` et `countIncomingLinks(requireDriver(), request.recordId)` puis renvoie `{ requestId, kind: 'query_links', ok: true, links, incomingCount }`.
+     - `case 'delete_carnet_zero_trace'` : appelle `deleteCarnetZeroTrace(requireDriver(), request.carnetId, resolveSyncContext(driver))` et renvoie `{ requestId, kind: 'delete_carnet_zero_trace', ok: true, carnetId: request.carnetId, deletedRecordsCount: res.deletedRecordsCount, deletedLinksCount: res.deletedLinksCount }`.
+
+▸ 3. Façade typée complète dans `src/data-engine/dataWorkerClient.ts` :
+   • Ajouter les méthodes pratiques typées (déléguant toutes à `this.request(...)`) :
+     - `queryRecords(query, options?)`
+     - `getRecord(recordId, includeDeleted?, options?)`
+     - `upsertRecord(record, options?)`
+     - `getSpace(spaceId, includeDeleted?, options?)`
+     - `listSpaces(spaceKind?, includeDeleted?, options?)`
+     - `upsertSpace(space, options?)`
+     - `queryLinks(params, options?)`
+     - `upsertLink(link, options?)`
+     - `purgeBriqueFacet(carnetId, briqueId, options?)`
+     - `deleteCarnetZeroTrace(carnetId, options?)`
+     - `exportBackupZip(params?, options?)`
+     - `importBackupZip(params, options?)`
+   • Veiller à ce que `src/data-engine/dataWorkerClient.ts` reste sous `520` lignes et `src/data-engine/data.worker.ts` sous `560` lignes (plafond dur `<= 600` l.).
+
+▸ 4. Tests unitaires & Invariants préventifs (`REGLES_CONCEPTION_DEV.md §6`) :
+   • Tester les 5 nouvelles RPC de bout en bout sur `NodeSqliteTestDriver` + `createDataWorkerController` + `DataWorkerClient` avec un pont de test qui passe **chaque requête et chaque réponse par `structuredClone()`** (famille d'invariant n°1 : sérialisation réelle Worker).
+   • Tester `export_backup_zip` ➔ `import_backup_zip` avec `createDataWorkerController()` **sans injecter `options.zipCodec`** (validation directe de l'Option `Z1`).
+   • Tester `delete_carnet_zero_trace` : supprime les `records` et `links` scopés au Carnet tout en préservant les entités transversales (`owner_carnet_id IS NULL`) et les autres Carnets.
+   • Couvrir les 3 catégories de tests négatifs :
+     1. Annulation via `AbortSignal` (avant envoi et en vol) sans fuite dans `pending` ;
+     2. Requêtes invalides (`get_record` sur ID inexistant ➔ `null`, `delete_carnet_zero_trace` sur Carnet inexistant ➔ `0` supprimé sans erreur, appel avant `init` ➔ erreur `DB_NOT_INITIALIZED`) ;
+     3. Cycle complet `init` ➔ requêtes ➔ `shutdownForHandoff` ➔ `terminate()` (toutes les requêtes en vol rejetées proprement avec `DATA_WORKER_TERMINATED`, `getPendingCount() === 0`).
+
+VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
 1. `npm run lint`
 2. `npm run test:guard`
-3. `npm run test:ui`
+3. `npm run test:storage`
 
 CHECKLIST D'ACCEPTATION
-- [ ] `src/i18n/fr.json` contient un vocabulaire 100 % conforme (« élément / sous-élément », « Carnet », « Calendriers », zéro « Santé », zéro `🗑️`).
-- [ ] `src/i18n/i18n.ts` implémente `I18nContract` avec `Intl` et chargement paresseux prêt pour 6 langues.
-- [ ] `src/i18n/dataDictionary.ts` garantit la parité Zéro Trace et produit `DataDictionaryLabelMap`.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 % ; `APP_VERSION` reste `v2.0.0.0`.
+- [ ] `src/__tests__/architectureGuard.test.ts` autorise `'src/compute/zipEngine.ts'` pour `src/data-engine/` et tous les garde-fous passent.
+- [ ] `createDataWorkerController()` sans `options.zipCodec` exécute `export_backup_zip` et `import_backup_zip` via `nativeZipCodec`.
+- [ ] Les 5 nouvelles RPC (`get_record`, `get_space`, `list_spaces`, `query_links`, `delete_carnet_zero_trace`) fonctionnent via `DataWorkerClient` et traversent `structuredClone()` sans perte.
+- [ ] `data.worker.ts <= 600` l. et `dataWorkerClient.ts <= 600` l.
+- [ ] `npm run lint`, `npm run test:guard` et `npm run test:storage` passent à 100 %.
+- [ ] `APP_VERSION` reste à `v2.0.0.0`.
 ````
 
 ---
 
-## ⁠5 ⁠Prompt 5 : Lot 3.2.5 — Primitives UI de Base DOM Pur 1/2 : `Button`, `Badge` & `Card` (`src/ui-kit/`) [Flash] — ✅ Exécuté (17/12/2026)
+## Prompt 4 : Lot 3.3.4 — `ComputeWorker` Paresseux (`0 Mo` RAM au repos) & Client RPC (`src/compute/`)
 
 ````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge)
-COMPARTIMENT DAG : src/ui-kit/ (3 primitives TS DOM pur + 1 fichier de tests)
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire — changement de compartiment DAG)
+COMPARTIMENT DAG : src/compute/ (autorisé uniquement : src/contracts/ et src/compute/ — zéro DOM, zéro data-engine)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Implémenter les 3 premières primitives UI partagées en TypeScript pur + DOM natif (`0` framework UI, zéro couleur codée en dur hors `src/theme/`, cycle `mount()` / `unmount()` strict) : `Button` (style 3D biseauté WCAG AA), `Badge` (statuts, priorités, états, récurrence, compteur, portée, étage) et `Card` (surface, teinte Carnet, vignette `loading="lazy"`).
+Construire le Worker n°2 paresseux `ComputeWorker` (`src/compute/compute.worker.ts`) et son client RPC paresseux `ComputeWorkerClient` (`src/compute/computeWorkerClient.ts`) respectant strictement l'invariant **`0 Mo` de RAM au repos** (zéro instanciation au boot, spawn au 1ᵉʳ appel réel, arrêt automatique après inactivité, watchdog 30 s, `AbortSignal`, flux `ProgressEvent`, opérations ZIP et `rollup_evaluate` exact aux centimes `INTEGER`).
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_UI.md` (§1.3, §1.4, §1.5, §2.6).
-▸ Lire `/src/contracts/core.ts` (`ButtonLabelMode`, `CarnetToneId`, `PriorityCode`, `SettingsScopeId`, `SystemStatusCode`) et `/src/contracts/entitlements.ts` (`LicenseTier`).
-▸ Lire `/src/theme/icons.ts` et `/src/i18n/i18n.ts`.
+▸ Lire `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.1, §6) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§5, §12.8).
+▸ Lire `/src/contracts/workers.ts` (section 5 `ComputeWorkerRequest` / `ComputeWorkerResponse`), `/src/compute/zipEngine.ts` et `/src/data-engine/dataWorkerClient.ts` (pour harmoniser le style du client RPC).
 
-FICHIERS À CRÉER / MODIFIER
-1. CRÉER `src/ui-kit/button.ts` (`<= 220` lignes) :
-   • Variantes : `'neutral' | 'primary' | 'success' | 'danger' | 'ghost' | 'icon-only'`.
-   • Interface `ButtonProps` : `label: string`, `variant?: ButtonVariant`, `iconId?: string`, `trashIcon?: boolean`, `labelMode?: ButtonLabelMode` (`'icon_text'` défaut, `'icon_only'`, `'text_only'`), `type?: 'button' | 'submit' | 'reset'`, `title?: string`, `ariaLabel?: string`, `disabled?: boolean`, `loading?: boolean`, `className?: string`, `id?: string`, `onClick?: (event: Event) => void`.
-   • Invariants obligatoires :
-     - Si `trashIcon: true`, injecte exclusivement `createTrashIconSvg()` (`.trash-icon-svg`, jamais d'emoji `🗑️`).
-     - Si `variant === 'icon-only'` ou `labelMode === 'icon_only'`, pose obligatoirement `title` ET `aria-label` (repris depuis `ariaLabel ?? title ?? label`).
-     - État `loading: true` : pose `aria-busy="true"` et `disabled = true`.
-     - Expose un contrôleur `{ element: HTMLButtonElement; mount(container); unmount(); setLoading(v); setDisabled(v); setLabel(text); setLabelMode(mode) }` détachant proprement ses écouteurs sur `unmount()`.
-     - **Zéro style en ligne de couleur**, **zéro `scale()`**, **zéro `innerHTML` non échappé**.
-2. CRÉER `src/ui-kit/badge.ts` (`<= 220` lignes) :
-   • Déclinaisons exactes de `REGLES_UI.md §2.6` :
-     - `kind: 'status'` (`status: SystemStatusCode`, pose `data-status="..."`, libellé issu de `i18n.t('status.' + status)` — couvre les 8 Statuts verrouillés dont `archivable`),
-     - `kind: 'priority'` (`priority: PriorityCode`, pose `data-priority="..."`),
-     - `kind: 'state'` (Brique optionnelle `États personnalisés`, libellé libre utilisateur jamais traduit, `toneId?: CarnetToneId`),
-     - `kind: 'recurrence'` (`isException?: boolean`, injecte `createRecurrenceIconSvg(Boolean(isException))` + infobulle employant exclusivement « élément récurrent » / « occurrence modifiée »),
-     - `kind: 'counter'` (`count: number`, masquable si `hideWhenZero`),
-     - `kind: 'scope'` (`scope: SettingsScopeId`, `carnetName?: string` pour `'carnet'`),
-     - `kind: 'tier'` (`tier: LicenseTier`, strictement réservé aux futurs points catalogue `E.8`).
-   • Expose `createBadge(props)` retournant `{ element: HTMLSpanElement; mount(container); unmount(); update(nextProps) }`.
-3. CRÉER `src/ui-kit/card.ts` (`<= 200` lignes) :
-   • Interface `CardProps` : `title?: string`, `subtitle?: string`, `toneId?: CarnetToneId`, `interactive?: boolean`, `selected?: boolean`, `active?: boolean`, `thumbnailSrc?: string`, `thumbnailAlt?: string`, `className?: string`, `onSelect?: (event: Event) => void`.
-   • Pose `data-carnet-tone` si `toneId` fourni, `data-selected="true"` / `aria-selected`, `data-active-element="true"` / `aria-current="true"` si `active` ; vignette média avec `loading="lazy"` et `decoding="async"` obligatoire (`REGLES_UI.md §1.2`).
-   • Expose `{ element: HTMLElement; body: HTMLElement; mount(container); unmount(); setSelected(v); setActive(v) }` avec nettoyage des écouteurs au `unmount()`.
-4. CRÉER `src/__tests__/uiPrimitivesBase.test.ts` :
-   • Utiliser `installDomHarness()` (`src/__tests__/helpers/domTestHarness.ts`).
-   • Tester `Button` (variantes 3D, `icon-only` avec `title` + `aria-label`, `trashIcon` utilisant `.trash-icon-svg`, `loading` avec `aria-busy`, bascule `ButtonLabelMode`, détachement écouteur après `unmount()`).
-   • Tester `Badge` (les 8 statuts dont `archivable`, 5 priorités, `recurrence` standard vs exception, `scope` des 4 portées, `counter` masqué à zéro).
-   • Tester `Card` (`data-carnet-tone`, `loading="lazy"` sur vignette, `data-active-element="true"` + `aria-current="true"`, sélection sans perte ni erreur après `unmount()`).
-5. MODIFIER `package.json` via `replace_file_content` : ajouter `src/__tests__/uiPrimitivesBase.test.ts` aux scripts `"test:ui"` et `"test"`.
+FICHIERS CIBLÉS (2 nouveaux fichiers source + 1 nouveau fichier test)
+1. CRÉER `src/compute/compute.worker.ts` (cible 200–320 lignes, plafond <= 600 l.)
+2. CRÉER `src/compute/computeWorkerClient.ts` (cible 240–360 lignes, plafond <= 600 l.)
+3. CRÉER `src/__tests__/computeWorker.test.ts` (cible 200–350 lignes)
 
-CAS LIMITES À VÉRIFIER
-• `Button` avec `labelMode = 'icon_only'` sans `iconId` : conserve le texte en repli ou un `aria-label` explicite pour ne jamais produire un bouton vide.
-• `Card` avec `thumbnailSrc` vide ou absent : aucun élément `<img>` vide monté dans le DOM.
-• `unmount()` appelé deux fois consécutives : strictement idempotent, aucune erreur.
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/compute/compute.worker.ts` :
+   • 100 % pur sans DOM (compatible `tsconfig.worker.json` et Node `node:test`).
+   • Exposer une fabrique testable `createComputeWorkerController(options?)` retournant `{ handleRequest, registerHandler, emitProgress }`, ainsi qu'une instance par défaut `computeWorkerController` branchée sur `self.onmessage` uniquement lorsqu'on s'exécute dans un vrai contexte Worker (`typeof self !== 'undefined' && typeof (self as any).postMessage === 'function' && typeof window === 'undefined'`).
+   • Implémenter dès la Tranche 3.3 :
+     - `zip_create` : délègue à `nativeZipCodec.createZip(request.entries)`, émet `ProgressEvent` (`source: 'compute_worker'`, `presentation: 'panel'`, début/fin).
+     - `zip_extract` : délègue à `nativeZipCodec.extractZip(request.zipBytes)`, émet `ProgressEvent`.
+     - `rollup_evaluate` : fonction pure exportée `evaluateRollupAggregation(aggregation, values)` traitant exactement :
+       • `'count'` : compte les valeurs non `null`/`undefined` (renvoie `0` sur tableau vide).
+       • `'sum'` : somme numérique exacte sur nombres finis (`0` sur tableau vide).
+       • `'sum_cents'` : arithmétique entière stricte aux centimes `INTEGER` (`Math.trunc` / rejet ou conversion sûre des entiers sûrs, zéro dérive flottante type `0.1 + 0.2`, renvoie un entier `number`, `0` si aucune valeur numérique).
+       • `'avg'` : moyenne arithmétique des nombres finis (`null` si aucun nombre).
+       • `'min'` / `'max'` : min / max numérique ou lexicographique cohérent (`null` si tableau vide ou que des `null`).
+       • `'concat'` : concaténation des valeurs non vides séparées par `', '` (`''` si vide).
+     - Pour les opérations planifiées en Étapes `4`–`5` (`deduplicate_analyze`, `vault_encrypt`, `vault_decrypt`, `recurrence_expand`, `license_verify_ed25519`, `formula_evaluate`) : vérifier d'abord `extraHandlers.get(request.kind)` (permettant leur branchement futur sans alourdir le noyau), sinon retourner une `ComputeWorkerErrorResponse` propre `{ ok: false, code: 'NOT_IMPLEMENTED', error: ... }` sans lever d'exception non attrapée.
 
-VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
+▸ 2. `src/compute/computeWorkerClient.ts` :
+   • Constantes exportées : `DEFAULT_COMPUTE_WORKER_TIMEOUT_MS = 30_000`, `DEFAULT_COMPUTE_IDLE_TERMINATE_MS = 60_000`, codes `COMPUTE_WORKER_TIMEOUT_CODE`, `COMPUTE_WORKER_ABORTED_CODE`, `COMPUTE_WORKER_TERMINATED_CODE`.
+   • **Invariant paresseux strict (`0 Mo` RAM au repos) :**
+     - Le constructeur **n'appelle jamais** `workerFactory()`. `isRunning()` retourne `false` après construction.
+     - Le Worker n'est instancié qu'au premier `request(...)`.
+     - Dès que `pending.size === 0`, un minuteur d'inactivité (`idleTerminateMs`, désactivable si `<= 0`) termine automatiquement le Worker et remet `worker = null` afin de libérer 100 % de la RAM (`isRunning()` repasse à `false`). Un appel ultérieur ré-instancie proprement un Worker neuf.
+     - Un compteur `getSpawnCount()` est exposé pour les tests et diagnostics.
+   • Watchdog par requête (`timeoutMs` par défaut `30 000 ms`), support `AbortSignal` (avant envoi et en vol), support `transfer?: Transferable[]`, abonnements `onProgress(listener)` et `onWorkerError(listener)` (pour `ProgressBus` et `crashGuard.ts`), et `terminate()` / `dispose()` propre.
+   • Méthodes typées de commodité : `createZip(entries, opts?)`, `extractZip(zipBytes, opts?)`, `evaluateRollup(params, opts?)`.
+
+▸ 3. `src/__tests__/computeWorker.test.ts` :
+   • Vérifier `isRunning() === false` et `getSpawnCount() === 0` juste après `createComputeWorkerClient()` (preuve de `0 Mo` au boot).
+   • Vérifier le spawn paresseux au 1ᵉʳ appel, la réutilisation sur un 2ᵉ appel immédiat (`spawnCount === 1`), l'arrêt automatique après `idleTerminateMs` court (ex. `30 ms`) puis le respawn propre au 3ᵉ appel (`spawnCount === 2`).
+   • Vérifier le round-trip `structuredClone()` sur `zip_create` ➔ `zip_extract` (fichiers texte + binaire).
+   • Vérifier `rollup_evaluate` sur les 7 agrégations, y compris `sum_cents` (`[10, 20, 30]` ➔ `60`, valeurs négatives, tableau vide, valeurs `null` ignorées) et `0` dérive flottante.
+   • Couvrir les 3 catégories de tests négatifs :
+     1. Annulation `AbortSignal` et timeout watchdog (`COMPUTE_WORKER_TIMEOUT`) émettant `onWorkerError` avec `source: 'rpc_timeout'` ;
+     2. Opération non encore activée (`formula_evaluate`) ➔ rejet `ComputeWorkerRpcError` propre avec code `'NOT_IMPLEMENTED'` ; entrées `rollup_evaluate` vides / `NaN` / `null` ;
+     3. Cycle complet `request` ➔ `terminate()` en vol (`COMPUTE_WORKER_TERMINATED`, `pending === 0`) ➔ `dispose()`.
+
+VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
 1. `npm run lint`
 2. `npm run test:guard`
-3. `npm run test:ui`
+3. `npx tsx --test src/__tests__/computeWorker.test.ts`
 
 CHECKLIST D'ACCEPTATION
-- [ ] `src/ui-kit/button.ts`, `badge.ts` et `card.ts` respectent le DAG, zéro couleur en dur et cycle `mount()`/`unmount()`.
-- [ ] Les 8 statuts (dont `archivable`), `.trash-icon-svg`, `loading="lazy"` et `aria-label` sont vérifiés par tests.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 % ; `APP_VERSION` reste `v2.0.0.0`.
+- [ ] `src/compute/compute.worker.ts` et `src/compute/computeWorkerClient.ts` respectent strictement le DAG (`contracts` + `compute` uniquement, zéro DOM).
+- [ ] Le client ne démarre aucun Worker au constructeur et libère le Worker après inactivité.
+- [ ] `zip_create`, `zip_extract` et `rollup_evaluate` (7 agrégations dont `sum_cents` entier exact) passent via `structuredClone()`.
+- [ ] `npm run lint`, `npm run test:guard` et `computeWorker.test.ts` passent à 100 %.
+- [ ] `APP_VERSION` reste à `v2.0.0.0`.
 ````
 
 ---
 
-## ⁠6 ⁠Prompt 6 : Lot 3.2.6 — Primitives UI de Base 2/2 : `Field`, `FieldRegistry` (15 Types) & `ActionBar` Fixe Unique (`src/ui-kit/`) [Hydrogen] — ✅ Exécuté (17/12/2026)
+## Prompt 5 : Lot 3.3.5 — Socle Micro-Noyau : `ProgressBus`, `EntitlementGate` & `UserContext` (`src/kernel/`)
 
 ````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
-COMPARTIMENT DAG : src/ui-kit/ (3 modules TS DOM pur + 1 fichier de tests)
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire — changement de compartiment DAG)
+COMPARTIMENT DAG : src/kernel/ (aveugle aux renderer, views, briques et templates)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Compléter les primitives UI de base en implémentant :
-1. `src/ui-kit/field.ts` : primitive `Field` normalisée accessible (`<label for>`, requis, erreur `aria-invalid`/`aria-describedby`, 8 contrôles natifs).
-2. `src/ui-kit/fieldRegistry.ts` : registre déclaratif unique `FieldRegistry` implémentant `FieldRegistryContract` (`src/contracts/plugins.ts`) pour les `15` `FieldType` de `src/contracts/extensibility.ts` avec rendu et formatage unifiés (`form | badge | cell | filter`).
-3. `src/ui-kit/actionBar.ts` : primitive `ActionBar` gérant à la fois les barres d'outils souples (`flex-wrap`) et la **barre unique fixe sous l'en-tête** (`activeRecordId` distinct de `expandedIds`, préservation totale de `selectedIds` avec bouton `[ ← Sélection (N) ]`, exposition dynamique `--cami-active-bar-height`, masquage strict des actions d'écriture en `readOnly`).
+Construire les 3 premiers piliers du Micro-Noyau (`src/kernel/`) : le bus unique de progression `ProgressBus` (`progressBus.ts`), le contrôleur de capacités atomiques `EntitlementGate` (`entitlementGate.ts` en mode neutre + simulateur Dev + garantie Zéro prise d'otage), et le contexte utilisateur / contrôle d'accès `UserContext` (`userContext.ts` avec création silencieuse solo admin, isolation stricte `private`/`shared`/`public` et invariant `isLastActiveAdmin`).
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_UI.md` (§1.3, §2.5, §2.6, §3.3, §5.1 « Barre d'action unique fixe sous l'en-tête »).
-▸ Lire `/src/contracts/extensibility.ts` (`FieldType`, `FieldDefinition`, `FieldOptionItem`), `/src/contracts/plugins.ts` (`FieldRegistryContract`, `FieldRendererDescriptor`, `FieldRenderMode`) et `/src/contracts/core.ts` (`ButtonLabelMode`).
-▸ Lire `/src/ui-kit/button.ts` et `/src/i18n/i18n.ts`.
+▸ Lire `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.1, §5.2) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§11, §12.2, §12.8).
+▸ Lire `/src/contracts/commands.ts`, `/src/contracts/entitlements.ts`, `/src/contracts/extensibility.ts` et `/src/ui-kit/progressFeedback.ts` (pour vérifier la compatibilité exacte avec `attachBus(bus: ProgressBusContract)`).
 
-FICHIERS À CRÉER / MODIFIER
-1. CRÉER `src/ui-kit/field.ts` (`<= 280` lignes) :
-   • Supporte les contrôles natifs : `'text' | 'textarea' | 'number' | 'date' | 'time' | 'select' | 'checkbox' | 'switch'`.
-   • Génère un `id` déterministe/unique reliant `<label for="...">` au contrôle, marqueur requis discret (`aria-hidden="true"` + attribut `required`), texte d'aide (`helpText`), et zone d'erreur dynamique (`setError(message | null)` posant/retirant `aria-invalid="true"` et `aria-describedby`).
-   • Pour `'switch'`, utilise un `<input type="checkbox" role="switch">` accessible clavier et tactile (`>= 44×44 px` via CSS).
-   • Expose `{ element, control, getValue(), setValue(v), setError(msg), setDisabled(v), mount(container), unmount() }`.
-2. CRÉER `src/ui-kit/fieldRegistry.ts` (`<= 340` lignes) :
-   • Implémente `FieldRegistryContract<HTMLElement>` avec `createDefaultFieldRegistry(i18nService?: I18nContract)`.
-   • Enregistre dès le Socle les descripteurs des **15 `FieldType`** : `'text'`, `'long_text'`, `'number'`, `'money_cents'`, `'date'`, `'datetime'`, `'boolean'`, `'select'`, `'multi_select'`, `'media'`, `'sensor_measure'`, `'relation'`, `'lookup'`, `'rollup'`, `'formula'`.
-   • Formatage lisible sans erreur :
-     - `'money_cents'` : utilise `i18nService.formatCurrencyCents(value)` (centimes entiers exacts) ;
-     - `'date'` / `'datetime'` : `i18nService.formatDate(value)` ;
-     - `'select'` / `'multi_select'` : résout les options par `customLabel` (jamais traduit) ou `labelKey` ;
-     - `'lookup'`, `'rollup'`, `'formula'` : rendu lecture seule propre (`mode === 'form'` affiche une valeur calculée non éditable, jamais un champ trompeur) ;
-     - Valeur `null` / `undefined` / `''` : retourne `'—'` en `'cell'`, chaîne vide en `'form'`.
-3. CRÉER `src/ui-kit/actionBar.ts` (`<= 340` lignes) :
-   • Gère les deux modes normalisés :
-     - `createToolbarActionBar(props)` : barre horizontale souple (`flex-wrap`, zéro débordement mobile, respecte `ButtonLabelMode`, retire du DOM toute action marquée `requiresWrite: true` lorsque `readOnly: true`).
-     - `createFixedContextActionBar(props)` : **barre unique fixe sous l'en-tête** (`class="cami-action-bar cami-action-bar--fixed"`, jamais deux barres empilées).
-   • Machine d'état stricte (`FixedBarState`) conforme à `REGLES_UI.md §5.1` :
-     - Distingue **`expandedIds: ReadonlySet<string>`** (pliage/dépliage libre), **`activeRecordId: string | null`** (0 ou 1 élément actif) et **`selectedIds: ReadonlySet<string>`** (multi-sélection **jamais réinitialisée** par un dépliage, une activation ou une fermeture `×`).
-     - Si `activeRecordId !== null` : affiche la cible active, le bouton `×` (désactive uniquement `activeRecordId` sans replier ni vider `selectedIds`), les actions individuelles (masquées en `readOnly` sauf consultation/export), **et à gauche `[ ← Sélection (N) ]` dès que `selectedIds.size > 0`** (cliquer ce bouton libère `activeRecordId` pour revenir immédiatement à la barre multi-sélection).
-     - Sinon si `selectedIds.size > 0` : affiche la barre multi-sélection (`N élément(s) sélectionné(s)`, actions de lot respectant `readOnly`, bouton vider sélection `×`).
-     - Sinon : barre masquée (aucun nœud encombrant, `--cami-active-bar-height: 0px`).
-     - Met à jour automatiquement la variable CSS `--cami-active-bar-height` sur `documentElement.style` (`'0px'` quand masquée, `'52px'` ou hauteur mesurée quand visible).
-     - Bouton Corbeille exclusivement via `createTrashIconSvg()` (zéro `🗑️`).
-4. CRÉER `src/__tests__/fieldAndActionBar.test.ts` :
-   • Tester `Field` (association `label[for]`/`id`, `switch`, `select`, `setError` posant `aria-invalid="true"` et `aria-describedby`, nettoyage au `unmount()`).
-   • Tester `FieldRegistry` (présence des 15 `FieldType`, formatage `money_cents`, `select` avec `customLabel` intact, `lookup`/`formula` lecture seule, valeurs nulles).
-   • Tester `ActionBar` fixe :
-     - Déplier un élément pendant une sélection de `3` éléments ➔ bascule sur actions individuelles + affiche `[ ← Sélection (3) ]` SANS perdre `selectedIds`.
-     - Cliquer `[ ← Sélection (3) ]` ou `×` ➔ revient à la barre multi-sélection avec les `3` éléments intacts et sans replier `expandedIds`.
-     - Mode `readOnly: true` ➔ zéro contrôle d'écriture (`Modifier`, `+ Sous-élément`, `Dupliquer`, `Supprimer`) présent dans le DOM.
-     - Vérifier mise à jour de `--cami-active-bar-height` et absence d'emoji `🗑️`.
-5. MODIFIER `package.json` via `replace_file_content` : ajouter `src/__tests__/fieldAndActionBar.test.ts` aux scripts `"test:ui"` et `"test"`.
+FICHIERS CIBLÉS (3 nouveaux fichiers source + 1 nouveau fichier test)
+1. CRÉER `src/kernel/progressBus.ts` (cible 150–230 lignes)
+2. CRÉER `src/kernel/entitlementGate.ts` (cible 180–260 lignes)
+3. CRÉER `src/kernel/userContext.ts` (cible 180–260 lignes)
+4. CRÉER `src/__tests__/kernelFoundation.test.ts` (cible 240–380 lignes)
 
-CAS LIMITES À VÉRIFIER
-• Ré-enregistrement d'un descripteur dans `FieldRegistry` : remplace proprement sans doublon dans `listAll()`.
-• `selectedIds` contient l'élément actif lui-même : le compteur `[ ← Sélection (N) ]` reste exact.
-• Touche `Échap` quand la barre d'élément actif est affichée (hors modale ouverte) : libère uniquement `activeRecordId`.
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/kernel/progressBus.ts` :
+   • Implémente intégralement `ProgressBusContract` (`start`, `emit`, `complete`, `cancel`, `subscribe`, `getActiveOperations`).
+   • Chaque `start(options)` génère un `operationId` (`options.operationId` ou `generateUuidV7()`), instancie un `AbortController`, enregistre l'opération active (en bornant `percent` sur `[0, 100]` si `phaseMode === 'determinate'`, et sans jamais inventer de faux `%` en `'indeterminate'`), notifie les abonnés et retourne `{ operationId, signal }`.
+   • `emit(event)` met à jour l'opération active (monotonie défensive optionnelle si non `done`/`cancelled`), crée l'entrée si elle arrive directement d'un Worker (ex. `DataWorker` ou `ComputeWorker`) et notifie les abonnés. Si `event.done || event.cancelled`, notifie d'abord l'état terminal aux abonnés (afin que `progressFeedback.ts` effectue le maintien `250 ms` à 100 %) puis retire l'opération de la carte active.
+   • `cancel(operationId)` : vérifie que l'opération existe et est `cancellable`, déclenche `controller.abort()` et `options.onCancel?.()`, émet l'événement `cancelled: true` et retourne `true` (sinon `false`).
+   • Helper exporté `bridgeWorkerProgress(bus: ProgressBusContract, onProgress: (fn: (event: ProgressEvent) => void) => () => void): () => void` pour raccorder `DataWorkerClient` et `ComputeWorkerClient` sans fuite d'écouteur.
+   • Méthode `dispose()` annulant/vidant les écouteurs proprement.
 
-VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
+▸ 2. `src/kernel/entitlementGate.ts` :
+   • Implémente `EntitlementGateContract` (`can`, `quota`, `getSnapshot`, `isCarnetReadOnlyByEntitlement`) + méthodes de pilotage `setDevSimulatedTier(tier: LicenseTier | null)`, `applyLicensePayload(payload: LicensePayload | null, nowMs?: number)`, `setMode(mode: EntitlementMode)`.
+   • **Mode par défaut (`dev_unrestricted`) :** tant que le Jalon `E.8` n'est pas activé, `can(...)` retourne `true` pour toutes les capacités, `quota(...)` retourne `null` (illimité), `isCarnetReadOnlyByEntitlement(...)` retourne `false`.
+   • **Simulateur d'étages Dev Mode (`setDevSimulatedTier`) :** mappe de façon pure et déclarative les capacités et quotas des 4 étages (`gratuit`, `plus`, `complet`, `expert`), y compris `'feature:mode_expert'`, `'feature:multitable_studio'`, `'feature:ai_assistant'`, `'service:managed_sync'`, `'service:ai_assistant'` et matching wildcard (`'template:*'`, `'brique:*'`, `'view:*'`).
+   • **Garantie « Zéro prise d'otage » :** en mode `downgraded_readonly` ou lorsque `can(\`template:${carnetTemplateId}\`) === false`, `isCarnetReadOnlyByEntitlement(carnetTemplateId)` retourne `true` (bloquant uniquement l'écriture dans `CommandBus` et masquant les boutons d'édition dans l'UI, tandis que lecture, recherche, impression A4 et exports restent toujours autorisés).
+
+▸ 3. `src/kernel/userContext.ts` :
+   • Implémente `UserContextContract` (`getActiveUser`, `listUsers`, `getEffectiveAccess`, `canWriteCarnet`, `isLastActiveAdmin`, `canUseExpertMode`) + helpers :
+     - `createDefaultSoloAdminProfile(overrides?)` : crée silencieusement le 1ᵉʳ profil solo (`role: 'admin'`, `locale: 'fr'`, `allowedAppMode: 'simple'`, `defaultPublicCarnetAccess: 'read'`, les 3 droits de création/partage à `true`, `menuPrefs` Épuré par défaut) — zéro écran de login imposé en solo.
+     - `normalizeUserProfile(raw)` : parseur défensif préservant `unknownFields` (*Unknown-Field Pass-Through*) et n'écrasant jamais de champ existant par `undefined`/`null`.
+     - `setUsers(profiles, activeUserId?)`, `setActiveUser(userId)`, `upsertUser(profile)`, `subscribe(listener)`.
+   • **Matrice d'accès stricte (`getEffectiveAccess(rule, user?)`) :**
+     1. Utilisateur absent ➔ `'none'`.
+     2. `rule.visibility === 'private'` : **uniquement** `rule.ownerUserId === user.userId` (ou `ownerUserId === null` en solo sans multi-utilisateur) obtient `'write'` ; **tout autre utilisateur — y compris un autre `admin` — reçoit strictement `'none'`** !
+     3. `rule.visibility === 'shared'` : propriétaire ➔ `'write'` ; sinon `rule.acl[user.userId] ?? 'none'` (un administrateur sans entrée ACL ne peut pas forcer l'accès en écriture sur un Carnet partagé dont il n'est pas destinataire, sauf si propriétaire ; si un `admin` a un accès explicite `'read'`, respecter l'invariant « un administrateur ne peut être restreint en lecture seule » uniquement sur les Carnets publics ou qu'il administre — préciser clairement : sur `'public'`, un `admin` obtient toujours `'write'`, tandis qu'un utilisateur `'standard'` obtient `rule.acl[user.userId] ?? user.defaultPublicCarnetAccess ?? 'read'`).
+     4. `canWriteCarnet(rule, user?)` retourne `getEffectiveAccess(rule, user) === 'write'`.
+   • **Invariant `isLastActiveAdmin(userId)` :** retourne `true` si `userId` a `role === 'admin'` et qu'il n'existe aucun autre profil actif avec `role === 'admin'`.
+
+▸ 4. `src/__tests__/kernelFoundation.test.ts` :
+   • Tester `ProgressBus` : cycle `start ➔ emit ➔ complete`, `cancel()` déclenchant `AbortSignal` + `onCancel`, `cancel()` sur opération non annulable (`false`), pont `bridgeWorkerProgress` + désabonnement sans fuite.
+   • Tester `EntitlementGate` : mode `dev_unrestricted`, simulation des 4 étages (`gratuit` ➔ `expert`), wildcards `'template:*'`, `feature:ai_assistant`, mode `downgraded_readonly` activant `isCarnetReadOnlyByEntitlement`.
+   • Tester `UserContext` : création silencieuse solo `admin`, isolation absolue d'un Carnet `private` vis-à-vis d'un 2ᵉ utilisateur **même `admin`**, accès `public` par défaut en `'read'` pour un standard, `isLastActiveAdmin` avec 1 admin (`true`) puis 2 admins (`false`), `normalizeUserProfile` avec champs inconnus préservés (*Unknown-Field Pass-Through*).
+   • Couvrir les 3 catégories de tests négatifs (annulation, entrées invalides/IDs inconnus, cycles `subscribe`/`unsubscribe`/`dispose`).
+
+VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
 1. `npm run lint`
 2. `npm run test:guard`
-3. `npm run test:ui`
+3. `npx tsx --test src/__tests__/kernelFoundation.test.ts`
 
 CHECKLIST D'ACCEPTATION
-- [ ] `src/ui-kit/field.ts`, `fieldRegistry.ts` (15 types) et `actionBar.ts` (barre fixe unique) sont complets et typés strictement.
-- [ ] La préservation de `selectedIds` avec `[ ← Sélection (N) ]` et le retrait DOM des contrôles d'écriture en `readOnly` sont couverts par tests.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 % ; `APP_VERSION` reste `v2.0.0.0`.
+- [ ] `src/kernel/{progressBus,entitlementGate,userContext}.ts` respectent le DAG strict (aucun import de `renderer`, `views`, `briques` ou `templates`) et chacun reste `<= 280` lignes.
+- [ ] `ProgressBus` est 100 % compatible avec `ProgressFeedbackController.attachBus(...)`.
+- [ ] Un Carnet `visibility: 'private'` est strictement inaccessible (`'none'`) à tout autre utilisateur, y compris un second administrateur.
+- [ ] `isLastActiveAdmin` protège le dernier administrateur actif.
+- [ ] `npm run lint`, `npm run test:guard` et `kernelFoundation.test.ts` passent à 100 %.
+- [ ] `APP_VERSION` reste à `v2.0.0.0`.
 ````
 
 ---
 
-## ⁠7 ⁠Prompt 7 : Lot 3.2.7 — Pile Multi-Modales `NavigationOverlayStack` (`5C`), `Modal` (`dirty` + `Ctrl+S`) & `ConfirmDialog` (`src/ui-kit/`) [Neon] — ⏳ Prochain prompt (Nouveau chat vierge obligatoire)
+## Prompt 6 : Lot 3.3.6 — Pile `Undo / Redo` Scopée par Carnet, `CommandBus` & `CommandBatch` Atomique (`src/kernel/`)
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
-COMPARTIMENT DAG : src/ui-kit/ (3 modules critiques TS DOM pur + 1 fichier de tests)
+COMPARTIMENT DAG : src/kernel/ (aveugle aux renderer, views, briques et templates)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Construire le socle complet de gestion des superpositions interactives en TypeScript pur + DOM natif :
-1. `src/ui-kit/modalStack.ts` : pile unique partagée `NavigationOverlayStack` reliant `ModalStack`, le Menu `☰` et les tiroirs au geste/bouton **Retour mobile/Android (`5C`)** via `history.pushState`/`popstate` (sans altérer l'URL visible, avec garde anti-boucle), empilement dynamique `z-index = 400 + index * 10`, `FocusTrap` clavier (`Tab` / `Shift+Tab`), restauration du focus déclencheur, `Échap` sur sommet uniquement, blocage du scroll arrière-plan et raccourci clavier `Ctrl+S` / `Cmd+S` sur modale formulaire active.
-2. `src/ui-kit/modal.ts` : primitive `Modal` normalisée avec badge de portée ou tampon Carnet (`Nouvel élément ▸ [Nom]`), croix `×` (`.btn-modal-close`, `>= 44×44 px`), fermeture `backdrop`, et garde-fou anti-perte sur formulaire modifié (`dirty`).
-3. `src/ui-kit/confirmDialog.ts` : primitive `ConfirmDialog` pour confirmations simples et **doubles confirmations obligatoires**, proscrivant totalement `window.alert()`, `window.confirm()` et `window.open()`.
+Construire le cœur transactionnel du Micro-Noyau : la pile `Undo / Redo` scopée par Carnet (`src/kernel/undoStack.ts`) et le bus central `CommandBus` (`src/kernel/commandBus.ts`) avec `CommandBatch` atomique + rollback compensatoire, verrou anti-double-soumission, verrou dur `READ_ONLY_CARNET`, routage Carnet combiné, protection `LAST_ADMIN_PROTECTED`, et rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` pour toute action Niveau 2 émise par l'IA (`actorKind: 'ai'`).
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_UI.md` (§2.5 couches `z-index`, §2.6 `Modal`, §3.1, §3.2, §3.3 `Ctrl+S`/`Cmd+S`, §5.1 Retour Android `5C`).
-▸ Lire `/src/contracts/core.ts` (`SettingsScopeId`), `/src/ui-kit/button.ts`, `/src/ui-kit/badge.ts`, `/src/i18n/i18n.ts`.
+▸ Lire `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.1, §4.4, §6) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§12.2, §12.8).
+▸ Lire `/src/contracts/commands.ts`, `/src/contracts/store.ts`, `/src/kernel/userContext.ts`, `/src/kernel/entitlementGate.ts` et `/src/data-engine/dataWorkerClient.ts`.
 
-FICHIERS À CRÉER / MODIFIER
-1. CRÉER `src/ui-kit/modalStack.ts` (`<= 340` lignes) :
-   • Interface `OverlayEntry` : `id: string`, `kind: 'modal' | 'drawer' | 'popover'`, `container: HTMLElement`, `isFormModal?: boolean`, `isDirty?: () => boolean`, `onSaveShortcut?: () => void`, `onRequestClose: (reason: OverlayCloseReason) => void | Promise<void>`, `restoreFocusTo?: HTMLElement | null`.
-   • `OverlayCloseReason = 'escape' | 'backdrop' | 'close_button' | 'history_back' | 'programmatic'`.
-   • `createNavigationOverlayStack(options?: { win?: Window; doc?: Document; baseZIndex?: number })` + instance partagée `navigationOverlayStack` :
-     - `push(entry)` : empile `entry`, attribue `z-index = 400 + modalIndex * 10` (ou `200` pour `drawer` tant qu'aucune modale n'est au-dessus), appelle `history.pushState({ camiOverlayId: entry.id }, '')` sans modifier l'URL, verrouille le scroll du `body` (`data-overlay-open="true"`), place le focus sur le premier élément focalisable du conteneur, et notifie les abonnés (`subscribe(fn)` utile notamment pour différer le bandeau MAJ PWA tant qu'une modale de saisie est ouverte).
-     - `pop(entryId, reason)` : retire la couche, déclenche un `history.back()` synchronisé protégé par un drapeau anti-boucle (`ignoringNextPopState`) uniquement si la fermeture ne provient pas déjà d'un `popstate`, restaure le focus déclencheur si la pile redevient vide (ou vers le nouveau sommet), et déverrouille le scroll arrière-plan.
-     - Gestion `popstate` (Retour Android `5C`) : dépile **uniquement** le sommet de pile via `top.onRequestClose('history_back')` ; si le sommet refuse la fermeture (ex. formulaire `dirty` annulé par l'utilisateur dans `ConfirmDialog`), ré-empile l'état `history.pushState` pour ne pas quitter l'application.
-     - Gestion clavier globale sur `document` :
-       * `Escape` : appelle `top.onRequestClose('escape')` uniquement sur le sommet.
-       * `Tab` / `Shift+Tab` : `FocusTrap` circulaire dans les éléments focalisables visibles du sommet de pile.
-       * `Ctrl+S` / `Cmd+S` (`(e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'`) : si le sommet possède `onSaveShortcut`, appelle `e.preventDefault()` et déclenche `onSaveShortcut()`.
-     - Expose `hasOpenFormModal(): boolean`, `getDepth(): number`, `getTop(): OverlayEntry | null`, `dispose(): void`.
-2. CRÉER `src/ui-kit/modal.ts` (`<= 300` lignes) :
-   • `ModalProps` : `id?: string`, `title: string`, `scopeBadge?: { scope: SettingsScopeId; carnetName?: string }`, `contextStamp?: string` (ex. `Nouvel élément ▸ Mon Carnet`), `content: HTMLElement`, `footer?: HTMLElement`, `isFormModal?: boolean`, `isDirty?: () => boolean`, `closeOnBackdrop?: boolean` (défaut `true`), `onSaveShortcut?: () => void`, `onConfirmDiscard?: () => Promise<boolean>` (branché par défaut sur `openConfirmDialog` de `confirmDialog.ts`), `onClose?: (reason: OverlayCloseReason) => void`, `stack?: NavigationOverlayStack`.
-   • Construit `<div class="cami-modal-backdrop"><div class="cami-modal" role="dialog" aria-modal="true" aria-labelledby="...">` contenant l'en-tête normalisé (badge `scope` ou tampon contexte + titre + bouton `.btn-modal-close` `×` avec `aria-label="Fermer"`), le corps scrollable et le pied optionnel.
-   • **Garde-fou `dirty` :** sur toute tentative de fermeture (`close_button`, `escape`, `backdrop`, `history_back`), si `isDirty?.()` vaut `true`, ouvre la sous-modale interne `ConfirmDialog` (*« Des modifications ne sont pas enregistrées. Quitter quand même ? »*) **au-dessus** de la modale (`z-index = 410`). Si l'utilisateur annule, la modale formulaire reste ouverte intacte ; s'il confirme, la modale se ferme proprement.
-   • Expose `{ open(), close(reason?), setDirty(v), setTitle(t), element, bodyElement }`.
-3. CRÉER `src/ui-kit/confirmDialog.ts` (`<= 240` lignes) :
-   • **Interdiction absolue** de `window.alert`, `window.confirm`, `window.open`.
-   • `openConfirmDialog(options)` retournant `Promise<boolean>` :
-     - Mode simple (`doubleConfirm?: false`) : titre, message pédagogique, bouton Annuler (`neutral`), bouton Confirmer (`primary` ou `danger` si `destructive: true`), croix `×` (= `false`), `Échap` (= `false`).
-     - Mode **double confirmation obligatoire** (`doubleConfirm: true`) : étape 1 explique les conséquences irréversibles, puis active une case explicite (*« Je comprends que cette action est définitive »*) OU une étape 2 explicite avant que le bouton de confirmation destructive ne devienne cliquable (sans jamais recourir à un faux bouton grisé permanent : l'étape 1 affiche `[ Continuer… ]` qui révèle l'étape 2 `[ Confirmer définitivement ]`).
-4. CRÉER `src/__tests__/modalAndConfirm.test.ts` :
-   • Tester l'empilement de 2 modales (`z-index` `400` puis `410`), fermeture `Échap` dépile uniquement le sommet (`410`) en laissant la modale `400` intacte.
-   • Tester le Retour Android `5C` (`popstate` simulé sur `window`) : ferme le sommet sans boucle infinie.
-   • Tester le garde-fou `dirty` : tentative de fermeture par `×`, `Échap` ou `popstate` ouvre `ConfirmDialog` au-dessus ; annuler garde la modale ouverte (et ré-empile l'état historique si `popstate`) ; confirmer ferme proprement.
-   • Tester `Ctrl+S` / `Cmd+S` : appelle `preventDefault()` et invoque `onSaveShortcut()` uniquement sur la modale formulaire active.
-   • Tester `FocusTrap` (`Tab` / `Shift+Tab` cyclique) et restauration du focus au bouton déclencheur.
-   • Tester `ConfirmDialog` en mode simple et en mode **double confirmation** (impossible de valider en 1 clic).
-5. MODIFIER `package.json` via `replace_file_content` : ajouter `src/__tests__/modalAndConfirm.test.ts` aux scripts `"test:ui"` et `"test"`.
+FICHIERS CIBLÉS (2 nouveaux fichiers source + 1 nouveau fichier test)
+1. CRÉER `src/kernel/undoStack.ts` (cible 180–260 lignes)
+2. CRÉER `src/kernel/commandBus.ts` (cible 380–540 lignes, plafond dur <= 600 l.)
+3. CRÉER `src/__tests__/commandBusAndUndo.test.ts` (cible 350–550 lignes)
 
-CAS LIMITES À VÉRIFIER
-• Appel concurrent à `close()` pendant que la sous-modale `dirty` est déjà ouverte : garde anti-réentrance empêchant d'empiler 2 `ConfirmDialog` identiques.
-• `hasOpenFormModal()` repasse immédiatement à `false` dès que la dernière modale formulaire se ferme.
-• `dispose()` sur `NavigationOverlayStack` retire tous les écouteurs `keydown` et `popstate` (zéro fuite mémoire entre tests).
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/kernel/undoStack.ts` :
+   • Constantes : `MAX_UNDO_PER_CARNET = 30`, `MAX_UNDO_GLOBAL_RAM = 60`.
+   • `push(tx: UndoableTransaction)` : empile dans `undoByCarnet[tx.carnetId]`, vide la pile `redoByCarnet[tx.carnetId]` du même Carnet, tronque la pile du Carnet à `30` max, puis applique le plafond global RAM `60` en évinçant les transactions les plus anciennes (selon `createdAtMs`) des Carnets les moins récents (en préservant le Carnet courant).
+   • `popUndo(carnetId)` / `pushRedo(tx)` / `popRedo(carnetId)` / `pushUndoAfterRedo(tx)` / `peekUndo(carnetId)` / `peekRedo(carnetId)`.
+   • `getSnapshot(carnetId): UndoHistorySnapshot`.
+   • `invalidateForRemoteEntities(entityIds: readonly UUIDv7[]): number` : supprime de toutes les piles `undo` et `redo` les transactions dont au moins un `expectedEntityHlcs[i].entityId` figure dans `entityIds`, et retourne le nombre total de transactions invalidées.
+   • `purgeForVaultScope(carnetId: UUIDv7): void` : vide intégralement les piles `undo` et `redo` du Carnet chiffré dès verrouillage.
+   • `getTotalStoredCount(): number` (pour tester le plafond global `60`).
 
-VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
+▸ 2. `src/kernel/commandBus.ts` :
+   • Interface d'adaptation `CommandBusDataPort` (satisfaite nativement par `DataWorkerClient` sans couplage fort au Web Worker navigateur) exposant `getRecord`, `upsertRecord`, `getSpace`, `listSpaces`, `upsertSpace`, `queryLinks`, `upsertLink`, `deleteTombstone`, `purgeBriqueFacet`, `deleteCarnetZeroTrace`, `queryRecords`.
+   • Implémente `CommandBusContract` (`dispatch`, `dispatchBatch`, `undo`, `redo`, `getUndoSnapshot`, `invalidateForRemoteEntities`, `purgeForVaultScope`) + abonnement `subscribe(listener)` (pour notifier `UniversalRenderer` après toute mutation / `Undo` / `Redo`).
+   • **Contrôles de garde exécutés AVANT toute écriture SQLite :**
+     1. *Anti-double-soumission :* si `idempotencyToken` est déjà en cours d'exécution ou récemment validé (cache borné LRU ex. 128 jetons), retourner le résultat idempotent / bloquer la ré-exécution concurrente.
+     2. *Sécurité IA Niveau 2 (9ᵉ Prise Jour 1 — Arbitrage n°29) :* si `actorKind === 'ai'`, rejeter **mécaniquement** avec `{ ok: false, code: 'AI_HUMAN_CONFIRMATION_REQUIRED', whyKey: 'notify.ai_confirm_required_why', howToUnblockKey: 'notify.ai_confirm_required_how' }` dès que la commande est `record.purge`, `space.delete`, `brique.purge_zero_trace`, ou `space.upsert` modifiant le `role` / `appLockConfig` / `pendingResetEnvelope` d'un `'user_profile'` — **même si `confirmedDoubleCheck: true` a été passé par l'appelant**.
+     3. *Verrou Lecture seule & Carnet combiné :* résoudre le Carnet cible réel (`targetCarnetId` ou `ownerCarnetId`). Si l'espace cible est `kind === 'meta_carnet'`, rejeter en `VALIDATION_ERROR` / `READ_ONLY_CARNET` tant qu'une cible `carnet` concrète n'est pas routée. Si `space.kind === 'carnet'`, vérifier `userContext.canWriteCarnet(access)` ET `!entitlementGate.isCarnetReadOnlyByEntitlement(templateId)`. Si bloqué ➔ `{ ok: false, code: 'READ_ONLY_CARNET', whyKey: 'notify.blocked_readonly_why', howToUnblockKey: 'notify.blocked_readonly_how' }`.
+     4. *Invariant anti-verrouillage dernier administrateur (`LAST_ADMIN_PROTECTED`) :* lors d'un `space.upsert` sur `kind === 'user_profile'` (rétrogradation `admin ➔ standard`) ou d'un `space.delete` sur un profil utilisateur, interroger `userContext.isLastActiveAdmin(userId)` ; si `true` ➔ `{ ok: false, code: 'LAST_ADMIN_PROTECTED', whyKey: 'notify.blocked_last_admin_why', howToUnblockKey: 'notify.blocked_last_admin_how' }`.
+     5. *Double confirmation obligatoire :* pour `record.purge`, `space.delete`, `brique.purge_zero_trace`, rejeter en `VALIDATION_ERROR` si `!confirmedDoubleCheck`.
+   • **Exécution & capture `UndoableTransaction` :**
+     - Supporter toutes les commandes `AppCommand` :
+       • `record.create`, `record.update`, `record.trash` (passe `statusCode = 'supprime'` + `deletedAt` ou statut corbeille selon `CanonicalRecord`, avec cascade optionnelle aux sous-éléments actifs), `record.restore`, `record.purge` (`deleteTombstone`, non empilé en `Undo` car définitif), `record.transfer_carnet` (copie ou déplacement atomique de branche WBS + mise à jour `scopeCarnetId` des liens), `record.propagate_wbs` (`dates_shift`, `status_close`, `status_intermediate`, `status_reopen_parent`, `attributes_apply`, `branch_move` en 1 transaction `Undo`), `record.complete_recurrence` / `record.detach_recurrence` (mise à jour idempotente portant `recurrenceOriginKey`), `space.upsert`, `space.delete` (`deleteCarnetZeroTrace` pour un Carnet ou `deleteTombstone` pour un autre espace), `brique.enable`, `brique.purge_zero_trace`, `link.upsert`, `link.delete`.
+     - Capturer l'état précédent exact avant mutation pour générer `doOps`, `undoOps` et `expectedEntityHlcs` (les HLC retournés par `DataWorker` après l'écriture `do`).
+   • **`dispatchBatch(batch: CommandBatch)` atomique :**
+     - Rejeter immédiatement si `batch.commands.length === 0` (`VALIDATION_ERROR`).
+     - Appliquer le verrou `idempotencyToken` et propager `batch.actorKind` / `batch.actorUserId` à chaque sous-commande (garantissant qu'une sous-commande Niveau 2 dans un lot IA est rejetée avant toute écriture).
+     - Exécuter séquentiellement ; en cas d'échec à l'étape `k`, exécuter un **rollback compensatoire inverse (`k-1 ➔ 0`)** rejouant les `undoOps` déjà appliqués afin que SQLite revienne à son état initial intact, sans rien pousser sur la pile `Undo`, et retourner l'erreur de la sous-commande fautive.
+     - En cas de succès complet, fusionner tous les `doOps`, `undoOps` (en ordre inverse) et `expectedEntityHlcs` en **1 seule `UndoableTransaction`** sur la pile du Carnet.
+   • **`undo(carnetId)` & `redo(carnetId)` :**
+     - Vérifier que chaque entité de `expectedEntityHlcs` possède toujours le HLC attendu dans `DataWorker` (sinon rejeter avec `{ ok: false, code: 'CONFLICT', whyKey: 'notify.undo_conflict_why', howToUnblockKey: 'notify.undo_conflict_how' }` et invalider la transaction).
+     - Rejouer les `undoOps` (ou `doOps` pour `redo`), mettre à jour les nouveaux `expectedEntityHlcs` pour la pile inverse (`redo` / `undo`), et retourner `{ ok: true, affectedIds, transactionId }`.
+   • Co-livrer dans `src/i18n/fr.json` les clés pédagogiques `4B` référencées (`notify.ai_confirm_required_why`, `notify.ai_confirm_required_how`, `notify.blocked_last_admin_why`, `notify.blocked_last_admin_how`, `notify.undo_conflict_why`, `notify.undo_conflict_how`, `notify.validation_error_why`, `notify.validation_error_how`).
+
+▸ 3. `src/__tests__/commandBusAndUndo.test.ts` (adossé à `NodeSqliteTestDriver` + `createDataWorkerController` + `DataWorkerClient`) :
+   • **Invariant `Action ➔ Undo ➔ Redo`** sur SQLite réel : créer un élément ➔ modifier titre/statut ➔ `undo` ➔ vérifier retour à l'octet près dans `records` & `FTS5` ➔ `redo` ➔ vérifier rétablissement exact.
+   • **Invariant `CommandBatch` atomique :**
+     - Lot de 3 créations/mises à jour ➔ `1` seul `undo()` défait les 3 ; `1` seul `redo()` rétablit les 3.
+     - Lot où la 3ᵉ commande échoue (ex. `READ_ONLY_CARNET` ou `VALIDATION_ERROR`) ➔ rollback compensatoire complet des 2 premières commandes vérifié en SQLite (`0` résidu).
+   • **Sécurité & Permissions :**
+     - Carnet en `readOnly` (ACL ou `EntitlementGate`) ➔ rejet `READ_ONLY_CARNET` + 0 ligne écrite en base.
+     - Rétrogradation/suppression du dernier `admin` ➔ rejet `LAST_ADMIN_PROTECTED`.
+     - Commande `record.purge` / `space.delete` / `brique.purge_zero_trace` avec `actorKind: 'ai'` et même `confirmedDoubleCheck: true` ➔ rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` + 0 modification en base.
+   • **Plafonds & Invalidation pile `Undo` :**
+     - 35 actions sur 1 Carnet ➔ plafond `30` respecté ; 3 Carnets × 25 actions ➔ plafond global RAM `60` respecté.
+     - `invalidateForRemoteEntities([recordId])` ➔ invalide la transaction ciblée ; `purgeForVaultScope(carnetId)` ➔ vide intégralement les piles du Carnet.
+     - Double-soumission concurrente avec même `idempotencyToken` ➔ 1 seule écriture réelle.
+
+VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
+1. `npm run lint`
+2. `npm run test:guard`
+3. `npx tsx --test src/__tests__/commandBusAndUndo.test.ts`
+
+CHECKLIST D'ACCEPTATION
+- [ ] `undoStack.ts <= 280` l. et `commandBus.ts <= 600` l., zéro import de `renderer`/`views`/`briques`/`templates`.
+- [ ] `Action ➔ Undo ➔ Redo` vérifié bout-en-bout sur SQLite réel (`NodeSqliteTestDriver`).
+- [ ] `CommandBatch` produit 1 seule transaction `Undo` et réalise un rollback compensatoire intégral sur échec partiel.
+- [ ] Rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` prouvé pour `actorKind: 'ai'` même avec `confirmedDoubleCheck: true`.
+- [ ] `READ_ONLY_CARNET` et `LAST_ADMIN_PROTECTED` bloqués avant toute écriture SQLite.
+- [ ] `npm run lint`, `npm run test:guard` et `commandBusAndUndo.test.ts` passent à 100 %.
+- [ ] `APP_VERSION` reste à `v2.0.0.0`.
+````
+
+---
+
+## Prompt 7 : Lot 3.3.7 — `QueryBus`, `UiActionBus` & Filet Anti-Crash Global `crashGuard.ts` (`src/kernel/`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire après Neon)
+COMPARTIMENT DAG : src/kernel/ (aveugle aux renderer, views, briques et templates)
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Compléter le Micro-Noyau avec les bus déclaratifs de lecture/navigation (`src/kernel/queryAndUiBus.ts` : `QueryBus` anti-course `requestSeq` + filtrage `vault_scope` Cloud IA, et `UiActionBus` + `AppContextSnapshot`) et le filet anti-crash global (`src/kernel/crashGuard.ts` : interception erreurs/Workers, ring buffer de 20 erreurs anonymisées, 1 redémarrage auto max par Worker, et écran de secours minimal DOM pur avec révocation `URL.revokeObjectURL`).
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.4, §6) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§10, §12.7, §12.8).
+▸ Lire `/src/contracts/aiPilot.ts`, `/src/contracts/workers.ts`, `/src/i18n/dataDictionary.ts` et `/src/theme/base.css` (pour co-livrer toute classe `.cami-rescue-*` utilisée par `crashGuard.ts`).
+
+FICHIERS CIBLÉS (2 nouveaux fichiers source dans `src/kernel/` + co-livraison CSS/i18n + 1 nouveau fichier test)
+1. CRÉER `src/kernel/queryAndUiBus.ts` (cible 220–340 lignes)
+2. CRÉER `src/kernel/crashGuard.ts` (cible 220–300 lignes)
+3. MODIFIER `src/theme/base.css` & `src/i18n/fr.json` (uniquement les classes `.cami-rescue-*` et clés `rescue.*` utilisées par `crashGuard.ts` — zéro classe ni clé orpheline)
+4. CRÉER `src/__tests__/queryUiBusAndCrashGuard.test.ts` (cible 240–360 lignes)
+
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/kernel/queryAndUiBus.ts` :
+   • `createQueryBus({ dataPort, dataDictionary?, isCarnetVaultEncrypted? })` implémentant `QueryBusContract` :
+     - Gère un compteur monotone interne `nextRequestSeq()` et retourne `requestSeq` sur `queryRecords`, permettant aux vues de rejeter toute réponse obsolète (`res.requestSeq < latestSeq`).
+     - Applique le plafond de pagination `30..80` sur `queryRecords` (délégué à `DataWorker`).
+     - **Étanchéité `vault_scope` pour l'IA Cloud (`Arbitrage n°29`) :** lorsque `req.actorKind === 'ai'` et `req.cloudContext === true`, tout Carnet dont `vaultKeyRing` est non nul (ou identifié par `isCarnetVaultEncrypted(carnetId)`) et absent de `req.allowVaultOptInCarnetIds` est **strictement exclu** :
+       • `listSpaces` retire ces Carnets de la liste ;
+       • `getRecord` retourne `null` si le record appartient à un tel Carnet ;
+       • `queryRecords` retourne une page vide `{ items: [], totalCount: 0, hasMore: false, nextOffset: null }` avec `excludedVaultCount >= 1` si `ownerCarnetId` est chiffré sans opt-in, et filtre hors résultats tout élément issu d'un Carnet chiffré si `ownerCarnetId === null`.
+     - `getSchemaSummary(carnetId, tableId?)` agrège les champs du Carnet/table depuis `getSpace(carnetId)` et les entrées de `dataDictionary` (auto-découverte des champs sans couplage aux Briques/Templates).
+   • `createUiActionBus(initialSnapshot?)` implémentant `UiActionBusContract` :
+     - `registerHandler(kind, handler)` retourne une fonction de désabonnement.
+     - `dispatchUiAction(action)` exécute le(s) gestionnaire(s) enregistré(s) pour `action.kind` et retourne `true` si au moins un gestionnaire a traité l'action, sinon `false`.
+     - `getContextSnapshot()` retourne une copie superficielle immuable ; `updateContextSnapshot(patch)` fusionne et notifie les abonnés `subscribeContext(listener)`.
+
+▸ 2. `src/kernel/crashGuard.ts` :
+   • Constantes : `MAX_ANONYMIZED_ERROR_LOG = 20`, `MAX_AUTO_RESTARTS_PER_WORKER = 1`.
+   • `createCrashGuard(options)` acceptant `{ doc?, win?, i18n?, onRestartDataWorker?, onRestartComputeWorker?, onExportEmergencyZip?, onCopyDiagnostic?, onReload? }` :
+     - Maintient un ring buffer FIFO borné à **20 entrées `AnonymizedErrorLogEntry`** (`{ atMs, code, source }`) — **sanitisation stricte** : `code` est normalisé en code technique court majuscule `[A-Z0-9_]` (`<= 48` car.), garantissant que **zéro titre, nom, e-mail, extrait de texte ou chemin de fichier** ne peut jamais entrer dans le journal.
+     - `recordError(source, code)` ajoute au ring buffer ; `getRecentErrors()` retourne une copie immuable.
+     - `installGlobalHandlers()` branche `win.addEventListener('error', ...)` et `win.addEventListener('unhandledrejection', ...)`.
+     - `handleWorkerFailure(workerKind: 'data_worker' | 'compute_worker', code: string)` : enregistre l'erreur ; si le compteur de redémarrage de ce Worker est `< 1` et qu'un callback de redémarrage existe, tente **1 seul redémarrage automatique** (`return { restarted: true }`). Au 2ᵉ échec (ou si le redémarrage échoue), bascule vers `showRescueScreen(code)` et retourne `{ restarted: false, rescueShown: true }`.
+     - `showRescueScreen(reasonCode)` : monte un écran de secours minimal en **DOM pur** (`.cami-rescue-screen`, zéro `innerHTML`, zéro couleur en dur hors `src/theme/base.css`, `role="alertdialog"`, `aria-modal="true"`) proposant :
+       1. Bouton `[ Télécharger une sauvegarde de secours (.zip) ]` : appelle `onExportEmergencyZip()`, crée un `Blob` + `URL.createObjectURL(blob)`, déclenche un téléchargement sur un `<a>` temporaire, puis **révoque systématiquement `URL.revokeObjectURL(url)`** (dans un `finally` / microtask).
+       2. Bouton `[ Copier le diagnostic anonymisé ]` : appelle `onCopyDiagnostic?.()` ou copie le JSON anonymisé.
+       3. Bouton `[ Recharger l'application ]` : appelle `onReload?.()` ou `win.location.reload()`.
+     - `dispose()` : détache tous les écouteurs globaux `window`, démonte l'écran de secours si présent, et révoque toute `Blob URL` éventuellement en attente.
+
+▸ 3. `src/__tests__/queryUiBusAndCrashGuard.test.ts` :
+   • Tester `QueryBus` : incrément monotone `requestSeq`, détection d'une réponse périmée sur appels concurrents désordonnés, exclusion stricte des Carnets `vault_scope` sur `actorKind: 'ai'` + `cloudContext: true`, autorisation explicite sur `allowVaultOptInCarnetIds`, `getSchemaSummary`.
+   • Tester `UiActionBus` : `registerHandler` / `dispatchUiAction` / désabonnement, `updateContextSnapshot` + `subscribeContext`.
+   • Tester `crashGuard.ts` :
+     - Injection de 25 erreurs ➔ ring buffer borné à 20, aucune chaîne personnelle brute (ex. `'secret@mail.com'`) ne subsiste dans `getRecentErrors()`.
+     - 1ᵉʳ crash `data_worker` ➔ redémarrage auto (`restarted: true`, pas d'écran de secours) ; 2ᵉ crash ➔ affichage écran de secours (`rescueShown: true`).
+     - Clic sur export de secours ➔ vérifie l'appel `URL.createObjectURL` suivi obligatoirement de `URL.revokeObjectURL`.
+     - 3 catégories négatives : absence de gestionnaire `UiActionBus` (`false`), échec de `onExportEmergencyZip` géré sans planter l'écran de secours, cycle complet `installGlobalHandlers` ➔ `showRescueScreen` ➔ `dispose()` (0 écouteur résiduel, DOM nettoyé).
+
+VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
+1. `npm run lint`
+2. `npm run test:guard`
+3. `npx tsx --test src/__tests__/queryUiBusAndCrashGuard.test.ts`
+
+CHECKLIST D'ACCEPTATION
+- [ ] `src/kernel/queryAndUiBus.ts` et `src/kernel/crashGuard.ts` respectent le DAG strict et les plafonds (`<= 350` l. chacun).
+- [ ] Aucune classe `.cami-rescue-*` orpheline ni clé `rescue.*` orpheline (`architectureGuard.test.ts` vert).
+- [ ] `QueryBus` bloque par défaut tout Carnet `vault_scope` pour `actorKind: 'ai'` + `cloudContext: true`.
+- [ ] `crashGuard.ts` limite le journal à 20 codes anonymisés, tente 1 redémarrage max par Worker et révoque chaque `Blob URL`.
+- [ ] `npm run lint`, `npm run test:guard` et `queryUiBusAndCrashGuard.test.ts` passent à 100 %.
+- [ ] `APP_VERSION` reste à `v2.0.0.0`.
+````
+
+---
+
+## Prompt 8 : Lot 3.3.8 — Micro-Retouche Modale 1 : Libellé `.ics` & Mention de Confidentialité Locale (`src/i18n/` + `src/theme/` + `src/ui-kit/`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge obligatoire — changement de compartiment DAG)
+COMPARTIMENT DAG : src/i18n/ + src/theme/ + src/ui-kit/ (co-livraison stricte anti-silo CSS/i18n/UI)
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Appliquer la micro-retouche validée en Arbitrage n°29 (`REGLES_UI.md §6.2`) dans la Modale 1 (`openGlobalSettingsModal`) : clarifier le libellé, l'exemple (placeholder) et l'aide du champ d'adresse e-mail de calendrier `.ics`, et afficher la mention rassurante de confidentialité locale juste sous les champs *Nom affiché* et *Adresse e-mail principale*.
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire `/regles-evolutions/REGLES_UI.md` (§5.3 et §6.2).
+▸ Lire `/src/ui-kit/modalsGlobalAndDevice.ts` (lignes 85–140), `/src/ui-kit/field.ts` (pour vérifier les props `placeholder` et `helpText`), `/src/i18n/fr.json` (lignes 95–116) et `/src/__tests__/scopeModals.test.ts`.
+
+FICHIERS CIBLÉS (3 fichiers source + 1 fichier test)
+1. MODIFIER `src/i18n/fr.json`
+2. MODIFIER `src/theme/base.css`
+3. MODIFIER `src/ui-kit/modalsGlobalAndDevice.ts` (plafond <= 600 l. — actuellement 433 l.)
+4. MODIFIER `src/__tests__/scopeModals.test.ts`
+
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. Clés exactes dans `src/i18n/fr.json` :
+   • Modifier la clé existante :
+     - `"modal1.ics_target": "Adresse e-mail de votre calendrier (.ics)"`
+   • Ajouter les 3 nouvelles clés exactes :
+     - `"modal1.ics_target_placeholder": "ex. prenom.nom@gmail.com (identique à l'e-mail principal si vide)"`
+     - `"modal1.ics_target_help": "Adresse e-mail associée à votre agenda (Google Calendar, Outlook, Apple…) pour y recevoir vos invitations .ics, uniquement si elle diffère de votre e-mail principal."`
+     - `"profile.local_privacy_notice": "Ces informations restent strictement dans votre application pour son fonctionnement interne (profil local, invitations .ics). Elles ne sont ni envoyées, ni collectées, ni utilisées nulle part ailleurs."`
+
+▸ 2. Style natif co-livré dans `src/theme/base.css` (zéro couleur codée en dur) :
+   • Ajouter `.cami-profile-privacy-notice` utilisant uniquement des variables CSS de `tokens.css` (`--cami-surface-alt`, `--cami-border`, `--cami-ink-muted`, `--cami-font-xs`, `--cami-radius-sm`, `--cami-space-2`, `--cami-scale-ui`), sobre, lisible (contraste WCAG AA sur les 4 thèmes) et bien espacé.
+
+▸ 3. Rendu dans `src/ui-kit/modalsGlobalAndDevice.ts` (section 1 « Mon profil utilisateur ») :
+   • Ordre visuel exact dans `profileSec` :
+     1. Champ `display_name` (*Nom affiché*) ;
+     2. Champ `email` (*Adresse e-mail principale*) ;
+     3. Paragraphe `<p class="cami-profile-privacy-notice" data-privacy-notice="profile-local">` contenant `t.t('profile.local_privacy_notice')` (placé **juste en dessous** des champs Nom affiché & Adresse e-mail principale) ;
+     4. Champ `ics_target` construit avec `label: t.t('modal1.ics_target')`, `placeholder: t.t('modal1.ics_target_placeholder')` et `helpText: t.t('modal1.ics_target_help')` (en conservant intacte la synchronisation auto `email ➔ ics_target` tant que `icsTouched === false`) ;
+     5. Interrupteur `ics_prefer_local`.
+   • Vérifier que tous les boutons/champs continuent d'être démontés proprement dans `onClose`.
+
+▸ 4. Tests dans `src/__tests__/scopeModals.test.ts` :
+   • Vérifier que Modale 1 affiche exactement :
+     - le libellé `"Adresse e-mail de votre calendrier (.ics)"`,
+     - l'attribut `placeholder` contenant `identique à l'e-mail principal si vide`,
+     - le texte d'aide `.cami-field-help` expliquant Google Calendar / Outlook / Apple,
+     - la mention `.cami-profile-privacy-notice` (`data-privacy-notice="profile-local"`) placée immédiatement après le champ `email` et avant le champ `ics_target`.
+   • Vérifier les 3 catégories négatives :
+     1. Modification d'`email`/`ics_target` puis clic sur *Annuler* ➔ rollback sans appel `onSave` ;
+     2. Champ `ics_target` laissé vide lorsque `email` est vide ➔ sauvegarde autorisée sans blocage ;
+     3. Cycle complet ouvrir Modale 1 ➔ fermer ➔ rouvrir ➔ présence unique de la mention (zéro doublon DOM).
+
+VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
 1. `npm run lint`
 2. `npm run test:guard`
 3. `npm run test:ui`
 
 CHECKLIST D'ACCEPTATION
-- [ ] `NavigationOverlayStack` gère `5C` (`pushState`/`popstate` anti-boucle), `z-index = 400 + index * 10`, `FocusTrap`, `Échap` et `Ctrl+S`/`Cmd+S`.
-- [ ] `Modal` intègre croix `×`, badge portée/tampon Carnet et garde-fou `dirty` via `ConfirmDialog`.
-- [ ] `ConfirmDialog` couvre confirmation simple et double confirmation sans aucun `window.alert`/`confirm`/`open`.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 % ; `APP_VERSION` reste `v2.0.0.0`.
+- [ ] Les libellés exacts validés en Arbitrage n°29 figurent dans `src/i18n/fr.json` (zéro texte UI en dur dans `modalsGlobalAndDevice.ts`).
+- [ ] `.cami-profile-privacy-notice` est stylé via variables CSS uniquement et n'est pas orphelin.
+- [ ] La mention de confidentialité apparaît juste sous Nom affiché et Adresse e-mail principale dans Modale 1.
+- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 %.
+- [ ] `APP_VERSION` reste à `v2.0.0.0`.
 ````
 
 ---
 
-## ⁠8 ⁠Prompt 8 : Lot 3.2.8 — `NotificationStack` (4 Niveaux `4B`), `progress-feedback` (`10ᵉ` Brique `60 fps`), Bandeaux Permanents & 3 Écrans OPFS (`src/ui-kit/`) [Neon]
+## Prompt 9 : Lot 3.3.9 — Écran d'Accueil `Option 1` : Profil Local Rapide Facultatif & Bouton Restaurer / Synchroniser (`src/i18n/` + `src/theme/` + `src/ui-kit/`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge recommandé)
+COMPARTIMENT DAG : src/i18n/ + src/theme/ + src/ui-kit/ (co-livraison stricte anti-silo CSS/i18n/UI)
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Faire évoluer l'Écran d'Accueil (`src/ui-kit/firstRunScreen.ts`) vers l'**Option 1 validée en Arbitrage n°29 (`REGLES_UI.md §5.3`)** : proposer un encart de profil local rapide 100 % facultatif (*Nom affiché* + *Adresse e-mail principale* + mention rassurante de confidentialité locale, **zéro mot de passe ni PIN imposé au 1ᵉʳ démarrage**), un bouton explicite **`[ J'ai déjà mes données (Restaurer / Synchroniser) ]`**, et préserver le masquage strict du conseil d'installation en mode `standalone`.
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire `/regles-evolutions/REGLES_UI.md` (§5.3).
+▸ Lire `/src/ui-kit/firstRunScreen.ts`, `/src/ui-kit/field.ts`, `/src/i18n/fr.json` (lignes 220–240) et `/src/__tests__/navigationShell.test.ts`.
+
+FICHIERS CIBLÉS (3 fichiers source + 1 fichier test)
+1. MODIFIER `src/i18n/fr.json`
+2. MODIFIER `src/theme/base.css`
+3. MODIFIER `src/ui-kit/firstRunScreen.ts` (cible <= 270 lignes, plafond <= 600 l.)
+4. MODIFIER `src/__tests__/navigationShell.test.ts`
+
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. Clés exactes dans `src/i18n/fr.json` :
+   • Ajouter les 4 clés :
+     - `"firstRun.quick_profile_title": "Votre profil local (facultatif)"`
+     - `"firstRun.display_name_placeholder": "ex. Marie, Jean…"`
+     - `"firstRun.email_placeholder": "ex. prenom.nom@exemple.fr"`
+     - `"firstRun.restore_or_sync": "J'ai déjà mes données (Restaurer / Synchroniser)"`
+   • Réutiliser les clés déjà existantes `"modal1.display_name"`, `"modal1.email"` et `"profile.local_privacy_notice"` (zéro duplication).
+   • Conserver `"firstRun.import_backup"` si encore référencé par un test ou l'enlever uniquement s'il n'est plus utilisé nulle part (`grep` préalable pour éviter toute clé orpheline ! Si le bouton secondaire porte désormais `"firstRun.restore_or_sync"`, vérifier si `"firstRun.import_backup"` est utilisé ailleurs ; s'il ne l'est plus, le retirer proprement de `fr.json` ou l'utiliser comme libellé dans la modale d'import afin qu'il n'y ait **zéro clé orpheline** dans `architectureGuard.test.ts`).
+
+▸ 2. Styles natifs co-livrés dans `src/theme/base.css` :
+   • Ajouter les classes `.cami-first-run-profile`, `.cami-first-run-profile-title`, `.cami-first-run-profile-grid`, `.cami-first-run-restore-btn` (100 % variables CSS `tokens.css`, grille 2 colonnes sur desktop basculant en 1 colonne sur `@media (max-width: 640px)`, aucun débordement horizontal, zéro couleur en dur).
+
+▸ 3. Évolution de `src/ui-kit/firstRunScreen.ts` :
+   • Exporter `export interface FirstRunProfileDraft { readonly displayName: string; readonly email: string; }`.
+   • Étendre `FirstRunScreenProps` de façon 100 % rétrocompatible :
+     - `readonly initialProfile?: Partial<FirstRunProfileDraft>;`
+     - `readonly onProfileChange?: (draft: FirstRunProfileDraft) => void;`
+     - `readonly onCreateFirstCarnet: (profileDraft?: FirstRunProfileDraft) => void;`
+     - `readonly onRestoreOrSync?: () => void;` (si omis, repli automatique sur `props.onImportBackup` afin de ne casser aucun appelant existant)
+     - `readonly onImportBackup: () => void;`
+   • Étendre `FirstRunScreenController` avec `getProfileDraft(): FirstRunProfileDraft`.
+   • Structure DOM dans `render()` :
+     1. Logo `.cami-first-run-logo`, badge version `v<appVersion>`, titre `h1`, sous-titre, promesse 100 % hors-ligne.
+     2. Encart `<section class="cami-first-run-profile" data-first-run-profile="true">` :
+        - Titre `<h2 class="cami-first-run-profile-title">` (`firstRun.quick_profile_title`) ;
+        - Grille `.cami-first-run-profile-grid` contenant 2 champs `createField` (`first_run_display_name` type `text` avec `placeholder: t.t('firstRun.display_name_placeholder')`, et `first_run_email` type `email` avec `placeholder: t.t('firstRun.email_placeholder')`) ;
+        - **Strictement aucun champ mot de passe ni code PIN** (`type="password"` interdit) ;
+        - Mention `<p class="cami-profile-privacy-notice" data-privacy-notice="profile-local">` contenant `t.t('profile.local_privacy_notice')` **juste en dessous des deux champs**.
+     3. Zone `.cami-first-run-actions` avec 2 boutons majeurs :
+        - `[ + Créer mon premier Carnet ]` (`variant: 'primary'`, `data-first-run-action="create-carnet"`), transmettant `{ displayName: draft.displayName.trim(), email: draft.email.trim() }` à `onCreateFirstCarnet` — **fonctionne immédiatement même si les deux champs sont laissés vides** !
+        - `[ J'ai déjà mes données (Restaurer / Synchroniser) ]` (`variant: 'neutral'`, `className: 'cami-first-run-restore-btn'`, `data-first-run-action="restore-sync"`), appelant `props.onRestoreOrSync ? props.onRestoreOrSync() : props.onImportBackup()`.
+     4. Lien Guide `<a href="./docs/mode-d-emploi.html" target="_blank" rel="noopener noreferrer">` + conseil d'installation navigateur masqué strictement quand `isStandaloneMode(...) === true`.
+   • **Préservation de la saisie lors de `setInstallPrompt(...)` :** ne pas perdre les valeurs tapées dans `draft.displayName` et `draft.email` si `setInstallPrompt(...)` déclenche un `render()` !
+   • Démonter proprement tous les `FieldController` ET `ButtonController` dans `unmount()` et avant chaque `render()`.
+
+▸ 4. Tests dans `src/__tests__/navigationShell.test.ts` :
+   • Mettre à jour et enrichir les assertions `First-Run` :
+     - Présence des 2 champs facultatifs (Nom affiché + Adresse e-mail) et de la mention de confidentialité `.cami-profile-privacy-notice` ;
+     - Absence stricte de tout `<input type="password">` ;
+     - Clic sur `[ + Créer mon premier Carnet ]` champs vides ➔ accepté sans erreur, passe `{ displayName: '', email: '' }` ;
+     - Saisie `Marie` + `marie@exemple.fr`, appel `setInstallPrompt(...)` ➔ saisie préservée, puis clic créer ➔ passe `{ displayName: 'Marie', email: 'marie@exemple.fr' }` ;
+     - Clic sur `[ J'ai déjà mes données (Restaurer / Synchroniser) ]` ➔ déclenche `onRestoreOrSync` (ou `onImportBackup` par repli) ;
+     - Masquage strict de l'encart d'installation en `isStandalone: true` ;
+     - Cycle complet `mount` ➔ saisie ➔ `unmount` ➔ `mount` propre sans fuite DOM.
+
+VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
+1. `npm run lint`
+2. `npm run test:guard`
+3. `npm run test:ui`
+
+CHECKLIST D'ACCEPTATION
+- [ ] Écran d'Accueil conforme Option 1 (profil local rapide facultatif + mention confidentialité + zéro mot de passe imposé + bouton `[ J'ai déjà mes données (Restaurer / Synchroniser) ]`).
+- [ ] `setInstallPrompt(...)` préserve la saisie en cours dans les champs profil.
+- [ ] Zéro classe `.cami-*` orpheline et zéro clé `i18n` orpheline (`architectureGuard.test.ts` vert).
+- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 %.
+- [ ] `APP_VERSION` reste à `v2.0.0.0`.
+````
+
+---
+
+## Prompt 10 : Lot 3.3.10 — `UniversalRenderer` Déclaratif & Pont Réel des 4 Modales (`src/renderer/`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire — changement de compartiment DAG)
+COMPARTIMENT DAG : src/renderer/ (autorisé : contracts, data-engine, compute, kernel, theme, ui-kit, i18n, renderer — INTERDIT : briques, templates, views en import statique)
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Construire le moteur de rendu déclaratif `UniversalRenderer` (`src/renderer/universalRenderer.ts`) piloté par `spaces` + `FieldRegistry` + `DataDictionary` + Micro-Noyau (`CommandBus`, `QueryBus`, `UiActionBus`, `ProgressBus`, `UserContext`, `EntitlementGate`), ainsi que le pont réel des 4 Modales de portée et des actions shell (`src/renderer/shellModalsBridge.ts`) remplaçant les états simulés par les vraies écritures SQLite/Worker.
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.1, §4.4, §6) et `/regles-evolutions/REGLES_UI.md` (§1.3, §3.4, §5.1–§5.4, §6).
+▸ Lire `/src/contracts/plugins.ts`, `/src/contracts/aiPilot.ts`, `/src/kernel/commandBus.ts`, `/src/kernel/queryAndUiBus.ts`, `/src/ui-kit/headerOptionM1.ts`, `/src/ui-kit/firstRunScreen.ts`, `/src/ui-kit/modalsGlobalAndDevice.ts`, `/src/ui-kit/modalsCarnetAndShared.ts` et `/src/ui-kit/actionBar.ts`.
+
+FICHIERS CIBLÉS (2 nouveaux fichiers source dans `src/renderer/` + co-livraison CSS/i18n + 1 nouveau fichier test)
+1. CRÉER `src/renderer/shellModalsBridge.ts` (cible 240–340 lignes, plafond <= 600 l.)
+2. CRÉER `src/renderer/universalRenderer.ts` (cible 320–450 lignes, plafond <= 600 l.)
+3. MODIFIER `src/theme/base.css` & `src/i18n/fr.json` (uniquement les classes `.cami-workspace*` et clés `workspace.*` effectivement utilisées — zéro orpheline)
+4. CRÉER `src/__tests__/universalRenderer.test.ts` (cible 300–480 lignes)
+
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/renderer/shellModalsBridge.ts` :
+   • Orchestre les 4 Modales de portée et la sauvegarde ZIP sur le vrai Micro-Noyau :
+     - **Modale 1 (Préférences générales & Profil)** : lit le profil actif + `app_global_preferences` via `QueryBus`, sauvegarde via `CommandBus` (`space.upsert`), met à jour le thème/micro-cache anti-flash et `UserContext`.
+     - **Modale 2 (Réglages appareil & Diagnostic)** : lit/sauve `LocalDeviceSettings` dans `local_device_kv` (`DataWorker`), construit le diagnostic réel via `DataWorker.getDiagnosticReport()` enrichi des erreurs anonymisées de `crashGuard.getRecentErrors()` (plus aucun `SAMPLE_DIAG` figé !), pilote le Mode Développeur local + simulateur d'étages (`entitlementGate.setDevSimulatedTier`), export `.zip` et restauration pré-migration OPFS.
+     - **Modale 3 (Réglages du Carnet actif)** : lit le `CanonicalSpace` actif, sauvegarde via `CommandBus` (`space.upsert`), suppression de Carnet avec double confirmation via `CommandBus` (`space.delete`, `confirmedDoubleCheck: true`).
+     - **Modale 4 (Référentiels partagés)** : lit et crée les `person_physical`, `person_legal` (`records` avec `ownerCarnetId: null`) et catalogues partagés (`spaces` `kind: 'shared_catalog'`) via `CommandBus` / `QueryBus`.
+     - **Export / Import `.zip` (avec `ProgressBus` & révocation `Blob URL`) :** déclenche `exportBackupZip` / `importBackupZip` en reliant la progression au `ProgressBus`, révoque systématiquement `URL.revokeObjectURL` après téléchargement, et recharge la vue active après restauration.
+     - **Création rapide d'un Carnet vierge (`createQuickCarnet`) :** ouvre une courte modale (ou crée directement le 1ᵉʳ Carnet par défaut nommé via `i18n` lors du 1ᵉʳ lancement) en passant par `CommandBus` (`space.upsert` avec `kind: 'carnet'`, `visibility: 'private'` par défaut, `enabledModules: []`), puis ouvre immédiatement le Carnet via `UiActionBus`.
+
+▸ 2. `src/renderer/universalRenderer.ts` :
+   • **Zéro import statique de `src/views/`, `src/briques/` ou `src/templates/`.**
+   • Registre paresseux de vues injectable : `registerViewPlugin(viewId: string, loader: () => Promise<ViewPlugin<HTMLElement>>)` permettant aux futures vues de l'Étape 4–5 de se brancher par `import()` sans modifier le noyau.
+   • **Flux complet First-Run Option 1 ⇄ Espace de travail Carnet :**
+     - Au `mount(container)`, charge les Carnets via `QueryBus.listSpaces('carnet')`.
+     - Si `0` Carnet (ou navigation `open_home`), affiche `createFirstRunScreen` (`Option 1`). Si l'utilisateur saisit un `Nom affiché` / `E-mail` puis clique `[ + Créer mon premier Carnet ]`, persiste d'abord ce profil dans `spaces (kind: 'user_profile')` via `CommandBus`, crée le 1ᵉʳ Carnet (ou ouvre le flux de création) et bascule vers l'espace de travail du Carnet actif.
+     - Si l'utilisateur clique `[ J'ai déjà mes données (Restaurer / Synchroniser) ]`, déclenche le pont d'import/restauration (`shellModalsBridge`).
+   • **Rendu déclaratif du Carnet actif (vue par défaut socle tant qu'aucun `ViewPlugin` externe n'est enregistré pour `viewId`) :**
+     - Affiche l'en-tête de Carnet, la barre d'action unique fixe (`createActionBar`), un champ de recherche filtrée (`requestSeq` anti-course sur `QueryBus.queryRecords`), la liste paginée (`30–80` l.) des éléments rendus via `createCard` + `FieldRegistry` + `DataDictionary`, et l'état vide (`createEmptyState`) quand 0 élément.
+     - **Strict verrouillage Lecture seule (`readOnly`) :** calcule `readOnly = !userContext.canWriteCarnet(access) || entitlementGate.isCarnetReadOnlyByEntitlement(templateId)`. Lorsque `readOnly === true`, **aucun** bouton `[ + Nouvel élément ]`, édition, changement de statut ni mise à la corbeille n'est créé ni inséré dans le DOM (ni même `hidden` ou `disabled`).
+     - Lorsque `readOnly === false`, permet la création rapide d'un élément (`record.create`), le basculement de statut (`record.update`) et la mise à la corbeille (`record.trash`) via `CommandBus` (avec toast `undo` cliquable et affichage `4B` persistant en cas de rejet `CommandBus`).
+   • **Raccourcis clavier & `UiActionBus` / `AppContextSnapshot` :**
+     - Écoute `Ctrl+Z` / `Cmd+Z` (`commandBus.undo(activeCarnetId)`) et `Ctrl+Y` / `Cmd+Shift+Z` (`commandBus.redo(activeCarnetId)`) hors champs de saisie actifs.
+     - Enregistre sur `UiActionBus` les gestionnaires `open_carnet`, `open_home`, `switch_view`, `apply_filters`, `reset_filters`, `open_modal`, `notify`, et maintient `AppContextSnapshot` synchronisé à chaque changement d'état (prêt Jour 1 pour « Parler à Cami » sans charger 1 seul octet d'IA).
+   • **`unmount()` propre :** démonte la vue/First-Run active, les cartes, la barre d'action, les écouteurs clavier, `commandBus` et `uiActionBus` (zéro fuite mémoire sur bascules répétées).
+
+▸ 3. `src/__tests__/universalRenderer.test.ts` (sur `NodeSqliteTestDriver` + `domTestHarness`) :
+   • Parcours complet : démarrage vierge ➔ Écran d'Accueil `Option 1` ➔ saisie profil `Claire` + clic `[ + Créer mon premier Carnet ]` ➔ profil persisté dans SQLite (`user_profile`) + 1ᵉʳ Carnet créé et affiché ➔ ajout d'un élément via UI ➔ `Ctrl+Z` (`Undo`) retire l'élément ➔ `Ctrl+Y` (`Redo`) le rétablit.
+   • **Test d'étanchéité `readOnly` :** ouvrir un Carnet `public` avec un utilisateur `standard` (`defaultPublicCarnetAccess: 'read'`) ou via `EntitlementGate` ➔ vérifier que **0** bouton de création/modification/suppression n'existe dans le DOM et que le badge Lecture seule est affiché.
+   • **Test `UiActionBus` & `AppContextSnapshot` :** `dispatchUiAction({ kind: 'open_carnet', ... })` et `{ kind: 'apply_filters', searchQuery: '...' }` mettent à jour le DOM et `getContextSnapshot()`.
+   • **Test injection `ViewPlugin` paresseux :** enregistrer un `ViewPlugin` factice ➔ vérifier son `mount()` puis son `unmount()` à la bascule de Carnet.
+   • **3 catégories négatives + non-fuite :**
+     1. Rejet `CommandBus` (`READ_ONLY_CARNET`) ➔ notification persistante `4B` (`blocked`) affichée dans `NotificationStack` ;
+     2. Saisie de titre vide lors de la création d'élément ➔ refusée proprement sans écriture SQLite ;
+     3. Bascule répétée `10` fois entre 2 Carnets + `unmount()` ➔ DOM nettoyé et aucune accumulation d'écouteurs clavier/bus (1 seul `Undo` par `Ctrl+Z`, jamais 10).
+
+VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
+1. `npm run lint`
+2. `npm run test:guard`
+3. `npx tsx --test src/__tests__/universalRenderer.test.ts`
+
+CHECKLIST D'ACCEPTATION
+- [ ] `src/renderer/universalRenderer.ts` et `src/renderer/shellModalsBridge.ts` respectent le DAG strict (zéro import de `views`, `briques`, `templates`) et `<= 600` l. chacun.
+- [ ] Parcours First-Run Option 1 ➔ création Carnet ➔ CRUD élément ➔ `Ctrl+Z`/`Ctrl+Y` fonctionne bout-en-bout sur SQLite.
+- [ ] En mode `readOnly`, zéro contrôle d'écriture n'est présent dans le DOM.
+- [ ] Zéro classe `.cami-*` orpheline et zéro clé `i18n` orpheline.
+- [ ] `npm run lint`, `npm run test:guard` et `universalRenderer.test.ts` passent à 100 %.
+- [ ] `APP_VERSION` reste à `v2.0.0.0`.
+````
+
+---
+
+## Prompt 11 : Lot 3.3.11 — Coordination PWA / OPFS Multi-Onglets, Assemblage Final `src/appEntry.ts` & Clôture Technique Tranche 3.3
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
-COMPARTIMENT DAG : src/ui-kit/ (3 modules critiques TS DOM pur + 1 fichier de tests)
+COMPARTIMENT DAG : src/kernel/pwaAndTabsController.ts + src/appEntry.ts (point d'entrée final) + tests/scripts/doc carte
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Implémenter l'ensemble des composants de retour utilisateur et de résilience système de la Tranche `3.2` :
-1. `src/ui-kit/notifications.ts` : `NotificationStack` à **4 niveaux stricts** (`info` `4 s`, `undo` `6 s` avec pause au survol/focus, `blocked` `4B` persistant `×`/raccourci + déduplication + encart formulaire `.cami-callout-explain`, `critical` persistant `×`).
-2. `src/ui-kit/progressFeedback.ts` : composant UI officiel de la **10ᵉ brique socle obligatoire `progress-feedback`** (seuil anti-clignotement **`250 ms`**, lisseur monotone `requestAnimationFrame` `60 fps` GPU-only `scaleX`/`translateX`, maintien bref ~`250 ms` à `100 %`, transition fluide `indeterminate ➔ determinate`, 2 présentations `thin_bar` et `panel` annulable, WCAG complet + `prefers-reduced-motion`).
-3. `src/ui-kit/bannersAndOpfsScreens.ts` : les **3 bandeaux permanents hiérarchisés** (`1 > 2 > 3` avec report automatique MAJ PWA si modale formulaire ouverte), les **3 écrans pédagogiques de refus `OPFS`** (distinguant *Bloc A fenêtre privée* et *Bloc B historique/données de sites bloquées* par navigateur) et le composant `EmptyState`.
+Finaliser l'assemblage réel de la Mère Déclarative en clôturant techniquement la Tranche `3.3` : créer le contrôleur PWA & multi-onglets OPFS (`src/kernel/pwaAndTabsController.ts`), raccorder `src/appEntry.ts` (mince `<= 160` l., testable par injection) au vrai Micro-Noyau (`crashGuard`, `opfsGuards`, `DataWorkerClient`, `ComputeWorkerClient` paresseux `0 Mo` au boot, `ProgressBus`, `CommandBus`, `QueryBus`, `UiActionBus`, `UniversalRenderer`), enregistrer tous les nouveaux tests dans `package.json`, mettre à jour `/ARCHITECTURE_MAP.md` et vérifier le build réel `dist/` + recette navigateur (desktop & mobile).
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_UI.md` (§3.4, §5.4) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§12.4 écrans OPFS).
-▸ Lire `/src/contracts/commands.ts` (`UiNotification`, `UiNotificationLevel`, `PermanentBannerState`, `PermanentBannerKind`, `ProgressEvent`, `ProgressBusContract`) et `/src/contracts/workers.ts` (`OpfsBlockedCause`).
-▸ Lire `/src/ui-kit/button.ts` et `/src/i18n/i18n.ts`.
+▸ Lire `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §3, §5, §6).
+▸ Lire `/src/appEntry.ts`, `/src/data-engine/opfsGuards.ts`, `/src/ui-kit/bannersAndOpfsScreens.ts`, `/src/theme/visualBootCache.ts`, `/src/i18n/dataDictionary.ts`, `/src/__tests__/appShell.test.ts` et `/package.json`.
 
-FICHIERS À CRÉER / MODIFIER
-1. CRÉER `src/ui-kit/notifications.ts` (`<= 320` lignes) :
-   • `createNotificationStack(options?: { i18n?: I18nContract; onAction?: (actionId: string, notif: UiNotification) => void })` :
-     - Niveau `'info'` : `role="status"`, `aria-live="polite"`, auto-fermeture `4 000 ms` par défaut + croix `×`.
-     - Niveau `'undo'` : `role="status"`, `aria-live="polite"`, auto-fermeture `6 000 ms` par défaut + bouton `[ Annuler ]` ; **minuterie mise en pause automatiquement** sur `mouseenter` / `focusin` et reprise sur `mouseleave` / `focusout`.
-     - Niveau `'blocked'` (`Option 4B`) : `role="status"`, `aria-live="polite"`, bordure avertissement (classe CSS `.cami-toast--blocked`), affiche les 2 lignes courtes (**Pourquoi** via `whyKey` + **Comment débloquer** via `howToUnblockKey`) et bouton raccourci optionnel (`actionLabelKey` / `onActionId`) ; **strictement persistant** (`persistent: true`, zéro timer auto-fermant) jusqu'à clic sur `×` ou sur le bouton raccourci ; **dédupliqué** via `dedupeKey` (un reclic met à jour/focus l'entrée existante au lieu d'empiler des doublons).
-     - Niveau `'critical'` : `role="alert"`, `aria-live="assertive"`, couche `--cami-z-critical-alert`, **strictement persistant** jusqu'à fermeture manuelle `×`.
-     - Expose `{ element, mount(container), unmount(), push(notif), dismiss(id), clearAll(), getActive() }` (nettoie tous les timers au `unmount()`).
-   • Exporter aussi `createExplainCallout(options: { whyText: string; howToUnblockText: string; actionLabel?: string; onAction?: () => void })` rendant l'encart calme `.cami-callout-explain` pour les formulaires et modales (`REGLES_UI.md §3.4`).
-2. CRÉER `src/ui-kit/progressFeedback.ts` (`<= 360` lignes) :
-   • Constantes normatives : `PROGRESS_ANTI_FLICKER_MS = 250`, `PROGRESS_DONE_HOLD_MS = 250`.
-   • `createProgressFeedback(options?: { i18n?: I18nContract; onCancel?: (operationId: string) => void; win?: Window; now?: () => number })` :
-     - Peut être piloté directement via `updateOperations(events: readonly ProgressEvent[])` ou raccordé à un `ProgressBusContract` via `attachBus(bus)`.
-     - **Anti-clignotement `250 ms` :** une opération terminée en `< 250 ms` ne s'affiche jamais dans le DOM (aucun flash visuel).
-     - **Lisseur monotone `rAF` `60 fps` :** pour toute opération `'determinate'`, interpole en douceur la valeur affichée vers `targetPercent` sans jamais régresser (`displayedPercent >= previousDisplayedPercent`), applique exclusivement `style.setProperty('--cami-progress-ratio', String(ratio))` (consommé par `transform: scaleX(var(--cami-progress-ratio))` dans `base.css`, **GPU-only**), puis maintient `100 %` pendant `~250 ms` à réception de `done: true` avant disparition propre.
-     - **Phase `'indeterminate'` ➔ `'determinate'` :** en mode `'indeterminate'`, affiche la classe de flux continu fluide **sans pourcentage factice** (et sans `aria-valuenow`), puis bascule proprement en mode mesuré dès qu'un `percent` réel arrive.
-     - **2 présentations :** `'thin_bar'` (barre fine non bloquante sous l'en-tête) et `'panel'` (panneau dédié avec libellé clair traduit, pourcentage entier arrondi et bouton `[ Annuler ]` affiché uniquement si `cancellable: true`).
-     - **WCAG complet :** `role="progressbar"`, `aria-valuemin="0"`, `aria-valuemax="100"`, `aria-valuenow` (en mode `determinate`), `aria-live="polite"`, respect automatique de `prefers-reduced-motion`.
-     - Expose `{ element, mount(container), unmount(), updateOperations(events), attachBus(bus) }` annulant tout timer/`rAF` au `unmount()`.
-3. CRÉER `src/ui-kit/bannersAndOpfsScreens.ts` (`<= 340` lignes) :
-   • `createPermanentBannerStack(options: { i18n?: I18nContract; isFormModalOpen?: () => boolean; onTakeoverTab?: () => void; onReloadPwa?: () => void; onViewOffer?: () => void })` :
-     - Trie strictement par `priority` (`1` `multi_tab_standby` ➔ `2` `pwa_update_ready` ➔ `3` `entitlement_readonly`).
-     - Diffère automatiquement l'affichage de `pwa_update_ready` tant que `deferredWhileModalOpen` est vrai ou `isFormModalOpen?.()` retourne `true` ; le réaffiche immédiatement lors d'un appel `refresh()`.
-     - N'injecte **strictement aucun nœud DOM** pour `entitlement_readonly` tant que `visible !== true` (zéro bandeau factice avant `E.8`).
-     - Met à jour `--cami-banner-height` sur `documentElement.style` (`'0px'` si aucun bandeau visible).
-   • `detectBrowserFamily(userAgent: string): 'firefox' | 'safari' | 'chromium' | 'other'` (fonction pure testable).
-   • `createOpfsBlockedScreen(options: { cause: OpfsBlockedCause; userAgent?: string; i18n?: I18nContract; onRetry: () => void })` :
-     - Rend les 3 écrans pédagogiques exacts :
-       1. `'insecure_context'` (`http://` non sécurisé ➔ ouvrir en `https://` ou `http://localhost`),
-       2. `'unsupported_browser'` (navigateur trop ancien sans `OPFS` ➔ mettre à jour vers une version récente),
-       3. `'storage_refused'` : affiche distinctement **Bloc A (Fenêtre de navigation privée)** ET **Bloc B (Historique désactivé / données de sites bloquées)** avec les étapes adaptées au navigateur détecté (`Firefox`, `Chrome / Edge / Brave`, `Safari`) + bouton **`[ Réessayer après réglage ]`**.
-   • `createEmptyState(options: { title: string; description?: string; iconId?: string; actionLabel?: string; readOnly?: boolean; onAction?: () => void })` : masque strictement le bouton d'action d'écriture lorsque `readOnly: true` (`REGLES_UI.md §1.3 & §5.4`).
-4. CRÉER `src/__tests__/feedbackAndBanners.test.ts` :
-   • Tester les 4 niveaux de `NotificationStack` : auto-dismiss `info`/`undo`, pause minuterie `undo` au survol/focus, persistance + déduplication `blocked` (`4B`) et `critical`, encart `.cami-callout-explain`.
-   • Tester `ProgressFeedback` : opération `< 250 ms` invisible (0 flash), opération `>= 250 ms` affichée, lisseur monotone ne régressant jamais (ex. `60 %` puis `45 %` reste `>= 60 %`), transition `indeterminate ➔ determinate`, maintien `~250 ms` à `100 %`, bouton `[ Annuler ]` appelant `onCancel` uniquement si `cancellable: true`, attributs ARIA `progressbar`.
-   • Tester `PermanentBannerStack` : ordre `1 > 2 > 3`, report de `pwa_update_ready` quand `isFormModalOpen() === true`, absence totale de `entitlement_readonly` quand `visible: false`.
-   • Tester les 3 écrans `OPFS` (dont Bloc A + Bloc B + instructions Firefox/Chromium/Safari + clic `[ Réessayer après réglage ]`) et `EmptyState` en `readOnly`.
-5. MODIFIER `package.json` via `replace_file_content` : ajouter `src/__tests__/feedbackAndBanners.test.ts` aux scripts `"test:ui"` et `"test"`.
+FICHIERS CIBLÉS
+1. CRÉER `src/kernel/pwaAndTabsController.ts` (cible 200–300 lignes)
+2. MODIFIER `src/appEntry.ts` (plafond <= 160 lignes — mince et lisible)
+3. MODIFIER `package.json` (scripts `test`, `test:domain`, `test:storage`, `test:ui`, et ajout optionnel `test:kernel` — ZERO nouvelle dépendance !)
+4. MODIFIER `src/__tests__/appShell.test.ts` (couvrir le démarrage réel, les 3 écrans OPFS bloqués, multi-onglets standby, resync micro-cache anti-flash et `ComputeWorker` dormant)
+5. MODIFIER `/ARCHITECTURE_MAP.md` (refléter l'état actif de `src/kernel/`, `src/renderer/`, `src/compute/` et des nouveaux tests — respecter strictement la plage 35–180 lignes)
 
-CAS LIMITES À VÉRIFIER
-• Deux opérations simultanées sur `ProgressFeedback` (`thin_bar` + `panel`) : affichées proprement sans se masquer mutuellement.
-• `NotificationStack` : `unmount()` annule tous les `setTimeout` en attente pour éviter toute fuite Node dans `tsx --test`.
-• Aucune couleur codée en dur dans les 3 fichiers (`architectureGuard.test.ts`).
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/kernel/pwaAndTabsController.ts` :
+   • Orchestre les 4 responsabilités transversales de cycle de vie navigateur/PWA :
+     1. **Garde-fou OPFS & Multi-onglets (`createOpfsTabCoordinator`) :**
+        - Démarre la détection OPFS réelle ; si `'blocked'` (`insecure_context`, `unsupported_browser`, `storage_refused`), monte immédiatement `createOpfsBlockedScreen` dans le conteneur dédié (**zéro mode dégradé silencieux en RAM !**) avec bouton `[ Réessayer après réglage ]` relançant la détection.
+        - Si `'standby_other_tab'`, active le bandeau permanent `multi_tab_standby` avec action `[ Basculer l'édition sur cet onglet ]` appelant `coordinator.requestTakeover()`.
+        - Lorsqu'un autre onglet réclame le verrou (`onStandbyRequested`), exécute `await dataWorkerClient.shutdownForHandoff()` avant de céder le leadership.
+        - Lorsqu'il devient leader (`onBecameLeader`), exécute `await dataWorkerClient.init(dbName, appVersion)` et déclenche le callback `onDatabaseReady()`.
+     2. **Service Worker PWA (`./sw.js`, chemins relatifs uniquement) :**
+        - Enregistre défensivement `navigator.serviceWorker.register('./sw.js', { scope: './' })` (uniquement si `'serviceWorker' in navigator` et `isSecureContext` et non désactivé en tests).
+        - Détecte une nouvelle version `waiting` (`registration.waiting` ou `updatefound ➔ installed`), active le bandeau permanent `pwa_update_ready` (respectant `deferredWhileModalOpen` tant qu'une modale de formulaire est ouverte), et sur clic `[ Actualiser ]` poste `{ type: 'SKIP_WAITING' }` puis recharge proprement sur `controllerchange`.
+        - Expose `getSwState(): 'active' | 'waiting' | 'unsupported' | 'unregistered'` pour le rapport de diagnostic réel.
+     3. **Resynchronisation micro-cache anti-flash (`<= 3` clés) :**
+        - Dès `onDatabaseReady()`, lit `app_global_preferences` (`spaces`) et `local_device_kv`, resynchronise `saveVisualBootCache(...)`, applique le thème/densité/zoom réels, et appelle `dataWorkerClient.syncDictionaryLabels(dataDictionary.exportLabelMap())` (préservant l'étanchéité `DataWorker` vis-à-vis de `src/i18n/`).
+     4. **`dispose()` propre :** libère `coordinator.dispose()`, écouteurs `serviceWorker` et écran OPFS bloqué.
 
-VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npm run test:ui`
+▸ 2. `src/appEntry.ts` (`<= 160` lignes) :
+   • Conserver `export const APP_VERSION = '2.0.0.0';` et `export const APP_NAME = 'Cami le Carmalin';` intacts en tête de fichier.
+   • `export function mountShell(targetDoc?: Document, options?: MountShellOptions): { unmount(): void; ready: Promise<void> }` :
+     - Compatibilité 100 % rétrocompatible avec `mountShell(doc)` sans 2ᵉ argument !
+     - En mode navigateur réel : instancie `DataWorkerClient`, `ComputeWorkerClient` (paresseux, `0 Mo` au repos), `ProgressBus` (ponté aux 2 Workers), `EntitlementGate`, `UserContext`, `CommandBus`, `QueryBus`, `UiActionBus`, `crashGuard`, `pwaAndTabsController`, `UniversalRenderer` & `shellModalsBridge`.
+     - En mode test Node (`options?.dataWorkerClient` / `options?.opfsProbe` / `options?.skipSwRegistration`, ou repli automatique en l'absence de `Worker` global dans le harnais Node) : permet d'injecter un `DataWorkerClient` adossé à `NodeSqliteTestDriver` ou une sonde OPFS simulée afin de tester tous les états réels (`ready`, `standby_other_tab`, 3 causes `blocked`) sans dépendance navigateur.
+     - Vérifier qu'au boot normal, `computeWorkerClient.isRunning() === false` et qu'**aucun octet de code IA** n'est importé.
+     - `unmount()` nettoie proprement toute l'arborescence (`crashGuard.dispose()`, `pwaController.dispose()`, `renderer.unmount()`, `progressBus.dispose()`, `computeWorkerClient.dispose()`, `dataWorkerClient.terminate()`, `root.replaceChildren()`).
+
+▸ 3. `package.json` :
+   • Ajouter les 5 nouveaux fichiers de test de la Tranche 3.3 dans `scripts.test` :
+     - `src/__tests__/computeWorker.test.ts`
+     - `src/__tests__/kernelFoundation.test.ts`
+     - `src/__tests__/commandBusAndUndo.test.ts`
+     - `src/__tests__/queryUiBusAndCrashGuard.test.ts`
+     - `src/__tests__/universalRenderer.test.ts`
+   • Ajouter `computeWorker.test.ts` à `test:domain`, ajouter `kernelFoundation.test.ts`, `commandBusAndUndo.test.ts`, `queryUiBusAndCrashGuard.test.ts` à un nouveau script `"test:kernel"` (et `universalRenderer.test.ts` à `test:ui`).
+   • **NE MODIFIER AUCUNE DÉPENDANCE (`dependencies` / `devDependencies`) ni `"version"`.**
+
+▸ 4. `src/__tests__/appShell.test.ts` :
+   • Préserver tous les tests existants (`APP_NAME`, `APP_VERSION`, `Guide de démarrage v2`, montage coquille, Modales 1/2/4, 5 clics Dev Mode) et les enrichir :
+     - Vérifier `opfsBlocked` (`insecure_context`, `unsupported_browser`, `storage_refused`) ➔ affiche l'écran pédagogique OPFS bloqué, zéro mode dégradé RAM, zéro écriture Carnet ;
+     - Vérifier `standby_other_tab` ➔ affiche le bandeau permanent multi-onglets ;
+     - Vérifier que `ComputeWorkerClient` n'est pas instancié au boot (`0 Mo` au repos) ;
+     - Vérifier le démontage complet `unmount()` (`root.childNodes.length === 0`, `0` fuite).
+
+▸ 5. Vérifications complètes de fin de lot + Recette navigateur réelle :
+   • Exécuter dans cet ordre exact :
+     1. `npm run lint`
+     2. `npm test` (toute la suite + `architectureGuard.test.ts`)
+     3. `npm run check-version`
+     4. `npm run build`
+   • Inspecter la taille des chunks générés dans `dist/assets/` (vérifier que le noyau de boot reste léger `< 15 %` / raisonnable, zéro code IA dans `dist/`, `dist/sw.js` précachant chunks + `.wasm` + `docs/mode-d-emploi.html`).
+   • Exécuter une **recette en navigateur réel** (Chromium headless / Playwright sur l'application lancée, desktop `1440×900` + mobile `390×844`) : vérifier l'affichage propre de l'Écran d'Accueil Option 1 (profil facultatif, mention confidentialité, bouton Restaurer/Synchroniser), la création d'un Carnet, l'ajout/annulation d'un élément, l'ouverture de Modale 1 (nouveau libellé `.ics` + mention confidentialité) et **`0` erreur console**.
 
 CHECKLIST D'ACCEPTATION
-- [ ] `NotificationStack` (4 niveaux dont `4B` persistant + `.cami-callout-explain`), `ProgressFeedback` (250 ms, monotone `rAF`, 2 modes, WCAG) et `bannersAndOpfsScreens` (3 bandeaux + 3 écrans OPFS + `EmptyState`) implémentés et testés.
-- [ ] Aucun timer pendant non nettoyé au `unmount()` ; zéro couleur codée en dur hors `src/theme/`.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 % ; `APP_VERSION` reste `v2.0.0.0`.
+- [ ] `src/kernel/pwaAndTabsController.ts <= 300` l. et `src/appEntry.ts <= 160` l.
+- [ ] Les 3 écrans OPFS bloqués et le bandeau multi-onglets fonctionnent sans mode dégradé RAM.
+- [ ] `ComputeWorker` reste à `0 Mo` au repos au boot et `0` octet de code IA n'est embarqué au boot.
+- [ ] `package.json` exécute l'intégralité des tests (Tranches 3.1 + 3.2 + 3.3) via `npm test`.
+- [ ] `/ARCHITECTURE_MAP.md` est à jour et respecte la plage `35–180` lignes.
+- [ ] `npm run lint`, `npm test`, `npm run check-version`, `npm run build` et la recette navigateur (desktop + mobile, `0` erreur console) passent à 100 %.
+- [ ] `APP_VERSION` reste à `v2.0.0.0`.
 ````
 
 ---
 
-## ⁠9 ⁠Prompt 9 : Lot 3.2.9a — Navigation Socle : En-Tête `Option M1`, Menu Principal `☰` (`5` Clics Mode Dev) & Écran `First-Run` (`src/ui-kit/`) [Hydrogen]
-
-````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
-COMPARTIMENT DAG : src/ui-kit/ (3 composants de coquille TS DOM pur + 1 fichier de tests)
-VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
-
-OBJECTIF
-Construire les 3 composants de navigation et d'accueil de la coquille applicative réelle :
-1. `src/ui-kit/headerOptionM1.ts` : En-tête adaptatif `Option M1` (`1` ligne PC / `<= 2` lignes smartphone, zéro 5 lignes pliables ni DnD v1), Cartouche sélecteur rapide `5A` (catégories pliables `A1`/`B1`), mention `Lecture seule`, badge partage masqué en solo, pastille sécurité `Option H1` 4 états, découplage strict `#btn-header-auth` / `#header-sync-badge`, barre d'outils repliable `3–5` actions + débordement intelligent `…` mobile + bouton Corbeille `.trash-icon-svg`.
-2. `src/ui-kit/mainMenuDrawer.ts` : Tiroir latéral gauche Menu Principal `☰` raccordé à `NavigationOverlayStack` (`5C`), contenu exact à 6 entrées sans le mot « Santé », lien Guide `<a target="_blank" rel="noopener noreferrer">`, et raccourci discret **`5` clics rapides sur la version ➔ Mode Développeur**.
-3. `src/ui-kit/firstRunScreen.ts` : Écran d'Accueil premier lancement (`First-Run`) avec logo `#brand-logo`, version, message gratuit à vie hors-ligne, 2 actions majeures, lien Guide v2 et conseil court d'installation masqué en mode `standalone`/natif.
-
-LECTURES OBLIGATOIRES PRÉALABLES
-▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_UI.md` (§1.3, §1.4, §1.5, §5.1, §5.2, §5.3).
-▸ Lire `/src/contracts/core.ts` (`ButtonLabelMode`, `CarnetToneId`, `CarnetVisibility`, `HeaderSecurityState`), `/src/contracts/extensibility.ts` (`UserMenuPreferences`), `/src/contracts/workers.ts` (`DeltaSyncStatus`).
-▸ Lire `/src/theme/icons.ts`, `/src/ui-kit/button.ts`, `/src/ui-kit/badge.ts`, `/src/ui-kit/modalStack.ts`.
-
-FICHIERS À CRÉER / MODIFIER
-1. CRÉER `src/ui-kit/headerOptionM1.ts` (`<= 420` lignes) :
-   • Structure exacte en max 2 barres propres (`--cami-z-header`) :
-     - **Barre 1 (En-tête principal) :**
-       * À gauche : logo `#brand-logo` (`createBrandLogoSvg()`), bouton Menu Principal `☰` (`onOpenMenu`), **Cartouche cliquable du Carnet actif (`Option 5A`)** portant `data-carnet-tone`, icône Clay 3D et nom du Carnet actif (ou libellé d'accueil sobre si aucun Carnet encore créé).
-       * Dans/près du Cartouche :
-         - Mention discrète `Lecture seule` si `activeCarnet.readOnly === true` ;
-         - Badge de partage (`Privé`/`Partagé`/`Public`) **strictement absent du DOM en mode solo (`multiUserEnabled !== true`)** ;
-         - **Pastille compacte cliquable `Option H1` (`HeaderSecurityState`)** : 4 états exacts (`unsecured`, `locked_unencrypted`, `carnet_encrypted`, `all_encrypted`). Si `securityState === 'unsecured'` et `showUnsecuredBadge === false`, retirer proprement la pastille du DOM. Au clic, ouvre un mini-panneau détaillé affichant l'explication de l'état + action directe `Verrouiller maintenant` / `Configurer la sécurité…` (selon capacités actives).
-         - Au clic sur le Cartouche : ouvre un **sélecteur rapide léger (`5A`)** (raccordé à `NavigationOverlayStack`) affichant les Carnets en **liste plate** si `carnets.length <= 3` ou aucune catégorie définie, sinon en **sections pliables/dépliables par catégorie + *Sans catégorie*** (`Option A1`/`B1`), complété de `[ + Nouveau Carnet ]` (si `canCreateCarnet` et non `readOnly`) et `[ Réglages de ce Carnet ]` (masqué si `readOnly` ou aucun Carnet actif), doublé sur PC/tablette d'un bouton engrenage dédié.
-       * À droite : **découplage strict** entre `#btn-header-auth` (avec bouton discret `Reconnecter Drive` lorsque `syncStatus.needsReconnectDrive === true`) et `#header-sync-badge` (état de synchronisation).
-     - **Barre 2 (Barre d'outils de vue repliable, affichée uniquement lorsqu'un Carnet est ouvert ou si explicitement activée) :**
-       * Respecte `UserMenuPreferences` (`actionOrder` / `pinnedActionIds`), tout en verrouillant toujours visibles les boutons système essentiels (`+ Nouvel élément` sauf `readOnly`, `Affichage & Filtres`, `Outils`, et bouton Corbeille `.trash-icon-svg` avec compteur sauf `readOnly`).
-       * **Débordement intelligent petit écran (`maxVisibleToolbarActions` ex. `<= 4` sur `<= 640 px`) :** bascule les boutons excédentaires dans un menu de débordement `…` **sans jamais muter ni écraser `menuPrefs`**.
-       * Respecte `buttonLabelMode` (`'icon_text'` défaut, `'icon_only'`, `'text_only'`).
-       * Met à jour `--cami-header-total-height` sur `documentElement.style`.
-2. CRÉER `src/ui-kit/mainMenuDrawer.ts` (`<= 240` lignes) :
-   • Tiroir latéral gauche (`role="navigation"`, `aria-label="Menu principal"`, `--cami-z-drawer`), bouton fermeture croix `×` (`>= 44×44 px`), enregistré dans `NavigationOverlayStack` (`kind: 'drawer'`) pour supporter `Échap`, clic backdrop et **Retour Android `5C`**.
-   • **Contenu exact (`REGLES_UI.md §5.1`, zéro bouton grisé, zéro mot « Santé ») :**
-     1. *Mes Carnets* (`onOpenCarnets`),
-     2. Section *Réglages* :
-        - *Préférences générales & Synchro* (`onOpenModalGlobal`),
-        - *Réglages de cet appareil & Diagnostic* (`onOpenModalDevice`),
-        - *Référentiels partagés* (`onOpenModalShared`),
-     3. Section *Sauvegarde & Aide* :
-        - *Sauvegarder / Restaurer (`.zip`)* (`onOpenBackupZip`),
-        - *Guide de démarrage ↗* : véritable balise **`<a href="./docs/mode-d-emploi.html" target="_blank" rel="noopener noreferrer">`** (strictement zéro `window.open()`).
-     4. Pied de menu : bouton/zone discrète `Cami le Carmalin · v<appVersion>`. **Raccourci Mode Développeur :** `5` clics rapides (fenêtre `<= 2 500 ms`, compteur remis à zéro au-delà ou après déclenchement) invoquent `onToggleDevMode(!currentDevMode)`.
-3. CRÉER `src/ui-kit/firstRunScreen.ts` (`<= 220` lignes) :
-   • Carte centrale bienveillante et aérée (`class="cami-first-run"`) :
-     - Logo `#brand-logo` (ou symbole marque), titre `Cami le Carmalin`, badge `v<appVersion>`, texte d'accueil rappelant la gratuité à vie (sans publicité, sans compte imposé) et le fonctionnement 100 % hors réseau.
-     - **2 boutons d'action majeurs :** `[ + Créer mon premier Carnet ]` (`primary`) et `[ Importer une sauvegarde v1 ou externe ]` (`neutral`).
-     - Lien discret vers le Guide de démarrage `<a href="./docs/mode-d-emploi.html" target="_blank" rel="noopener noreferrer">`.
-     - **Conseil court d'installation navigateur :** affiché **uniquement** si l'application n'est PAS en mode installé (`!isStandaloneMode()` détecté via `matchMedia('(display-mode: standalone)')` / `navigator.standalone` / option injectable `isStandalone`). Si un événement `beforeinstallprompt` est fourni, affiche le petit bouton `[ Installer ]` ; si iOS détecté (`isIosSafari`), affiche la mention courte *« Partager ➔ Sur l'écran d'accueil »*.
-4. CRÉER `src/__tests__/navigationShell.test.ts` :
-   • Tester `headerOptionM1` : découplage `#btn-header-auth` (et apparition `Reconnecter Drive` quand `needsReconnectDrive: true`) vs `#header-sync-badge` ; badge partage absent en solo / présent en multi-utilisateurs ; pastille `Option H1` 4 états + masquage `unsecured` si `showUnsecuredBadge: false` ; sélecteur `5A` liste plate (`<= 3` Carnets) vs sections pliables (`> 3` Carnets avec catégories) ; retrait complet des boutons d'écriture en `readOnly` ; débordement `…` sans mutation de `menuPrefs` ; zéro emoji `🗑️`.
-   • Tester `mainMenuDrawer` : présence des 6 entrées exactes, absence stricte du mot « Santé », `<a target="_blank" rel="noopener noreferrer">` pour le Guide, fermeture par Retour Android (`popstate`), et basculement Mode Développeur exactement au **5ᵉ clic rapide** (4 clics ne déclenchent rien ; 5 clics espacés de `> 2 500 ms` ne déclenchent rien).
-   • Tester `firstRunScreen` : visibilité du conseil d'installation hors `standalone`, masquage strict quand `isStandalone: true`, présence du bouton `[ Installer ]` quand `canPromptInstall: true`, et lien `<a href="./docs/mode-d-emploi.html" target="_blank" rel="noopener noreferrer">`.
-5. MODIFIER `package.json` via `replace_file_content` : ajouter `src/__tests__/navigationShell.test.ts` aux scripts `"test:ui"` et `"test"`.
-
-CAS LIMITES À VÉRIFIER
-• Aucun Carnet actif (premier lancement) : l'en-tête s'affiche proprement sans crash, sans engrenage Modale 3 ni barre d'outils métier factice.
-• Deux `#brand-logo` ne doivent jamais coexister avec le même `id="brand-logo"` dans le même document : utiliser `id="brand-logo"` dans l'en-tête principal et `class="cami-first-run-logo"` (référençant `#cami-ico-brand-logo`) sur l'écran `First-Run`.
-• Zéro `window.open()`, zéro couleur codée en dur hors `src/theme/`.
-
-VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npm run test:ui`
-
-CHECKLIST D'ACCEPTATION
-- [ ] `headerOptionM1.ts`, `mainMenuDrawer.ts` et `firstRunScreen.ts` respectent intégralement `REGLES_UI.md §5.1–§5.3`.
-- [ ] Mode Développeur `5` clics rapides, pastille `H1`, sélecteur `5A`, absence du mot « Santé » et masquage du conseil d'installation en `standalone` sont validés par tests.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 % ; `APP_VERSION` reste `v2.0.0.0`.
-````
-
----
-
-## ⁠10 ⁠Prompt 10 : Lot 3.2.9b — Panneau Agrandissement Dissocié/Pincement `P1` & Les 4 Modales de Paramètres et Référentiels par Portée (`src/ui-kit/`) [Hydrogen]
-
-````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge)
-COMPARTIMENT DAG : src/ui-kit/ (3 modules TS DOM pur + 1 fichier de tests)
-VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
-
-OBJECTIF
-Implémenter le panneau unifié d'agrandissement dissocié + pincement tactile `P1` et les **4 Modales autonomes de paramètres et référentiels par portée** (`REGLES_UI.md §6.1–§6.2`), avec respect absolu de la règle anti-contrôles factices (aucun sélecteur de langue tant que seul `fr` est livré, aucun interrupteur Mode Expert, aucune section Offre/Licence, aucun 3ᵉ onglet Ressources partagées avant leurs jalons respectifs).
-
-LECTURES OBLIGATOIRES PRÉALABLES
-▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_UI.md` (§1.3, §2.5, §4.2, §6.1, §6.2 tableau complet des 4 Modales).
-▸ Lire `/src/contracts/core.ts` (`ThemeId`, `DensityId`, `ButtonLabelMode`, `CalendarHeightMode`, `CarnetToneId`, `SystemStatusCode`, `SettingsScopeId`), `/src/contracts/store.ts` (`DeviceZoomPrefs`, `LocalDeviceSettings`, `PhysicalPersonFacet`, `LegalEntityFacet`), `/src/contracts/extensibility.ts` (`UserProfile`, `UserMenuPreferences`), `/src/contracts/workers.ts` (`AnonymizedDiagnosticReport`), `/src/contracts/entitlements.ts` (`LicenseTier`).
-▸ Lire `/src/theme/themeController.ts`, `/src/ui-kit/modal.ts`, `/src/ui-kit/confirmDialog.ts`, `/src/ui-kit/field.ts`, `/src/ui-kit/badge.ts`, `/src/i18n/i18n.ts`.
-
-FICHIERS À CRÉER / MODIFIER
-1. CRÉER `src/ui-kit/zoomPanelAndPinch.ts` (`<= 280` lignes) :
-   • `createZoomControlPanel(options: { initialPrefs: DeviceZoomPrefs; onChange: (prefs: DeviceZoomPrefs) => void; doc?: Document; i18n?: I18nContract })` :
-     - Panneau unique réutilisable dans la Modale 2 ET dans le futur tiroir `Affichage & Filtres`.
-     - Deux lignes dissociées : **Données métier (`50 %–200 %`)** et **Interface système (`75 %–150 %`)**, chacune dotée de boutons **`-` / `+` (pas de `5 %`)** ET d'un **champ de saisie directe en `%`** (clampé proprement à la validation).
-     - Bouton **`[ Réinitialiser 100 % ]`** + case à cocher/switch **« Pincement à deux doigts sur les données »** (`pinchEnabled`).
-     - Raccourci clavier PC **`Ctrl+0` / `Cmd+0`** (`attachZoomKeyboardShortcut(doc, onReset)` avec `cleanup()`).
-   • `attachDataPinchZoom(options: { target: HTMLElement; getPrefs: () => DeviceZoomPrefs; onChange: (next: DeviceZoomPrefs) => void; doc?: Document })` :
-     - Intercepte uniquement les gestes à **2 doigts** (`touches.length === 2`) lorsque `getPrefs().pinchEnabled === true`, ajuste **exclusivement `dataScalePct`** (jamais `uiScalePct`), affiche une **pastille `%` éphémère** (`.cami-zoom-pinch-pill`) pendant le geste, laisse intact le défilement à 1 doigt, et expose `detach()`.
-2. CRÉER `src/ui-kit/modalsGlobalAndDevice.ts` (`<= 420` lignes) :
-   • `openGlobalSettingsModal(options)` — **Modale 1 : Préférences générales & Synchronisation** (badge `scope: 'global'` = *Synchronisé sur tous vos appareils*, garde-fou `dirty` + `Ctrl+S`) :
-     - Section *Mon profil utilisateur* (facultatif, jamais bloquant) : nom, e-mail principal, destination/e-mail calendrier `.ics` (pré-rempli depuis l'e-mail principal), préférence ouverture locale vs envoi.
-     - Section *Apparence* : sélecteur des **4 thèmes officiels** (`dark`, `light`, `forest`, `leger`) avec **aperçu immédiat** (`applyTheme`) à la sélection.
-     - Section *Personnalisation des menus (`Option M1`)* : pré-réglages (`Épuré`, `Complet`, `Personnalisé`), liste de réorganisation sécurisée par boutons **`↑` / `↓`**, marquage des boutons système verrouillés toujours visibles, et lien raccourci discret ouvrant le réglage des libellés de cet appareil (Modale 2).
-     - Section *Dossier externe, Synchronisation & Sécurité* : `root_folder_name` (`'Cami-le-Carmalin'`), intervalle `DeltaSync`, rotation sauvegardes `.zip` (`max_local_backups`), délai verrouillage coffre, bouton `[ Sauvegarder / Restaurer (.zip) ]`.
-     - **Invariants anti-éléments factices (`REGLES_UI.md §1.3 & §6.2`) :** strictement AUCUN sélecteur de langue (tant que `isLanguageSelectorVisible() === false`), AUCUN interrupteur « Mode Expert », AUCUNE section « Mon offre / Licence ».
-   • `openDeviceSettingsModal(options)` — **Modale 2 : Réglages de cet appareil & Diagnostic** (badge `scope: 'device'` = *Propre à cet appareil uniquement*) :
-     - Profil de densité (`compact` / `normal` / `comfort`, effet immédiat `applyDensity`).
-     - Panneau unifié d'agrandissement dissocié (`createZoomControlPanel`).
-     - Mode d'affichage des libellés de boutons (`Icône + Texte` défaut / `Icône seule` / `Texte seul`).
-     - Option d'affichage de la pastille `🔓 Non sécurisé` (`showUnsecuredBadge`, `Option H1`).
-     - Préférences locales Calendrier mensuel (`CalendarMonthDevicePrefs` : `adaptive_week` / `weighted_month` / `fixed`, plafond par case).
-     - Interrupteur discret **Mode Développeur** (`devMode`, synchronisé avec les 5 clics du Menu `☰`) : lorsqu'actif, affiche le **simulateur d'étages** (`devTierSim`: `null | 'gratuit' | 'plus' | 'complet' | 'expert'`) et les métadonnées techniques (`schemaVersion`, `storageMode`).
-     - **Mini-écran *État technique & Diagnostic local*** (strictement **sans le mot « Santé »**) : affiche `AnonymizedDiagnosticReport` (version, état OPFS, `PRAGMA quick_check`, jauge disque SQLite vs Médias, statut PWA `sw.js`, journal des `20` dernières erreurs anonymisées) + boutons `[ Copier le rapport anonymisé ]`, `[ Exporter sauvegarde (.zip) ]`, `[ Restaurer copie OPFS pré-migration ]`.
-3. CRÉER `src/ui-kit/modalsCarnetAndShared.ts` (`<= 420` lignes) :
-   • `MANDATORY_CORE_BRIQUES` (liste canonique des **10 briques socles obligatoires `alwaysActive: true`** : `wbs`, `statuts`, `filtres_recherche`, `medias`, `corbeille`, `archivage_hybride`, `annuaires_partages`, `passerelle_ics`, `deduplication`, `progress-feedback`).
-   • `openCarnetSettingsModal(options)` — **Modale 3 : Réglages du Carnet actif** (badge `scope: 'carnet'` = *Propre au Carnet : [Nom]*), organisée en **5 sous-onglets courts accessibles (`role="tablist"`)** :
-     1. *Identité & Accueil* : nom, catégorie, icône Clay 3D, sélecteur des 12 teintes `data-carnet-tone`, vue par défaut, **`hideCompletedByDefault`** et **`hideArchivableByDefault`** strictement **indépendants**, `hideRecurrencesByDefault`.
-     2. *Saisie & Calendriers* : priorité/statut par défaut, durée prévue, plafonds médias, horaires début/fin de journée et pas de créneau.
-     3. *Impression, Exports & Métier* : format papier/orientation/marges, format tableur par défaut, devise/position.
-     4. *Statuts & Modules* : affiche les **8 Statuts système verrouillés** (dont `Archivable` sarcelle) + panneau **`Sélection de modules`** listant les briques optionnelles activables/désactivables « Zéro Trace » ; **les 10 briques obligatoires (`alwaysActive`) sont strictement masquées du DOM hors Mode Développeur**, et visibles uniquement en **lecture seule (inspecteur)** lorsque `devMode === true`.
-     5. *Actions du Carnet* : accès Corbeille (`.trash-icon-svg`), *Vérifier les doublons*, export du Carnet, suppression du Carnet protégée par **double confirmation** (`openConfirmDialog({ doubleConfirm: true, destructive: true })`). *(Zéro bouton Archives avant Étape 5.)*
-   • `openSharedCatalogsModal(options)` — **Modale 4 : Référentiels partagés** (badge `scope: 'shared'` = *Partagé entre tous vos Carnets*) :
-     - 2 onglets d'Annuaires actifs (`role="tablist"`) : **Personnes physiques** (`PhysicalPersonFacet` : identité, email/mobile, `userRelations[]`, affiliations multi-rôles) et **Personnes morales** (`LegalEntityFacet` : raison sociale, email/standard/web, `userRelations[]`, vue miroir des affiliés), complétés d'un onglet **Listes partagées inter-Carnets** (catégories de Carnets, listes de destinataires `.ics`).
-     - **Strictement absent du DOM :** le 3ᵉ onglet *Ressources partagées* (réservé à l'Étape 5 / brique optionnelle active).
-4. CRÉER `src/__tests__/scopeModals.test.ts` :
-   • Tester `zoomPanelAndPinch` : pas `5 %`, saisie directe clampée (`50–200 %` / `75–150 %`), `[ Réinitialiser 100 % ]`, `Ctrl+0`, pincement 2 doigts modifiant uniquement `dataScalePct` (et ignoré si `pinchEnabled === false`).
-   • Tester Modale 1 : badge portée global, bascule immédiate des 4 thèmes, réordonnancement `↑`/`↓` des menus, absence stricte de sélecteur de langue / Mode Expert / Offre-Licence dans le DOM.
-   • Tester Modale 2 : badge portée appareil, densité, libellés boutons, `showUnsecuredBadge`, Mode Développeur révélant le simulateur d'étages uniquement quand `devMode === true`, mini-écran diagnostic anonymisé sans jamais le mot « Santé ».
-   • Tester Modale 3 : 5 sous-onglets, indépendance des 2 cases `hideCompletedByDefault` et `hideArchivableByDefault`, affichage des 8 Statuts, **10 briques obligatoires masquées hors Mode Dev / visibles lecture seule en Mode Dev**, suppression Carnet exigeant double confirmation.
-   • Tester Modale 4 : badge portée partagée, 2 Annuaires (`person_physical`, `person_legal`) + listes partagées, absence stricte de *Ressources partagées* dans le DOM.
-5. MODIFIER `package.json` via `replace_file_content` : ajouter `src/__tests__/scopeModals.test.ts` aux scripts `"test:ui"` et `"test"`.
-
-CAS LIMITES À VÉRIFIER
-• Fermeture d'une modale de paramètres avec modifications non enregistrées (`dirty`) : déclenche le garde-fou `ConfirmDialog`.
-• Mode `readOnly` sur un Carnet : `openCarnetSettingsModal` ne doit jamais être ouverte sans droit (ou refuser les mutations).
-• Zéro couleur codée en dur dans `src/ui-kit/`, respect du plafond `<= 600` lignes par fichier.
-
-VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npm run test:ui`
-
-CHECKLIST D'ACCEPTATION
-- [ ] Les 4 Modales de portée et le panneau d'agrandissement dissocié + pincement `P1` sont complets et conformes à `REGLES_UI.md §6.2`.
-- [ ] Aucun contrôle factice (langue, Mode Expert, Offre/Licence, Ressources partagées, Archives) n'est injecté dans le DOM ; les 10 briques `alwaysActive` restent masquées hors Mode Dev.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 % ; `APP_VERSION` reste `v2.0.0.0`.
-````
-
----
-
-## ⁠11 ⁠Prompt 11 : Lot 3.2.10 — Assemblage Coquille Interactive Réelle (`Option 2A`, `appEntry.ts <= 120` l.), Bascule CSS & Guide de Démarrage v2 (`public/docs/mode-d-emploi.html`) [Flash]
-
-````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge)
-COMPARTIMENT DAG : Point d'entrée `src/appEntry.ts` + `index.html` + `public/docs/mode-d-emploi.html` (Option 2A)
-VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
-
-OBJECTIF
-Raccorder proprement toute la Tranche `3.2` dans la coquille applicative réelle (**Option 2A verrouillée**) afin que l'aperçu navigateur affiche immédiatement le design final de « Cami le Carmalin » (En-tête `Option M1` + Menu `☰` + Écran `First-Run` + 4 Modales de portée interactives + 4 Thèmes WCAG AA commutables en direct + agrandissement dissocié + Mode Développeur `5` clics) **sans aucune donnée métier factice ni faux bouton**, tout en remplaçant l'ancien manuel v1.8.0.8 par le Guide de démarrage v2 autonome léger.
-
-LECTURES OBLIGATOIRES PRÉALABLES
-▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/index.html`, `/src/appEntry.ts`, `/src/__tests__/appShell.test.ts` et `/public/sw.js` (lignes 1–60 pour confirmer le précache de `./docs/mode-d-emploi.html`).
-▸ Consulter les signatures exportées par `src/theme/themeController.ts`, `src/theme/icons.ts`, `src/i18n/i18n.ts`, `src/ui-kit/{headerOptionM1,mainMenuDrawer,firstRunScreen,notifications,progressFeedback,bannersAndOpfsScreens,modalsGlobalAndDevice,modalsCarnetAndShared}.ts`.
-
-FICHIERS À CRÉER / MODIFIER
-1. MODIFIER `index.html` (strictement **`< 150` lignes**, zéro `<script>` en ligne) :
-   • Remplacer `<link rel="stylesheet" href="./src/theme/shell.css" />` par les 3 feuilles natives :
-     - `<link rel="stylesheet" href="./src/theme/tokens.css" />`
-     - `<link rel="stylesheet" href="./src/theme/base.css" />`
-     - `<link rel="stylesheet" href="./src/theme/print.css" media="print" />`
-   • Conserver `data-theme="dark"`, `<meta name="theme-color" content="#0b1120" />`, le titre `Cami le Carmalin - Version 2.0.0.0` et `<script type="module" src="./src/appEntry.ts"></script>`.
-   • **Important :** charger les CSS uniquement depuis `index.html` (jamais `import './theme/*.css'` dans `src/appEntry.ts`) afin que `tsx --test src/__tests__/appShell.test.ts` fonctionne nativement sous Node sans loader CSS.
-   • Supprimer l'ancien fichier obsolète `src/theme/shell.css` (désormais remplacé par `tokens.css` + `base.css` + `print.css`).
-2. MODIFIER `src/appEntry.ts` (strictement **`<= 120` lignes**, conservant impérativement `export const APP_VERSION = '2.0.0.0'` et `export const APP_NAME = 'Cami le Carmalin'`) :
-   • Exécuter `applyBootVisualCache()` puis `ensureIconSpriteMounted()` dès le montage.
-   • Monter dans `#cami-root` la coquille réelle propre (`mountShell()` réutilisable en tests et au chargement DOM) :
-     - `headerOptionM1` (sans Carnet factice pré-créé, `multiUserEnabled: false`, `securityState: 'unsecured'`, bouton `☰` ouvrant `mainMenuDrawer`, bouton sécurité ouvrant son mini-panneau),
-     - `PermanentBannerStack` + `ProgressFeedback` + `NotificationStack`,
-     - `mainMenuDrawer` (les 6 entrées réelles : *Mes Carnets*, Modale 1 *Préférences générales*, Modale 2 *Réglages de cet appareil & Diagnostic*, Modale 4 *Référentiels partagés*, Sauvegarde `.zip`, Guide `./docs/mode-d-emploi.html`, + raccourci Mode Développeur **`5` clics sur la version** synchronisé avec Modale 2 et notifié proprement),
-     - `firstRunScreen` dans la zone `.cami-viewport-main` (`Option 8A`) avec l'accès rapide à la Modale 1 (4 thèmes en direct), Modale 2 (agrandissement dissocié, densité, diagnostic local anonymisé), Modale 3 (aperçu de structure des réglages d'un futur Carnet lorsqu'invoquée depuis le menu/diagnostic si besoin, ou message `info` clair sur les 2 actions *Créer premier Carnet* / *Importer sauvegarde* indiquant que le moteur de Carnets est raccordé à la Tranche `3.3`/`4.1` — **strictement zéro donnée métier factice, zéro Carnet inventé, zéro bouton grisé/muet**).
-     - Attacher le raccourci `Ctrl+0` (`attachZoomKeyboardShortcut`) et le pincement 2 doigts `attachDataPinchZoom` sur la zone de contenu principale.
-   • Retourner une poignée `{ unmount(): void }` depuis `mountShell()` pour permettre des tests propres sans fuite d'écouteurs.
-3. REMPLACER `public/docs/mode-d-emploi.html` (fichier HTML autonome léger **`~8–15 Ko`**, zéro CDN, zéro police distante) :
-   • Remplacer complètement l'ancien manuel v1.8.0.8 (« Mes Agendas Autonomes ») par le **Guide de démarrage v2 — Cami le Carmalin (`v2.0.0.0`)** :
-     - Vocabulaire 100 % conforme (« élément / sous-élément », « Carnet », « Calendriers », zéro « tâche », zéro « Mes Agendas Autonomes », zéro « Santé » pour les réglages).
-     - Sommaire court et clair : prise en main 100 % hors-ligne, fonctionnement des 4 portées de paramètres, 4 thèmes & agrandissement dissocié, sauvegardes ouvertes `.zip` (JSONL + CSV humains), installation sur téléphone/PC (PWA hors-ligne) et sécurité locale.
-     - Bouton autonome de bascule Clair / Sombre en CSS/JS léger intégré (autorisé car `public/docs/*.html` est un document HTML autonome hors `src/`).
-4. METTRE À JOUR `src/__tests__/appShell.test.ts` :
-   • Conserver les assertions `APP_NAME === 'Cami le Carmalin'` et `APP_VERSION === '2.0.0.0'`.
-   • Ajouter les tests de montage réel de `mountShell()` via `installDomHarness()` : présence de l'en-tête `Option M1`, du logo `#brand-logo`, du bouton Menu `☰`, de l'écran `First-Run`, du sprite `#cami-svg-sprite`, ouverture du Menu `☰` et bascule Mode Développeur sur `5` clics, absence d'erreur au `unmount()`.
-   • Ajouter un test vérifiant que `public/docs/mode-d-emploi.html` existe, pèse `< 30 Ko`, contient `Cami le Carmalin`, et ne contient ni `Mes Agendas Autonomes` ni le mot `tâche` ni `🗑️`.
-5. METTRE À JOUR `/ARCHITECTURE_MAP.md` (strictement entre `35` et `180` lignes) :
-   • Passer la ligne `src/theme/`, `src/ui-kit/`, `src/i18n/` et `src/appEntry.ts` à **Actif (Tranche 3.2)** en listant les modules livrés.
-
-CAS LIMITES À VÉRIFIER
-• `src/appEntry.ts` reste impérativement **`<= 120` lignes** (si besoin d'un état par défaut de la coquille, rester très concis et déléguer aux contrôleurs `src/theme/` et `src/ui-kit/`).
-• `vite build` empaquette bien `tokens.css`, `base.css`, `print.css` avec des chemins strictement relatifs (`./`), génère `dist/` et `dist_pret_a_heberger/`, et injecte `SW_PRECACHE_MANIFEST` dans `sw.js`.
-• `npm run check-version` passe à 100 % sans modification de `APP_VERSION` (`v2.0.0.0`).
-
-VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT — FIN DE LOT COMPLET)
-1. `npm run lint`
-2. `npm test` (suite intégrale incluant `architectureGuard.test.ts` et tous les tests `3.1` + `3.2`)
-3. `npm run check-version`
-4. `npm run build`
-
-CHECKLIST D'ACCEPTATION
-- [ ] `src/appEntry.ts` (`<= 120` l.) monte la coquille interactive réelle sans donnée métier factice ni bouton grisé.
-- [ ] `index.html` (`< 150` l.) charge `tokens.css`, `base.css`, `print.css` ; l'ancien `src/theme/shell.css` est supprimé proprement.
-- [ ] `public/docs/mode-d-emploi.html` est un Guide de démarrage v2 léger (`< 30 Ko`) conforme au vocabulaire Cami le Carmalin.
-- [ ] `/ARCHITECTURE_MAP.md` est synchronisé (`35–180` l.).
-- [ ] `npm run lint`, `npm test`, `npm run check-version` et `npm run build` passent à 100 % ; `APP_VERSION` reste `v2.0.0.0`.
-````
-
----
-
-## ⁠12 ⁠Prompt 12 : Prompt Final Obligatoire (N+1) — Audit Complet, Sauvegarde de l'État des Lieux & Assainissement de la Tranche 3.2 [Neon]
+## Prompt 12 : Audit complet, Sauvegarde de l'État des Lieux & Assainissement de la Tranche 3.3 (`Prompt N+1`)
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
-COMPARTIMENT DAG : Audit transverse de toute la série Tranche 3.2 (Prompts 1 à 11)
+COMPARTIMENT DAG : Audit transverse de toute la série Tranche 3.3 (Prompts 1 à 11)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION sauf demande explicite (conserver v2.0.0.0)
 
 OBJECTIF
-Nous venons de terminer la série Tranche 3.2 (Habillage, 4 Thèmes WCAG AA, Icônes Clay 3D, i18n/DataDictionary, Primitives ui-kit, Menus Option M1, 4 Modales de portée, Coquille interactive & Guide v2 — Prompts 1 à 11). Réalise un audit complet, rigoureux et sans complaisance de toute son implémentation, sauvegarde l'état des lieux de façon réutilisable dans un futur chat vierge, soumets tes propositions de corrections et d'améliorations à mon arbitrage, attends mon accord explicite, puis implémente directement le code correctif et amélioratif validé.
+Nous venons de terminer la série Tranche 3.3 (Prompts 1 à 11 : 9ᵉ Prise Jour 1 « Parler à Cami », 5 RPC DataWorker + Option Z1 `nativeZipCodec`, `ComputeWorker` paresseux, Micro-Noyau `ProgressBus`/`EntitlementGate`/`UserContext`/`Undo-Redo`/`CommandBus`/`CommandBatch`/`QueryBus`/`UiActionBus`/`crashGuard`/`pwaAndTabsController`, micro-retouche `.ics` + mention confidentialité Modale 1, Écran d'Accueil Option 1, `UniversalRenderer` et assemblage `src/appEntry.ts`). Réalise un audit complet, rigoureux et sans complaisance de toute son implémentation, sauvegarde l'état des lieux de façon réutilisable dans un futur chat vierge, soumets tes propositions de corrections et d'améliorations à mon arbitrage, attends mon accord explicite, puis implémente directement le code correctif et amélioratif validé.
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Consulter `/Nouveaux_Prompts.md` (périmètre et checklists des Prompts 1 à 11) ainsi que les sections de spécifications/règles concernées (`/regles-evolutions/REGLES_UI.md §1–§6`, `/regles-evolutions/REGLES_CONCEPTION_DEV.md §1–§2`, `/regles-evolutions/Strategie_Reimplantation_FromScratch_Mere_Declarative.md §4.4`, `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md §12.4 & §12.7–§12.8`).
-▸ Inspecter l'ensemble des fichiers créés ou modifiés durant la Tranche 3.2 (`src/theme/{tokens.css,base.css,print.css,visualBootCache.ts,themeController.ts,clay3dSymbols.ts,icons.ts}`, `src/i18n/{fr.json,i18n.ts,dataDictionary.ts}`, `src/ui-kit/{button.ts,badge.ts,card.ts,field.ts,fieldRegistry.ts,actionBar.ts,modalStack.ts,modal.ts,confirmDialog.ts,notifications.ts,progressFeedback.ts,bannersAndOpfsScreens.ts,headerOptionM1.ts,mainMenuDrawer.ts,firstRunScreen.ts,zoomPanelAndPinch.ts,modalsGlobalAndDevice.ts,modalsCarnetAndShared.ts}`, `src/appEntry.ts`, `index.html`, `public/docs/mode-d-emploi.html`, `src/__tests__/helpers/domTestHarness.ts` et les tests `src/__tests__/{appShell,themeAndZoom,iconsAndSymbols,i18nAndDictionary,uiPrimitivesBase,fieldAndActionBar,modalAndConfirm,feedbackAndBanners,navigationShell,scopeModals}.test.ts`).
+▸ Consulter `/Nouveaux_Prompts.md` (périmètre et checklists des Prompts 1 à 11) ainsi que les sections de spécifications/règles concernées (`REGLES_CONCEPTION_DEV.md §2, §3, §4.1, §4.4, §5.2, §6`, `REGLES_UI.md §5.3, §5.4, §6.2`, `ANNEXE_2_ARCHITECTURE_TECHNIQUE.md §10, §11, §12.2, §12.4, §12.7, §12.8` et `Arbitrage n°29`).
+▸ Inspecter l'ensemble des fichiers créés ou modifiés durant la Tranche 3.3 :
+   • `src/contracts/{aiPilot,commands,entitlements,plugins,workers,index}.ts`
+   • `src/data-engine/{data.worker,dataWorkerClient}.ts`
+   • `src/compute/{compute.worker,computeWorkerClient}.ts`
+   • `src/kernel/{progressBus,entitlementGate,userContext,undoStack,commandBus,queryAndUiBus,crashGuard,pwaAndTabsController}.ts`
+   • `src/renderer/{universalRenderer,shellModalsBridge}.ts`
+   • `src/ui-kit/{modalsGlobalAndDevice,firstRunScreen}.ts`, `src/theme/base.css`, `src/i18n/fr.json`, `src/appEntry.ts`, `package.json`
+   • `src/__tests__/{contractsZeroRuntime,architectureGuard,opfsAndDrafts,computeWorker,kernelFoundation,commandBusAndUndo,queryUiBusAndCrashGuard,scopeModals,navigationShell,universalRenderer,appShell}.test.ts`
 
 DÉROULEMENT STRICT EN 5 ÉTAPES OBLIGATOIRES
 1. AUDIT COMPLET (LECTURE SEULE DU CODE APPLICATIF)
    • Exécuter dans cet ordre exact : `npm run lint`, `npm test`, `npm run check-version`, `npm run build`.
-   • Vérifier l'implémentation intégrale de la Tranche 3.2 : erreurs/bogues, incohérences (contrats `src/contracts/`, DAG, sécurité/XSS sans `innerHTML` brut, zéro couleur hors `src/theme/`, zéro `localStorage` hors `visualBootCache.ts <= 3` clés, zéro `window.alert`/`confirm`/`open`, zéro emoji `🗑️`, zéro `scale()` hors `#brand-logo`, vocabulaire strict sans « tâche » ni « Santé », zéro bouton/option factice, parité Zéro Trace de `DataDictionary` et masquage des 10 briques obligatoires hors Mode Dev, WCAG AA & plancher tactile `44×44 px`, cadrage `Option 8A`, agrandissement dissocié sans `transform: scale()`, Retour Android `5C` anti-boucle, écarts specs/doc), faiblesses (performances, cas limites, fuites d'écouteurs/timers au `unmount()`, tests manquants), lourdeurs (duplications, plafonds `<= 600` l. par module et `appEntry.ts <= 120` l., dette évitable).
+   • Vérifier l'implémentation intégrale de la Tranche 3.3 :
+     - bogues, coutures multi-modules (`DataWorker` ⇄ `CommandBus` ⇄ `QueryBus` ⇄ `UniversalRenderer` ⇄ `appEntry.ts`), contrats/DAG (`0` octet runtime `src/contracts/`, aucun import de `views`/`briques`/`templates` dans `kernel`/`renderer`), Option `Z1` (`nativeZipCodec` actif par défaut dans `DataWorker`) ;
+     - sécurité : XSS/`innerHTML`, `eval()`/`new Function()`, zéro `window.alert`/`confirm`/`open`, rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` sur `actorKind: 'ai'`, exclusion `vault_scope` sur `QueryBus` Cloud IA, zéro donnée personnelle dans le ring buffer `20` erreurs de `crashGuard.ts`, zéro clé API en clair ;
+     - hygiène UI/CSS/`i18n` : zéro classe `.cami-*` orpheline, clés `t()` + `{{var}}`, zéro texte UI français en dur hors `t()`, `{ passive: false }` sur `touchmove`, zéro `🗑️`/`scale()` hors `#brand-logo`, ARIA/clavier, vocabulaire générique (« élément / sous-élément », « Carnet », « Calendriers »), libellé `.ics` + mention de confidentialité locale exacts en Modale 1 et Écran d'Accueil Option 1, absence de champ mot de passe au 1ᵉʳ lancement ;
+     - tests négatifs obligatoires : annulation/rollback compensatoire `CommandBatch`, saisies vides/invalides, cycles ouvrir/fermer/rouvrir & bascules de Carnets + `unmount()` / `URL.revokeObjectURL` / `AbortSignal` ;
+     - invariants applicables de `REGLES_CONCEPTION_DEV.md §6` : `structuredClone()`, courses `requestSeq` & anti-double-soumission, `Action ➔ Undo ➔ Redo` + plafonds `30`/`60`, `ComputeWorker` dormant à `0 Mo` au boot, `0` octet IA au boot, étanchéité `readOnly` (retrait DOM + rejet `CommandBus`), `LAST_ADMIN_PROTECTED`, 3 écrans OPFS sans RAM volatil, multi-onglets `shutdown_for_handoff`, plafonds `<= 600` l. et dérives specs/doc.
+   • Exécuter une **recette en navigateur réel** (desktop `1440×900` + mobile `390×844`, `0` erreur console) couvrant l'Écran d'Accueil Option 1, la création d'un Carnet, l'ajout/édition/`Undo`/`Redo` d'un élément, Modale 1 (`.ics` + mention confidentialité) et Modale 2 (diagnostic réel non figé).
    • INTERDICTION de modifier un fichier applicatif (`src/`, `index.html`, `public/`, tests, config) durant l'audit.
+
 2. SAUVEGARDE RÉUTILISABLE EN CHAT VIERGE & SYNTHÈSE
-   • Sauvegarder l'état des lieux complet dans `/regles-evolutions/Audit_Etat_Situation_Tranche_3_2.md` (en-tête daté + statut `EN ATTENTE D'ARBITRAGE`, `## Table des matières` enrichie obligatoire pour `architectureGuard.test.ts`, résultats des contrôles et bilan par prompt `1..11`, constats classés `P0.x`/`P1.x`/`P2.x`/`D.x` avec risque et piste corrective, protocole + bloc de message prêt à copier pour reprise en chat vierge).
+   • Sauvegarder l'état des lieux complet dans `/regles-evolutions/Audit_Etat_Situation_Tranche_3_3.md` (en-tête daté + statut `EN ATTENTE D'ARBITRAGE`, `## Table des matières` enrichie obligatoire pour `architectureGuard.test.ts`, résultats des contrôles et bilan par prompt `1..11`, constats classés `P0.x`/`P1.x`/`P2.x`/`D.x` avec risque et piste corrective, protocole + bloc de message prêt à copier pour reprise en chat vierge).
    • Afficher dans la réponse un résumé clair et structuré de cet état des lieux, plus un message de commit GitHub prêt à copier pour sécuriser le fichier d'audit.
+
 3. PROPOSITIONS DE CORRECTIONS ET D'AMÉLIORATIONS
-   • Lister par priorité (`P0`, `P1`, `P2`, `D`) les corrections/améliorations envisagées, regroupées en options claires : Option A (complète), Option B (critique `P0` + tests majeurs), Option C (à la carte par IDs), Option D (différé en chat vierge). Signaler tout choix technique à arbitrer.
+   • Lister par priorité (`P0`, `P1`, `P2`, `D`) les corrections/améliorations envisagées, regroupées en options claires :
+     - Option A (complète : `P0 + P1 + P2 + D`),
+     - Option B (critique : `P0` + tests majeurs),
+     - Option C (à la carte par IDs),
+     - Option D (différé en chat vierge).
+   • Signaler tout choix technique éventuel à arbitrer.
+
 4. ARBITRAGE ET VALIDATION (PORTE D'ARRÊT OBLIGATOIRE)
    • Soumettre ces propositions à ma décision et STOPPER ICI : attendre mon accord explicite sur le périmètre retenu avant toute modification de code.
+
 5. IMPLÉMENTATION DIRECTE APRÈS VALIDATION
-   • Dès mon accord explicite (dans ce chat ou lors de la reprise en chat vierge), implémenter directement le code correctif et amélioratif validé (en passes chirurgicales courtes si `> 3` fichiers avec suivi `/REPRISE_TRAVAIL.md` si multi-passes, DAG et plafonds `<= 600` l. / `appEntry.ts <= 120` l. respectés) + tests unitaires `P0`/`P1`.
-   • Exécuter dans l'ordre : `npm run lint`, `npm test`, `npm run check-version`, `npm run build`.
-   • Passer `/regles-evolutions/Audit_Etat_Situation_Tranche_3_2.md` à `✅ APPLIQUÉ`, resynchroniser `/ARCHITECTURE_MAP.md` et `/REPRISE_TRAVAIL.md` (`INACTIF`, prêt pour la Tranche `3.3`), et livrer le compte-rendu normé (`/REGLES_PROJET.md §4`) + message de commit GitHub (sans incrémenter `APP_VERSION` sauf demande explicite).
+   • Dès mon accord explicite (dans ce chat ou lors de la reprise en chat vierge), implémenter directement le code correctif et amélioratif validé (en passes chirurgicales courtes si `> 3` fichiers avec suivi `/REPRISE_TRAVAIL.md` si multi-passes, DAG et plafonds `<= 600` l. respectés) + tests unitaires `P0`/`P1`.
+   • Exécuter dans l'ordre : `npm run lint`, `npm test`, `npm run check-version`, `npm run build` (plus recette navigateur réelle desktop + mobile si UI/câblage touché).
+   • Passer `/regles-evolutions/Audit_Etat_Situation_Tranche_3_3.md` à `✅ APPLIQUÉ`, resynchroniser `/ARCHITECTURE_MAP.md` et `/REPRISE_TRAVAIL.md` (`INACTIF`), et livrer le compte-rendu normé (`/REGLES_PROJET.md §4`) + message de commit GitHub (sans incrémenter `APP_VERSION` sauf demande explicite).
+````
+
+---
+
+## Prompt 13 : Audit Global Transversal, Sauvegarde de l'État des Lieux & Assainissement de Fin d'Étape 3 (`Prompt N+2`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : Audit Global Transversal de toute l'Étape 3 (Tranches 3.1 + 3.2 + 3.3 — Mère Déclarative complète)
+VERSIONNAGE : Ne pas incrémenter APP_VERSION sauf demande explicite (conserver v2.0.0.0)
+
+OBJECTIF
+La Tranche 3.3 clôture l'intégralité de l'**Étape 3 — Construction de la Mère Déclarative** (`Tranche 3.1` Stockage & Contrats + `Tranche 3.2` Thème, `i18n` & UI-Kit + `Tranche 3.3` Micro-Noyau, `ComputeWorker`, `UniversalRenderer` & 9ᵉ Prise Jour 1). Avant d'ouvrir l'Étape 4 (`Carnet #1`, `DeltaSync`, Migration v1), réalise un **audit global transversal complet** sur l'ensemble du dépôt et du build réel `dist/`, sauvegarde l'état des lieux de façon réutilisable dans un futur chat vierge, soumets tes propositions d'assainissement à mon arbitrage, attends mon accord explicite, puis implémente directement les corrections validées et prépare la clôture documentaire complète de l'Étape 3.
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/REGLES_EVOLUTIONS.md`, `/regles-evolutions/REGLES_CONCEPTION_DEV.md` et `/regles-evolutions/Strategie_Reimplantation_FromScratch_Mere_Declarative.md`.
+▸ Lire les résumés d'audit des tranches précédentes : `/regles-evolutions/Audit_Etat_Situation_Tranche_3_2.md` et `/regles-evolutions/Audit_Etat_Situation_Tranche_3_3.md`, ainsi que la tête du Fichier Maître (`/regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md` §1) et `/regles-evolutions/ANNEXE_3_FEUILLE_DE_ROUTE_JALONS.md`.
+▸ Inspecter transversalement l'ensemble des 6 compartiments actifs de `src/`, `public/`, `index.html`, `vite.config.ts`, `tsconfig.json`, `tsconfig.worker.json`, `package.json`, `.gitignore` et les artefacts compilés de `dist/` + `dist_pret_a_heberger/`.
+
+DÉROULEMENT STRICT EN 5 ÉTAPES OBLIGATOIRES
+1. AUDIT GLOBAL TRANSVERSAL (LECTURE SEULE DU CODE APPLICATIF)
+   • Exécuter dans cet ordre exact : `npm run lint`, `npm test`, `npm run check-version`, `npm run build`.
+   • Vérifier les coutures et parcours bout-en-bout **entre les 3 Tranches (`3.1 ⇄ 3.2 ⇄ 3.3`)** :
+     - Démarrage à froid ➔ micro-cache anti-flash ➔ sonde OPFS / leader multi-onglets ➔ `DataWorker` (`SQLite-Wasm + OPFS` + `PRAGMA quick_check`) ➔ resync `DataDictionary` & préférences ➔ Écran d'Accueil Option 1 ➔ sauvegarde profil ➔ création Carnet ➔ CRUD éléments + `Undo/Redo` + `CommandBatch` ➔ Modales 1–4 ➔ sauvegarde/restauration `.zip` double couche (`JSONL` + `CSV` humains + `Dictionnaire`) via `nativeZipCodec` ➔ diagnostic anonymisé.
+   • Auditer systématiquement les **8 familles d'invariants préventifs (`REGLES_CONCEPTION_DEV.md §6`)** sur toute la base de code :
+     1. Sérialisation réelle `structuredClone()` des Workers (`DataWorker` & `ComputeWorker`) et *Unknown-Field Pass-Through* ;
+     2. Courses asynchrones (`requestSeq`), anti-double-soumission `CommandBus` et idempotence ;
+     3. Intégrité `Action ➔ Undo ➔ Redo` sur `records`, `links`, `FTS5`, `sync_journal` et arbre WBS ;
+     4. Exactitude entière aux centimes `INTEGER` (`rollup_evaluate` `sum_cents`, `formatCurrencyCents`) et socle prêt pour les pièges DST / dates de l'Étape 4 ;
+     5. Charge, fuites mémoire (`unmount()`, `Blob URL` révoquées, `AbortSignal`) et **budget du bundle principal `dist/`** (poids du Micro-Noyau au boot, `ComputeWorker` dormant à `0 Mo` au repos, `0` octet de code IA au boot, zéro import horizontal, zéro dépendance superflue) ;
+     6. **Conformité production hors-ligne de `dist/` et `dist/sw.js`** : `base: './'`, zéro chemin absolu `/...`, zéro `COOP/COEP` / `SharedArrayBuffer`, précache complet de `dist/sw.js` (tous les chunks JS/CSS, `.wasm`, `docs/mode-d-emploi.html`, icônes manifeste), absence de `skipWaiting()` automatique dans `install` ;
+     7. Étanchéité permissions & secrets : verrou double `readOnly` (DOM + `CommandBus`), isolation `visibility: 'private'` même entre admins, `LAST_ADMIN_PROTECTED`, non-fuite `vault_scope` dans CSV/JSON/diagnostics/`target_label_snapshot`/`QueryBus` Cloud IA, rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` ;
+     8. Migrations SQLite incrémentales (copie pré-migration OPFS + `PRAGMA quick_check`), bascule multi-onglets `opfs-sahpool` (`shutdown_for_handoff`), et conformité `architectureGuard.test.ts` (plafonds `<= 600` l., XSS, CSS `.cami-*`, `i18n`, vocabulaire, `touchmove`, GitHub `< 10 Mo` & `.gitignore`).
+   • **RECETTE EN NAVIGATEUR RÉEL SUR `dist/` (OBLIGATOIRE POUR `Prompt N+2`) :**
+     - Servir le vrai build de production `dist/` (via `vite preview` / serveur statique local) et vérifier dans Chromium headless / Playwright (**`0` erreur console** et **`0` requête réseau externe**) les 4 configurations obligatoires :
+       1. **Desktop (`1440×900`)** : boot complet, First-Run Option 1, création Carnet, CRUD + `Ctrl+Z`/`Ctrl+Y`, Modales 1–4, export `.zip` ;
+       2. **Mobile (`390×844`)** : zéro débordement horizontal, en-tête Option M1, tiroir `☰`, First-Run Option 1, Modales 1–4 ;
+       3. **Mode hors-ligne simulé (`offline: true` après 1ʳᵉ visite et activation SW)** : rechargement complet 100 % fonctionnel depuis le cache `dist/sw.js` + ouverture `./docs/mode-d-emploi.html` hors-ligne ;
+       4. **Émulation `@media print` A4** : vérification du masquage propre de l'interface système (en-tête, tiroir, bandeaux, toasts) et lisibilité du contenu imprimable.
+   • Vérifier la cohérence globale de la documentation avant ouverture de l'Étape 4 (`/ARCHITECTURE_MAP.md`, `/REPRISE_TRAVAIL.md`, `/regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md` §1, `/regles-evolutions/Strategie_Reimplantation_FromScratch_Mere_Declarative.md`, `/regles-evolutions/Resume_Suivi_Global_Projet.md`, `/regles-evolutions/Inventaire_Chronologique_Points_A_Definir_Ou_Modifier.md`) ainsi que `/REGLE_SYSTEME_AI_STUDIO.md` (`REGLES_PROJET.md §2.0` — clôture de jalon complet : proposer uniquement si une mise à jour est nécessaire, sans éditer sans accord).
+   • INTERDICTION de modifier un fichier applicatif (`src/`, `index.html`, `public/`, tests, config) ni un fichier de règles durant l'audit.
+
+2. SAUVEGARDE RÉUTILISABLE EN CHAT VIERGE & SYNTHÈSE
+   • Sauvegarder l'état des lieux global dans `/regles-evolutions/Audit_Etat_Situation_Etape_3.md` (en-tête daté + statut `EN ATTENTE D'ARBITRAGE`, `## Table des matières` enrichie obligatoire, synthèse des 3 Tranches `3.1 / 3.2 / 3.3`, matrice des 8 familles d'invariants §6, résultats de la recette `dist/` sur les 4 modes, constats classés `P0.x`/`P1.x`/`P2.x`/`D.x`, protocole + bloc de message prêt à copier pour reprise en chat vierge).
+   • Afficher dans la réponse un résumé clair et structuré de cet état des lieux global, plus un message de commit GitHub prêt à copier pour sécuriser le fichier d'audit.
+
+3. PROPOSITIONS DE CORRECTIONS, D'ASSAINISSEMENT & DE CLÔTURE D'ÉTAPE 3
+   • Lister par priorité (`P0`, `P1`, `P2`, `D`) les corrections/améliorations envisagées, regroupées en options claires :
+     - Option A (complète : `P0 + P1 + P2 + D` + mise à jour documentaire de clôture d'Étape 3),
+     - Option B (critique : `P0` + tests majeurs + clôture documentaire),
+     - Option C (à la carte par IDs),
+     - Option D (différé en chat vierge).
+   • Signaler tout choix technique à arbitrer ou toute proposition d'évolution de `/REGLE_SYSTEME_AI_STUDIO.md` si détectée.
+
+4. ARBITRAGE ET VALIDATION (PORTE D'ARRÊT OBLIGATOIRE)
+   • Soumettre ces propositions à ma décision et STOPPER ICI : attendre mon accord explicite sur le périmètre retenu avant toute modification de code ou de documentation de clôture.
+
+5. IMPLÉMENTATION DIRECTE APRÈS VALIDATION & CLÔTURE D'ÉTAPE 3
+   • Dès mon accord explicite (dans ce chat ou lors de la reprise en chat vierge), implémenter directement le code correctif et amélioratif validé (en passes chirurgicales courtes si `> 3` fichiers avec suivi `/REPRISE_TRAVAIL.md` si multi-passes, DAG et plafonds `<= 600` l. respectés) + tests unitaires `P0`/`P1`.
+   • Exécuter dans l'ordre : `npm run lint`, `npm test`, `npm run check-version`, `npm run build` et re-valider sur `dist/` (desktop + mobile + hors-ligne + `@media print` si UI/build/SW touché).
+   • Passer `/regles-evolutions/Audit_Etat_Situation_Etape_3.md` à `✅ APPLIQUÉ`, synchroniser les documents de suivi de clôture d'Étape 3 (`/ARCHITECTURE_MAP.md`, `/REPRISE_TRAVAIL.md` à `INACTIF`, Bloc Exécutif `§1`, `Strategie`, `Resume_Suivi_Global_Projet.md`, `Inventaire_Chronologique_Points_A_Definir_Ou_Modifier.md`), et livrer le compte-rendu normé (`/REGLES_PROJET.md §4`) + message de commit GitHub (sans incrémenter `APP_VERSION` sauf demande explicite).
 ````
