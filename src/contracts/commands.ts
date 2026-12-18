@@ -44,6 +44,17 @@ export type AppCommandKind =
   | 'link.upsert'
   | 'link.delete';
 
+/** Origine humaine ou IA d'une commande ou requête (`9e` Prise Jour 1 « Parler à Cami »). */
+export type AiActorKind = 'human' | 'ai';
+
+/**
+ * Niveau de sûreté en 3 paliers des actions IA (`Arbitrage n°29`) :
+ * - `0` : lecture seule / navigation ;
+ * - `1` : mutation réversible couverte par `Undo` ;
+ * - `2` : action destructive ou sensible exigeant une confirmation humaine réelle.
+ */
+export type AiSafetyTier = 0 | 1 | 2;
+
 /** Champs transversaux de sécurité, d'idempotence et de routage de toute commande. */
 export interface AppCommandBase {
   /** Jeton anti-double-soumission sur formulaires et déclenchements rapides. */
@@ -51,6 +62,8 @@ export interface AppCommandBase {
   /** Carnet cible vérifié en Lecture seule et routé depuis un Carnet combiné. */
   readonly targetCarnetId?: UUIDv7 | null;
   readonly actorUserId?: UUIDv7 | null;
+  /** Acteur à l'origine de la commande (humain par défaut, ou `'ai'`). */
+  readonly actorKind?: AiActorKind;
 }
 
 /** Portée d'une propagation WBS atomique parent -> sous-éléments (`Arbitrage n°26`). */
@@ -152,6 +165,7 @@ export type CommandErrorCode =
   | 'LAST_ADMIN_PROTECTED'
   | 'LOCKED_VAULT'
   | 'ENTITLEMENT_RESTRICTED'
+  | 'AI_HUMAN_CONFIRMATION_REQUIRED'
   | 'QUOTA_EXCEEDED'
   | 'CONFLICT'
   | 'VALIDATION_ERROR';
@@ -210,12 +224,24 @@ export interface UndoHistorySnapshot {
   readonly lastLabelKey: string | null;
 }
 
+/** Lot atomique de commandes exécuté en 1 seule transaction `Undo` (`9e` Prise Jour 1). */
+export interface CommandBatch {
+  readonly batchId: UUIDv7;
+  readonly carnetId: UUIDv7 | null;
+  readonly labelKey: string;
+  readonly actorKind?: AiActorKind;
+  readonly actorUserId?: UUIDv7 | null;
+  readonly idempotencyToken?: string;
+  readonly commands: readonly AppCommand[];
+}
+
 /**
  * Contrat du bus central de commandes : verrou Lecture seule, anti-verrouillage Admin,
- * routage Carnet combiné, propagation WBS atomique et pile `Undo / Redo`.
+ * routage Carnet combiné, propagation WBS atomique, lots `CommandBatch` et pile `Undo / Redo`.
  */
 export interface CommandBusContract {
   dispatch(command: AppCommand): Promise<CommandExecutionResult>;
+  dispatchBatch(batch: CommandBatch): Promise<CommandExecutionResult>;
   undo(carnetId: UUIDv7): Promise<CommandExecutionResult>;
   redo(carnetId: UUIDv7): Promise<CommandExecutionResult>;
   getUndoSnapshot(carnetId: UUIDv7): UndoHistorySnapshot;

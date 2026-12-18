@@ -28,8 +28,10 @@ export type CapabilityId =
   | 'feature:multitable_studio'
   | 'feature:vault_global'
   | 'feature:multi_user'
+  | 'feature:ai_assistant'
   | `feature:${string}`
   | 'service:managed_sync'
+  | 'service:ai_assistant'
   | `service:${string}`;
 
 /** Quotas quantitatifs déclaratifs associés à une licence (`null` = illimité). */

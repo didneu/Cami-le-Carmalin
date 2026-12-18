@@ -1,9 +1,9 @@
 /**
  * @file src/__tests__/contractsZeroRuntime.test.ts
  * @description Test automatisé garantissant l'invariant strict « src/contracts/ = 0 octet runtime » :
- *   1. Présence exhaustive des 8 fichiers canoniques du compartiment (`ANNEXE_2 §12.2`).
+ *   1. Présence exhaustive des 9 fichiers canoniques du compartiment (`ANNEXE_2 §10 & §12.2`).
  *   2. Contrôle statique : zéro enum, class, function, const, let, var, et zéro import sans type.
- *   3. Compilation esbuild de src/contracts/index.ts produisant un bundle vide (0 instruction exécutable).
+ *   3. Compilation esbuild de src/contracts/index.ts et aiPilot.ts produisant un bundle vide (0 instruction exécutable).
  */
 
 import test from 'node:test';
@@ -13,6 +13,7 @@ import path from 'node:path';
 import * as esbuild from 'esbuild';
 
 const EXPECTED_CONTRACT_FILES = [
+  'aiPilot.ts',
   'commands.ts',
   'core.ts',
   'entitlements.ts',
@@ -36,7 +37,7 @@ function stripCommentsAndStrings(content: string): string {
   return cleaned;
 }
 
-test('src/contracts/ — Les 8 fichiers attendus existent et composent le compartiment', () => {
+test('src/contracts/ — Les 9 fichiers attendus existent et composent le compartiment', () => {
   const contractsDir = path.join(process.cwd(), 'src/contracts');
   assert.ok(fs.existsSync(contractsDir), 'Le dossier src/contracts doit exister');
 
@@ -48,7 +49,7 @@ test('src/contracts/ — Les 8 fichiers attendus existent et composent le compar
   assert.deepEqual(
     actualFiles,
     [...EXPECTED_CONTRACT_FILES].sort(),
-    `src/contracts/ doit contenir exactement les 8 fichiers prévus (trouvé : ${actualFiles.join(', ')})`
+    `src/contracts/ doit contenir exactement les 9 fichiers prévus (trouvé : ${actualFiles.join(', ')})`
   );
 });
 
@@ -93,26 +94,28 @@ test('src/contracts/ — Invariant 0 octet runtime (aucun enum, class, function,
   );
 });
 
-test('src/contracts/ — Compilation esbuild de src/contracts/index.ts produit un bundle vide (0 instruction exécutable)', () => {
-  const indexPath = path.join(process.cwd(), 'src/contracts/index.ts');
-  assert.ok(fs.existsSync(indexPath), 'src/contracts/index.ts doit exister');
+test('src/contracts/ — Compilation esbuild de src/contracts/index.ts et aiPilot.ts produit un bundle vide (0 instruction exécutable)', () => {
+  for (const relEntry of ['src/contracts/index.ts', 'src/contracts/aiPilot.ts']) {
+    const entryPath = path.join(process.cwd(), relEntry);
+    assert.ok(fs.existsSync(entryPath), `${relEntry} doit exister`);
 
-  const buildResult = esbuild.buildSync({
-    entryPoints: [indexPath],
-    bundle: true,
-    format: 'esm',
-    target: 'es2022',
-    write: false,
-    logLevel: 'silent',
-  });
+    const buildResult = esbuild.buildSync({
+      entryPoints: [entryPath],
+      bundle: true,
+      format: 'esm',
+      target: 'es2022',
+      write: false,
+      logLevel: 'silent',
+    });
 
-  assert.equal(buildResult.errors.length, 0, 'La compilation esbuild doit réussir sans erreur');
-  assert.ok(buildResult.outputFiles.length > 0, 'esbuild doit retourner au moins 1 fichier de sortie');
+    assert.equal(buildResult.errors.length, 0, `La compilation esbuild de ${relEntry} doit réussir sans erreur`);
+    assert.ok(buildResult.outputFiles.length > 0, `esbuild doit retourner au moins 1 fichier de sortie pour ${relEntry}`);
 
-  const bundledOutput = buildResult.outputFiles[0].text.trim();
-  assert.equal(
-    bundledOutput,
-    '',
-    `Le bundle produit par esbuild pour src/contracts/index.ts doit être strictement vide (0 octet runtime), trouvé :\n${bundledOutput}`
-  );
+    const bundledOutput = buildResult.outputFiles[0].text.trim();
+    assert.equal(
+      bundledOutput,
+      '',
+      `Le bundle produit par esbuild pour ${relEntry} doit être strictement vide (0 octet runtime), trouvé :\n${bundledOutput}`
+    );
+  }
 });
