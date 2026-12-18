@@ -1,0 +1,518 @@
+/**
+ * @file src/__tests__/scopeModals.test.ts
+ * @description Tests unitaires de la Tranche 3.2 (Lot 3.2.9b) :
+ *   - `zoomPanelAndPinch` : pas `5 %`, saisie directe clampée (`50–200 %` / `75–150 %`),
+ *     `[ Réinitialiser 100 % ]`, `Ctrl+0`/`Cmd+0`, pincement tactile 2 doigts (`dataScalePct` uniquement).
+ *   - Modale 1 (`openGlobalSettingsModal`) : portée globale, pré-remplissage `.ics`, aperçu immédiat 4 thèmes,
+ *     réordonnancement `↑`/`↓` des menus, garde-fou `dirty` + `Ctrl+S`, zéro contrôle factice.
+ *   - Modale 2 (`openDeviceSettingsModal`) : portée appareil, densité immédiate, libellés boutons,
+ *     `showUnsecuredBadge`, Mode Développeur révélant simulateur d'étages uniquement si actif,
+ *     diagnostic anonymisé sans jamais le mot « Santé ».
+ *   - Modale 3 (`openCarnetSettingsModal`) : 5 onglets, indépendance `hideCompletedByDefault` /
+ *     `hideArchivableByDefault`, 8 Statuts, 10 briques `alwaysActive` masquées hors Mode Dev /
+ *     visibles lecture seule en Mode Dev, suppression Carnet double confirmation, blocage `readOnly`.
+ *   - Modale 4 (`openSharedCatalogsModal`) : portée partagée, 2 Annuaires + listes partagées,
+ *     absence stricte de *Ressources partagées* dans le DOM.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { UserProfile } from '../contracts/extensibility.ts';
+import type { DeviceZoomPrefs, LocalDeviceSettings } from '../contracts/store.ts';
+import type { AnonymizedDiagnosticReport } from '../contracts/workers.ts';
+import { installDomHarness, MockEvent } from './helpers/domTestHarness.ts';
+import { createNavigationOverlayStack } from '../ui-kit/modalStack.ts';
+import {
+  attachDataPinchZoom,
+  attachZoomKeyboardShortcut,
+  createZoomControlPanel,
+} from '../ui-kit/zoomPanelAndPinch.ts';
+import {
+  openDeviceSettingsModal,
+  openGlobalSettingsModal,
+  type GlobalAppPreferences,
+} from '../ui-kit/modalsGlobalAndDevice.ts';
+import {
+  MANDATORY_CORE_BRIQUES,
+  openCarnetSettingsModal,
+  openSharedCatalogsModal,
+  type CarnetSettingsData,
+} from '../ui-kit/modalsCarnetAndShared.ts';
+
+function flushMicrotasks(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function dispatchKey(doc: { dispatchEvent(ev: MockEvent): boolean }, key: string, mods: Record<string, boolean> = {}): MockEvent {
+  const ev = new MockEvent('keydown', { key, bubbles: true, cancelable: true, ...mods });
+  doc.dispatchEvent(ev);
+  return ev;
+}
+
+function sampleProfile(): UserProfile {
+  return {
+    userId: '01950000-0000-7000-8000-000000000001',
+    displayName: 'Alice',
+    email: 'alice@example.org',
+    role: 'admin',
+    locale: 'fr',
+    allowedAppMode: 'simple',
+    defaultPublicCarnetAccess: 'read',
+    canCreatePrivateCarnet: true,
+    canShareOwnCarnet: true,
+    canCreatePublicCarnet: true,
+    menuPrefs: {
+      preset: 'epure',
+      pinnedActionIds: ['menu_main', 'carnet_selector', 'new_element', 'display_filters', 'tools'],
+      actionOrder: ['menu_main', 'carnet_selector', 'new_element', 'display_filters', 'tools', 'quick_zoom', 'print', 'trash'],
+    },
+  };
+}
+
+function sampleGlobalPrefs(): GlobalAppPreferences {
+  return {
+    theme: 'dark',
+    rootFolderName: 'Cami-le-Carmalin',
+    syncTransport: 'none',
+    syncHeartbeatSeconds: 30,
+    maxLocalBackups: 10,
+    vaultAutoLockMinutes: 15,
+  };
+}
+
+function sampleDeviceSettings(devMode = false): LocalDeviceSettings {
+  return {
+    deviceId: '01950000-0000-7000-8000-000000000099',
+    activeUserId: null,
+    density: 'normal',
+    zoomPrefs: { dataScalePct: 100, uiScalePct: 100, pinchEnabled: true },
+    buttonLabelMode: 'icon_text',
+    showUnsecuredBadge: true,
+    calendarMonthPrefs: { heightMode: 'adaptive_week', maxItemsPerCell: 4 },
+    devMode,
+    devTierSim: null,
+    trashSnoozeUntilMs: null,
+    sensorConsents: {},
+  };
+}
+
+function sampleDiagReport(): AnonymizedDiagnosticReport {
+  return {
+    appVersion: '2.0.0.0',
+    dbSchemaVersion: 2,
+    platformOs: 'Linux',
+    browserEngine: 'Chromium',
+    storageMode: 'opfs-sahpool',
+    storagePersisted: true,
+    quotaUsageBytes: { sqliteBytes: 262144, mediaBytes: 1048576, trashAndOrphanBytes: 0, browserQuotaBytes: 100000000 },
+    quickCheckStatus: 'ok',
+    swState: 'active',
+    syncTransportType: 'none',
+    counts: { carnets: 2, records: 14, links: 3, mediaBlobs: 1 },
+    recentErrors: [{ atMs: 1700000000000, code: 'SYNC_OFFLINE', source: 'data_worker' }],
+  };
+}
+
+function sampleCarnet(readOnly = false): CarnetSettingsData {
+  return {
+    id: '01950000-0000-7000-8000-000000000010',
+    name: 'Maison & Travaux',
+    categoryId: 'perso',
+    iconId: '1B',
+    toneId: '3',
+    defaultViewId: 'liste',
+    hideCompletedByDefault: false,
+    hideArchivableByDefault: true,
+    hideRecurrencesByDefault: false,
+    defaultPriority: 'normale',
+    defaultStatus: 'active',
+    defaultDurationMinutes: 30,
+    maxMediaPerElement: 10,
+    maxMediaFileSizeMb: 10,
+    dayStartHour: '08:00',
+    dayEndHour: '20:00',
+    slotStepMinutes: 30,
+    printPaperFormat: 'A4',
+    printOrientation: 'portrait',
+    printMarginsMm: 12,
+    defaultSpreadsheetFormat: 'xlsx',
+    currencySymbol: '€',
+    currencyPosition: 'after',
+    enabledModuleIds: ['etats'],
+    readOnly,
+  };
+}
+
+test('zoomPanelAndPinch — Pas 5 %, saisie clampée, Réinitialiser 100 %, Ctrl+0 et pincement 2 doigts P1', () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    let latest: DeviceZoomPrefs = { dataScalePct: 100, uiScalePct: 100, pinchEnabled: true };
+    const panel = createZoomControlPanel({
+      initialPrefs: latest,
+      doc,
+      onChange: (next) => { latest = next; },
+    });
+    panel.mount(harness.document.body as unknown as HTMLElement);
+
+    // Pas de 5 % sur données et interface
+    (panel.element.querySelector('[data-zoom-step="data-plus"]') as HTMLElement).click();
+    assert.equal(latest.dataScalePct, 105);
+    assert.equal(latest.uiScalePct, 100);
+    (panel.element.querySelector('[data-zoom-step="ui-minus"]') as HTMLElement).click();
+    assert.equal(latest.uiScalePct, 95);
+
+    // Saisie directe clampée (50–200 % / 75–150 %)
+    const dataInput = panel.element.querySelector('[data-zoom-input="data"]') as HTMLInputElement;
+    dataInput.value = '999';
+    dataInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.equal(latest.dataScalePct, 200);
+    dataInput.value = '12';
+    dataInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.equal(latest.dataScalePct, 50);
+
+    const uiInput = panel.element.querySelector('[data-zoom-input="ui"]') as HTMLInputElement;
+    uiInput.value = '30';
+    uiInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.equal(latest.uiScalePct, 75);
+    uiInput.value = '300';
+    uiInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.equal(latest.uiScalePct, 150);
+
+    // Bouton Réinitialiser 100 %
+    (panel.element.querySelector('[data-zoom-reset="true"]') as HTMLElement).click();
+    assert.deepEqual(latest, { dataScalePct: 100, uiScalePct: 100, pinchEnabled: true });
+
+    // Raccourci Ctrl+0 & cleanup()
+    let shortcutResets = 0;
+    const cleanupShortcut = attachZoomKeyboardShortcut(doc, () => { shortcutResets += 1; });
+    const ev0 = dispatchKey(harness.document, '0', { ctrlKey: true });
+    assert.equal(ev0.defaultPrevented, true);
+    assert.equal(shortcutResets, 1);
+    cleanupShortcut();
+    dispatchKey(harness.document, '0', { metaKey: true });
+    assert.equal(shortcutResets, 1, 'cleanup() doit détacher Ctrl+0/Cmd+0');
+
+    // Pincement à 2 doigts : modifie uniquement dataScalePct et affiche .cami-zoom-pinch-pill
+    const target = harness.document.createElement('div') as unknown as HTMLElement;
+    harness.document.body.appendChild(target as unknown as any);
+    const pinchHandle = attachDataPinchZoom({
+      target,
+      getPrefs: () => latest,
+      onChange: (next) => { latest = next; panel.setPrefs(next); },
+      doc,
+    });
+
+    // 1 doigt -> laissé intact (scroll normal)
+    const oneFinger = new MockEvent('touchmove', { cancelable: true, touches: [{ clientX: 10, clientY: 10 }] });
+    target.dispatchEvent(oneFinger as unknown as Event);
+    assert.equal(oneFinger.defaultPrevented, false);
+    assert.equal(harness.document.querySelector('.cami-zoom-pinch-pill'), null);
+
+    // 2 doigts -> double la distance (100 % -> 200 % clampé) sans toucher uiScalePct
+    latest = { dataScalePct: 100, uiScalePct: 90, pinchEnabled: true };
+    target.dispatchEvent(new MockEvent('touchstart', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 100, clientY: 0 }],
+    }) as unknown as Event);
+    assert.ok(harness.document.querySelector('.cami-zoom-pinch-pill'));
+
+    const twoFingerMove = new MockEvent('touchmove', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 150, clientY: 0 }],
+    });
+    target.dispatchEvent(twoFingerMove as unknown as Event);
+    assert.equal(twoFingerMove.defaultPrevented, true);
+    assert.equal(latest.dataScalePct, 150);
+    assert.equal(latest.uiScalePct, 90, 'uiScalePct ne doit jamais être modifié par le pincement');
+    assert.equal(harness.document.querySelector('.cami-zoom-pinch-pill')?.textContent, '150 %');
+
+    target.dispatchEvent(new MockEvent('touchend', { touches: [] }) as unknown as Event);
+    assert.equal(harness.document.querySelector('.cami-zoom-pinch-pill'), null);
+
+    // Si pinchEnabled === false -> geste à 2 doigts ignoré
+    latest = { dataScalePct: 120, uiScalePct: 90, pinchEnabled: false };
+    target.dispatchEvent(new MockEvent('touchstart', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 100, clientY: 0 }],
+    }) as unknown as Event);
+    target.dispatchEvent(new MockEvent('touchmove', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 150, clientY: 0 }],
+    }) as unknown as Event);
+    assert.equal(latest.dataScalePct, 120);
+
+    pinchHandle.detach();
+    panel.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('Modale 1 (Global) — Portée globale, 4 thèmes immédiats, menus ↑/↓, dirty/Ctrl+S et zéro contrôle factice', async () => {
+  const harness = installDomHarness();
+  try {
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc: harness.document as unknown as Document });
+    let savedResult: { profile: UserProfile; globalPrefs: GlobalAppPreferences } | null = null;
+    let labelsClicks = 0;
+    let backupClicks = 0;
+
+    const modal = openGlobalSettingsModal({
+      profile: sampleProfile(),
+      globalPrefs: sampleGlobalPrefs(),
+      doc: harness.document as unknown as Document,
+      stack,
+      onOpenDeviceLabelsSettings: () => { labelsClicks += 1; },
+      onOpenBackupZip: () => { backupClicks += 1; },
+      onSave: (res) => { savedResult = res; },
+    });
+
+    // Badge portée global + pré-remplissage .ics
+    assert.equal(modal.element.querySelector('.cami-badge--scope')?.textContent, 'Synchronisé sur tous vos appareils');
+    const icsInput = modal.element.querySelector('input[name="ics_target"]') as HTMLInputElement;
+    assert.equal(icsInput.value, 'alice@example.org');
+
+    // Absence stricte de sélecteur de langue, Mode Expert, Offre/Licence
+    const fullText = modal.element.textContent ?? '';
+    assert.equal(/mode expert/i.test(fullText), false);
+    assert.equal(/mon offre|licence/i.test(fullText), false);
+    assert.equal(modal.element.querySelector('select[name="locale"]'), null);
+
+    // Bascule immédiate des 4 thèmes
+    for (const themeId of ['light', 'forest', 'leger', 'dark'] as const) {
+      const btn = modal.element.querySelector(`[data-theme-choice="${themeId}"]`) as HTMLElement;
+      assert.ok(btn);
+      btn.click();
+      assert.equal(harness.document.documentElement.getAttribute('data-theme'), themeId);
+    }
+    (modal.element.querySelector('[data-theme-choice="forest"]') as HTMLElement).click();
+
+    // Réordonnancement ↑ / ↓ des menus (quick_zoom passe au-dessus de tools)
+    const quickZoomRow = modal.element.querySelector('[data-menu-order-id="quick_zoom"]')!;
+    (quickZoomRow.querySelector('[data-menu-move="up"]') as HTMLElement).click();
+    const orderAfter = Array.from(modal.element.querySelectorAll('[data-menu-order-id]')).map((el) =>
+      el.getAttribute('data-menu-order-id')
+    );
+    assert.ok(orderAfter.indexOf('quick_zoom') < orderAfter.indexOf('tools'));
+    assert.ok(modal.element.querySelector('[data-menu-order-id="menu_main"][data-locked-action="true"]'));
+
+    // Liens raccourcis libellés appareil et sauvegarde .zip
+    (modal.element.querySelector('[data-action="open-device-labels"]') as HTMLElement).click();
+    (modal.element.querySelector('[data-action="open-backup-zip"]') as HTMLElement).click();
+    assert.equal(labelsClicks, 1);
+    assert.equal(backupClicks, 1);
+
+    // Garde-fou dirty sur fermeture × -> Annuler garde ouverte
+    const closePromise = modal.close('close_button');
+    const confirmDlg = harness.document.querySelector('[data-confirm-dialog="true"]');
+    assert.ok(confirmDlg, 'Fermeture dirty doit ouvrir ConfirmDialog');
+    (confirmDlg.querySelector('[data-confirm-action="cancel"]') as unknown as HTMLElement).click();
+    assert.equal(await closePromise, false);
+    assert.equal(modal.isOpen(), true);
+
+    // Ctrl+S enregistre et ferme proprement
+    dispatchKey(harness.document, 's', { ctrlKey: true });
+    await flushMicrotasks();
+    assert.equal(modal.isOpen(), false);
+    const saved = savedResult as { profile: UserProfile; globalPrefs: GlobalAppPreferences } | null;
+    assert.equal(saved?.globalPrefs.theme, 'forest');
+    assert.equal(saved?.profile.menuPrefs.preset, 'personnalise');
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('Modale 2 (Appareil) — Densité, libellés, pastille H1, Mode Dev conditionnel et diagnostic sans « Santé »', async () => {
+  const harness = installDomHarness();
+  try {
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc: harness.document as unknown as Document });
+    let copiedReport: AnonymizedDiagnosticReport | null = null;
+    let savedDevice: LocalDeviceSettings | null = null;
+
+    const modal = openDeviceSettingsModal({
+      settings: sampleDeviceSettings(false),
+      diagnosticReport: sampleDiagReport(),
+      schemaVersion: 2,
+      doc: harness.document as unknown as Document,
+      stack,
+      onCopyDiagnosticReport: (rep) => { copiedReport = rep; },
+      onSave: (next) => { savedDevice = next; },
+    });
+
+    assert.equal(modal.element.querySelector('.cami-badge--scope')?.textContent, 'Propre à cet appareil uniquement');
+    assert.equal(/sant[ée]/i.test(modal.element.textContent ?? ''), false, 'Zéro mot Santé dans la Modale 2');
+
+    // Simulateur d'étages STRICTEMENT absent tant que devMode === false
+    assert.equal(modal.element.querySelector('[data-dev-inspector="true"]'), null);
+
+    // Activation Mode Développeur -> révèle simulateur d'étages
+    const devToggle = modal.element.querySelector('[data-dev-mode-toggle="true"]') as HTMLInputElement;
+    devToggle.checked = true;
+    devToggle.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.ok(modal.element.querySelector('[data-dev-inspector="true"]'));
+
+    const tierSel = modal.element.querySelector('select[name="dev_tier_sim"]') as HTMLSelectElement;
+    tierSel.value = 'complet';
+    tierSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+
+    // Densité immédiate + libellés + H1
+    const densSel = modal.element.querySelector('select[name="density"]') as HTMLSelectElement;
+    densSel.value = 'compact';
+    densSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.equal(harness.document.documentElement.getAttribute('data-density'), 'compact');
+
+    const lblSel = modal.element.querySelector('select[name="button_label_mode"]') as HTMLSelectElement;
+    lblSel.value = 'icon_only';
+    lblSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+
+    const h1Toggle = modal.element.querySelector('input[name="show_unsecured_badge"]') as HTMLInputElement;
+    h1Toggle.checked = false;
+    h1Toggle.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+
+    // Copier rapport anonymisé
+    (modal.element.querySelector('[data-action="copy-diagnostic"]') as HTMLElement).click();
+    const copied = copiedReport as AnonymizedDiagnosticReport | null;
+    assert.equal(copied?.appVersion, '2.0.0.0');
+
+    (modal.element.querySelector('[data-action="save-device-settings"]') as HTMLElement).click();
+    await flushMicrotasks();
+    const devSaved = savedDevice as LocalDeviceSettings | null;
+    assert.equal(devSaved?.density, 'compact');
+    assert.equal(devSaved?.buttonLabelMode, 'icon_only');
+    assert.equal(devSaved?.showUnsecuredBadge, false);
+    assert.equal(devSaved?.devMode, true);
+    assert.equal(devSaved?.devTierSim, 'complet');
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('Modale 3 (Carnet) — 5 onglets, cases indépendantes, 8 Statuts, 10 briques devMode, double confirm & readOnly', async () => {
+  const harness = installDomHarness();
+  try {
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc: harness.document as unknown as Document });
+
+    // 1. Cas limite readOnly : ne doit jamais s'ouvrir ni muter
+    const roModal = openCarnetSettingsModal({
+      carnet: sampleCarnet(true),
+      readOnly: true,
+      doc: harness.document as unknown as Document,
+      stack,
+      onSave: () => { throw new Error('Mutation interdite en readOnly'); },
+    });
+    assert.equal(roModal.isOpen(), false);
+    assert.equal(harness.document.querySelector('.cami-modal'), null);
+
+    // 2. Mode normal (devMode: false) -> 10 briques obligatoires strictement masquées du DOM
+    let deletedId: string | null = null;
+    const modal = openCarnetSettingsModal({
+      carnet: sampleCarnet(false),
+      devMode: false,
+      doc: harness.document as unknown as Document,
+      stack,
+      onSave: () => {},
+      onDeleteCarnet: (id) => { deletedId = id; },
+    });
+
+    assert.equal(modal.element.querySelector('.cami-badge--scope')?.textContent, 'Propre au Carnet : Maison & Travaux');
+    assert.equal(modal.element.querySelectorAll('[role="tab"]').length, 5);
+    assert.equal(modal.element.querySelectorAll('.cami-badge--status').length, 8);
+    assert.equal(modal.element.querySelector('[data-dev-mandatory-briques="true"]'), null);
+    assert.equal(modal.element.querySelectorAll('[data-mandatory-brique]').length, 0);
+    assert.equal(/archives/i.test(modal.element.textContent ?? ''), false, 'Zéro bouton Archives avant Étape 5');
+    assert.ok(modal.element.querySelector('.trash-icon-svg'));
+    assert.equal((modal.element.innerHTML ?? '').includes('🗑️'), false);
+
+    // Indépendance stricte de hideCompletedByDefault et hideArchivableByDefault
+    const hideComp = modal.element.querySelector('[data-toggle-hide-completed="true"]') as HTMLInputElement;
+    const hideArch = modal.element.querySelector('[data-toggle-hide-archivable="true"]') as HTMLInputElement;
+    assert.equal(hideComp.checked, false);
+    assert.equal(hideArch.checked, true);
+    hideComp.checked = true;
+    hideComp.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.equal(hideArch.checked, true, 'Basculer Terminé ne doit pas modifier Archivable');
+    hideArch.checked = false;
+    hideArch.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.equal(hideComp.checked, true, 'Basculer Archivable ne doit pas modifier Terminé');
+
+    // Suppression protégée par double confirmation obligatoire
+    (modal.element.querySelector('[data-action="delete-carnet"]') as HTMLElement).click();
+    assert.equal(deletedId, null);
+    const continueBtn = harness.document.querySelector('[data-confirm-action="continue"]') as unknown as HTMLElement;
+    assert.ok(continueBtn);
+    continueBtn.click();
+    assert.equal(deletedId, null, 'Impossible de supprimer en 1 seul clic');
+    const finalBtn = harness.document.querySelector('[data-confirm-action="confirm-final"]') as unknown as HTMLElement;
+    assert.ok(finalBtn);
+    finalBtn.click();
+    await flushMicrotasks();
+    assert.equal(deletedId, '01950000-0000-7000-8000-000000000010');
+
+    // 3. Mode Développeur actif -> 10 briques socles visibles en lecture seule
+    const devModal = openCarnetSettingsModal({
+      carnet: sampleCarnet(false),
+      devMode: true,
+      doc: harness.document as unknown as Document,
+      stack,
+      onSave: () => {},
+    });
+    const mandatoryRows = devModal.element.querySelectorAll('[data-mandatory-brique]');
+    assert.equal(mandatoryRows.length, MANDATORY_CORE_BRIQUES.length);
+    assert.equal(MANDATORY_CORE_BRIQUES.length, 10);
+    await devModal.close('programmatic');
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('Modale 4 (Référentiels partagés) — Portée partagée, 2 Annuaires + Listes, zéro Ressources partagées', async () => {
+  const harness = installDomHarness();
+  try {
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc: harness.document as unknown as Document });
+    let addedPersonName = '';
+    let addedLegalName = '';
+
+    const modal = openSharedCatalogsModal({
+      catalogs: {
+        physicalPersons: [{ id: 'pp-1', facet: { firstName: 'Jean', lastName: 'Dupont', email: 'jean@ex.fr' }, affiliatedEntityIds: ['pl-1'] }],
+        legalEntities: [{ id: 'pl-1', facet: { legalName: 'Atelier Nord', email: 'contact@atelier.fr' } }],
+        carnetCategories: ['Personnel', 'Professionnel'],
+        icsRecipients: ['equipe@atelier.fr'],
+      },
+      doc: harness.document as unknown as Document,
+      stack,
+      onAddPhysicalPerson: (facet) => { addedPersonName = `${facet.firstName} ${facet.lastName}`; },
+      onAddLegalEntity: (facet) => { addedLegalName = facet.legalName ?? ''; },
+    });
+
+    assert.equal(modal.element.querySelector('.cami-badge--scope')?.textContent, 'Partagé entre tous vos Carnets');
+    const tabs = Array.from(modal.element.querySelectorAll('[role="tab"]')).map((el) => el.getAttribute('data-tab-id'));
+    assert.deepEqual(tabs, ['person_physical', 'person_legal', 'shared_lists']);
+    assert.equal(/ressources partag[ée]es/i.test(modal.element.textContent ?? ''), false, '3e onglet Ressources partagées interdit avant Étape 5');
+
+    // Vue miroir des affiliés sur Personne morale
+    const legalListText = modal.element.querySelector('[data-catalog-list="person_legal"]')?.textContent ?? '';
+    assert.equal(legalListText.includes('1 affilié(s)'), true);
+
+    // Ajout Personne physique + Personne morale
+    const firstInput = modal.element.querySelector('input[name="phys_first"]') as HTMLInputElement;
+    const lastInput = modal.element.querySelector('input[name="phys_last"]') as HTMLInputElement;
+    firstInput.value = 'Claire';
+    lastInput.value = 'Martin';
+    (modal.element.querySelector('[data-action="add-physical-person"]') as HTMLElement).click();
+    assert.equal(addedPersonName, 'Claire Martin');
+
+    const legalInput = modal.element.querySelector('input[name="legal_name"]') as HTMLInputElement;
+    legalInput.value = 'Studio Sud';
+    (modal.element.querySelector('[data-action="add-legal-entity"]') as HTMLElement).click();
+    assert.equal(addedLegalName, 'Studio Sud');
+
+    await modal.close('programmatic');
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
