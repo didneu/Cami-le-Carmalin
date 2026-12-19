@@ -1,17 +1,170 @@
 /**
  * @file src/__tests__/appShell.test.ts
- * @description Test unitaire de validation du socle Cami le Carmalin (v2.0.0.0) :
- *   - Identité et version
- *   - Montage réel de la coquille Option 2A (mountShell)
- *   - Validation du Guide de démarrage v2 (public/docs/mode-d-emploi.html)
+ * @description Tests bout-en-bout du point d'entrée `src/appEntry.ts` et du contrôleur
+ *   `src/kernel/pwaAndTabsController.ts` (v2.0.0.0 — Clôture Tranche 3.3) :
+ *   - Identité, version et conformité Guide de démarrage v2
+ *   - Montage rétrocompatible `mountShell(doc)` sans 2ᵉ argument & 5 clics Dev Mode
+ *   - Persistance réelle SQLite (Modales 1/2/4, header sync, Ctrl+0)
+ *   - 3 écrans OPFS bloqués sans mode dégradé RAM + reprise sur `[ Réessayer après réglage ]`
+ *   - Multi-onglets `standby_other_tab`, bascule takeover et `shutdownForHandoff`
+ *   - Resynchronisation micro-cache anti-flash (`<= 3` clés), `syncDictionaryLabels` & `ComputeWorker` dormant (`0 Mo`)
+ *   - Service Worker PWA (`waiting`, report modale formulaire, anti-boucle `controllerchange`)
+ *   - Démontage complet `unmount()` sans fuite.
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP_VERSION, APP_NAME, mountShell } from '../appEntry.ts';
+import type { DataWorkerRequest, OpfsBlockedCause } from '../contracts/workers.ts';
+import { createComputeWorkerClient } from '../compute/computeWorkerClient.ts';
+import { createDataWorkerController, type DataWorkerDriverLike } from '../data-engine/data.worker.ts';
+import { createDataWorkerClient, type DataWorkerClient, type WorkerPortLike } from '../data-engine/dataWorkerClient.ts';
+import type { OpfsEnvironmentProbe } from '../data-engine/opfsGuards.ts';
+import { createDataDictionary } from '../i18n/dataDictionary.ts';
+import { i18n } from '../i18n/i18n.ts';
+import {
+  createPwaAndTabsController,
+  type ServiceWorkerContainerLike,
+  type ServiceWorkerLike,
+} from '../kernel/pwaAndTabsController.ts';
+import { navigationOverlayStack } from '../ui-kit/modalStack.ts';
+import { APP_VERSION, APP_NAME, mountShell, type MountShellHandle } from '../appEntry.ts';
 import { installDomHarness } from './helpers/domTestHarness.ts';
+import { createNodeSqliteTestDriver, type NodeSqliteTestDriver } from './helpers/nodeSqliteTestDriver.ts';
+
+function toWorkerDriver(base: NodeSqliteTestDriver): DataWorkerDriverLike {
+  return {
+    exec: (sql, params) => base.exec(sql, params),
+    query: (sql, params) => base.query(sql, params),
+    queryOne: (sql, params) => base.queryOne(sql, params),
+    transaction: (fn) => base.transaction(fn),
+    getUserVersion: () => base.getUserVersion(),
+    setUserVersion: (v) => base.setUserVersion(v),
+    quickCheck: () => base.quickCheck(),
+    close: () => {},
+    writePreMigrationSnapshot: async () => 'cami_pre_migration_v0.sqlite',
+    restorePreMigrationSnapshot: async () => true,
+  };
+}
+
+function createSqliteWorkerClient(baseDriver: NodeSqliteTestDriver): {
+  client: DataWorkerClient;
+  requests: DataWorkerRequest[];
+} {
+  let portRef: WorkerPortLike | null = null;
+  let terminated = false;
+  const requests: DataWorkerRequest[] = [];
+  const controller = createDataWorkerController({
+    openDriver: async () => toWorkerDriver(baseDriver),
+    postMessage: (msg) => {
+      if (terminated) return;
+      const cloned = structuredClone(msg);
+      queueMicrotask(() => { if (!terminated) portRef?.onmessage?.({ data: cloned }); });
+    },
+  });
+  const client = createDataWorkerClient({
+    timeoutMs: 5_000,
+    workerFactory: () => {
+      portRef = {
+        onmessage: null, onerror: null, onmessageerror: null,
+        postMessage(rawReq) {
+          if (terminated) return;
+          const clonedReq = structuredClone(rawReq) as DataWorkerRequest;
+          requests.push(clonedReq);
+          void (async () => {
+            const rawResp = await controller.handleRequest(clonedReq);
+            if (terminated) return;
+            const clonedResp = structuredClone(rawResp);
+            queueMicrotask(() => { if (!terminated) portRef?.onmessage?.({ data: clonedResp }); });
+          })();
+        },
+        terminate() { terminated = true; },
+      };
+      return portRef;
+    },
+  });
+  return { client, requests };
+}
+
+function createReadyProbe(): OpfsEnvironmentProbe {
+  const dir = {
+    getDirectoryHandle: async () => dir,
+    getFileHandle: async () => ({}),
+    removeEntry: async () => {},
+  };
+  return {
+    isSecureContext: true,
+    storage: {
+      persisted: async () => true,
+      getDirectory: async () => dir,
+    },
+  };
+}
+
+function drainOverlayStack(): void {
+  while (navigationOverlayStack.getTop()) {
+    navigationOverlayStack.pop(navigationOverlayStack.getTop()!.id, 'programmatic');
+  }
+}
+
+function createSharedLockAndBusHub() {
+  let lockHeld = false;
+  const lockWaiters: Array<() => void> = [];
+  const channels = new Set<{ onmessage: ((ev: { readonly data: unknown }) => void) | null }>();
+
+  const locks = {
+    async request<T>(
+      name: string,
+      opts: { readonly ifAvailable?: boolean; readonly signal?: AbortSignal },
+      cb: (lock: { readonly name: string } | null) => Promise<T> | T
+    ): Promise<T> {
+      if (lockHeld) {
+        if (opts.ifAvailable) return await cb(null);
+        await new Promise<void>((resolve, reject) => {
+          const onAbort = () => reject(new Error('LOCK_ABORTED'));
+          opts.signal?.addEventListener('abort', onAbort, { once: true });
+          lockWaiters.push(() => {
+            opts.signal?.removeEventListener('abort', onAbort);
+            resolve();
+          });
+        });
+      }
+      lockHeld = true;
+      try {
+        return await cb({ name });
+      } finally {
+        lockHeld = false;
+        const next = lockWaiters.shift();
+        if (next) next();
+      }
+    },
+  };
+
+  const makeProbe = (): OpfsEnvironmentProbe => ({
+    ...createReadyProbe(),
+    locks,
+    createBroadcastChannel: () => {
+      const ch = {
+        onmessage: null as ((ev: { readonly data: unknown }) => void) | null,
+        postMessage(data: unknown) {
+          for (const other of Array.from(channels)) {
+            if (other !== ch) queueMicrotask(() => other.onmessage?.({ data: structuredClone(data) }));
+          }
+        },
+        close() { channels.delete(ch); ch.onmessage = null; },
+      };
+      channels.add(ch);
+      return ch;
+    },
+  });
+
+  return { makeProbe };
+}
+
+async function flushUi(ticks = 6): Promise<void> {
+  for (let i = 0; i < ticks; i++) await new Promise((r) => setImmediate(r));
+}
 
 test('l identité de l application est Cami le Carmalin', () => {
   assert.equal(APP_NAME, 'Cami le Carmalin');
@@ -21,143 +174,402 @@ test('la version initiale du nouveau socle est v2.0.0.0', () => {
   assert.equal(APP_VERSION, '2.0.0.0');
 });
 
-test('mountShell() monte la coquille réelle Option 2A et ses composants interactifs', () => {
+test('Guide de démarrage v2 public/docs/mode-d-emploi.html est conforme', () => {
+  const guidePath = path.resolve(process.cwd(), 'public/docs/mode-d-emploi.html');
+  assert.equal(fs.existsSync(guidePath), true, 'Le fichier public/docs/mode-d-emploi.html existe');
+  const stats = fs.statSync(guidePath);
+  assert.equal(stats.size > 0 && stats.size < 30 * 1024, true, `Taille < 30 Ko (${stats.size} o)`);
+  const content = fs.readFileSync(guidePath, 'utf8');
+  assert.equal(content.includes('Cami le Carmalin'), true);
+  assert.equal(content.includes('v2.0.0.0'), true);
+  assert.equal(content.includes('Mes Agendas Autonomes'), false);
+  assert.equal(/tâche/i.test(content), false);
+  assert.equal(content.includes('🗑️'), false);
+});
+
+test('mountShell(doc) rétrocompatible monte le Micro-Noyau, First-Run, Menu ☰, 5 clics Dev Mode & démonte sans fuite', async () => {
   const harness = installDomHarness();
+  let handle: MountShellHandle | null = null;
   try {
     const root = harness.document.createElement('div');
     root.id = 'cami-root';
     harness.document.body.appendChild(root);
 
-    const handle = mountShell(harness.document as unknown as Document);
-    assert.ok(handle, 'mountShell retourne une poignée');
+    handle = mountShell(harness.document as unknown as Document);
+    await handle.ready;
 
-    // 1. Présence du sprite SVG #cami-svg-sprite
-    const sprite = harness.document.getElementById('cami-svg-sprite');
-    assert.ok(sprite, 'Le sprite SVG #cami-svg-sprite est monté');
-
-    // 2. Présence de l en-tête Option M1
-    const header = harness.document.querySelector('header.cami-header');
-    assert.ok(header, 'L en-tête Option M1 est présent');
-
-    // 3. Présence du logo #brand-logo
-    const logo = harness.document.getElementById('brand-logo');
-    assert.ok(logo, 'Le logo officiel #brand-logo est présent');
-
-    // 4. Présence du bouton Menu ☰
-    const menuBtn = (harness.document.querySelector('.cami-header-menu-btn') ??
-      harness.document.querySelector('[data-action="open-menu"]')) as any;
-    assert.ok(menuBtn, 'Le bouton Menu ☰ est présent');
-
-    // 5. Présence de l écran First-Run dans la zone .cami-viewport-main
+    assert.equal(Boolean(harness.document.getElementById('cami-svg-sprite')), true, 'Sprite SVG monté');
+    assert.equal(Boolean(harness.document.querySelector('header.cami-header')), true, 'En-tête M1 présent');
+    assert.equal(Boolean(harness.document.getElementById('brand-logo')), true, 'Logo #brand-logo présent');
     const viewport = harness.document.querySelector('.cami-viewport-main');
-    assert.ok(viewport, 'La zone de contenu .cami-viewport-main est présente');
-    const firstRun = viewport.querySelector('.cami-first-run');
-    assert.ok(firstRun, 'L écran First-Run est monté dans le viewport');
+    assert.equal(Boolean(viewport?.classList.contains('cami-data-zone')), true, '.cami-data-zone présente');
+    assert.equal(Boolean(viewport?.querySelector('.cami-first-run')), true, 'First-Run monté dans le viewport');
+    assert.equal(handle.computeWorkerClient?.isRunning(), false, 'ComputeWorker dormant (0 Mo) au boot');
 
-    // 6. Test ouverture Menu ☰ et bascule Mode Développeur sur 5 clics rapides
+    const menuBtn = (harness.document.querySelector('.cami-header-menu-btn') ??
+      harness.document.querySelector('[data-action="open-menu"]')) as { click(): void };
     menuBtn.click();
-    const drawer = harness.document.querySelector('.cami-drawer');
-    assert.ok(drawer, 'Le tiroir de navigation Menu ☰ est ouvert');
+    assert.equal(Boolean(harness.document.querySelector('.cami-drawer')), true, 'Tiroir Menu ☰ ouvert');
 
-    const versionBtn = harness.document.querySelector('.cami-drawer-version-trigger') as any;
-    assert.ok(versionBtn, 'Le bouton de version du tiroir est présent');
+    const versionBtn = harness.document.querySelector('.cami-drawer-version-trigger') as {
+      click(): void; getAttribute(name: string): string | null;
+    };
+    for (let i = 0; i < 5; i++) versionBtn.click();
+    assert.equal(versionBtn.getAttribute('data-dev-mode'), 'true', 'Mode Développeur activé après 5 clics');
 
-    for (let i = 0; i < 5; i++) {
-      versionBtn.click();
-    }
-    assert.equal(versionBtn.getAttribute('data-dev-mode'), 'true', 'Le Mode Développeur est activé après 5 clics');
-
-    // 7. Absence d erreur au démontage
     handle.unmount();
-    assert.equal(root.childNodes.length, 0, 'Le contenu de root est nettoyé après unmount');
+    handle = null;
+    assert.equal(root.childNodes.length, 0, 'root nettoyé intégralement après unmount()');
   } finally {
+    handle?.unmount();
+    drainOverlayStack();
     harness.cleanup();
   }
 });
 
-test('Guide de démarrage v2 public/docs/mode-d-emploi.html est conforme', () => {
-  const guidePath = path.resolve(process.cwd(), 'public/docs/mode-d-emploi.html');
-  assert.ok(fs.existsSync(guidePath), 'Le fichier public/docs/mode-d-emploi.html existe');
-
-  const stats = fs.statSync(guidePath);
-  assert.ok(stats.size > 0 && stats.size < 30 * 1024, `Le fichier pèse < 30 Ko (actuel : ${stats.size} octets)`);
-
-  const content = fs.readFileSync(guidePath, 'utf8');
-  assert.ok(content.includes('Cami le Carmalin'), 'Le guide mentionne Cami le Carmalin');
-  assert.ok(content.includes('v2.0.0.0'), 'Le guide mentionne v2.0.0.0');
-  assert.ok(!content.includes('Mes Agendas Autonomes'), 'Le guide ne contient pas Mes Agendas Autonomes');
-  assert.ok(!/tâche/i.test(content), 'Le guide ne contient pas le mot tâche');
-  assert.ok(!content.includes('🗑️'), 'Le guide ne contient pas l emoji corbeille 🗑️');
-});
-
-test('mountShell() — P0.3 : .cami-data-zone, boot cache, persistance Modales 1/2/4, header sync & Ctrl+0', async () => {
+test('mountShell() — P0.3 sur SQLite réel : persistance Modales 1/2/4, header sync & Ctrl+0', async () => {
   const harness = installDomHarness({ asyncHistory: true });
+  const driver = createNodeSqliteTestDriver();
+  let handle: MountShellHandle | null = null;
   try {
-    harness.window.localStorage.setItem('cami_v2_theme', 'forest');
-    harness.window.localStorage.setItem('cami_v2_density', 'compact');
-
+    const { client } = createSqliteWorkerClient(driver);
     const root = harness.document.createElement('div');
     root.id = 'cami-root';
     harness.document.body.appendChild(root);
 
-    const handle = mountShell(harness.document as unknown as Document);
-    const viewport = harness.document.querySelector('.cami-viewport-main');
-    assert.ok(viewport?.classList.contains('cami-data-zone'), 'Le viewport doit porter .cami-data-zone');
-    assert.equal(harness.document.documentElement.getAttribute('data-theme'), 'forest');
-    assert.equal(harness.document.documentElement.getAttribute('data-density'), 'compact');
+    handle = mountShell(harness.document as unknown as Document, {
+      dataWorkerClient: client,
+      opfsProbe: createReadyProbe(),
+      skipSwRegistration: true,
+    });
+    await handle.ready;
 
-    const openMenu = () => (harness.document.querySelector('.cami-header-menu-btn') as any).click();
+    const openMenu = () => (harness.document.querySelector('.cami-header-menu-btn') as { click(): void }).click();
+
+    // Modale 1 : bascule thème vers light + sauvegarde en base SQLite
     openMenu();
-
-    // Modale 1 : ouverte depuis le tiroir (drawer -> modal async) avec thème forest initial, bascule vers light + save
-    (harness.document.querySelector('[data-menu-entry="modal-global"]') as any).click();
-    await new Promise((r) => setImmediate(r));
+    (harness.document.querySelector('[data-menu-entry="modal-global"]') as { click(): void }).click();
+    await flushUi();
     const modal1 = harness.document.querySelector('.cami-modal');
-    assert.ok(modal1, 'Modale 1 doit rester ouverte après fermeture du tiroir (P0.2)');
-    (modal1.querySelector('[data-theme-choice="light"]') as any).click();
-    (modal1.querySelector('[data-action="save-global-settings"]') as any).click();
-    await new Promise((r) => setImmediate(r));
+    assert.equal(Boolean(modal1), true, 'Modale 1 reste ouverte après fermeture du tiroir');
+    (modal1!.querySelector('[data-theme-choice="light"]') as { click(): void }).click();
+    (modal1!.querySelector('[data-action="save-global-settings"]') as { click(): void }).click();
+    await flushUi();
     assert.equal(harness.document.documentElement.getAttribute('data-theme'), 'light');
 
-    // Modale 2 : désactiver showUnsecuredBadge met à jour le header sans toast Dev Mode parasite
+    // Modale 2 : désactiver show_unsecured_badge masque la pastille H1 sans toast Dev Mode parasite
     openMenu();
-    (harness.document.querySelector('[data-menu-entry="modal-device"]') as any).click();
-    await new Promise((r) => setImmediate(r));
+    (harness.document.querySelector('[data-menu-entry="modal-device"]') as { click(): void }).click();
+    await flushUi();
     const modal2 = harness.document.querySelector('.cami-modal')!;
-    const h1Toggle = modal2.querySelector('input[name="show_unsecured_badge"]') as any;
+    const h1Toggle = modal2.querySelector('input[name="show_unsecured_badge"]') as {
+      checked: boolean; dispatchEvent(ev: unknown): void;
+    };
     h1Toggle.checked = false;
-    h1Toggle.dispatchEvent(new (globalThis as any).Event('change', { bubbles: true }));
-    (modal2.querySelector('[data-action="save-device-settings"]') as any).click();
-    await new Promise((r) => setImmediate(r));
-    assert.equal(harness.document.querySelector('.cami-security-pill'), null, 'Pastille H1 masquée après save Modale 2');
-    assert.equal(
-      (harness.document.querySelector('.cami-toast-stack')?.textContent ?? '').includes('Mode Développeur'),
-      false,
-      'Aucun toast Mode Développeur parasite'
-    );
+    h1Toggle.dispatchEvent(new (globalThis as { Event: new (t: string, o?: unknown) => unknown }).Event('change', { bubbles: true }));
+    (modal2.querySelector('[data-action="save-device-settings"]') as { click(): void }).click();
+    await flushUi();
+    assert.equal(Boolean(harness.document.querySelector('.cami-security-pill')), false, 'Pastille H1 masquée');
+    assert.equal((harness.document.querySelector('.cami-toast-stack')?.textContent ?? '').includes('Mode Développeur'), false);
 
-    // Modale 4 : ajout d une catégorie conservé à la réouverture
+    // Modale 4 : ajout catégorie 'Loisirs' persisté en base SQLite et visible à la réouverture
     openMenu();
-    (harness.document.querySelector('[data-menu-entry="modal-shared"]') as any).click();
-    await new Promise((r) => setImmediate(r));
+    (harness.document.querySelector('[data-menu-entry="modal-shared"]') as { click(): void }).click();
+    await flushUi();
     const modal4 = harness.document.querySelector('.cami-modal')!;
-    const catInput = modal4.querySelector('input[name="new_carnet_cat"]') as any;
-    catInput.value = 'Loisirs';
-    (modal4.querySelector('[data-action="add-category"]') as any).click();
-    (modal4.querySelector('.btn-modal-close') as any).click();
-    await new Promise((r) => setImmediate(r));
+    (modal4.querySelector('input[name="new_carnet_cat"]') as { value: string }).value = 'Loisirs';
+    (modal4.querySelector('[data-action="add-category"]') as { click(): void }).click();
+    await flushUi();
+    (modal4.querySelector('.btn-modal-close') as { click(): void }).click();
+    await flushUi();
 
     openMenu();
-    (harness.document.querySelector('[data-menu-entry="modal-shared"]') as any).click();
-    await new Promise((r) => setImmediate(r));
+    (harness.document.querySelector('[data-menu-entry="modal-shared"]') as { click(): void }).click();
+    await flushUi();
     const modal4Reopen = harness.document.querySelector('.cami-modal')!;
-    assert.ok(modal4Reopen.textContent.includes('Loisirs'), 'Les catégories Modale 4 persistent en session');
-    (modal4Reopen.querySelector('.btn-modal-close') as any).click();
-    await new Promise((r) => setImmediate(r));
+    assert.equal(modal4Reopen.textContent.includes('Loisirs'), true, 'Catégorie Loisirs persistée dans SQLite');
+    (modal4Reopen.querySelector('.btn-modal-close') as { click(): void }).click();
+    await flushUi();
 
     handle.unmount();
+    handle = null;
     assert.equal(root.childNodes.length, 0);
   } finally {
+    handle?.unmount();
+    drainOverlayStack();
+    driver.close();
+    harness.cleanup();
+  }
+});
+
+test('mountShell() — 3 écrans OPFS bloqués sans mode dégradé RAM ni écriture Carnet, puis reprise après retry', async () => {
+  const cases: ReadonlyArray<{ cause: OpfsBlockedCause; probe: OpfsEnvironmentProbe }> = [
+    { cause: 'insecure_context', probe: { isSecureContext: false } },
+    { cause: 'unsupported_browser', probe: { isSecureContext: true, storage: {} } },
+    {
+      cause: 'storage_refused',
+      probe: {
+        isSecureContext: true,
+        storage: { getDirectory: async () => { throw new Error('SecurityError'); } },
+      },
+    },
+  ];
+
+  for (const item of cases) {
+    const harness = installDomHarness();
+    const driver = createNodeSqliteTestDriver();
+    let handle: MountShellHandle | null = null;
+    try {
+      let allowOpfs = false;
+      const dynamicProbe: OpfsEnvironmentProbe = {
+        get isSecureContext() { return allowOpfs ? true : item.probe.isSecureContext; },
+        get storage() { return allowOpfs ? createReadyProbe().storage : item.probe.storage; },
+      };
+      const { client, requests } = createSqliteWorkerClient(driver);
+      const root = harness.document.createElement('div');
+      root.id = 'cami-root';
+      harness.document.body.appendChild(root);
+
+      handle = mountShell(harness.document as unknown as Document, {
+        dataWorkerClient: client,
+        opfsProbe: dynamicProbe,
+        skipSwRegistration: true,
+        userAgent: 'Mozilla/5.0 Firefox/130.0',
+      });
+      await handle.ready;
+
+      const blockedEl = harness.document.querySelector('.cami-opfs-screen');
+      assert.equal(Boolean(blockedEl), true, `Écran OPFS bloqué affiché pour ${item.cause}`);
+      assert.equal(blockedEl?.getAttribute('data-opfs-cause'), item.cause);
+      assert.equal(Boolean(harness.document.querySelector('.cami-app-shell')), false, 'Aucun workspace RAM dégradé');
+      assert.equal(requests.some((r) => r.kind === 'init' || r.kind === 'upsert_space'), false, 'Zéro init/écriture DB');
+
+      // Reprise propre après réglage sans blocage ni verrou réentrant
+      allowOpfs = true;
+      (blockedEl?.querySelector('.cami-opfs-retry-btn') as { click(): void }).click();
+      await flushUi(10);
+      assert.equal(Boolean(harness.document.querySelector('.cami-opfs-screen')), false, 'Écran bloqué démonté après retry');
+      assert.equal(Boolean(harness.document.querySelector('.cami-first-run')), true, 'First-Run monté après retry');
+      assert.equal(requests.some((r) => r.kind === 'init'), true, 'DataWorker initialisé après retry');
+    } finally {
+      handle?.unmount();
+      drainOverlayStack();
+      driver.close();
+      harness.cleanup();
+    }
+  }
+});
+
+test('mountShell() — Multi-onglets standby_other_tab, bandeau permanent, takeover & shutdownForHandoff', async () => {
+  const harness = installDomHarness();
+  const driver1 = createNodeSqliteTestDriver();
+  const driver2 = createNodeSqliteTestDriver();
+  let handle1: MountShellHandle | null = null;
+  let handle2: MountShellHandle | null = null;
+  try {
+    const hub = createSharedLockAndBusHub();
+    const { client: client1, requests: req1 } = createSqliteWorkerClient(driver1);
+    const { client: client2, requests: req2 } = createSqliteWorkerClient(driver2);
+
+    const root1 = harness.document.createElement('div');
+    root1.id = 'cami-root';
+    harness.document.body.appendChild(root1);
+    handle1 = mountShell(harness.document as unknown as Document, {
+      dataWorkerClient: client1,
+      opfsProbe: hub.makeProbe(),
+      skipSwRegistration: true,
+    });
+    await handle1.ready;
+    assert.equal(handle1.pwaController?.getOpfsState().isLeader, true, 'Onglet 1 est leader');
+
+    // Simule un 2ᵉ onglet dans un conteneur distinct
+    const doc2Harness = installDomHarness();
+    try {
+      const root2 = doc2Harness.document.createElement('div');
+      root2.id = 'cami-root';
+      doc2Harness.document.body.appendChild(root2);
+      handle2 = mountShell(doc2Harness.document as unknown as Document, {
+        dataWorkerClient: client2,
+        opfsProbe: hub.makeProbe(),
+        skipSwRegistration: true,
+      });
+      await handle2.ready;
+
+      assert.equal(handle2.pwaController?.getOpfsState().status, 'standby_other_tab');
+      const standbyBanner = doc2Harness.document.querySelector('[data-banner-kind="multi_tab_standby"]');
+      assert.equal(Boolean(standbyBanner), true, 'Bandeau permanent multi_tab_standby affiché sur onglet 2');
+      assert.equal(Boolean(doc2Harness.document.querySelector('.cami-app-shell')), false, 'Onglet 2 en veille sans écriture');
+
+      // Clic sur `[ Basculer l'édition sur cet onglet ]`
+      (standbyBanner?.querySelector('button') as { click(): void }).click();
+      await flushUi(12);
+
+      assert.equal(req1.some((r) => r.kind === 'shutdown_for_handoff'), true, 'Onglet 1 a appelé shutdownForHandoff()');
+      assert.equal(handle2.pwaController?.getOpfsState().isLeader, true, 'Onglet 2 a repris le leadership');
+      assert.equal(req2.some((r) => r.kind === 'init'), true, 'Onglet 2 a initialisé sa base');
+      assert.equal(Boolean(doc2Harness.document.querySelector('.cami-first-run')), true, 'Workspace monté sur onglet 2');
+    } finally {
+      handle2?.unmount();
+      handle2 = null;
+      doc2Harness.cleanup();
+    }
+  } finally {
+    handle1?.unmount();
+    drainOverlayStack();
+    driver1.close();
+    driver2.close();
+    harness.cleanup();
+  }
+});
+
+test('mountShell() — Resync micro-cache anti-flash (<= 3 clés), syncDictionaryLabels & ComputeWorker 0 Mo au boot', async () => {
+  const harness = installDomHarness();
+  const driver = createNodeSqliteTestDriver();
+  let handle: MountShellHandle | null = null;
+  try {
+    // Pré-remplit un micro-cache obsolète
+    harness.window.localStorage.setItem('cami_v2_theme', 'forest');
+    harness.window.localStorage.setItem('cami_v2_density', 'compact');
+
+    // Pré-alimente SQLite canonique avec les vraies préférences
+    const { client: seedClient } = createSqliteWorkerClient(driver);
+    await seedClient.init();
+    await seedClient.upsertSpace({
+      id: 'app_global_preferences', kind: 'app_global_preferences', name: 'App Global Preferences',
+      templateId: null, payload: { theme: 'light', accent: '3' }, fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null,
+    });
+    await seedClient.setDeviceKv('device_settings', {
+      deviceId: '01950000-0000-7000-8000-000000000099', activeUserId: null, density: 'comfort',
+      zoomPrefs: { dataScalePct: 115, uiScalePct: 105, pinchEnabled: true }, buttonLabelMode: 'icon_text',
+      showUnsecuredBadge: true, calendarMonthPrefs: { heightMode: 'adaptive_week', maxItemsPerCell: 4 },
+      devMode: false, devTierSim: null, trashSnoozeUntilMs: null, sensorConsents: {},
+    });
+    seedClient.terminate();
+
+    const { client, requests } = createSqliteWorkerClient(driver);
+    const computeClient = createComputeWorkerClient();
+    const root = harness.document.createElement('div');
+    root.id = 'cami-root';
+    harness.document.body.appendChild(root);
+
+    handle = mountShell(harness.document as unknown as Document, {
+      dataWorkerClient: client,
+      computeWorkerClient: computeClient,
+      opfsProbe: createReadyProbe(),
+      skipSwRegistration: true,
+    });
+    await handle.ready;
+
+    assert.equal(harness.document.documentElement.getAttribute('data-theme'), 'light', 'Thème canonique appliqué');
+    assert.equal(harness.document.documentElement.getAttribute('data-density'), 'comfort', 'Densité canonique appliquée');
+    assert.equal(harness.window.localStorage.getItem('cami_v2_theme'), 'light', 'Micro-cache theme resynchronisé');
+    assert.equal(harness.window.localStorage.getItem('cami_v2_density'), 'comfort', 'Micro-cache density resynchronisé');
+    assert.equal(harness.window.localStorage.getItem('cami_v2_accent'), '3', 'Micro-cache accent resynchronisé');
+    assert.equal(requests.some((r) => r.kind === 'sync_dictionary_labels'), true, 'syncDictionaryLabels appelé au boot');
+    assert.equal(computeClient.isRunning(), false, 'ComputeWorker non instancié au boot (0 Mo)');
+    assert.equal(computeClient.getSpawnCount(), 0, 'Zéro spawn ComputeWorker au boot');
+  } finally {
+    handle?.unmount();
+    drainOverlayStack();
+    driver.close();
+    harness.cleanup();
+  }
+});
+
+test('pwaAndTabsController — SW waiting, report si modale formulaire ouverte & anti-boucle controllerchange', async () => {
+  const harness = installDomHarness();
+  const driver = createNodeSqliteTestDriver();
+  let controller: ReturnType<typeof createPwaAndTabsController> | null = null;
+  let client: DataWorkerClient | null = null;
+  try {
+    const swListeners = new Map<string, Set<() => void>>();
+    const postedToWaiting: unknown[] = [];
+    const registeredCalls: Array<{ url: string; scope?: string }> = [];
+    let reloadCount = 0;
+
+    const waitingSw: ServiceWorkerLike = {
+      state: 'installed',
+      postMessage(msg) { postedToWaiting.push(msg); },
+    };
+    const swContainer: ServiceWorkerContainerLike = {
+      controller: { postMessage() {} },
+      async register(scriptUrl, opts) {
+        registeredCalls.push({ url: scriptUrl, scope: opts?.scope });
+        return { waiting: waitingSw, active: { postMessage() {} } };
+      },
+      addEventListener(type, fn) {
+        if (!swListeners.has(type)) swListeners.set(type, new Set());
+        swListeners.get(type)!.add(fn);
+      },
+      removeEventListener(type, fn) { swListeners.get(type)?.delete(fn); },
+    };
+
+    const emitControllerChange = () => {
+      for (const fn of Array.from(swListeners.get('controllerchange') ?? [])) fn();
+    };
+
+    const created = createSqliteWorkerClient(driver);
+    client = created.client;
+    const bannerHost = harness.document.createElement('div');
+    const blockedHost = harness.document.createElement('div');
+    harness.document.body.appendChild(bannerHost);
+    harness.document.body.appendChild(blockedHost);
+
+    // Simule une modale de formulaire ouverte avant l'arrivée du SW waiting
+    navigationOverlayStack.push({
+      id: 'test-form-modal',
+      kind: 'modal',
+      isFormModal: true,
+      container: bannerHost as unknown as HTMLElement,
+      onRequestClose: () => {},
+    });
+
+    controller = createPwaAndTabsController({
+      dataWorkerClient: client,
+      dataDictionary: createDataDictionary(i18n),
+      bannerContainer: bannerHost as unknown as HTMLElement,
+      blockedContainer: blockedHost as unknown as HTMLElement,
+      onDatabaseReady: () => {},
+      opfsProbe: createReadyProbe(),
+      serviceWorker: swContainer,
+      isSecureContext: true,
+      skipSwRegistration: false,
+      onReload: () => { reloadCount += 1; },
+      doc: harness.document as unknown as Document,
+    });
+    await controller.start();
+    await flushUi();
+
+    assert.equal(registeredCalls.length, 1);
+    assert.equal(registeredCalls[0].url, './sw.js', 'Chemin relatif strict ./sw.js');
+    assert.equal(registeredCalls[0].scope, './', 'Scope relatif strict ./');
+    assert.equal(controller.getSwState(), 'waiting');
+
+    // Modale formulaire ouverte -> bandeau pwa_update_ready différé
+    assert.equal(Boolean(bannerHost.querySelector('[data-banner-kind="pwa_update_ready"]')), false, 'Bandeau différé si modale ouverte');
+
+    // Fermeture de la modale -> bandeau visible
+    navigationOverlayStack.pop('test-form-modal', 'programmatic');
+    const pwaBanner = bannerHost.querySelector('[data-banner-kind="pwa_update_ready"]');
+    assert.equal(Boolean(pwaBanner), true, 'Bandeau pwa_update_ready visible après fermeture modale');
+
+    // Anti-boucle : controllerchange spontané SANS clic utilisateur -> 0 reload
+    emitControllerChange();
+    assert.equal(reloadCount, 0, 'Aucun rechargement sans clic explicite sur [ Actualiser ]');
+
+    // Clic [ Actualiser ] -> poste SKIP_WAITING, puis controllerchange recharge 1 seule fois
+    (pwaBanner?.querySelector('button') as { click(): void }).click();
+    assert.equal(postedToWaiting.length, 1);
+    assert.equal((postedToWaiting[0] as { type?: string }).type, 'SKIP_WAITING');
+
+    emitControllerChange();
+    emitControllerChange();
+    assert.equal(reloadCount, 1, 'Rechargement exécuté exactement une seule fois (anti-boucle)');
+  } finally {
+    controller?.dispose();
+    client?.terminate();
+    drainOverlayStack();
+    driver.close();
     harness.cleanup();
   }
 });

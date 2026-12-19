@@ -1,0 +1,287 @@
+/**
+ * @file src/kernel/pwaAndTabsController.ts
+ * @description Contrôleur transversal navigateur/PWA (`src/kernel/`, 200–300 l.) :
+ *   1. Garde-fou OPFS & multi-onglets (`createOpfsTabCoordinator`, zéro mode dégradé RAM) ;
+ *   2. Service Worker PWA (`./sw.js`, chemins relatifs, report modale, anti-boucle `controllerchange`) ;
+ *   3. Resynchronisation micro-cache anti-flash (`<= 3` clés) & `syncDictionaryLabels` ;
+ *   4. Nettoyage intégral `dispose()`.
+ */
+
+import type { JsonValue } from '../contracts/core.ts';
+import type { PermanentBannerState } from '../contracts/commands.ts';
+import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
+import type { DataDictionaryLabelMap, DiagnosticRuntimeInfo, I18nContract, OpfsGuardState } from '../contracts/workers.ts';
+import { createOpfsTabCoordinator, type OpfsEnvironmentProbe, type OpfsTabCoordinator } from '../data-engine/opfsGuards.ts';
+import type { DataDictionaryRegistry } from '../i18n/dataDictionary.ts';
+import { i18n as defaultI18n } from '../i18n/i18n.ts';
+import { syncThemeFromCanonicalStores } from '../theme/themeController.ts';
+import { normalizeAccent, readVisualBootCache, writeVisualBootCache } from '../theme/visualBootCache.ts';
+import { createOpfsBlockedScreen, createPermanentBannerStack, type OpfsBlockedScreenController, type PermanentBannerStackController } from '../ui-kit/bannersAndOpfsScreens.ts';
+import { navigationOverlayStack, type NavigationOverlayStack } from '../ui-kit/modalStack.ts';
+
+export type SwLifecycleState = NonNullable<DiagnosticRuntimeInfo['swState']>;
+
+export interface ServiceWorkerLike {
+  readonly state?: string; postMessage(message: unknown): void;
+  addEventListener?(type: string, listener: () => void): void; removeEventListener?(type: string, listener: () => void): void;
+}
+export interface ServiceWorkerRegistrationLike {
+  readonly active?: ServiceWorkerLike | null; readonly waiting?: ServiceWorkerLike | null; readonly installing?: ServiceWorkerLike | null;
+  addEventListener?(type: string, listener: () => void): void; removeEventListener?(type: string, listener: () => void): void;
+}
+export interface ServiceWorkerContainerLike {
+  readonly controller?: ServiceWorkerLike | null;
+  register(scriptUrl: string, options?: { readonly scope?: string }): Promise<ServiceWorkerRegistrationLike>;
+  addEventListener?(type: string, listener: () => void): void; removeEventListener?(type: string, listener: () => void): void;
+}
+export interface PwaDataWorkerPort {
+  init(dbName?: string): Promise<unknown>;
+  request?(payload: { readonly kind: 'init'; readonly dbName?: string; readonly appVersion?: string }): Promise<unknown>;
+  shutdownForHandoff(): Promise<void>;
+  getSpace(spaceId: 'app_global_preferences'): Promise<{ readonly space: CanonicalSpace | null }>;
+  getDeviceKv<T extends JsonValue = JsonValue>(key: string): Promise<T | undefined>;
+  syncDictionaryLabels(labels: DataDictionaryLabelMap): Promise<void>;
+}
+export interface PwaAndTabsControllerOptions {
+  readonly dataWorkerClient: PwaDataWorkerPort; readonly dataDictionary: Pick<DataDictionaryRegistry, 'resolveLabelMap'>;
+  readonly bannerContainer: HTMLElement; readonly blockedContainer: HTMLElement;
+  readonly onDatabaseReady: () => void | Promise<void>; readonly onBeforeStandby?: () => void | Promise<void>;
+  readonly onError?: (error: unknown) => void; readonly onReload?: () => void;
+  readonly dbName?: string; readonly appVersion?: string; readonly opfsProbe?: OpfsEnvironmentProbe;
+  readonly skipSwRegistration?: boolean; readonly serviceWorker?: ServiceWorkerContainerLike | null;
+  readonly isSecureContext?: boolean; readonly userAgent?: string; readonly doc?: Document;
+  readonly stack?: NavigationOverlayStack; readonly i18n?: I18nContract;
+}
+export interface PwaAndTabsController {
+  start(): Promise<OpfsGuardState>; retry(): Promise<OpfsGuardState>; requestTakeover(): Promise<void>;
+  triggerPwaUpdate(): void; getOpfsState(): OpfsGuardState; getSwState(): SwLifecycleState; dispose(): void;
+}
+
+const DEVICE_SETTINGS_KV_KEY = 'device_settings';
+const isPlainObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function resolveDefaultSw(): ServiceWorkerContainerLike | null {
+  const nav = (globalThis as { navigator?: { serviceWorker?: ServiceWorkerContainerLike } }).navigator;
+  return nav?.serviceWorker && typeof nav.serviceWorker.register === 'function' ? nav.serviceWorker : null;
+}
+
+/** Instancie le contrôleur OPFS multi-onglets, Service Worker PWA et resync boot cache. */
+export function createPwaAndTabsController(options: PwaAndTabsControllerOptions): PwaAndTabsController {
+  const doc = options.doc ?? (typeof document !== 'undefined' ? document : undefined);
+  const stack = options.stack ?? navigationOverlayStack;
+  const i18nSvc = options.i18n ?? defaultI18n;
+  const swContainer = options.serviceWorker !== undefined ? options.serviceWorker : resolveDefaultSw();
+  const secureCtx = typeof options.isSecureContext === 'boolean'
+    ? options.isSecureContext
+    : Boolean((globalThis as { isSecureContext?: boolean }).isSecureContext);
+
+  let disposed = false, retrying = false, swStarted = false;
+  let standbyActive = false, pwaUpdateReady = false, reloadRequestedByUser = false, hasReloaded = false;
+  let waitingWorker: ServiceWorkerLike | null = null;
+  let swState: SwLifecycleState = !swContainer || !secureCtx ? 'unsupported' : 'unregistered';
+  let opfsState: OpfsGuardState = { status: 'standby_other_tab', isLeader: false, storagePersisted: false };
+  let coordinator: OpfsTabCoordinator | null = null;
+  let blockedScreen: OpfsBlockedScreenController | null = null;
+  const swCleanups: Array<() => void> = [];
+
+  const banners: PermanentBannerStackController = createPermanentBannerStack({
+    doc, i18n: i18nSvc, isFormModalOpen: () => stack.hasOpenFormModal(),
+    onTakeoverTab: () => { void requestTakeover(); },
+    onReloadPwa: () => { triggerPwaUpdate(); },
+  });
+  banners.mount(options.bannerContainer);
+  const unsubOverlay = stack.subscribe(() => { if (!disposed) banners.refresh(); });
+
+  const renderBanners = (): void => {
+    if (disposed) return;
+    const active: PermanentBannerState[] = [];
+    if (standbyActive) active.push({ kind: 'multi_tab_standby', priority: 1, visible: true, deferredWhileModalOpen: false });
+    if (pwaUpdateReady) active.push({ kind: 'pwa_update_ready', priority: 2, visible: true, deferredWhileModalOpen: true });
+    banners.setBanners(active);
+  };
+
+  const unmountBlockedScreen = (): void => {
+    if (!blockedScreen) return;
+    blockedScreen.unmount();
+    blockedScreen = null;
+  };
+
+  const showBlockedScreen = (state: OpfsGuardState): void => {
+    if (disposed || state.status !== 'blocked' || !state.blockedCause) return;
+    standbyActive = false;
+    renderBanners();
+    unmountBlockedScreen();
+    blockedScreen = createOpfsBlockedScreen({
+      cause: state.blockedCause, userAgent: options.userAgent, i18n: i18nSvc, doc,
+      onRetry: () => { void retry(); },
+    });
+    blockedScreen.mount(options.blockedContainer);
+  };
+
+  async function initDataWorker(): Promise<void> {
+    const { dataWorkerClient, dbName, appVersion } = options;
+    if (typeof dataWorkerClient.request === 'function') {
+      await dataWorkerClient.request({ kind: 'init', ...(dbName ? { dbName } : {}), ...(appVersion ? { appVersion } : {}) });
+    } else {
+      await dataWorkerClient.init(dbName);
+    }
+  }
+
+  async function resyncBootCacheAndDictionary(): Promise<void> {
+    const [prefsRes, rawDevice] = await Promise.all([
+      options.dataWorkerClient.getSpace('app_global_preferences'),
+      options.dataWorkerClient.getDeviceKv<JsonValue>(DEVICE_SETTINGS_KV_KEY),
+    ]);
+    if (disposed) return;
+    const cached = readVisualBootCache();
+    const prefsPayload = isPlainObj(prefsRes.space?.payload) ? prefsRes.space.payload : null;
+    const deviceObj = isPlainObj(rawDevice) ? rawDevice : null;
+    const nextTheme = prefsPayload && typeof prefsPayload.theme === 'string' ? prefsPayload.theme : cached.theme;
+    const nextDensity = deviceObj && typeof deviceObj.density === 'string' ? deviceObj.density : cached.density;
+    const nextZoom = deviceObj && isPlainObj(deviceObj.zoomPrefs) ? (deviceObj.zoomPrefs as Partial<DeviceZoomPrefs>) : undefined;
+    syncThemeFromCanonicalStores(nextTheme, nextDensity, nextZoom, doc);
+    const nextAccent = prefsPayload ? normalizeAccent(prefsPayload.accent) : '';
+    if (nextAccent.length > 0) writeVisualBootCache({ accent: nextAccent });
+    await options.dataWorkerClient.syncDictionaryLabels(options.dataDictionary.resolveLabelMap({ carnetId: null }));
+  }
+
+  const handleOpfsStateChange = (next: OpfsGuardState): void => {
+    opfsState = next;
+    if (disposed) return;
+    if (next.status === 'blocked') {
+      void options.onBeforeStandby?.();
+      showBlockedScreen(next);
+    } else if (next.status === 'standby_other_tab') {
+      unmountBlockedScreen();
+      standbyActive = true;
+      renderBanners();
+    } else {
+      unmountBlockedScreen();
+      standbyActive = false;
+      renderBanners();
+    }
+  };
+
+  function createCoordinator(): OpfsTabCoordinator {
+    return createOpfsTabCoordinator(
+      {
+        onBecameLeader: async () => {
+          if (disposed) return;
+          unmountBlockedScreen();
+          standbyActive = false;
+          renderBanners();
+          await initDataWorker();
+          if (disposed) return;
+          await resyncBootCacheAndDictionary();
+          if (disposed) return;
+          await options.onDatabaseReady();
+          if (!disposed) banners.refresh();
+        },
+        onStandbyRequested: async () => {
+          if (disposed) return;
+          await options.onBeforeStandby?.();
+          await options.dataWorkerClient.shutdownForHandoff();
+        },
+        onStateChange: handleOpfsStateChange,
+        onError: (err) => { options.onError?.(err); },
+      },
+      { autoStart: false, probe: options.opfsProbe }
+    );
+  }
+
+  const markWaitingWorker = (worker: ServiceWorkerLike): void => {
+    if (disposed) return;
+    waitingWorker = worker;
+    swState = 'waiting';
+    pwaUpdateReady = true;
+    renderBanners();
+  };
+
+  const performReloadOnce = (): void => {
+    if (disposed || !reloadRequestedByUser || hasReloaded) return;
+    hasReloaded = true;
+    if (options.onReload) { options.onReload(); return; }
+    (globalThis as { location?: { reload?: () => void } }).location?.reload?.();
+  };
+
+  async function registerServiceWorker(): Promise<void> {
+    if (disposed || swStarted) return;
+    swStarted = true;
+    if (options.skipSwRegistration || !swContainer || !secureCtx) {
+      swState = !swContainer || !secureCtx ? 'unsupported' : 'unregistered';
+      return;
+    }
+    const onControllerChange = (): void => { performReloadOnce(); };
+    swContainer.addEventListener?.('controllerchange', onControllerChange);
+    swCleanups.push(() => swContainer.removeEventListener?.('controllerchange', onControllerChange));
+    try {
+      const reg = await swContainer.register('./sw.js', { scope: './' });
+      if (disposed) return;
+      if (reg.waiting) markWaitingWorker(reg.waiting);
+      else swState = reg.active ? 'active' : 'unregistered';
+      const onUpdateFound = (): void => {
+        const installing = reg.installing;
+        if (!installing || disposed) return;
+        const onStateChange = (): void => {
+          if (disposed || installing.state !== 'installed') return;
+          if (swContainer.controller) markWaitingWorker(reg.waiting ?? installing);
+          else swState = 'active';
+        };
+        installing.addEventListener?.('statechange', onStateChange);
+        swCleanups.push(() => installing.removeEventListener?.('statechange', onStateChange));
+      };
+      reg.addEventListener?.('updatefound', onUpdateFound);
+      swCleanups.push(() => reg.removeEventListener?.('updatefound', onUpdateFound));
+    } catch {
+      if (!disposed) swState = 'unregistered';
+    }
+  }
+
+  function triggerPwaUpdate(): void {
+    if (disposed || !waitingWorker) return;
+    reloadRequestedByUser = true;
+    try { waitingWorker.postMessage({ type: 'SKIP_WAITING' }); }
+    catch { reloadRequestedByUser = false; }
+  }
+
+  async function start(): Promise<OpfsGuardState> {
+    if (disposed) return opfsState;
+    if (!coordinator) coordinator = createCoordinator();
+    void registerServiceWorker();
+    opfsState = await coordinator.start();
+    return opfsState;
+  }
+
+  async function retry(): Promise<OpfsGuardState> {
+    if (disposed || retrying) return opfsState;
+    retrying = true;
+    try {
+      coordinator?.dispose();
+      coordinator = null;
+      unmountBlockedScreen();
+      coordinator = createCoordinator();
+      opfsState = await coordinator.start();
+      return opfsState;
+    } finally {
+      retrying = false;
+    }
+  }
+
+  async function requestTakeover(): Promise<void> {
+    if (!disposed && coordinator) await coordinator.requestTakeover();
+  }
+
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    unsubOverlay();
+    for (const cleanup of swCleanups.splice(0)) cleanup();
+    waitingWorker = null;
+    coordinator?.dispose();
+    coordinator = null;
+    unmountBlockedScreen();
+    banners.unmount();
+  }
+
+  return { start, retry, requestTakeover, triggerPwaUpdate, getOpfsState: () => opfsState, getSwState: () => swState, dispose };
+}

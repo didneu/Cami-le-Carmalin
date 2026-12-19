@@ -1,111 +1,160 @@
 /**
  * @file src/appEntry.ts
- * @description Point d'entrée Cami le Carmalin (v2.0.0.0). Coquille réelle Option 2A (<= 120 l.).
+ * @description Point d'entrée final de la Mère Déclarative — Cami le Carmalin (v2.0.0.0, <= 160 l.).
  */
 export const APP_VERSION = '2.0.0.0';
 export const APP_NAME = 'Cami le Carmalin';
 
-import type { UserProfile } from './contracts/extensibility.ts';
-import type { LocalDeviceSettings } from './contracts/store.ts';
-import type { AnonymizedDiagnosticReport } from './contracts/workers.ts';
-import { applyBootVisualCache, applyZoomPrefs, getActiveZoomPrefs } from './theme/themeController.ts';
+import type { JsonValue } from './contracts/core.ts';
+import type { CanonicalLink, CanonicalRecord, CanonicalSpace } from './contracts/store.ts';
+import type { DataWorkerRequest, DataWorkerResponse } from './contracts/workers.ts';
+import { createComputeWorkerClient, type ComputeWorkerClient } from './compute/computeWorkerClient.ts';
+import { createDataWorkerClient, type DataWorkerClient, type WorkerPortLike } from './data-engine/dataWorkerClient.ts';
+import type { OpfsEnvironmentProbe } from './data-engine/opfsGuards.ts';
+import { createDataDictionary } from './i18n/dataDictionary.ts';
+import { i18n } from './i18n/i18n.ts';
+import { createCommandBus } from './kernel/commandBus.ts';
+import { createCrashGuard } from './kernel/crashGuard.ts';
+import { createEntitlementGate } from './kernel/entitlementGate.ts';
+import { bridgeWorkerProgress, createProgressBus } from './kernel/progressBus.ts';
+import { createPwaAndTabsController, type PwaAndTabsController, type ServiceWorkerContainerLike } from './kernel/pwaAndTabsController.ts';
+import { createQueryBus, createUiActionBus } from './kernel/queryAndUiBus.ts';
+import { createUserContext } from './kernel/userContext.ts';
+import type { ShellModalsDataPort } from './renderer/shellModalsBridge.ts';
+import { createUniversalRenderer } from './renderer/universalRenderer.ts';
 import { ensureIconSpriteMounted } from './theme/icons.ts';
-import { createHeaderOptionM1 } from './ui-kit/headerOptionM1.ts';
-import { createPermanentBannerStack } from './ui-kit/bannersAndOpfsScreens.ts';
-import { createProgressFeedback } from './ui-kit/progressFeedback.ts';
-import { createNotificationStack } from './ui-kit/notifications.ts';
-import { createMainMenuDrawer } from './ui-kit/mainMenuDrawer.ts';
-import { createFirstRunScreen } from './ui-kit/firstRunScreen.ts';
-import { navigationOverlayStack } from './ui-kit/modalStack.ts';
+import { applyBootVisualCache, applyZoomPrefs, getActiveZoomPrefs } from './theme/themeController.ts';
 import { attachDataPinchZoom, attachZoomKeyboardShortcut } from './ui-kit/zoomPanelAndPinch.ts';
-import { openGlobalSettingsModal, openDeviceSettingsModal, type GlobalAppPreferences } from './ui-kit/modalsGlobalAndDevice.ts';
-import { openSharedCatalogsModal, type SharedCatalogsData } from './ui-kit/modalsCarnetAndShared.ts';
 
-const SAMPLE_DIAG: AnonymizedDiagnosticReport = {
-  appVersion: APP_VERSION, dbSchemaVersion: 1, platformOs: 'Web', browserEngine: 'Native', storageMode: 'opfs-sahpool',
-  storagePersisted: true, quotaUsageBytes: { sqliteBytes: 0, mediaBytes: 0, trashAndOrphanBytes: 0, browserQuotaBytes: 1e8 },
-  quickCheckStatus: 'ok', swState: 'active', syncTransportType: 'none', counts: { carnets: 0, records: 0, links: 0, mediaBlobs: 0 }, recentErrors: [],
+export interface MountShellOptions {
+  readonly dataWorkerClient?: DataWorkerClient; readonly computeWorkerClient?: ComputeWorkerClient;
+  readonly opfsProbe?: OpfsEnvironmentProbe; readonly skipSwRegistration?: boolean;
+  readonly serviceWorker?: ServiceWorkerContainerLike | null; readonly isSecureContext?: boolean;
+  readonly userAgent?: string; readonly onReload?: () => void; readonly dbName?: string;
+  readonly win?: Window; readonly isSmallScreen?: boolean;
+}
+export interface MountShellHandle {
+  unmount(): void; readonly ready: Promise<void>;
+  readonly computeWorkerClient?: ComputeWorkerClient; readonly pwaController?: PwaAndTabsController;
+}
+
+const NODE_READY_OPFS_PROBE: OpfsEnvironmentProbe = {
+  isSecureContext: true,
+  storage: { getDirectory: async () => ({ getDirectoryHandle: async () => ({ getDirectoryHandle: async () => ({} as never), getFileHandle: async () => ({}), removeEntry: async () => {} }), getFileHandle: async () => ({}) }) },
 };
 
-export function mountShell(targetDoc?: Document): { unmount(): void } {
+function createNodeFallbackWorkerPort(): WorkerPortLike {
+  const spaces = new Map<string, CanonicalSpace>(), records = new Map<string, CanonicalRecord>();
+  const links = new Map<string, CanonicalLink>(), kv = new Map<string, JsonValue>();
+  let seq = 0, closed = false;
+  const hlc = () => `${Date.now().toString(16).padStart(12, '0')}-${(++seq).toString(16).padStart(4, '0')}-node0000`;
+  const port: WorkerPortLike = {
+    onmessage: null, onerror: null, onmessageerror: null,
+    terminate() { closed = true; port.onmessage = null; },
+    postMessage(raw) {
+      if (closed) return;
+      const req = raw as DataWorkerRequest, id = req.requestId;
+      const reply = (res: DataWorkerResponse) => { queueMicrotask(() => { if (!closed) port.onmessage?.({ data: res }); }); };
+      if (req.kind === 'init') return reply({ requestId: id, kind: 'init', ok: true, schemaVersion: 1, quickCheckStatus: 'ok' });
+      if (req.kind === 'quick_check') return reply({ requestId: id, kind: 'quick_check', ok: true, status: 'ok' });
+      if (req.kind === 'get_space') { const s = spaces.get(req.spaceId) ?? null; return reply({ requestId: id, kind: 'get_space', ok: true, space: s && (!s.deletedAt || req.includeDeleted) ? structuredClone(s) : null }); }
+      if (req.kind === 'list_spaces') return reply({ requestId: id, kind: 'list_spaces', ok: true, spaces: structuredClone(Array.from(spaces.values()).filter((s) => (!req.spaceKind || s.kind === req.spaceKind) && (req.includeDeleted || !s.deletedAt))) });
+      if (req.kind === 'upsert_space') { const h = hlc(); spaces.set(req.space.id, structuredClone({ ...req.space, hlcUpdated: h })); return reply({ requestId: id, kind: 'upsert_space', ok: true, spaceId: req.space.id, hlc: h }); }
+      if (req.kind === 'get_record') { const r = records.get(req.recordId) ?? null; return reply({ requestId: id, kind: 'get_record', ok: true, record: r && (!r.deletedAt || req.includeDeleted) ? structuredClone(r) : null }); }
+      if (req.kind === 'upsert_record') { const h = hlc(); records.set(req.record.id, structuredClone({ ...req.record, hlcUpdated: h })); return reply({ requestId: id, kind: 'upsert_record', ok: true, recordId: req.record.id, hlc: h }); }
+      if (req.kind === 'query_records') { const q = req.query, items = Array.from(records.values()).filter((r) => r.ownerCarnetId === q.ownerCarnetId && !r.deletedAt && (q.includeTrashed || r.statusCode !== 'supprime')), off = q.offset ?? 0, lim = q.limit ?? 50, hasMore = off + lim < items.length; return reply({ requestId: id, kind: 'query_records', ok: true, page: { items: structuredClone(items.slice(off, off + lim)), totalCount: items.length, hasMore, nextOffset: hasMore ? off + lim : null } }); }
+      if (req.kind === 'query_links') { const out = Array.from(links.values()).filter((l) => (l.sourceId === req.recordId || l.targetId === req.recordId) && (req.includeDeleted || !l.deletedAt)); return reply({ requestId: id, kind: 'query_links', ok: true, links: structuredClone(out), incomingCount: out.filter((l) => l.targetId === req.recordId).length }); }
+      if (req.kind === 'upsert_link') { const h = hlc(); links.set(req.link.id, structuredClone({ ...req.link, hlcUpdated: h })); return reply({ requestId: id, kind: 'upsert_link', ok: true, linkId: req.link.id, hlc: h }); }
+      if (req.kind === 'delete_tombstone') { const h = hlc(), m = req.entityTable === 'spaces' ? spaces : req.entityTable === 'links' ? links : records, cur = m.get(req.entityId); if (cur) m.set(req.entityId, { ...cur, deletedAt: h, hlcUpdated: h } as never); return reply({ requestId: id, kind: 'delete_tombstone', ok: true, entityId: req.entityId }); }
+      if (req.kind === 'delete_carnet_zero_trace') { spaces.delete(req.carnetId); return reply({ requestId: id, kind: 'delete_carnet_zero_trace', ok: true, carnetId: req.carnetId, deletedRecordsCount: 0, deletedLinksCount: 0 }); }
+      if (req.kind === 'purge_brique_facet') return reply({ requestId: id, kind: 'purge_brique_facet', ok: true, purgedCount: 0 });
+      if (req.kind === 'get_device_kv') return reply({ requestId: id, kind: 'get_device_kv', ok: true, value: kv.has(req.key) ? structuredClone(kv.get(req.key)) : undefined });
+      if (req.kind === 'set_device_kv') { kv.set(req.key, structuredClone(req.value)); return reply({ requestId: id, kind: 'set_device_kv', ok: true }); }
+      if (req.kind === 'sync_dictionary_labels' || req.kind === 'shutdown_for_handoff') return reply({ requestId: id, kind: req.kind, ok: true });
+      if (req.kind === 'restore_pre_migration_backup') return reply({ requestId: id, kind: 'restore_pre_migration_backup', ok: true });
+      if (req.kind === 'export_backup_zip') return reply({ requestId: id, kind: 'export_backup_zip', ok: true, zipBytes: new Uint8Array(0), fileName: 'cami-backup.zip' });
+      if (req.kind === 'import_backup_zip') return reply({ requestId: id, kind: 'import_backup_zip', ok: true, restoredCounts: { carnets: 0, records: 0, links: 0, mediaBlobs: 0 } });
+      if (req.kind === 'get_diagnostic_report') return reply({ requestId: id, kind: 'get_diagnostic_report', ok: true, report: { appVersion: req.runtimeInfo?.appVersion ?? APP_VERSION, dbSchemaVersion: 1, platformOs: 'Node', browserEngine: 'Test', storageMode: 'opfs-sahpool', storagePersisted: req.runtimeInfo?.storagePersisted ?? true, quotaUsageBytes: { sqliteBytes: 0, mediaBytes: 0, trashAndOrphanBytes: 0, browserQuotaBytes: 0 }, quickCheckStatus: 'ok', swState: req.runtimeInfo?.swState ?? 'unregistered', syncTransportType: 'none', counts: { carnets: spaces.size, records: records.size, links: links.size, mediaBlobs: 0 }, recentErrors: [] } });
+      reply({ requestId: id, ok: false, error: 'Unsupported RPC', code: 'UNSUPPORTED_RPC' });
+    },
+  };
+  return port;
+}
+
+export function mountShell(targetDoc?: Document, options?: MountShellOptions): MountShellHandle {
   const doc = targetDoc ?? (typeof document !== 'undefined' ? document : undefined);
-  if (!doc) return { unmount(): void {} };
-  const boot = applyBootVisualCache(doc as any);
-  ensureIconSpriteMounted(doc);
+  if (!doc) return { unmount(): void {}, ready: Promise.resolve() };
+  const win = options?.win ?? (typeof window !== 'undefined' ? window : undefined);
+  applyBootVisualCache(doc); ensureIconSpriteMounted(doc);
   const root = doc.getElementById('cami-root') ?? doc.body.appendChild(doc.createElement('div'));
-  root.id = 'cami-root';
-  root.replaceChildren();
-  let devMode = false;
-  let notifSeq = 0;
-  const notifs = createNotificationStack({ doc });
-  const banners = createPermanentBannerStack({ doc, isFormModalOpen: () => navigationOverlayStack.hasOpenFormModal() });
-  const unsubOverlay = navigationOverlayStack.subscribe(() => banners.refresh());
-  const progress = createProgressFeedback({ doc });
-  const viewport = doc.createElement('main');
-  viewport.className = 'cami-viewport-main cami-data-zone';
-  const pushInfo = (titleKey: string): void => { notifs.push({ id: `info-${++notifSeq}`, level: 'info', titleKey, persistent: false }); };
-  let profile: UserProfile = {
-    userId: '01950000-0000-7000-8000-000000000001', displayName: 'Utilisateur', email: '', role: 'admin', locale: 'fr', allowedAppMode: 'simple',
-    defaultPublicCarnetAccess: 'read', canCreatePrivateCarnet: true, canShareOwnCarnet: true, canCreatePublicCarnet: true,
-    menuPrefs: { preset: 'epure', pinnedActionIds: ['menu_main', 'carnet_selector', 'new_element', 'display_filters', 'tools'], actionOrder: ['menu_main', 'carnet_selector', 'new_element', 'display_filters', 'tools', 'quick_zoom', 'print', 'trash'] },
+  root.id = 'cami-root'; root.replaceChildren();
+  const isNodeHarness = typeof Worker !== 'function' && typeof process !== 'undefined' && Boolean((process as { versions?: { node?: string } }).versions?.node);
+  const dataWorkerClient = options?.dataWorkerClient ?? createDataWorkerClient(isNodeHarness ? { workerFactory: createNodeFallbackWorkerPort } : undefined);
+  const computeWorkerClient = options?.computeWorkerClient ?? createComputeWorkerClient();
+  const progressBus = createProgressBus(), entitlementGate = createEntitlementGate(), userContext = createUserContext();
+  const dataDictionary = createDataDictionary(i18n);
+  const commandBus = createCommandBus({ dataPort: dataWorkerClient, userContext, entitlementGate });
+  const queryBus = createQueryBus({ dataPort: dataWorkerClient, dataDictionary });
+  const uiActionBus = createUiActionBus();
+  const unsubDataProg = bridgeWorkerProgress(progressBus, (fn) => dataWorkerClient.onProgress(fn));
+  const unsubCompProg = bridgeWorkerProgress(progressBus, (fn) => computeWorkerClient.onProgress(fn));
+  let unmounted = false, detachShortcut: (() => void) | null = null, detachPinch: (() => void) | null = null;
+  let pwaController: PwaAndTabsController | null = null;
+  const detachZoom = (): void => { detachShortcut?.(); detachShortcut = null; detachPinch?.(); detachPinch = null; };
+  const attachViewportZoom = (): void => {
+    detachZoom();
+    const viewport = root.querySelector('.cami-viewport-main') as HTMLElement | null;
+    if (!viewport) return;
+    viewport.classList.add('cami-data-zone');
+    detachShortcut = attachZoomKeyboardShortcut(doc, () => { applyZoomPrefs({ dataScalePct: 100, uiScalePct: 100 }, doc); });
+    detachPinch = attachDataPinchZoom({ target: viewport, getPrefs: getActiveZoomPrefs, onChange: (next) => { applyZoomPrefs(next, doc); }, doc }).detach;
   };
-  let globalPrefs: GlobalAppPreferences = { theme: boot.theme, rootFolderName: 'Cami-le-Carmalin', syncTransport: 'none', syncHeartbeatSeconds: 30, maxLocalBackups: 10, vaultAutoLockMinutes: 15 };
-  let deviceSettings: LocalDeviceSettings = {
-    deviceId: '01950000-0000-7000-8000-000000000099', activeUserId: null, density: boot.density,
-    zoomPrefs: { dataScalePct: 100, uiScalePct: 100, pinchEnabled: true }, buttonLabelMode: 'icon_text', showUnsecuredBadge: true,
-    calendarMonthPrefs: { heightMode: 'adaptive_week', maxItemsPerCell: 4 }, devMode: false, devTierSim: null, trashSnoozeUntilMs: null, sensorConsents: {},
-  };
-  let sharedCatalogs: SharedCatalogsData = { physicalPersons: [], legalEntities: [], carnetCategories: [], icsRecipients: [] };
-  const notifyDevMode = (on: boolean): void => {
-    if (on === devMode) return;
-    devMode = on; deviceSettings = { ...deviceSettings, devMode: on }; drawer.setDevMode(on);
-    pushInfo(on ? 'menu.dev_mode_enabled' : 'menu.dev_mode_disabled');
-  };
-  const openDeviceModal = (): void => {
-    openDeviceSettingsModal({
-      settings: { ...deviceSettings, devMode, zoomPrefs: getActiveZoomPrefs() }, doc, diagnosticReport: SAMPLE_DIAG, onToggleDevMode: notifyDevMode,
-      onSave: (s) => {
-        deviceSettings = s; header.update({ showUnsecuredBadge: s.showUnsecuredBadge, buttonLabelMode: s.buttonLabelMode });
-        if (s.devMode !== devMode) notifyDevMode(s.devMode);
-        pushInfo('notify.saved');
-      },
-    });
-  };
-  const drawer = createMainMenuDrawer({
-    appVersion: APP_VERSION, doc, currentDevMode: devMode,
-    onOpenCarnets: () => pushInfo('shell.carnets_ready_33'),
-    onOpenModalGlobal: () => openGlobalSettingsModal({
-      profile, globalPrefs, doc, onOpenDeviceLabelsSettings: openDeviceModal, onOpenBackupZip: () => pushInfo('shell.backup_ready_33'),
-      onSave: (next) => { profile = next.profile; globalPrefs = next.globalPrefs; pushInfo('notify.saved'); },
+  const crashGuard = createCrashGuard({
+    doc, win, onReload: options?.onReload,
+    onRestartDataWorker: async () => { await pwaController?.retry(); },
+    onExportEmergencyZip: async () => (await dataWorkerClient.exportBackupZip({ appVersion: APP_VERSION })).zipBytes,
+  });
+  crashGuard.installGlobalHandlers();
+  const unsubDataErr = dataWorkerClient.onWorkerError((e) => { void crashGuard.handleWorkerFailure('data_worker', e.code); });
+  const unsubCompErr = computeWorkerClient.onWorkerError((e) => { void crashGuard.handleWorkerFailure('compute_worker', e.code); });
+  const rendererDataPort: ShellModalsDataPort = {
+    getDeviceKv: (k) => dataWorkerClient.getDeviceKv(k), setDeviceKv: (k, v) => dataWorkerClient.setDeviceKv(k, v),
+    exportBackupZip: (p) => dataWorkerClient.exportBackupZip(p), importBackupZip: (p) => dataWorkerClient.importBackupZip(p),
+    restorePreMigrationBackup: (v) => dataWorkerClient.restorePreMigrationBackup(v),
+    getDiagnosticReport: (info) => dataWorkerClient.getDiagnosticReport({
+      ...info, appVersion: info?.appVersion ?? APP_VERSION,
+      swState: pwaController?.getSwState() ?? info?.swState,
+      storagePersisted: pwaController?.getOpfsState().storagePersisted ?? info?.storagePersisted,
     }),
-    onOpenModalDevice: openDeviceModal,
-    onOpenModalShared: () => openSharedCatalogsModal({
-      catalogs: sharedCatalogs, doc,
-      onAddPhysicalPerson: (facet, affiliatedEntityIds) => { sharedCatalogs = { ...sharedCatalogs, physicalPersons: [...sharedCatalogs.physicalPersons, { id: `pp-${sharedCatalogs.physicalPersons.length + 1}`, facet, affiliatedEntityIds }] }; },
-      onAddLegalEntity: (facet) => { sharedCatalogs = { ...sharedCatalogs, legalEntities: [...sharedCatalogs.legalEntities, { id: `pl-${sharedCatalogs.legalEntities.length + 1}`, facet }] }; },
-      onUpdateSharedLists: (next) => { sharedCatalogs = { ...sharedCatalogs, ...next }; },
-    }),
-    onOpenBackupZip: () => pushInfo('shell.backup_ready_33'), onToggleDevMode: notifyDevMode,
+  };
+  const renderer = createUniversalRenderer({
+    dataPort: rendererDataPort, commandBus, queryBus, uiActionBus, progressBus, userContext, entitlementGate, crashGuard,
+    appVersion: APP_VERSION, doc, win, isSmallScreen: options?.isSmallScreen,
   });
-  const header = createHeaderOptionM1({
-    activeCarnet: null, carnets: [], multiUserEnabled: false, securityState: 'unsecured', showUnsecuredBadge: deviceSettings.showUnsecuredBadge, doc,
-    onOpenMenu: () => drawer.open(), onCreateCarnet: () => pushInfo('shell.create_carnet_ready'),
-    onAuthClick: () => pushInfo('shell.auth_ready'), onSyncBadgeClick: () => pushInfo('shell.sync_ready'), onConfigureSecurity: () => pushInfo('shell.security_ready'),
+  pwaController = createPwaAndTabsController({
+    dataWorkerClient, dataDictionary, bannerContainer: root, blockedContainer: root,
+    dbName: options?.dbName, appVersion: APP_VERSION, doc, userAgent: options?.userAgent, onReload: options?.onReload,
+    opfsProbe: options?.opfsProbe ?? (isNodeHarness ? NODE_READY_OPFS_PROBE : undefined),
+    skipSwRegistration: options?.skipSwRegistration ?? isNodeHarness,
+    serviceWorker: options?.serviceWorker, isSecureContext: options?.isSecureContext,
+    onBeforeStandby: () => { detachZoom(); renderer.unmount(); },
+    onDatabaseReady: async () => { if (unmounted) return; detachZoom(); await renderer.mount(root); if (!unmounted) attachViewportZoom(); },
+    onError: (err) => { crashGuard.recordError('window', err instanceof Error ? err.name : 'PWA_BOOT_ERROR'); },
   });
-  const firstRun = createFirstRunScreen({
-    appVersion: APP_VERSION, doc, onCreateFirstCarnet: () => pushInfo('shell.create_carnet_ready'), onImportBackup: () => pushInfo('shell.import_ready'),
-  });
-  header.mount(root); banners.mount(root); progress.mount(root); notifs.mount(root); firstRun.mount(viewport); root.appendChild(viewport);
-  const detachShortcut = attachZoomKeyboardShortcut(doc, () => { deviceSettings = { ...deviceSettings, zoomPrefs: applyZoomPrefs({ dataScalePct: 100, uiScalePct: 100 }, doc) }; });
-  const pinchHandle = attachDataPinchZoom({ target: viewport, getPrefs: getActiveZoomPrefs, onChange: (next) => { deviceSettings = { ...deviceSettings, zoomPrefs: applyZoomPrefs(next, doc) }; }, doc });
+  const ready = pwaController.start().then(() => undefined);
   return {
+    ready, computeWorkerClient, pwaController,
     unmount(): void {
-      unsubOverlay(); detachShortcut(); pinchHandle.detach(); firstRun.unmount(); notifs.unmount(); progress.unmount(); banners.unmount(); header.unmount(); drawer.dispose(); root.replaceChildren();
+      if (unmounted) return;
+      unmounted = true;
+      detachZoom(); unsubDataProg(); unsubCompProg(); unsubDataErr(); unsubCompErr();
+      crashGuard.dispose(); pwaController?.dispose(); renderer.unmount();
+      progressBus.dispose(); computeWorkerClient.dispose(); dataWorkerClient.terminate();
+      root.replaceChildren();
     },
   };
 }
-
 if (typeof document !== 'undefined') {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => mountShell());
-  else mountShell();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { void mountShell(); });
+  else void mountShell();
 }
