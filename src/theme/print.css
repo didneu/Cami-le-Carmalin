@@ -47,11 +47,26 @@
   .cami-progress-panel,
   .cami-zoom-pinch-pill,
   .cami-drag-handle-invisible,
+  .cami-workspace-filters,
+  .cami-workspace-quick-create,
+  .cami-workspace-pagination,
+  .cami-popover-backdrop,
+  .cami-first-run-install,
   .cami-no-print,
   .btn-modal-close,
   .cami-btn,
-  button:not(.cami-print-keep) {
+  button:not(.cami-print-keep):not(.cami-card-trigger) {
     display: none !important;
+  }
+
+  .cami-card-trigger {
+    display: inline !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    text-align: left !important;
+    font: inherit !important;
+    color: #000000 !important;
   }
 
   .cami-modal-backdrop:not(.cami-modal-backdrop--print) {

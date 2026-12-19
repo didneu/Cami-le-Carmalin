@@ -1,0 +1,196 @@
+/**
+ * @file src/renderer/shellBackupHelpers.ts
+ * @description Sauvegarde/restauration `.zip` (P0.3), confirmation pré-migration OPFS (P1.5)
+ *   et téléchargement Blob URL différé (P2.4) (<= 220 l.).
+ */
+
+import type { I18nContract } from '../contracts/workers.ts';
+import { createButton, type ButtonController } from '../ui-kit/button.ts';
+import { openConfirmDialog } from '../ui-kit/confirmDialog.ts';
+import { createField, type FieldController } from '../ui-kit/field.ts';
+import { createModal, type ModalController } from '../ui-kit/modal.ts';
+import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
+
+export const BACKUP_BLOB_REVOKE_DELAY_MS = 1_000;
+
+export interface BackupUrlApiLike {
+  createObjectURL(blob: Blob): string;
+  revokeObjectURL(url: string): void;
+}
+export interface PendingBlobCleanupRegistry {
+  add(cleanup: () => void): () => void;
+  dispose(): void;
+}
+
+/** Registre de révocation différée `Blob URL`, purgé proprement dans `dispose()`. */
+export function createPendingBlobCleanups(): PendingBlobCleanupRegistry {
+  const cleanups = new Set<() => void>();
+  return {
+    add: (cleanup) => { cleanups.add(cleanup); return () => { cleanups.delete(cleanup); }; },
+    dispose(): void { for (const fn of Array.from(cleanups)) fn(); cleanups.clear(); },
+  };
+}
+
+/** Télécharge un `Blob` via `<a>` et diffère `URL.revokeObjectURL` de `1 000 ms` (P2.4). */
+export function triggerDeferredBlobDownload(
+  doc: Document, urlApi: BackupUrlApiLike, blob: Blob, filename: string,
+  pendingCleanups: PendingBlobCleanupRegistry, delayMs = BACKUP_BLOB_REVOKE_DELAY_MS
+): string {
+  const url = urlApi.createObjectURL(blob);
+  if (doc.body) {
+    const anchor = doc.createElement('a') as HTMLAnchorElement;
+    anchor.href = url; anchor.download = filename;
+    anchor.setAttribute('href', url); anchor.setAttribute('download', filename);
+    doc.body.appendChild(anchor);
+    try { if (typeof anchor.click === 'function') anchor.click(); } finally { anchor.remove(); }
+  }
+  let revoked = false, timer: ReturnType<typeof setTimeout> | null = null;
+  let unregister: () => void = () => {};
+  const revokeNow = (): void => {
+    if (revoked) return;
+    revoked = true;
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    unregister();
+    try { urlApi.revokeObjectURL(url); } catch { /* best-effort */ }
+  };
+  unregister = pendingCleanups.add(revokeNow);
+  timer = setTimeout(revokeNow, delayMs);
+  (timer as { unref?: () => void }).unref?.();
+  return url;
+}
+
+export interface ConfirmRestoreOpfsOptions {
+  readonly doc: Document; readonly stack: NavigationOverlayStack; readonly i18n: I18nContract;
+  readonly restorePreMigrationBackup: () => Promise<unknown>;
+  readonly onAfterRestore: () => void | Promise<void>;
+  readonly pushInfo: (titleKey: string) => void;
+  readonly pushCriticalError: (titleKey: string, dedupeKey: string) => void;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Double confirmation destructrice avant restauration de la copie OPFS pré-migration (P1.5). */
+export async function confirmAndRestoreOpfsBackup(options: ConfirmRestoreOpfsOptions): Promise<boolean> {
+  const { doc, stack, i18n: i18nSvc } = options;
+  const confirmed = await openConfirmDialog({
+    title: i18nSvc.t('workspace.opfs_restore_confirm_title'),
+    message: i18nSvc.t('workspace.opfs_restore_confirm_msg'),
+    destructive: true, doubleConfirm: true,
+    step2Message: i18nSvc.t('workspace.opfs_restore_confirm_step2'),
+    doc, stack,
+  });
+  if (!confirmed) return false;
+  try {
+    const restored = await options.restorePreMigrationBackup();
+    if (restored === false || (isRecord(restored) && restored.restored === false)) {
+      options.pushCriticalError('notify.validation_error_why', 'opfs-restore');
+      return false;
+    }
+    options.pushInfo('progress.backup_import_done');
+    await options.onAfterRestore();
+    return true;
+  } catch {
+    options.pushCriticalError('notify.validation_error_why', 'opfs-restore');
+    return false;
+  }
+}
+
+export interface OpenBackupZipModalOptions {
+  readonly doc: Document; readonly stack: NavigationOverlayStack; readonly i18n: I18nContract;
+  readonly onExportZip: () => Promise<unknown>;
+  readonly onImportZip: (zipBytes: Uint8Array, mode: 'smart_merge' | 'full_replace', restoreDeletedItems: boolean) => Promise<unknown>;
+  readonly pushInfo: (titleKey: string) => void;
+  readonly pushCriticalError: (titleKey: string, dedupeKey: string) => void;
+  readonly onModalClosed?: (modal: ModalController) => void;
+}
+
+/** Modale Sauvegarde/Restauration `.zip` avec `restoreDeletedItems` et double confirmation `full_replace` (P0.3). */
+export function openBackupZipModal(options: OpenBackupZipModalOptions): ModalController {
+  const { doc, stack, i18n: i18nSvc } = options;
+  const content = doc.createElement('div') as HTMLDivElement;
+  content.className = 'cami-modal-form cami-workspace-backup-modal';
+  const desc = doc.createElement('p');
+  desc.textContent = i18nSvc.t('workspace.backup_export_desc');
+  content.appendChild(desc);
+
+  const btns: ButtonController[] = [], fields: FieldController[] = [];
+  const expBtn = createButton({
+    label: i18nSvc.t('modal2.diagnostic_export_zip'), variant: 'primary', doc,
+    onClick: () => { void options.onExportZip().catch(() => { options.pushCriticalError('rescue.export_error', 'backup-export'); }); },
+  });
+  expBtn.element.setAttribute('data-action', 'backup-export-zip');
+  expBtn.mount(content); btns.push(expBtn);
+
+  const restoreDeletedField = createField({
+    name: 'backup_restore_deleted', label: i18nSvc.t('workspace.backup_restore_deleted'),
+    control: 'checkbox', value: false, doc,
+  });
+  restoreDeletedField.control.setAttribute('data-backup-restore-deleted', 'true');
+
+  const syncRestoreDeleted = (mode: 'smart_merge' | 'full_replace'): void => {
+    const isMerge = mode === 'smart_merge';
+    restoreDeletedField.setDisabled(!isMerge);
+    if (isMerge) restoreDeletedField.element.removeAttribute('hidden');
+    else { restoreDeletedField.setValue(false); restoreDeletedField.element.setAttribute('hidden', ''); }
+  };
+
+  const modeField = createField({
+    name: 'backup_import_mode', label: i18nSvc.t('workspace.backup_import_label'),
+    control: 'select', value: 'smart_merge', doc,
+    options: [
+      { value: 'smart_merge', label: i18nSvc.t('workspace.backup_import_mode_merge') },
+      { value: 'full_replace', label: i18nSvc.t('workspace.backup_import_mode_replace') },
+    ],
+    onChange: (val) => { syncRestoreDeleted(val === 'full_replace' ? 'full_replace' : 'smart_merge'); },
+  });
+  modeField.mount(content); fields.push(modeField);
+  restoreDeletedField.mount(content); fields.push(restoreDeletedField);
+  syncRestoreDeleted('smart_merge');
+
+  const fileInput = doc.createElement('input') as HTMLInputElement;
+  fileInput.type = 'file'; fileInput.setAttribute('type', 'file');
+  fileInput.setAttribute('accept', '.zip,application/zip');
+  fileInput.setAttribute('data-backup-file-input', 'true');
+  content.appendChild(fileInput);
+
+  const footer = doc.createElement('div') as HTMLDivElement;
+  footer.className = 'cami-modal-actions';
+  const closeBtn = createButton({ label: i18nSvc.t('action.close'), variant: 'neutral', doc, onClick: () => void modal.close('close_button') });
+  closeBtn.mount(footer); btns.push(closeBtn);
+
+  const impBtn = createButton({
+    label: i18nSvc.t('workspace.backup_import_action'), variant: 'primary', doc,
+    onClick: () => {
+      void (async () => {
+        const file = fileInput.files?.[0];
+        if (!file || typeof file.arrayBuffer !== 'function') { options.pushInfo('workspace.backup_import_empty'); return; }
+        const mode: 'smart_merge' | 'full_replace' = modeField.getValue() === 'full_replace' ? 'full_replace' : 'smart_merge';
+        if (mode === 'full_replace') {
+          const confirmed = await openConfirmDialog({
+            title: i18nSvc.t('workspace.backup_replace_confirm_title'),
+            message: i18nSvc.t('workspace.backup_replace_confirm_msg'),
+            destructive: true, doubleConfirm: true,
+            step2Message: i18nSvc.t('workspace.backup_replace_confirm_step2'),
+            doc, stack,
+          });
+          if (!confirmed) return;
+        }
+        const restoreDeleted = mode === 'smart_merge' ? Boolean(restoreDeletedField.getValue()) : false;
+        try {
+          await options.onImportZip(new Uint8Array(await file.arrayBuffer()), mode, restoreDeleted);
+          await modal.close('programmatic');
+        } catch { /* Notification critique persistante déjà émise par importBackupZip */ }
+      })();
+    },
+  });
+  impBtn.element.setAttribute('data-action', 'backup-import-zip');
+  impBtn.mount(footer); btns.push(impBtn);
+
+  const modal = createModal({
+    id: 'cami-modal-backup-zip', title: i18nSvc.t('workspace.backup_modal_title'), content, footer, doc, stack,
+    onClose: () => { options.onModalClosed?.(modal); for (const f of fields) f.unmount(); for (const b of btns) b.unmount(); },
+  });
+  modal.open();
+  return modal;
+}

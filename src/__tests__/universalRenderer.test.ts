@@ -545,14 +545,16 @@ test('Pont réel des 4 Modales, diagnostic réel crashGuard, export/import ZIP +
     const m4 = await bridge.openSharedModal();
     await m4.close('programmatic');
 
-    // Export / Import ZIP avec révocation Blob URL systématique
+    // Export / Import ZIP avec révocation Blob URL différée (P2.4 : 0 immédiat, 1 au dispose/unmount)
     const exp = await bridge.exportBackupZip();
     assert.equal(createUrlCalls, 1);
-    assert.equal(revokeUrlCalls, 1);
+    assert.equal(revokeUrlCalls, 0, 'La révocation Blob URL est différée (1 000 ms) pour ne pas couper le téléchargement');
     assert.ok(exp.byteLength > 0);
     const rawExp = await env.client.exportBackupZip({ appVersion: '2.0.0.0' });
     const imp = await bridge.importBackupZip(rawExp.zipBytes, 'smart_merge', false);
     assert.ok(imp.carnets >= 1);
+    renderer.unmount();
+    assert.equal(revokeUrlCalls, 1, 'La révocation Blob URL est bien exécutée au démontage');
   } finally {
     renderer?.unmount();
     clearOverlayStack();
@@ -632,6 +634,105 @@ test('3 catégories négatives (rejet 4B, titre vide sans SQLite, 10 bascules sa
     await flush(25);
     const afterUnmountKey = await env.queryBus.queryRecords({ ownerCarnetId: c1.id, limit: 30, offset: 0 });
     assert.equal(afterUnmountKey.page.totalCount, 2);
+  } finally {
+    renderer?.unmount();
+    clearOverlayStack();
+    clearRegisteredViewPlugins();
+    env.crashGuard.dispose();
+    env.progressBus.dispose();
+    env.client.terminate();
+    env.driver.close();
+    env.harness.cleanup();
+  }
+});
+
+test('Passe D2/3 (P0.1, P0.3, P1.2/1A, P1.5 UI) — Defauts 1A, active_user_id, double confirm full_replace & restoreDeletedItems', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  const importCalls: Array<{ mode?: string; restoreDeletedItems?: boolean }> = [];
+  const origImport = env.client.importBackupZip.bind(env.client);
+  env.client.importBackupZip = async (params) => {
+    importCalls.push({ mode: params.mode, restoreDeletedItems: params.restoreDeletedItems });
+    return origImport(params);
+  };
+  try {
+    const activeUserId = env.userContext.getActiveUser()?.userId ?? generateUuidV7(1000);
+    await env.client.upsertSpace({
+      id: activeUserId, kind: 'user_profile', name: 'Alice', templateId: null,
+      payload: { userId: activeUserId, displayName: 'Alice', email: 'alice@ex.fr', role: 'admin', locale: 'fr', allowedAppMode: 'simple', defaultPublicCarnetAccess: 'read', canCreatePrivateCarnet: true, canShareOwnCarnet: true, canCreatePublicCarnet: true },
+      fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null,
+    });
+    await env.client.upsertSpace({
+      id: 'app_global_preferences', kind: 'app_global_preferences', name: 'App Global Preferences',
+      templateId: null, payload: { theme: 'forest' }, fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null,
+    });
+    renderer = createUniversalRenderer({
+      dataPort: env.client, commandBus: env.commandBus, queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus, progressBus: env.progressBus, userContext: env.userContext,
+      entitlementGate: env.entitlementGate, crashGuard: env.crashGuard,
+      doc: env.harness.document as unknown as Document, win: env.harness.window as unknown as Window,
+    });
+    await renderer.mount(env.root);
+
+    // P0.1 : active_user_id synchronisé dans local_device_kv à l'hydratation
+    assert.equal(await env.client.getDeviceKv('active_user_id'), activeUserId);
+
+    // P1.2 (1A) : nouveau Carnet créé avec hideCompletedByDefault=true et hideArchivableByDefault=true
+    const bridge = renderer.getBridge()!;
+    const createdCarnet = await bridge.createQuickCarnet({ direct: true, name: 'Carnet 1A' });
+    assert.ok(createdCarnet !== null);
+    assert.equal(createdCarnet!.payload?.hideCompletedByDefault, true);
+    assert.equal(createdCarnet!.payload?.hideArchivableByDefault, true);
+
+    // Prépare un ZIP de sauvegarde valide avec thème 'forest'
+    const exported = await env.client.exportBackupZip({ appVersion: '2.0.0.0' });
+    env.harness.document.documentElement.setAttribute('data-theme', 'dark');
+
+    // P0.3 : modale sauvegarde ZIP — case restoreDeletedItems visible en smart_merge, masquée en full_replace
+    const backupModal = bridge.openBackupModal();
+    const modeSel = backupModal.element.querySelector('select[name="backup_import_mode"]') as HTMLSelectElement;
+    const restoreCb = backupModal.element.querySelector('[data-backup-restore-deleted="true"]') as HTMLInputElement;
+    const restoreFieldWrap = restoreCb.closest('.cami-field') as HTMLElement;
+    const fileInput = backupModal.element.querySelector('[data-backup-file-input="true"]') as any;
+    fileInput.files = [{ arrayBuffer: async () => exported.zipBytes.buffer.slice(exported.zipBytes.byteOffset, exported.zipBytes.byteOffset + exported.zipBytes.byteLength) }];
+
+    assert.equal(restoreCb.disabled, false);
+    assert.equal(restoreFieldWrap.hasAttribute('hidden'), false);
+    assert.equal(restoreCb.checked, false, 'Décochée par défaut');
+
+    // Passe en full_replace -> case masquée et désactivée
+    modeSel.value = 'full_replace';
+    modeSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.equal(restoreCb.disabled, true);
+    assert.equal(restoreFieldWrap.hasAttribute('hidden'), true);
+
+    // Annulation double confirmation full_replace -> importBackupZip NON appelé
+    (backupModal.element.querySelector('[data-action="backup-import-zip"]') as HTMLElement).click();
+    await waitUntil(() => env.harness.document.querySelector('[data-confirm-dialog="true"]') !== null);
+    (env.harness.document.querySelector('[data-confirm-action="cancel"]') as unknown as HTMLElement).click();
+    await flush(30);
+    assert.equal(importCalls.length, 0, 'Annuler la double confirmation ne doit jamais importer');
+
+    // Double confirmation complète full_replace -> importBackupZip appelé + ré-hydratation thème 'forest'
+    (backupModal.element.querySelector('[data-action="backup-import-zip"]') as HTMLElement).click();
+    await waitUntil(() => env.harness.document.querySelector('[data-confirm-action="continue"]') !== null);
+    (env.harness.document.querySelector('[data-confirm-action="continue"]') as unknown as HTMLElement).click();
+    await waitUntil(() => env.harness.document.querySelector('[data-confirm-action="confirm-final"]') !== null);
+    (env.harness.document.querySelector('[data-confirm-action="confirm-final"]') as unknown as HTMLElement).click();
+    await waitUntil(() => importCalls.length === 1);
+    assert.deepEqual(importCalls[0], { mode: 'full_replace', restoreDeletedItems: false });
+    await waitUntil(() => env.harness.document.documentElement.getAttribute('data-theme') === 'forest');
+
+    // Mode smart_merge avec case restoreDeletedItems cochée -> transmise à true
+    const mergeModal = bridge.openBackupModal();
+    const mergeCb = mergeModal.element.querySelector('[data-backup-restore-deleted="true"]') as HTMLInputElement;
+    const mergeFile = mergeModal.element.querySelector('[data-backup-file-input="true"]') as any;
+    mergeFile.files = fileInput.files;
+    mergeCb.checked = true;
+    mergeCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    (mergeModal.element.querySelector('[data-action="backup-import-zip"]') as HTMLElement).click();
+    await waitUntil(() => importCalls.length === 2);
+    assert.deepEqual(importCalls[1], { mode: 'smart_merge', restoreDeletedItems: true });
   } finally {
     renderer?.unmount();
     clearOverlayStack();

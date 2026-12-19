@@ -62,8 +62,8 @@ export interface SharedCatalogsData {
 }
 export interface SharedCatalogsModalOptions {
   readonly catalogs: SharedCatalogsData;
-  readonly onAddPhysicalPerson?: (facet: PhysicalPersonFacet, affiliatedEntityIds: string[]) => void | Promise<void>;
-  readonly onAddLegalEntity?: (facet: LegalEntityFacet) => void | Promise<void>;
+  readonly onAddPhysicalPerson?: (facet: PhysicalPersonFacet, affiliatedEntityIds: string[]) => void | string | Promise<void | string>;
+  readonly onAddLegalEntity?: (facet: LegalEntityFacet) => void | string | Promise<void | string>;
   readonly onUpdateSharedLists?: (next: { carnetCategories: string[]; icsRecipients: string[] }) => void | Promise<void>;
   readonly onClose?: (reason: OverlayCloseReason) => void;
   readonly doc?: Document; readonly stack?: NavigationOverlayStack; readonly i18n?: I18nContract;
@@ -358,9 +358,11 @@ export function openSharedCatalogsModal(options: SharedCatalogsModalOptions): Mo
     }
     sel.value = prev;
   };
-  addBtn(doc, physPanel, btns, {
+  let addingPerson = false;
+  const addPersonBtn = addBtn(doc, physPanel, btns, {
     label: t.t('modal4.add_physical_person'), variant: 'primary',
     onClick: () => {
+      if (addingPerson) return;
       const firstName = String(pFirst.getValue()).trim();
       const lastName = String(pLast.getValue()).trim();
       if (!firstName && !lastName) { pFirst.setError(t.t('modal4.required_person_error')); return; }
@@ -373,10 +375,22 @@ export function openSharedCatalogsModal(options: SharedCatalogsModalOptions): Mo
         email: String(pEmail.getValue()).trim() || undefined, mobile: String(pMobile.getValue()).trim() || undefined,
         userRelations: relVal ? [{ roleTypeId: 'custom', roleLabel: relVal }] : [],
       };
-      persons.push({ id: `pp-${persons.length + 1}`, facet, affiliatedEntityIds: affiliatedIds });
-      pFirst.setValue(''); pLast.setValue(''); pEmail.setValue(''); pMobile.setValue(''); pRel.setValue(''); pAffil.setValue('');
-      renderPersons(); renderEntities();
-      void options.onAddPhysicalPerson?.(facet, affiliatedIds);
+      const finalizePerson = (returnedId: void | string): void => {
+        const persistedId = typeof returnedId === 'string' && returnedId.trim().length > 0
+          ? returnedId.trim() : `pp-${persons.length + 1}`;
+        persons.push({ id: persistedId, facet, affiliatedEntityIds: affiliatedIds });
+        pFirst.setValue(''); pLast.setValue(''); pEmail.setValue(''); pMobile.setValue(''); pRel.setValue(''); pAffil.setValue('');
+        renderPersons(); renderEntities();
+      };
+      const maybePromise = options.onAddPhysicalPerson?.(facet, affiliatedIds);
+      if (maybePromise && typeof (maybePromise as Promise<void | string>).then === 'function') {
+        addingPerson = true; addPersonBtn.setDisabled(true);
+        void (maybePromise as Promise<void | string>)
+          .then((returnedId) => { finalizePerson(returnedId); })
+          .finally(() => { addingPerson = false; addPersonBtn.setDisabled(false); });
+      } else {
+        finalizePerson(maybePromise as void | string);
+      }
     },
   }, ['data-action', 'add-physical-person']);
 
@@ -398,9 +412,11 @@ export function openSharedCatalogsModal(options: SharedCatalogsModalOptions): Mo
   const lEmail = mountField(legalPanel, fields, { name: 'legal_email', label: t.t('modal4.email'), doc });
   const lPhone = mountField(legalPanel, fields, { name: 'legal_phone', label: t.t('modal4.phone'), doc });
   const lWeb = mountField(legalPanel, fields, { name: 'legal_web', label: t.t('modal4.website'), doc });
-  addBtn(doc, legalPanel, btns, {
+  let addingEntity = false;
+  const addLegalBtn = addBtn(doc, legalPanel, btns, {
     label: t.t('modal4.add_legal_entity'), variant: 'primary',
     onClick: () => {
+      if (addingEntity) return;
       const legalName = String(lName.getValue()).trim();
       if (!legalName) { lName.setError(t.t('modal4.required_legal_error')); return; }
       lName.setError(null);
@@ -408,10 +424,22 @@ export function openSharedCatalogsModal(options: SharedCatalogsModalOptions): Mo
         legalName, email: String(lEmail.getValue()).trim() || undefined,
         phone: String(lPhone.getValue()).trim() || undefined, website: String(lWeb.getValue()).trim() || undefined,
       };
-      entities.push({ id: `pl-${entities.length + 1}`, facet });
-      lName.setValue(''); lEmail.setValue(''); lPhone.setValue(''); lWeb.setValue('');
-      renderEntities(); refreshAffiliationOptions();
-      void options.onAddLegalEntity?.(facet);
+      const finalizeEntity = (returnedId: void | string): void => {
+        const persistedId = typeof returnedId === 'string' && returnedId.trim().length > 0
+          ? returnedId.trim() : `pl-${entities.length + 1}`;
+        entities.push({ id: persistedId, facet });
+        lName.setValue(''); lEmail.setValue(''); lPhone.setValue(''); lWeb.setValue('');
+        renderEntities(); refreshAffiliationOptions();
+      };
+      const maybePromise = options.onAddLegalEntity?.(facet);
+      if (maybePromise && typeof (maybePromise as Promise<void | string>).then === 'function') {
+        addingEntity = true; addLegalBtn.setDisabled(true);
+        void (maybePromise as Promise<void | string>)
+          .then((returnedId) => { finalizeEntity(returnedId); })
+          .finally(() => { addingEntity = false; addLegalBtn.setDisabled(false); });
+      } else {
+        finalizeEntity(maybePromise as void | string);
+      }
     },
   }, ['data-action', 'add-legal-entity']);
 

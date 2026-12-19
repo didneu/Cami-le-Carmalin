@@ -8,7 +8,6 @@
  */
 
 import type { JsonValue } from '../contracts/core.ts';
-import type { PermanentBannerState } from '../contracts/commands.ts';
 import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import type { DataDictionaryLabelMap, DiagnosticRuntimeInfo, I18nContract, OpfsGuardState } from '../contracts/workers.ts';
 import { createOpfsTabCoordinator, type OpfsEnvironmentProbe, type OpfsTabCoordinator } from '../data-engine/opfsGuards.ts';
@@ -51,8 +50,10 @@ export interface PwaAndTabsControllerOptions {
   readonly skipSwRegistration?: boolean; readonly serviceWorker?: ServiceWorkerContainerLike | null;
   readonly isSecureContext?: boolean; readonly userAgent?: string; readonly doc?: Document;
   readonly stack?: NavigationOverlayStack; readonly i18n?: I18nContract;
+  readonly banners?: PermanentBannerStackController; readonly onViewOffer?: () => void;
 }
 export interface PwaAndTabsController {
+  readonly banners: PermanentBannerStackController;
   start(): Promise<OpfsGuardState>; retry(): Promise<OpfsGuardState>; requestTakeover(): Promise<void>;
   triggerPwaUpdate(): void; getOpfsState(): OpfsGuardState; getSwState(): SwLifecycleState; dispose(): void;
 }
@@ -84,20 +85,22 @@ export function createPwaAndTabsController(options: PwaAndTabsControllerOptions)
   let blockedScreen: OpfsBlockedScreenController | null = null;
   const swCleanups: Array<() => void> = [];
 
-  const banners: PermanentBannerStackController = createPermanentBannerStack({
+  const ownsBanners = !options.banners;
+  const banners: PermanentBannerStackController = options.banners ?? createPermanentBannerStack({
     doc, i18n: i18nSvc, isFormModalOpen: () => stack.hasOpenFormModal(),
     onTakeoverTab: () => { void requestTakeover(); },
     onReloadPwa: () => { triggerPwaUpdate(); },
+    onViewOffer: () => { options.onViewOffer?.(); },
   });
-  banners.mount(options.bannerContainer);
+  if (ownsBanners) banners.mount(options.bannerContainer);
   const unsubOverlay = stack.subscribe(() => { if (!disposed) banners.refresh(); });
 
   const renderBanners = (): void => {
     if (disposed) return;
-    const active: PermanentBannerState[] = [];
-    if (standbyActive) active.push({ kind: 'multi_tab_standby', priority: 1, visible: true, deferredWhileModalOpen: false });
-    if (pwaUpdateReady) active.push({ kind: 'pwa_update_ready', priority: 2, visible: true, deferredWhileModalOpen: true });
-    banners.setBanners(active);
+    if (standbyActive) banners.upsertBanner({ kind: 'multi_tab_standby', priority: 1, visible: true, deferredWhileModalOpen: false });
+    else banners.removeBanner('multi_tab_standby');
+    if (pwaUpdateReady) banners.upsertBanner({ kind: 'pwa_update_ready', priority: 2, visible: true, deferredWhileModalOpen: true });
+    else banners.removeBanner('pwa_update_ready');
   };
 
   const unmountBlockedScreen = (): void => {
@@ -276,8 +279,8 @@ export function createPwaAndTabsController(options: PwaAndTabsControllerOptions)
     coordinator?.dispose();
     coordinator = null;
     unmountBlockedScreen();
-    banners.unmount();
+    if (ownsBanners) banners.unmount();
   }
 
-  return { start, retry, requestTakeover, triggerPwaUpdate, getOpfsState: () => opfsState, getSwState: () => swState, dispose };
+  return { banners, start, retry, requestTakeover, triggerPwaUpdate, getOpfsState: () => opfsState, getSwState: () => swState, dispose };
 }

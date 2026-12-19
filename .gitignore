@@ -8,6 +8,8 @@ dev-dist/
 dist_apk/
 *.apk
 dist_pret_a_heberger/
+ios/App/build/
+src-tauri/target/
 
 # Catalogues lourds & icônes
 public/icones_catalogue/
@@ -23,6 +25,8 @@ public/assets/
 !.env.example
 *.jks
 *.keystore
+*.pem
+*.key
 
 # Fichiers et répertoires de cache & artefacts
 .cache/

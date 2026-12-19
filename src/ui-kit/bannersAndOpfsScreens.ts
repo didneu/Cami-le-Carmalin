@@ -29,6 +29,8 @@ export interface PermanentBannerStackController {
   mount(container: HTMLElement | DocumentFragment): void;
   unmount(): void;
   setBanners(banners: readonly PermanentBannerState[]): void;
+  upsertBanner(banner: PermanentBannerState): void;
+  removeBanner(kind: PermanentBannerKind): void;
   refresh(): void;
   getVisibleKinds(): readonly PermanentBannerKind[];
 }
@@ -198,6 +200,20 @@ export function createPermanentBannerStack(
       const isPwa = banners.some((b) => b.kind === 'pwa_update_ready' && b.visible);
       if (!wasPwa && isPwa) dismissedPwa = false;
       storedBanners = banners.map((b) => ({ ...b }));
+      render();
+    },
+    upsertBanner(banner): void {
+      const wasPwa = storedBanners.some((b) => b.kind === 'pwa_update_ready' && b.visible);
+      if (banner.kind === 'pwa_update_ready' && banner.visible && !wasPwa) dismissedPwa = false;
+      const idx = storedBanners.findIndex((b) => b.kind === banner.kind);
+      if (idx >= 0) storedBanners[idx] = { ...banner };
+      else storedBanners.push({ ...banner });
+      render();
+    },
+    removeBanner(kind): void {
+      const next = storedBanners.filter((b) => b.kind !== kind);
+      if (next.length === storedBanners.length) return;
+      storedBanners = next;
       render();
     },
     refresh(): void { render(); },

@@ -445,5 +445,12 @@
   "workspace.element_duplicated": "Élément dupliqué.",
   "workspace.element_archived": "Élément archivé.",
   "workspace.element_marked_done_hidden": "Élément marqué terminé (masqué par défaut).",
-  "workspace.backup_import_error": "Archive .zip invalide ou endommagée : restauration annulée."
+  "workspace.backup_import_error": "Archive .zip invalide ou endommagée : restauration annulée.",
+  "workspace.backup_restore_deleted": "Restaurer aussi les éléments supprimés depuis cette sauvegarde",
+  "workspace.backup_replace_confirm_title": "Remplacer toutes les données ?",
+  "workspace.backup_replace_confirm_msg": "Le remplacement complet efface vos Carnets, éléments, liens et médias actuels avant d'importer l'archive.",
+  "workspace.backup_replace_confirm_step2": "Confirmation finale requise : toutes vos données locales actuelles seront définitivement remplacées.",
+  "workspace.opfs_restore_confirm_title": "Restaurer la copie OPFS pré-migration ?",
+  "workspace.opfs_restore_confirm_msg": "Cette opération remplace la base SQLite actuelle par l'instantané créé avant la dernière migration.",
+  "workspace.opfs_restore_confirm_step2": "Confirmation finale requise : les modifications effectuées depuis la migration seront perdues."
 }

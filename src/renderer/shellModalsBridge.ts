@@ -32,6 +32,10 @@ import {
 } from '../ui-kit/modalsCarnetAndShared.ts';
 import type { MainMenuDrawerController } from '../ui-kit/mainMenuDrawer.ts';
 import type { NotificationStackController } from '../ui-kit/notifications.ts';
+import {
+  confirmAndRestoreOpfsBackup, createPendingBlobCleanups, openBackupZipModal, triggerDeferredBlobDownload,
+  type BackupUrlApiLike,
+} from './shellBackupHelpers.ts';
 
 export interface ShellModalsDataPort {
   getDeviceKv<T extends JsonValue = JsonValue>(key: string): Promise<T | undefined>;
@@ -48,7 +52,7 @@ export interface ShellModalsDataPort {
   onProgress?(listener: (event: ProgressEvent) => void): () => void;
 }
 
-export interface UrlObjectApiLike { createObjectURL(blob: Blob): string; revokeObjectURL(url: string): void; }
+export type UrlObjectApiLike = BackupUrlApiLike;
 
 export interface ShellModalsBridgeOptions {
   readonly dataPort: ShellModalsDataPort;
@@ -62,6 +66,7 @@ export interface ShellModalsBridgeOptions {
   readonly notificationStack?: NotificationStackController;
   readonly getMenuDrawer?: () => MainMenuDrawerController | null;
   readonly onSettingsApplied?: (settings: LocalDeviceSettings) => void | Promise<void>;
+  readonly onAfterRestore?: () => void | Promise<void>;
   readonly onReloadView?: () => void | Promise<void>;
   readonly onCarnetDeleted?: (deletedCarnetId: UUIDv7) => void | Promise<void>;
   readonly appVersion?: string;
@@ -178,7 +183,7 @@ function spaceToCarnetSettings(space: CanonicalSpace, readOnly: boolean): Carnet
   return {
     id: space.id, name: space.name, categoryId: typeof p.categoryId === 'string' && p.categoryId ? p.categoryId : null,
     iconId: str(p.iconId, '1B'), toneId: str(p.toneId, '1') as CarnetToneId, defaultViewId: str(p.defaultViewId, 'liste'),
-    hideCompletedByDefault: bool(p.hideCompletedByDefault, false), hideArchivableByDefault: bool(p.hideArchivableByDefault, false),
+    hideCompletedByDefault: bool(p.hideCompletedByDefault, true), hideArchivableByDefault: bool(p.hideArchivableByDefault, true),
     hideRecurrencesByDefault: bool(p.hideRecurrencesByDefault, false),
     defaultPriority: str(p.defaultPriority, 'normale') as PriorityCode, defaultStatus: str(p.defaultStatus, 'active') as SystemStatusCode,
     defaultDurationMinutes: num(p.defaultDurationMinutes, 30), maxMediaPerElement: num(p.maxMediaPerElement, 10),
@@ -199,7 +204,12 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
   const nowFn = options.now ?? Date.now;
   const appVersion = options.appVersion ?? '2.0.0.0';
   const activeModals = new Set<ModalController>();
+  const pendingBlobCleanups = createPendingBlobCleanups();
   let disposed = false;
+  const runAfterRestore = async (): Promise<void> => {
+    if (options.onAfterRestore) await options.onAfterRestore();
+    else await options.onReloadView?.();
+  };
 
   const getDoc = (): Document => options.doc ?? options.win?.document ?? document;
   const track = (m: ModalController): ModalController => { activeModals.add(m); return m; };
@@ -291,23 +301,16 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         void exportBackupZip().catch(() => { pushCriticalError('rescue.export_error', 'backup-export'); });
       },
       onRestoreOpfsBackup: () => {
-        void (async () => {
-          try {
-            const restored = await dataPort.restorePreMigrationBackup();
-            if (restored === false || (isObj(restored) && restored.restored === false)) {
-              pushCriticalError('notify.validation_error_why', 'opfs-restore');
-              return;
-            }
-            pushInfo('progress.backup_import_done');
-            await options.onReloadView?.();
-          } catch {
-            pushCriticalError('notify.validation_error_why', 'opfs-restore');
-          }
-        })();
+        void confirmAndRestoreOpfsBackup({
+          doc: getDoc(), stack, i18n: i18nSvc,
+          restorePreMigrationBackup: () => dataPort.restorePreMigrationBackup(),
+          onAfterRestore: runAfterRestore, pushInfo, pushCriticalError,
+        });
       },
       onSave: async (next) => {
         const doc = getDoc();
         await dataPort.setDeviceKv(DEVICE_SETTINGS_KV_KEY, next as unknown as JsonObject);
+        await dataPort.setDeviceKv('active_user_id', next.activeUserId ?? null);
         applyDensity(next.density, doc);
         applyZoomPrefs(next.zoomPrefs, doc);
         writeVisualBootCache({ density: next.density });
@@ -396,16 +399,22 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
       onClose: () => { untrack(modalRef); },
       onAddPhysicalPerson: async (facet, affiliatedIds) => {
         const title = `${facet.firstName ?? ''} ${facet.lastName ?? ''}`.trim() || i18nSvc.t('modal4.unnamed');
-        const res = await commandBus.dispatch({ kind: 'record.create', targetCarnetId: null, record: makeBase('person_physical', title, { ...facet } as unknown as JsonObject) });
+        const rec = makeBase('person_physical', title, { ...facet } as unknown as JsonObject);
+        const res = await commandBus.dispatch({ kind: 'record.create', targetCarnetId: null, record: rec });
         if (pushBlockedIfFailed(res) || !res.ok || res.affectedIds.length === 0) return;
+        const persistedId = res.affectedIds[0] || rec.id;
         for (const targetId of affiliatedIds) {
-          const link: CanonicalLink = { id: generateUuidV7(nowFn()), scopeCarnetId: null, sourceId: res.affectedIds[0], targetId, relationType: 'affiliation', meta: { roles: [] }, schemaVersion: 1, hlcUpdated: '', deletedAt: null };
+          const link: CanonicalLink = { id: generateUuidV7(nowFn()), scopeCarnetId: null, sourceId: persistedId, targetId, relationType: 'affiliation', meta: { roles: [] }, schemaVersion: 1, hlcUpdated: '', deletedAt: null };
           await commandBus.dispatch({ kind: 'link.upsert', targetCarnetId: null, link });
         }
+        return persistedId;
       },
       onAddLegalEntity: async (facet) => {
         const title = facet.legalName?.trim() || i18nSvc.t('modal4.default_entity');
-        pushBlockedIfFailed(await commandBus.dispatch({ kind: 'record.create', targetCarnetId: null, record: makeBase('person_legal', title, { ...facet } as unknown as JsonObject) }));
+        const rec = makeBase('person_legal', title, { ...facet } as unknown as JsonObject);
+        const res = await commandBus.dispatch({ kind: 'record.create', targetCarnetId: null, record: rec });
+        if (pushBlockedIfFailed(res) || !res.ok || res.affectedIds.length === 0) return;
+        return res.affectedIds[0] || rec.id;
       },
       onUpdateSharedLists: async (next) => {
         const mergedLists: JsonObject = {
@@ -424,30 +433,22 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
 
   async function exportBackupZip(): Promise<{ readonly fileName: string; readonly byteLength: number }> {
     const doc = getDoc();
-    const winUrl = (options.win as unknown as { readonly URL?: Partial<UrlObjectApiLike> } | undefined)?.URL;
+    const winUrl = (options.win as unknown as { readonly URL?: Partial<BackupUrlApiLike> } | undefined)?.URL;
     const rawUrl = options.urlApi ?? winUrl ?? (typeof globalThis.URL !== 'undefined' ? globalThis.URL : undefined);
     const urlApi = rawUrl && typeof rawUrl.createObjectURL === 'function' && typeof rawUrl.revokeObjectURL === 'function'
-      ? (rawUrl as UrlObjectApiLike) : undefined;
+      ? (rawUrl as BackupUrlApiLike) : undefined;
     const handle = progressBus.start({ source: 'data_worker', presentation: 'panel', phaseMode: 'indeterminate', labelKey: 'progress.backup_export_start', cancellable: false });
-    let objectUrl: string | null = null;
     try {
       const { zipBytes, fileName } = await dataPort.exportBackupZip({ includeHumanCsv: true, includeDictionaryCsv: true, appVersion });
-      if (urlApi && doc.body) {
+      if (urlApi) {
         const copy = new Uint8Array(zipBytes.byteLength);
         copy.set(zipBytes);
         const blob = typeof Blob === 'function' ? new Blob([copy.buffer], { type: 'application/zip' }) : ({ size: zipBytes.byteLength, type: 'application/zip' } as unknown as Blob);
-        const url = urlApi.createObjectURL(blob);
-        objectUrl = url;
-        const anchor = doc.createElement('a') as HTMLAnchorElement;
-        anchor.href = url; anchor.download = fileName;
-        anchor.setAttribute('href', url); anchor.setAttribute('download', fileName);
-        doc.body.appendChild(anchor);
-        try { if (typeof anchor.click === 'function') anchor.click(); } finally { anchor.remove(); }
+        triggerDeferredBlobDownload(doc, urlApi, blob, fileName, pendingBlobCleanups);
       }
       pushInfo('workspace.backup_exported_count', { fileName });
       return { fileName, byteLength: zipBytes.byteLength };
     } finally {
-      if (objectUrl !== null && urlApi) urlApi.revokeObjectURL(objectUrl);
       progressBus.complete(handle.operationId);
     }
   }
@@ -457,7 +458,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     try {
       const { restoredCounts } = await dataPort.importBackupZip({ zipBytes, mode, restoreDeletedItems });
       pushInfo('progress.backup_import_done');
-      await options.onReloadView?.();
+      await runAfterRestore();
       return restoredCounts;
     } catch (err) {
       pushCriticalError('workspace.backup_import_error', 'backup-import');
@@ -468,51 +469,11 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
   }
 
   function openBackupModal(): ModalController {
-    const doc = getDoc();
-    const content = doc.createElement('div') as HTMLDivElement;
-    content.className = 'cami-modal-form cami-workspace-backup-modal';
-    const desc = doc.createElement('p'); desc.textContent = i18nSvc.t('workspace.backup_export_desc'); content.appendChild(desc);
-    const btns: ButtonController[] = []; const fields: FieldController[] = [];
-    const expBtn = createButton({
-      label: i18nSvc.t('modal2.diagnostic_export_zip'), variant: 'primary', doc,
-      onClick: () => { void exportBackupZip().catch(() => { pushCriticalError('rescue.export_error', 'backup-export'); }); },
-    });
-    expBtn.element.setAttribute('data-action', 'backup-export-zip'); expBtn.mount(content); btns.push(expBtn);
-    const modeField = createField({
-      name: 'backup_import_mode', label: i18nSvc.t('workspace.backup_import_label'), control: 'select', value: 'smart_merge', doc,
-      options: [{ value: 'smart_merge', label: i18nSvc.t('workspace.backup_import_mode_merge') }, { value: 'full_replace', label: i18nSvc.t('workspace.backup_import_mode_replace') }],
-    });
-    modeField.mount(content); fields.push(modeField);
-    const fileInput = doc.createElement('input') as HTMLInputElement;
-    fileInput.type = 'file'; fileInput.setAttribute('type', 'file');
-    fileInput.setAttribute('accept', '.zip,application/zip'); fileInput.setAttribute('data-backup-file-input', 'true');
-    content.appendChild(fileInput);
-
-    const footer = doc.createElement('div') as HTMLDivElement; footer.className = 'cami-modal-actions';
-    const closeBtn = createButton({ label: i18nSvc.t('action.close'), variant: 'neutral', doc, onClick: () => void modal.close('close_button') });
-    closeBtn.mount(footer); btns.push(closeBtn);
-    const impBtn = createButton({
-      label: i18nSvc.t('workspace.backup_import_action'), variant: 'primary', doc,
-      onClick: () => {
-        void (async () => {
-          const file = fileInput.files?.[0];
-          if (!file || typeof file.arrayBuffer !== 'function') { pushInfo('workspace.backup_import_empty'); return; }
-          try {
-            await importBackupZip(new Uint8Array(await file.arrayBuffer()), modeField.getValue() === 'full_replace' ? 'full_replace' : 'smart_merge', false);
-            await modal.close('programmatic');
-          } catch {
-            /* Notification critique persistante déjà émise par importBackupZip */
-          }
-        })();
-      },
-    });
-    impBtn.element.setAttribute('data-action', 'backup-import-zip'); impBtn.mount(footer); btns.push(impBtn);
-    const modal = createModal({
-      id: 'cami-modal-backup-zip', title: i18nSvc.t('workspace.backup_modal_title'), content, footer, doc, stack,
-      onClose: () => { untrack(modal); for (const f of fields) f.unmount(); for (const b of btns) b.unmount(); },
-    });
-    modal.open();
-    return track(modal);
+    return track(openBackupZipModal({
+      doc: getDoc(), stack, i18n: i18nSvc,
+      onExportZip: exportBackupZip, onImportZip: importBackupZip,
+      pushInfo, pushCriticalError, onModalClosed: (m) => untrack(m),
+    }));
   }
 
   async function createQuickCarnetDirect(rawName?: string): Promise<CanonicalSpace | null> {
@@ -522,7 +483,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
       id: generateUuidV7(nowFn()), kind: 'carnet', name: rawName?.trim() || i18nSvc.t('workspace.default_carnet_name'), templateId: null,
       payload: {
         categoryId: null, iconId: '1B', toneId: '1', timeMode: 'none', defaultViewId: 'liste',
-        enabledModules: [], hideCompletedByDefault: false, hideArchivableByDefault: false, hideRecurrencesByDefault: false,
+        enabledModules: [], hideCompletedByDefault: true, hideArchivableByDefault: true, hideRecurrencesByDefault: false,
         customFields: [], savedViews: [], access: { visibility: 'private', ownerUserId, acl: {} },
         trashPolicy: { autoPurgeDays: null, warnMediaThresholdMb: 50, warnItemsThreshold: 200 },
         archivePolicy: { includeArchivesInSearchByDefault: false, autoSuggestAfterDays: null, coldMediaOffloadEnabled: false, requireSealForProbativeRecords: false },
@@ -569,6 +530,11 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
   return {
     openGlobalModal, openDeviceModal, openCarnetModal, openSharedModal, openBackupModal,
     exportBackupZip, importBackupZip, createQuickCarnet, readDeviceSettings,
-    dispose(): void { disposed = true; for (const m of Array.from(activeModals)) void m.close('programmatic'); activeModals.clear(); },
+    dispose(): void {
+      disposed = true;
+      for (const m of Array.from(activeModals)) void m.close('programmatic');
+      activeModals.clear();
+      pendingBlobCleanups.dispose();
+    },
   };
 }

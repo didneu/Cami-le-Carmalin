@@ -30,7 +30,7 @@ import {
 } from '../kernel/pwaAndTabsController.ts';
 import { navigationOverlayStack } from '../ui-kit/modalStack.ts';
 import { APP_VERSION, APP_NAME, mountShell, type MountShellHandle } from '../appEntry.ts';
-import { installDomHarness } from './helpers/domTestHarness.ts';
+import { installDomHarness, MockEvent } from './helpers/domTestHarness.ts';
 import { createNodeSqliteTestDriver, type NodeSqliteTestDriver } from './helpers/nodeSqliteTestDriver.ts';
 
 function toWorkerDriver(base: NodeSqliteTestDriver): DataWorkerDriverLike {
@@ -639,6 +639,64 @@ test('mountShell() — P1.6 (relance ComputeWorker via CrashGuard) & P2.2 (appVe
     p2.onerror?.({ message: 'Compute crash 2' });
     await flushUi();
     assert.ok(harness.document.querySelector('.cami-rescue-screen') !== null);
+  } finally {
+    handle?.unmount();
+    drainOverlayStack();
+    driver.close();
+    harness.cleanup();
+  }
+});
+
+test('mountShell() — P1.3 (PermanentBannerStack unique) & P1.1 (persistance zoom pincement / Ctrl+0 dans device_settings)', async () => {
+  const harness = installDomHarness();
+  const driver = createNodeSqliteTestDriver();
+  let handle: MountShellHandle | null = null;
+  try {
+    const { client } = createSqliteWorkerClient(driver);
+    const root = harness.document.createElement('div');
+    root.id = 'cami-root';
+    harness.document.body.appendChild(root);
+
+    handle = mountShell(harness.document as unknown as Document, {
+      dataWorkerClient: client,
+      opfsProbe: createReadyProbe(),
+      skipSwRegistration: true,
+    });
+    await handle.ready;
+
+    // P1.3 : une seule instance .cami-banner-stack dans le DOM
+    assert.equal(
+      harness.document.querySelectorAll('.cami-banner-stack').length,
+      1,
+      'Une seule instance PermanentBannerStack doit être montée au runtime'
+    );
+
+    // P1.1 : pincement tactile sur .cami-viewport-main -> zoomPrefs persisté dans device_settings
+    const viewport = harness.document.querySelector('.cami-viewport-main') as unknown as {
+      dispatchEvent(ev: unknown): boolean;
+    };
+    const makeTouch = (type: string, touches: Array<{ clientX: number; clientY: number }>) => {
+      const ev = new MockEvent(type, { cancelable: true, bubbles: true }) as unknown as Record<string, unknown>;
+      ev.touches = touches;
+      return ev;
+    };
+    viewport.dispatchEvent(makeTouch('touchstart', [{ clientX: 0, clientY: 0 }, { clientX: 100, clientY: 0 }]));
+    viewport.dispatchEvent(makeTouch('touchmove', [{ clientX: 0, clientY: 0 }, { clientX: 120, clientY: 0 }]));
+    viewport.dispatchEvent(makeTouch('touchend', []));
+    await flushUi(10);
+
+    const afterPinch = await client.getDeviceKv<{ zoomPrefs?: { dataScalePct?: number; uiScalePct?: number } }>('device_settings');
+    assert.equal(afterPinch?.zoomPrefs?.dataScalePct, 120, 'Zoom pincement persisté dans device_settings');
+
+    // Ctrl+0 -> réinitialise et persiste 100/100
+    const resetEv = new MockEvent('keydown', { cancelable: true, bubbles: true });
+    Object.assign(resetEv, { key: '0', ctrlKey: true });
+    harness.document.dispatchEvent(resetEv);
+    await flushUi(10);
+
+    const afterReset = await client.getDeviceKv<{ zoomPrefs?: { dataScalePct?: number; uiScalePct?: number } }>('device_settings');
+    assert.equal(afterReset?.zoomPrefs?.dataScalePct, 100, 'Reset Ctrl+0 persisté (dataScalePct)');
+    assert.equal(afterReset?.zoomPrefs?.uiScalePct, 100, 'Reset Ctrl+0 persisté (uiScalePct)');
   } finally {
     handle?.unmount();
     drainOverlayStack();

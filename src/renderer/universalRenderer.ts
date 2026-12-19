@@ -57,6 +57,7 @@ export interface UniversalRendererOptions {
   readonly fieldRegistry?: FieldRegistryContract<HTMLElement>; readonly aiPilotLoader?: AiPilotLoader;
   readonly appVersion?: string; readonly schemaVersion?: number; readonly isSmallScreen?: boolean;
   readonly doc?: Document; readonly win?: Window; readonly stack?: NavigationOverlayStack;
+  readonly banners?: PermanentBannerStackController;
   readonly urlApi?: UrlObjectApiLike; readonly i18n?: I18nContract; readonly now?: () => number;
 }
 export interface UniversalRendererState {
@@ -79,28 +80,18 @@ const readStr = (v: unknown, fb: string): string => (typeof v === 'string' && v.
 function detectIsSmallViewport(override?: boolean, win?: Window): boolean {
   if (typeof override === 'boolean') return override;
   const w = win ?? (typeof window !== 'undefined' ? window : undefined);
-  if (w && typeof w.matchMedia === 'function') {
-    try { return w.matchMedia('(max-width: 640px)').matches; } catch { return false; }
-  }
+  if (w && typeof w.matchMedia === 'function') { try { return w.matchMedia('(max-width: 640px)').matches; } catch { return false; } }
   return false;
 }
-
 function toHeaderSummary(space: CanonicalSpace, userCtx: UserContext, gate: EntitlementGate): HeaderCarnetSummary {
   const p = isObj(space.payload) ? space.payload : {};
-  const vis = isObj(p.access) && (p.access.visibility === 'private' || p.access.visibility === 'shared' || p.access.visibility === 'public')
-    ? p.access.visibility : 'private';
-  return {
-    id: space.id, name: space.name, iconId: readStr(p.iconId, '1B'), toneId: readStr(p.toneId, '1') as CarnetToneId,
-    categoryId: typeof p.categoryId === 'string' ? p.categoryId : null,
-    readOnly: isCarnetSpaceReadOnly(space, userCtx, gate), visibility: vis,
-  };
+  const vis = isObj(p.access) && (p.access.visibility === 'private' || p.access.visibility === 'shared' || p.access.visibility === 'public') ? p.access.visibility : 'private';
+  return { id: space.id, name: space.name, iconId: readStr(p.iconId, '1B'), toneId: readStr(p.toneId, '1') as CarnetToneId, categoryId: typeof p.categoryId === 'string' ? p.categoryId : null, readOnly: isCarnetSpaceReadOnly(space, userCtx, gate), visibility: vis };
 }
-
 function resolveEffectiveStatusFilter(space: CanonicalSpace, explicitFilter: readonly SystemStatusCode[], includeTrashed: boolean): SystemStatusCode[] | undefined {
   if (explicitFilter.length > 0) return [...explicitFilter];
   if (includeTrashed) return undefined;
-  const hideCompleted = space.payload?.hideCompletedByDefault === true;
-  const hideArchivable = space.payload?.hideArchivableByDefault === true;
+  const hideCompleted = space.payload?.hideCompletedByDefault === true, hideArchivable = space.payload?.hideArchivableByDefault === true;
   if (!hideCompleted && !hideArchivable) return undefined;
   return ALL_NON_TRASHED_STATUSES.filter((s) => !(hideCompleted && s === 'termine') && !(hideArchivable && s === 'archivable'));
 }
@@ -121,7 +112,7 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
   let activeCarnetId: UUIDv7 | null = null, activeTableId: UUIDv7 | null = null, activeViewId = 'liste';
   let searchQuery = '', statusFilter: SystemStatusCode[] = [], lastActiveSpace: CanonicalSpace | null = null;
 
-  let banners: PermanentBannerStackController | null = null, header: HeaderOptionM1Controller | null = null;
+  let banners: PermanentBannerStackController | null = null, ownsBanners = false, header: HeaderOptionM1Controller | null = null;
   let progressUi: ProgressFeedbackController | null = null, actionBar: FixedContextActionBarController | null = null;
   let notifications: NotificationStackController | null = null, menuDrawer: MainMenuDrawerController | null = null, bridge: ShellModalsBridgeController | null = null;
   let activeFirstRun: FirstRunScreenController | null = null, activeWorkspaceShell: PersistentWorkspaceShellHandle | null = null;
@@ -180,7 +171,8 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
   function syncBanners(): void {
     if (!banners) return;
     const showRo = entitlementGate.getSnapshot().mode === 'downgraded_readonly' && currentReadOnly;
-    banners.setBanners(showRo ? [{ kind: 'entitlement_readonly', priority: 3, visible: true, deferredWhileModalOpen: false }] : []);
+    if (showRo) banners.upsertBanner({ kind: 'entitlement_readonly', priority: 3, visible: true, deferredWhileModalOpen: false });
+    else banners.removeBanner('entitlement_readonly');
   }
 
   async function hydrateInitialPreferences(): Promise<void> {
@@ -195,6 +187,7 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
     const preferredUid = devSettings.activeUserId && profiles.some((ps) => ps.id === devSettings.activeUserId)
       ? devSettings.activeUserId : (profiles[0]?.id ?? null);
     if (preferredUid) userContext.setActiveUser(preferredUid);
+    await options.dataPort.setDeviceKv('active_user_id', preferredUid ?? null);
     applyDensity(devSettings.density, doc); applyZoomPrefs(devSettings.zoomPrefs, doc);
     writeVisualBootCache({ density: devSettings.density });
     devMode = devSettings.devMode; menuDrawer?.setDevMode(devMode);
@@ -479,13 +472,14 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
     disposed = false; mounted = true; userToggledToolbar = false;
     doc = resolveDoc(options.doc ?? container.ownerDocument, 'UniversalRenderer.mount');
     shellEl = mkEl(doc, 'div', 'cami-app-shell');
-    banners = createPermanentBannerStack({ doc, i18n: i18nSvc, onViewOffer: () => { void bridge?.openDeviceModal(); } });
-    banners.mount(shellEl);
+    if (options.banners) { banners = options.banners; ownsBanners = false; }
+    else { banners = createPermanentBannerStack({ doc, i18n: i18nSvc, isFormModalOpen: () => stack.hasOpenFormModal(), onViewOffer: () => { void bridge?.openDeviceModal(); } }); ownsBanners = true; banners.mount(shellEl); }
     notifications = createNotificationStack({ doc, i18n: i18nSvc, now: nowFn, onAction: (actionId) => { if (actionId === 'undo') void handleUndoRedo('undo'); } });
     bridge = createShellModalsBridge({
       dataPort: options.dataPort, commandBus, queryBus, uiActionBus, progressBus, userContext, entitlementGate, crashGuard,
       notificationStack: notifications, getMenuDrawer: () => menuDrawer, appVersion, schemaVersion: options.schemaVersion,
       doc, win: options.win, stack, urlApi: options.urlApi, i18n: i18nSvc, now: nowFn,
+      onAfterRestore: async () => { await hydrateInitialPreferences(); await requestRefresh(); },
       onReloadView: async () => { await requestRefresh(); },
       onSettingsApplied: async (s) => { devMode = s.devMode; header?.update({ buttonLabelMode: s.buttonLabelMode, showUnsecuredBadge: s.showUnsecuredBadge }); actionBar?.setLabelMode(s.buttonLabelMode); await requestRefresh(); },
       onCarnetDeleted: async (deletedId) => { if (activeCarnetId === deletedId) activeCarnetId = null; await requestRefresh(); },
@@ -577,7 +571,8 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
     teardownWorkspaceContent();
     actionBar?.unmount(); actionBar = null; notifications?.unmount(); notifications = null;
     progressUi?.unmount(); progressUi = null; header?.unmount(); header = null;
-    banners?.unmount(); banners = null; menuDrawer?.dispose(); menuDrawer = null; bridge?.dispose(); bridge = null;
+    if (ownsBanners) banners?.unmount();
+    banners = null; ownsBanners = false; menuDrawer?.dispose(); menuDrawer = null; bridge?.dispose(); bridge = null;
     if (shellEl?.parentNode) shellEl.parentNode.removeChild(shellEl);
     shellEl = null; mainViewportEl = null; doc = null;
   }

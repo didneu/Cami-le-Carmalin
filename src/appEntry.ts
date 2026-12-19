@@ -1,12 +1,12 @@
 /**
  * @file src/appEntry.ts
- * @description Point d'entrée final de la Mère Déclarative — Cami le Carmalin (v2.0.0.0, <= 160 l.).
+ * @description Point d'entrée final de la Mère Déclarative — Cami le Carmalin (v2.0.0.0, <= 180 l.).
  */
 export const APP_VERSION = '2.0.0.0';
 export const APP_NAME = 'Cami le Carmalin';
 
-import type { JsonValue } from './contracts/core.ts';
-import type { CanonicalLink, CanonicalRecord, CanonicalSpace } from './contracts/store.ts';
+import type { JsonObject, JsonValue } from './contracts/core.ts';
+import type { CanonicalLink, CanonicalRecord, CanonicalSpace, DeviceZoomPrefs } from './contracts/store.ts';
 import type { DataWorkerRequest, DataWorkerResponse } from './contracts/workers.ts';
 import { createComputeWorkerClient, type ComputeWorkerClient } from './compute/computeWorkerClient.ts';
 import { createDataWorkerClient, type DataWorkerClient, type WorkerPortLike } from './data-engine/dataWorkerClient.ts';
@@ -20,8 +20,8 @@ import { bridgeWorkerProgress, createProgressBus } from './kernel/progressBus.ts
 import { createPwaAndTabsController, type PwaAndTabsController, type ServiceWorkerContainerLike } from './kernel/pwaAndTabsController.ts';
 import { createQueryBus, createUiActionBus } from './kernel/queryAndUiBus.ts';
 import { createUserContext } from './kernel/userContext.ts';
-import type { ShellModalsDataPort } from './renderer/shellModalsBridge.ts';
-import { createUniversalRenderer } from './renderer/universalRenderer.ts';
+import { DEVICE_SETTINGS_KV_KEY, type ShellModalsDataPort } from './renderer/shellModalsBridge.ts';
+import { createUniversalRenderer, type UniversalRendererController } from './renderer/universalRenderer.ts';
 import { ensureIconSpriteMounted } from './theme/icons.ts';
 import { applyBootVisualCache, applyZoomPrefs, getActiveZoomPrefs } from './theme/themeController.ts';
 import { attachDataPinchZoom, attachZoomKeyboardShortcut } from './ui-kit/zoomPanelAndPinch.ts';
@@ -100,14 +100,27 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
   const unsubCompProg = bridgeWorkerProgress(progressBus, (fn) => computeWorkerClient.onProgress(fn));
   let unmounted = false, detachShortcut: (() => void) | null = null, detachPinch: (() => void) | null = null;
   let pwaController: PwaAndTabsController | null = null;
+  const persistZoomPrefs = async (next: DeviceZoomPrefs): Promise<void> => {
+    try {
+      const raw = await dataWorkerClient.getDeviceKv<JsonObject>(DEVICE_SETTINGS_KV_KEY);
+      const base: JsonObject = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+      await dataWorkerClient.setDeviceKv(DEVICE_SETTINGS_KV_KEY, { ...base, zoomPrefs: { ...next } });
+    } catch { /* Worker indisponible lors d'un démontage */ }
+  };
   const detachZoom = (): void => { detachShortcut?.(); detachShortcut = null; detachPinch?.(); detachPinch = null; };
   const attachViewportZoom = (): void => {
     detachZoom();
     const viewport = root.querySelector('.cami-viewport-main') as HTMLElement | null;
     if (!viewport) return;
     viewport.classList.add('cami-data-zone');
-    detachShortcut = attachZoomKeyboardShortcut(doc, () => { applyZoomPrefs({ dataScalePct: 100, uiScalePct: 100 }, doc); });
-    detachPinch = attachDataPinchZoom({ target: viewport, getPrefs: getActiveZoomPrefs, onChange: (next) => { applyZoomPrefs(next, doc); }, doc }).detach;
+    detachShortcut = attachZoomKeyboardShortcut(doc, () => {
+      const next: DeviceZoomPrefs = { ...getActiveZoomPrefs(), dataScalePct: 100, uiScalePct: 100 };
+      applyZoomPrefs(next, doc); void persistZoomPrefs(next);
+    });
+    detachPinch = attachDataPinchZoom({
+      target: viewport, getPrefs: getActiveZoomPrefs, doc,
+      onChange: (next) => { applyZoomPrefs(next, doc); void persistZoomPrefs(next); },
+    }).detach;
   };
   const crashGuard = createCrashGuard({
     doc, win, onReload: options?.onReload,
@@ -128,19 +141,21 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
       storagePersisted: pwaController?.getOpfsState().storagePersisted ?? info?.storagePersisted,
     }),
   };
-  const renderer = createUniversalRenderer({
-    dataPort: rendererDataPort, commandBus, queryBus, uiActionBus, progressBus, userContext, entitlementGate, crashGuard,
-    appVersion: APP_VERSION, doc, win, isSmallScreen: options?.isSmallScreen,
-  });
+  let renderer: UniversalRendererController | null = null;
   pwaController = createPwaAndTabsController({
     dataWorkerClient, dataDictionary, bannerContainer: root, blockedContainer: root,
     dbName: options?.dbName, appVersion: APP_VERSION, doc, userAgent: options?.userAgent, onReload: options?.onReload,
     opfsProbe: options?.opfsProbe ?? (isNodeHarness ? NODE_READY_OPFS_PROBE : undefined),
     skipSwRegistration: options?.skipSwRegistration ?? isNodeHarness,
     serviceWorker: options?.serviceWorker, isSecureContext: options?.isSecureContext,
-    onBeforeStandby: () => { detachZoom(); renderer.unmount(); },
-    onDatabaseReady: async () => { if (unmounted) return; detachZoom(); await renderer.mount(root); if (!unmounted) attachViewportZoom(); },
+    onViewOffer: () => { void renderer?.getBridge()?.openDeviceModal(); },
+    onBeforeStandby: () => { detachZoom(); renderer?.unmount(); },
+    onDatabaseReady: async () => { if (unmounted || !renderer) return; detachZoom(); await renderer.mount(root); if (!unmounted) attachViewportZoom(); },
     onError: (err) => { crashGuard.recordError('window', err instanceof Error ? err.name : 'PWA_BOOT_ERROR'); },
+  });
+  renderer = createUniversalRenderer({
+    dataPort: rendererDataPort, commandBus, queryBus, uiActionBus, progressBus, userContext, entitlementGate, crashGuard,
+    banners: pwaController.banners, appVersion: APP_VERSION, doc, win, isSmallScreen: options?.isSmallScreen,
   });
   const ready = pwaController.start().then(() => undefined);
   return {

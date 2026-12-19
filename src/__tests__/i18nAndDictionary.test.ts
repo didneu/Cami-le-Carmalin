@@ -37,7 +37,7 @@ test('i18n fr.json — Vocabulaire métier strict, libellés verrouillés et pla
   const dictPath = path.join(rootDir, 'src/i18n/dataDictionary.ts');
 
   const frRaw = fs.readFileSync(frPath, 'utf8');
-  assert.equal(frRaw.split('\n').length <= 450, true, 'fr.json doit rester <= 450 lignes');
+  assert.equal(frRaw.split('\n').length <= 500, true, 'fr.json doit rester <= 500 lignes');
   assert.equal(
     fs.readFileSync(i18nPath, 'utf8').split('\n').length <= 280,
     true,

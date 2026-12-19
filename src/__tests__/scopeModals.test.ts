@@ -733,3 +733,70 @@ test('P0.5 & P1.5 — Rollback Modale 2 à l annulation, validation Modale 3 & M
     harness.cleanup();
   }
 });
+
+test('P0.2 — Modale 4 : UUIDv7 réel propagé aux affiliations enchaînées et anti-double-clic', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+    const realEntityId = '01950000-0000-7000-8000-00000000abcd';
+    const realPersonId = '01950000-0000-7000-8000-00000000ef01';
+    let entityCalls = 0;
+    let capturedAffiliations: string[] | null = null;
+    let resolveEntity!: (id: string) => void;
+
+    const modal = openSharedCatalogsModal({
+      catalogs: { physicalPersons: [], legalEntities: [], carnetCategories: [], icsRecipients: [] },
+      doc,
+      stack,
+      onAddLegalEntity: () => {
+        entityCalls += 1;
+        return new Promise<string>((res) => { resolveEntity = res; });
+      },
+      onAddPhysicalPerson: async (_facet, affiliatedIds) => {
+        capturedAffiliations = [...affiliatedIds];
+        return realPersonId;
+      },
+    });
+
+    const legalInput = modal.element.querySelector('input[name="legal_name"]') as HTMLInputElement;
+    const addLegalBtn = modal.element.querySelector('[data-action="add-legal-entity"]') as HTMLButtonElement;
+    legalInput.value = 'Cabinet Delta';
+    addLegalBtn.click();
+    addLegalBtn.click();
+    assert.equal(entityCalls, 1, 'Double-clic ignoré pendant la promesse en vol');
+    assert.equal(addLegalBtn.disabled, true, 'Bouton désactivé pendant l await');
+
+    resolveEntity(realEntityId);
+    await flushMicrotasks();
+    await flushMicrotasks();
+    assert.equal(addLegalBtn.disabled, false, 'Bouton réactivé après résolution');
+
+    const affSel = modal.element.querySelector('select[name="phys_affiliated_entity"]') as HTMLSelectElement;
+    const affOptions = Array.from(affSel.querySelectorAll('option')) as HTMLOptionElement[];
+    assert.ok(
+      affOptions.some((o) => o.value === realEntityId),
+      `L option d affiliation doit contenir le vrai UUIDv7 ${realEntityId}`
+    );
+    assert.equal(
+      affOptions.some((o) => o.value === 'pl-1'),
+      false,
+      'Aucun faux ID pl-1 ne doit être exposé'
+    );
+
+    const pf = modal.element.querySelector('input[name="phys_first"]') as HTMLInputElement;
+    pf.value = 'Marc';
+    affSel.value = realEntityId;
+    (modal.element.querySelector('[data-action="add-physical-person"]') as HTMLElement).click();
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    assert.deepEqual(capturedAffiliations, [realEntityId], 'affiliatedEntityIds doit contenir le vrai UUIDv7');
+    assert.ok((modal.element.querySelector('[data-catalog-list="person_legal"]')?.textContent ?? '').includes('1 affilié(s)'));
+
+    await modal.close('programmatic');
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
