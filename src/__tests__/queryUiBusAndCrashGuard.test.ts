@@ -274,8 +274,9 @@ test('crashGuard — ring buffer 20 entrées anonymisées, 1 redémarrage max/Wo
 
     assert.equal(exportCalls, 1);
     assert.equal(createdUrls.length, 1);
-    assert.deepEqual(revokedUrls, createdUrls);
+    assert.equal(revokedUrls.length, 0, 'La révocation Blob URL doit être différée après anchor.click()');
     guard.dispose();
+    assert.deepEqual(revokedUrls, createdUrls, 'dispose() doit révoquer immédiatement les Blob URL pendants');
   } finally {
     harness.cleanup();
   }

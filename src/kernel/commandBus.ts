@@ -24,6 +24,8 @@ import {
 export type { CommandBusDataPort };
 export const DEFAULT_IDEMPOTENCY_CACHE_SIZE = 128;
 const MAX_LINK_CACHE = 256;
+const MAX_QUERY_PAGES = 500;
+const MAX_SUBTREE_NODES = 10_000;
 
 export interface CommandBusEvent {
   readonly type: 'dispatch' | 'batch' | 'undo' | 'redo' | 'invalidate' | 'vault_purge';
@@ -220,12 +222,13 @@ export class CommandBus implements CommandBusContract {
   private async queryAllRecords(ownerCarnetId: UUIDv7 | null, includeAll: boolean): Promise<CanonicalRecord[]> {
     const items: CanonicalRecord[] = [];
     let offset = 0;
-    while (true) {
+    for (let pageIndex = 0; pageIndex < MAX_QUERY_PAGES; pageIndex += 1) {
       const { page } = await this.opts.dataPort.queryRecords({ ownerCarnetId, includeArchived: includeAll, includeTrashed: includeAll, limit: 80, offset });
       items.push(...page.items);
-      if (!page.hasMore || page.nextOffset === null) return items;
+      if (!page.hasMore || page.nextOffset === null || page.nextOffset <= offset) return items;
       offset = page.nextOffset;
     }
+    throw new Error(`Pagination queryRecords interrompue : plafond MAX_QUERY_PAGES (${MAX_QUERY_PAGES}) atteint.`);
   }
 
   private async executeStep(cmd: AppCommand): Promise<StepOutcome> {
@@ -380,9 +383,13 @@ export class CommandBus implements CommandBusContract {
     const all: CanonicalRecord[] = [];
     for (const cid of new Set(roots.map((r) => r.ownerCarnetId))) all.push(...(await this.queryAllRecords(cid, !activeOnly)));
     const queue = roots.map((r) => r.id);
+    let iterations = 0;
     while (queue.length > 0) {
+      if (byId.size >= MAX_SUBTREE_NODES || iterations >= MAX_SUBTREE_NODES) break;
+      iterations += 1;
       const pid = queue.shift()!;
       for (const c of all) {
+        if (byId.size >= MAX_SUBTREE_NODES) break;
         if (c.parentId !== pid || byId.has(c.id)) continue;
         if (activeOnly && (c.statusCode === 'termine' || c.statusCode === 'archivable' || c.statusCode === 'supprime')) continue;
         byId.set(c.id, c); queue.push(c.id);

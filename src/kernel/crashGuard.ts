@@ -13,6 +13,7 @@ import { i18n as defaultI18n } from '../i18n/i18n.ts';
 export const MAX_ANONYMIZED_ERROR_LOG = 20;
 export const MAX_AUTO_RESTARTS_PER_WORKER = 1;
 export const MAX_ERROR_CODE_LENGTH = 48;
+export const BLOB_URL_REVOKE_DELAY_MS = 1_000;
 
 export type CrashGuardWorkerKind = Extract<AnonymizedErrorSource, 'data_worker' | 'compute_worker'>;
 export interface CrashGuardUrlApi {
@@ -117,6 +118,7 @@ export function createCrashGuard(options: CrashGuardOptions = {}): CrashGuardCon
   const errorLog: AnonymizedErrorLogEntry[] = [];
   const restartCounts: Record<CrashGuardWorkerKind, number> = { data_worker: 0, compute_worker: 0 };
   const pendingBlobUrls = new Set<string>();
+  const pendingRevokeTimers = new Set<ReturnType<typeof setTimeout>>();
   let handlersInstalled = false;
   let disposed = false;
   let activeReasonCode = 'UNKNOWN_ERROR';
@@ -133,6 +135,18 @@ export function createCrashGuard(options: CrashGuardOptions = {}): CrashGuardCon
   const revokeManagedUrl = (url: string): void => {
     pendingBlobUrls.delete(url);
     try { resolveUrlApi()?.revokeObjectURL(url); } catch { /* best-effort */ }
+  };
+  const scheduleRevokeManagedUrl = (url: string): void => {
+    if (disposed) {
+      revokeManagedUrl(url);
+      return;
+    }
+    const timer = setTimeout(() => {
+      pendingRevokeTimers.delete(timer);
+      revokeManagedUrl(url);
+    }, BLOB_URL_REVOKE_DELAY_MS);
+    (timer as { unref?: () => void }).unref?.();
+    pendingRevokeTimers.add(timer);
   };
 
   function recordError(source: AnonymizedErrorSource, rawCode: unknown): AnonymizedErrorLogEntry {
@@ -193,7 +207,7 @@ export function createCrashGuard(options: CrashGuardOptions = {}): CrashGuardCon
       setFeedback(translator.t('rescue.export_error'));
     } finally {
       exportInFlight = false;
-      if (objectUrl !== null) revokeManagedUrl(objectUrl);
+      if (objectUrl !== null) scheduleRevokeManagedUrl(objectUrl);
     }
   }
 
@@ -313,6 +327,8 @@ export function createCrashGuard(options: CrashGuardOptions = {}): CrashGuardCon
       handlersInstalled = false;
     }
     unmountRescueScreen();
+    for (const timer of pendingRevokeTimers) clearTimeout(timer);
+    pendingRevokeTimers.clear();
     for (const url of [...pendingBlobUrls]) revokeManagedUrl(url);
   }
 

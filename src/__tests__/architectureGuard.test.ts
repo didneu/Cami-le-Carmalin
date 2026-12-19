@@ -693,6 +693,15 @@ export function detectUnboundedTestLoops(relPosix: string, content: string): str
   return violations;
 }
 
+export function detectUnboundedRuntimeWhileTrue(relPosix: string, content: string): string[] {
+  if (!relPosix.startsWith('src/kernel/') && !relPosix.startsWith('src/renderer/')) return [];
+  const cleaned = stripComments(content, false);
+  if (/\bwhile\s*\(\s*true\s*\)/.test(cleaned)) {
+    return [`Boucle while (true) interdite dans ${relPosix} (utiliser une boucle bornée)`];
+  }
+  return [];
+}
+
 function splitTopLevelArgs(argList: string): string[] {
   const args: string[] = [];
   let cur = '';
@@ -1068,6 +1077,15 @@ test('Garde-fou v2 — Anti-gel des tests (harnais inspect.custom & Proxy, runTe
   }
   assert.deepEqual(domAssertIssues, [], domAssertIssues.join('\n'));
   assert.deepEqual(loopIssues, [], loopIssues.join('\n'));
+
+  const runtimeLoopIssues: string[] = [];
+  for (const subDir of ['kernel', 'renderer']) {
+    for (const absFile of collectFilesRecursive(path.join(rootDir, 'src', subDir), ['.ts'])) {
+      const rel = toPosix(path.relative(rootDir, absFile));
+      runtimeLoopIssues.push(...detectUnboundedRuntimeWhileTrue(rel, fs.readFileSync(absFile, 'utf8')));
+    }
+  }
+  assert.deepEqual(runtimeLoopIssues, [], runtimeLoopIssues.join('\n'));
 });
 
 // ---------------------------------------------------------------------------
@@ -1357,4 +1375,9 @@ test('Auto-test détecteurs anti-gel — harnais, superviseur runTestsSafe.mjs, 
     'while (navigationOverlayStack.getTop()) { pop(); }\nwhile (true) { break; }'
   );
   assert.equal(badLoops.length, 2, 'Doit bloquer while(...getTop()) et while(true) dans les tests');
+
+  assert.equal(detectUnboundedRuntimeWhileTrue('src/kernel/bus.ts', 'while ( true ) { step(); }').length, 1);
+  assert.equal(detectUnboundedRuntimeWhileTrue('src/renderer/view.ts', 'while(true){break;}').length, 1);
+  assert.equal(detectUnboundedRuntimeWhileTrue('src/kernel/bus.ts', '// while (true)\nfor (let i = 0; i < 10; i++) {}').length, 0);
+  assert.equal(detectUnboundedRuntimeWhileTrue('src/data-engine/worker.ts', 'while (true) {}').length, 0);
 });

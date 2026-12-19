@@ -24,6 +24,7 @@ export const DEFAULT_COMPUTE_IDLE_TERMINATE_MS = 60_000;
 export const COMPUTE_WORKER_TIMEOUT_CODE = 'COMPUTE_WORKER_TIMEOUT';
 export const COMPUTE_WORKER_ABORTED_CODE = 'COMPUTE_WORKER_ABORTED';
 export const COMPUTE_WORKER_TERMINATED_CODE = 'COMPUTE_WORKER_TERMINATED';
+export const COMPUTE_WORKER_CRASHED_CODE = 'WORKER_CRASHED';
 
 export interface WorkerPortLike {
   onmessage: ((event: { readonly data: unknown }) => void) | null;
@@ -346,6 +347,7 @@ export class ComputeWorkerClient {
         typeof event?.message === 'string' && event.message.trim().length > 0
           ? event.message
           : 'Erreur fatale dans ComputeWorker.';
+      this.rejectAllPending(new ComputeWorkerRpcError(message, COMPUTE_WORKER_CRASHED_CODE));
       this.emitWorkerError({
         source: 'compute_worker',
         code: 'COMPUTE_WORKER_RUNTIME_ERROR',
@@ -411,6 +413,16 @@ export class ComputeWorkerClient {
     if (entry.timer !== null) clearTimeout(entry.timer);
     entry.cleanupAbort?.();
     return entry;
+  }
+
+  private rejectAllPending(reason: Error): void {
+    const inFlight = Array.from(this.pending.values());
+    this.pending.clear();
+    for (const entry of inFlight) {
+      if (entry.timer !== null) clearTimeout(entry.timer);
+      entry.cleanupAbort?.();
+      entry.reject(reason);
+    }
   }
 
   private handleWorkerMessage(rawData: unknown): void {

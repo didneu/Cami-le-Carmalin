@@ -1,5 +1,8 @@
 # Point de Reprise Automatique (Anti-Interruption)
 
-- **STATUT :** `INACTIF`
-- **DERNIÈRE CLÔTURE (`19/12/2026`, `v2.0.0.0` inchangée) :** **Étape 3 · Tranche `3.3` + `Prompt 12` Audit (`Option A + 1A + 2A + 3A`) + Dispositif Anti-Gel `✅ CLÔTURÉE & STABILISÉE`** (`Audit_Etat_Situation_Tranche_3_3.md` passé à `✅ APPLIQUÉ`, `npm run lint` `0` erreur, `25/25` suites / `169/169` tests verts, `check-version` `v2.0.0.0`, `build` PWA hors-ligne OK, recette Chromium desktop `1440×900` + mobile `390×844` `0` erreur console, documents `D.1`–`D.4` & `/ARCHITECTURE_MAP.md` synchronisés).
-- **PROCHAINE ÉTAPE PRÊTE :** Après Push GitHub, ouvrir un **nouveau chat vierge (`Neon`)** pour exécuter le **`Prompt 13` (Audit Global Transversal `N+2` de fin d'Étape 3 complète)** dans `/Nouveaux_Prompts.md`, avant ouverture de l'**Étape 4** (Parité Carnet `#1` + `DeltaSync` + `États` + `Acteurs` + `.ics`).
+- **STATUT :** `EN_COURS`
+- **CHANTIER ACTIF (`19/12/2026`, `v2.0.0.0` inchangée) :** **Assainissement fin d'Étape 3 — Option D (`Option A + 1A + 2A`, `/regles-evolutions/Audit_Etat_Situation_Etape_3.md`)** :
+  - `[x] Passe D1/3` — `DataEngine`, `Compute`, `Kernel` & garde-fou (`P0.1` repli Worker, `P0.4` bornes `queryAllRecords`/`collectSubtree`/WBS, `P1.4` rejet immédiat `WORKER_CRASHED`, `P1.5` reset `cachedDeviceId`/`hlcClock`, `P1.6` purge `sync_journal` sur `full_replace`, `P2.4` révocation différée `Blob URL` dans `crashGuard`, `P2.5` garde anti-`while (true)` + tests unitaires `lint`/`guard`/`storage`/`kernel`/`domain` verts).
+  - `[>] Passe D2/3` — `Theme/Print`, `i18n`, `UI-Kit`, `Renderer`, `appEntry.ts`, `public/icon.svg` (`2A`) & `.gitignore` (nouveau chat vierge `Helium` après Push GitHub).
+  - `[ ] Passe D3/3` — Recette navigateur réelle `dist/` (4 modes dont `@media print` A4), passage de `Audit_Etat_Situation_Etape_3.md` à `✅ APPLIQUÉ` et clôture documentaire `D.1`–`D.2`.
+- **AUTORISATION CODE :** Exécution des micro-passes `D1/3` à `D3/3` validée par l'arbitrage `Option D (Option A + 1A + 2A)` (`APP_VERSION` inchangée à `v2.0.0.0`).

@@ -396,6 +396,10 @@ test('Backup ZIP — full_replace : appelle onBeforeDestructiveReplace, restaure
     setDeviceKv(dstDb, 'device_id', devB, 1_765_002_100_000);
     setDeviceKv(dstDb, 'zoom_prefs', { dataScalePct: 130, uiScalePct: 110, pinchEnabled: true }, 1_765_002_100_000);
 
+    // Pré-vérifier qu'une opération obsolète existait dans sync_journal avant full_replace
+    const staleSyncCountBefore = dstDb.queryOne<{ c: number }>('SELECT COUNT(*) AS c FROM sync_journal;')?.c ?? 0;
+    assert.ok(staleSyncCountBefore > 0, 'sync_journal doit contenir des entrées avant full_replace');
+
     let hookCalledBeforeClear = false;
     const res = await importCanonicalBackupZip(dstDb, backup.zipBytes, nativeZipCodec, {
       mode: 'full_replace',
@@ -409,6 +413,10 @@ test('Backup ZIP — full_replace : appelle onBeforeDestructiveReplace, restaure
     assert.equal(res.mode, 'full_replace');
     assert.equal(getRecordById(dstDb, oldRec.id), null, 'L’ancien élément doit être remplacé');
     assert.equal(getRecordById(dstDb, recA.id)?.title, 'Élément restauré');
+
+    // P1.6 : sync_journal purgé pour empêcher tout rejeu d'opérations locales obsolètes dans DeltaSync
+    const staleSyncCountAfter = dstDb.queryOne<{ c: number }>('SELECT COUNT(*) AS c FROM sync_journal;')?.c ?? -1;
+    assert.equal(staleSyncCountAfter, 0, 'sync_journal doit être vidé lors d’un full_replace');
 
     // Préservation intégrale de local_device_kv
     assert.equal(getDeviceKv(dstDb, 'device_id'), devB);

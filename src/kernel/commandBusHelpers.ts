@@ -80,6 +80,7 @@ const ERR_KEYS: Partial<Record<CommandErrorCode, readonly [string, string]>> = {
   CONFLICT: ['notify.undo_conflict_why', 'notify.undo_conflict_how'],
   VALIDATION_ERROR: ['notify.validation_error_why', 'notify.validation_error_how'],
 };
+const MAX_WBS_ANCESTOR_DEPTH = 256;
 
 export const isObj = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -254,7 +255,7 @@ export async function execPropagateWbsStep(
   if (cmd.scope === 'status_reopen_parent') {
     let cur: CanonicalRecord | null = parent;
     const seen = new Set<UUIDv7>();
-    while (cur && !seen.has(cur.id)) {
+    while (cur && !seen.has(cur.id) && seen.size < MAX_WBS_ANCESTOR_DEPTH) {
       seen.add(cur.id);
       if (cur.statusCode === 'termine') {
         await acc.saveRecord(cur, { ...clone(cur), statusCode: cmd.targetStatus ?? 'active' });

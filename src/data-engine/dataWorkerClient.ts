@@ -31,6 +31,7 @@ export const DEFAULT_DATA_WORKER_TIMEOUT_MS = 15_000;
 export const DATA_WORKER_TIMEOUT_CODE = 'DATA_WORKER_TIMEOUT';
 export const DATA_WORKER_ABORTED_CODE = 'DATA_WORKER_ABORTED';
 export const DATA_WORKER_TERMINATED_CODE = 'DATA_WORKER_TERMINATED';
+export const DATA_WORKER_CRASHED_CODE = 'WORKER_CRASHED';
 
 export interface WorkerPortLike {
   onmessage: ((event: { readonly data: unknown }) => void) | null;
@@ -141,6 +142,7 @@ export class DataWorkerClient {
         typeof event?.message === 'string' && event.message.trim().length > 0
           ? event.message
           : 'Erreur fatale dans DataWorker.';
+      this.rejectAllPending(new DataWorkerRpcError(message, DATA_WORKER_CRASHED_CODE));
       this.emitWorkerError({
         source: 'data_worker',
         code: 'DATA_WORKER_RUNTIME_ERROR',
@@ -457,6 +459,16 @@ export class DataWorkerClient {
     if (entry.timer !== null) clearTimeout(entry.timer);
     entry.cleanupAbort?.();
     return entry;
+  }
+
+  private rejectAllPending(reason: Error): void {
+    const inFlight = Array.from(this.pending.values());
+    this.pending.clear();
+    for (const entry of inFlight) {
+      if (entry.timer !== null) clearTimeout(entry.timer);
+      entry.cleanupAbort?.();
+      entry.reject(reason);
+    }
   }
 
   private handleWorkerMessage(rawData: unknown): void {

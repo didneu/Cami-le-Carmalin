@@ -183,7 +183,16 @@ export function createDataWorkerController(
       if (stored !== cachedDeviceId) setDeviceKv(driver, 'device_id', cachedDeviceId, nowMs);
     }
     if (!hlcClock) hlcClock = createHlcClock(cachedDeviceId, nowFn);
-    const activeUserId = getDeviceKv<string | null>(driver, 'active_user_id') ?? null;
+    const rawActiveUserId = getDeviceKv<string | null>(driver, 'active_user_id');
+    let activeUserId: string | null =
+      typeof rawActiveUserId === 'string' && rawActiveUserId.trim().length > 0 ? rawActiveUserId.trim() : null;
+    if (!activeUserId) {
+      const deviceSettings = getDeviceKv<Record<string, unknown> | null>(driver, 'device_settings');
+      const fallbackUserId = deviceSettings?.activeUserId;
+      if (typeof fallbackUserId === 'string' && fallbackUserId.trim().length > 0) {
+        activeUserId = fallbackUserId.trim();
+      }
+    }
     const trimmedExplicit = explicitHlc?.trim();
     let hlc: HlcTimestamp;
     if (trimmedExplicit) {
@@ -192,7 +201,7 @@ export function createDataWorkerController(
     } else {
       hlc = hlcClock.tick();
     }
-    return { deviceId: cachedDeviceId, hlc, actorUserId: typeof activeUserId === 'string' ? activeUserId : null, nowMs };
+    return { deviceId: cachedDeviceId, hlc, actorUserId: activeUserId, nowMs };
   };
 
   const extraHandlers = new Map<
@@ -500,6 +509,8 @@ export function createDataWorkerController(
             );
           }
           driver.exec('PRAGMA foreign_keys = OFF;');
+          cachedDeviceId = null;
+          hlcClock = null;
           const check = driver.quickCheck();
           lastQuickCheck = check === 'ok' ? { status: 'ok' } : { status: 'corrupted', details: check };
           return { requestId: request.requestId, kind: 'restore_pre_migration_backup', ok: true };

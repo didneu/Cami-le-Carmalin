@@ -415,6 +415,7 @@ export async function importCanonicalBackupZip(
   driver.transaction(() => {
     if (mode === 'full_replace') {
       for (const tbl of ['derived_fts', 'derived_field_values', 'records', 'links', 'spaces', 'media_blobs']) driver.exec(`DELETE FROM ${tbl};`);
+      driver.exec('DELETE FROM sync_journal;');
       for (const s of bundle.spaces) { writeSpace(driver, s); counts.spaces += 1; if (s.deletedAt === null && (s.kind === 'carnet' || s.kind === 'meta_carnet')) counts.carnets += 1; }
       for (const r of bundle.records) { writeRecord(driver, r); counts.records += 1; }
       for (const l of bundle.links) { writeLink(driver, l); counts.links += 1; }

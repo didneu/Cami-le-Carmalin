@@ -20,6 +20,7 @@ import {
 } from '../compute/compute.worker.ts';
 import {
   COMPUTE_WORKER_ABORTED_CODE,
+  COMPUTE_WORKER_CRASHED_CODE,
   COMPUTE_WORKER_TERMINATED_CODE,
   COMPUTE_WORKER_TIMEOUT_CODE,
   ComputeWorkerRpcError,
@@ -473,5 +474,38 @@ test('ComputeWorker — tests négatifs (1: AbortSignal & timeout, 2: NOT_IMPLEM
     assert.equal(bridge.client.getSpawnCount(), spawnsBeforeDisposedCall);
   } finally {
     bridge.client.dispose();
+  }
+});
+
+test('Audit D1/3 — P1.4 ComputeWorkerClient rejette immédiatement les RPC en vol avec WORKER_CRASHED sur worker.onerror', async () => {
+  const silentBridge = createComputeStructuredCloneBridge({
+    suppressResponse: true,
+    clientOptions: { timeoutMs: 10_000, idleTerminateMs: 0 },
+  });
+  const errors: ComputeWorkerErrorEvent[] = [];
+  const off = silentBridge.client.onWorkerError((ev) => errors.push(ev));
+  try {
+    const startMs = Date.now();
+    const p1 = silentBridge.client.evaluateRollup({ targetFieldId: 'f1', aggregation: 'count', values: [1] });
+    const p2 = silentBridge.client.evaluateRollup({ targetFieldId: 'f2', aggregation: 'sum', values: [2, 3] });
+    assert.equal(silentBridge.client.getPendingCount(), 2);
+
+    silentBridge.triggerRuntimeError('Crash fatal simulé ComputeWorker');
+    assert.equal(silentBridge.client.getPendingCount(), 0);
+
+    await assert.rejects(
+      () => p1,
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === COMPUTE_WORKER_CRASHED_CODE
+    );
+    await assert.rejects(
+      () => p2,
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === COMPUTE_WORKER_CRASHED_CODE
+    );
+    assert.ok(Date.now() - startMs < 1_000, 'Le rejet doit être immédiat sans attendre le timeout');
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].source, 'compute_worker');
+  } finally {
+    off();
+    silentBridge.client.dispose();
   }
 });

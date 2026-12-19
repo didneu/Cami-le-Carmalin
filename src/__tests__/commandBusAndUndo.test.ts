@@ -899,3 +899,57 @@ test('Audit Tranche 3.3 (P0.2/1A & P0.3) — création Carnet irréversible dans
   }
 });
 
+test('Audit D1/3 — P0.4 pagination non monotone (nextOffset <= offset) interrompue immédiatement dans CommandBus', async () => {
+  const env = await createTestEnv();
+  try {
+    const cid = generateUuidV7(env.nextNow());
+    const rootId = generateUuidV7(env.nextNow());
+    await env.client.upsertSpace(makeSpace({ id: cid, kind: 'carnet', name: 'Carnet Pagination' }));
+    const rootRec = makeRecord({ id: rootId, ownerCarnetId: cid, title: 'Racine' });
+    await env.client.upsertRecord(rootRec);
+
+    let queryCalls = 0;
+    const faultyPort = {
+      getRecord: (id: string, inc?: boolean) => env.client.getRecord(id, inc),
+      upsertRecord: (rec: CanonicalRecord) => env.client.upsertRecord(rec),
+      getSpace: (id: string, inc?: boolean) => env.client.getSpace(id, inc),
+      listSpaces: (kind?: CanonicalSpace['kind'], inc?: boolean) => env.client.listSpaces(kind, inc),
+      upsertSpace: (sp: CanonicalSpace) => env.client.upsertSpace(sp),
+      queryLinks: (params: Parameters<typeof env.client.queryLinks>[0]) => env.client.queryLinks(params),
+      upsertLink: (lk: CanonicalLink) => env.client.upsertLink(lk),
+      deleteTombstone: (t: Parameters<typeof env.client.deleteTombstone>[0], id: string, hlc?: string) =>
+        env.client.deleteTombstone(t, id, hlc),
+      purgeBriqueFacet: (carnetId: string, briqueId: string) => env.client.purgeBriqueFacet(carnetId, briqueId),
+      deleteCarnetZeroTrace: (carnetId: string) => env.client.deleteCarnetZeroTrace(carnetId),
+      async queryRecords() {
+        queryCalls += 1;
+        return {
+          page: {
+            items: [rootRec],
+            totalCount: 999,
+            hasMore: true,
+            nextOffset: 0, // Non monotone : <= offset (0)
+          },
+        };
+      },
+    };
+
+    const guardedBus = createCommandBus({
+      dataPort: faultyPort,
+      userContext: env.userContext,
+      entitlementGate: env.entitlementGate,
+      now: env.nextNow,
+    });
+
+    const trashRes = await guardedBus.dispatch({
+      kind: 'record.trash',
+      recordIds: [rootId],
+      cascadeActiveChildren: true,
+    });
+    assert.equal(trashRes.ok, true);
+    assert.equal(queryCalls, 1, 'queryAllRecords doit s’arrêter dès que nextOffset <= offset');
+  } finally {
+    env.cleanup();
+  }
+});
+

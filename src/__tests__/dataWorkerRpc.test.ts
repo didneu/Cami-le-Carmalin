@@ -22,9 +22,11 @@ import {
 } from '../data-engine/data.worker.ts';
 import {
   DATA_WORKER_ABORTED_CODE,
+  DATA_WORKER_CRASHED_CODE,
   DATA_WORKER_TERMINATED_CODE,
   DataWorkerRpcError,
   createDataWorkerClient,
+  type DataWorkerErrorEvent,
   type WorkerPortLike,
 } from '../data-engine/dataWorkerClient.ts';
 import { createNodeSqliteTestDriver, type NodeSqliteTestDriver } from './helpers/nodeSqliteTestDriver.ts';
@@ -451,5 +453,106 @@ test('DataWorker RPC — tests négatifs (AbortSignal pré/en vol, invalides/pr�
   } finally {
     bridge.client.terminate();
     baseDriver.close();
+  }
+});
+
+test('Audit D1/3 — P0.1 (actor_user_id + repli device_settings) & P1.5 (reset cache device/HLC sur restore_pre_migration_backup)', async () => {
+  const baseDriver = createNodeSqliteTestDriver();
+  const bridge = createStructuredCloneBridge({ baseDriver, controllerOptions: { now: () => 1_765_310_000_000 } });
+  try {
+    await bridge.client.init();
+    const carnetId = generateUuidV7(1_765_310_000_001);
+    const userFallbackId = generateUuidV7(1_765_310_000_002);
+    const userExplicitId = generateUuidV7(1_765_310_000_003);
+    const rec1Id = generateUuidV7(1_765_310_000_010);
+    const rec2Id = generateUuidV7(1_765_310_000_011);
+    const rec3Id = generateUuidV7(1_765_310_000_012);
+
+    // P0.1a : sans clé active_user_id, repli défensif sur device_settings.activeUserId
+    await bridge.client.setDeviceKv('device_settings', { activeUserId: userFallbackId });
+    await bridge.client.upsertSpace(makeSpace({ id: carnetId, kind: 'carnet', name: 'Carnet Audit D1' }));
+    await bridge.client.upsertRecord(makeRecord({ id: rec1Id, ownerCarnetId: carnetId, title: 'Repli device_settings' }));
+    const rowFallback = baseDriver.queryOne<{ actor_user_id: string | null }>(
+      'SELECT actor_user_id FROM sync_journal WHERE entity_id = ?;',
+      [rec1Id]
+    );
+    assert.equal(rowFallback?.actor_user_id, userFallbackId);
+
+    // P0.1b : la clé active_user_id explicite prime sur device_settings.activeUserId
+    await bridge.client.setDeviceKv('active_user_id', userExplicitId);
+    await bridge.client.upsertRecord(makeRecord({ id: rec2Id, ownerCarnetId: carnetId, title: 'Clé explicite' }));
+    const rowExplicit = baseDriver.queryOne<{ actor_user_id: string | null }>(
+      'SELECT actor_user_id FROM sync_journal WHERE entity_id = ?;',
+      [rec2Id]
+    );
+    assert.equal(rowExplicit?.actor_user_id, userExplicitId);
+
+    // P1.5 : restore_pre_migration_backup réinitialise cachedDeviceId et hlcClock
+    const restoredDeviceId = '0195aaaa-0000-7000-8000-00000000aaaa';
+    const beforeDeviceId = baseDriver.queryOne<{ value_json: string }>(
+      "SELECT value_json FROM local_device_kv WHERE key = 'device_id';"
+    );
+    assert.ok(beforeDeviceId);
+    baseDriver.exec(
+      "UPDATE local_device_kv SET value_json = ? WHERE key = 'device_id';",
+      [JSON.stringify(restoredDeviceId)]
+    );
+    await bridge.client.restorePreMigrationBackup();
+    const afterRestore = await bridge.client.upsertRecord(
+      makeRecord({ id: rec3Id, ownerCarnetId: carnetId, title: 'Après restauration OPFS' })
+    );
+    const rowAfterRestore = baseDriver.queryOne<{ device_id: string; hlc: string }>(
+      'SELECT device_id, hlc FROM sync_journal WHERE entity_id = ?;',
+      [rec3Id]
+    );
+    assert.equal(rowAfterRestore?.device_id, restoredDeviceId);
+    assert.equal(afterRestore.hlc.endsWith(restoredDeviceId), true);
+  } finally {
+    bridge.client.terminate();
+    baseDriver.close();
+  }
+});
+
+test('Audit D1/3 — P1.4 DataWorkerClient rejette immédiatement les RPC en vol avec WORKER_CRASHED sur worker.onerror', async () => {
+  const portHolder: { current: WorkerPortLike | null } = { current: null };
+  const errors: DataWorkerErrorEvent[] = [];
+  const client = createDataWorkerClient({
+    timeoutMs: 10_000,
+    workerFactory: () => {
+      const port: WorkerPortLike = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage: () => { /* ne répond jamais afin de prouver le rejet immédiat avant timeout */ },
+        terminate: () => {},
+      };
+      portHolder.current = port;
+      return port;
+    },
+  });
+  const off = client.onWorkerError((ev) => errors.push(ev));
+  try {
+    const startMs = Date.now();
+    const p1 = client.listSpaces();
+    const p2 = client.quickCheck();
+    assert.equal(client.getPendingCount(), 2);
+
+    portHolder.current?.onerror?.({ message: 'Crash fatal simulé DataWorker', error: new Error('boom') });
+    assert.equal(client.getPendingCount(), 0);
+
+    await assert.rejects(
+      () => p1,
+      (err: unknown) => err instanceof DataWorkerRpcError && err.code === DATA_WORKER_CRASHED_CODE
+    );
+    await assert.rejects(
+      () => p2,
+      (err: unknown) => err instanceof DataWorkerRpcError && err.code === DATA_WORKER_CRASHED_CODE
+    );
+    assert.ok(Date.now() - startMs < 1_000, 'Le rejet doit être immédiat sans attendre le timeout');
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].source, 'data_worker');
+  } finally {
+    off();
+    client.terminate();
   }
 });
