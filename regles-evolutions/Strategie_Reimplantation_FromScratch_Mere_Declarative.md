@@ -106,7 +106,7 @@ Avant le lancement du Remix (puis complété par les Arbitrages `n°21` du `14/1
 - **Report acté du Lot Précurseur (`Annuaire Email + Passerelle .ics`) :** afin de préserver un gel propre de la `v1.8.0.8`, le Lot Précurseur est **reporté pour être intégré directement dans le Palier `3B`** de la nouvelle implantation, en réutilisant intégralement sa spécification verrouillée ([`ANNEXE_1 §7`](./ANNEXE_1_SPECIFICATIONS_FONCTIONNELLES.md) ; [`ANNEXE_2 §9`](./ANNEXE_2_ARCHITECTURE_TECHNIQUE.md)).
 
 ### 4.2. Étape 1 : Remix AI Studio, Archivage Historique, Adaptation des Règles (`1C`) & Révision de la Documentation (`1D`) — `🔒 VERROUILLÉE (14/12/2026)`
-- **Conseil — Choix du modèle IA (Plan gratuit Free Tier : `Flash Lite`, `Flash`, `Hydrogen`, `Neon`, [`REGLES_EVOLUTIONS.md §1.6`](./REGLES_EVOLUTIONS.md)) :**
+- **Conseil — Choix du modèle IA (Plan gratuit Free Tier : `Flash Lite`, `Flash`, `Hydrogen`, `Helium`, `Neon`, [`REGLES_EVOLUTIONS.md §1.6`](./REGLES_EVOLUTIONS.md)) :**
   - *Application à l'Étape 1 :* **Phase `1A`** (`[Développeur]`, aucun modèle requis — `🔒 VERROUILLÉE`) ; **Phase `1B`** (`Flash` — `🔒 VERROUILLÉE`) ; **Phase `1C` / `Étape 1b`** (`Neon` ou `Hydrogen` pour la proposition, puis `Flash` pour l'application validée — `🔒 VERROUILLÉE`) ; **Phase `1D`** (`Neon` ou `Hydrogen` pour l'audit et la proposition préalable, puis `Flash` pour l'application validée par micro-sous-lots — `🔒 VERROUILLÉE`).
 - **Arbitrages validés pour le nouveau dépôt Remix (`13/12/2026`) :**
   - *Version initiale du nouveau projet :* **`v2.0.0.0`** *(distincte de la `v1.8.0.8` figée)* ;

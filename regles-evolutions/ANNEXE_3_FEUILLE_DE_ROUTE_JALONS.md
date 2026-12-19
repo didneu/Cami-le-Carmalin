@@ -88,7 +88,7 @@ L'ordre logique de succession des étapes, tranches et jalons garantit une appli
   - Construction du **Micro-Noyau Strict** (`< 15 %` du code au boot, coquille `< 150` l., `src/contracts/` incluant les **9 prises extensibles Jour 1** `FieldDefinition`/`SavedViewConfig`/`UserBlueprint`/`UserModuleDefinition`/`FormulaAstNode`/`SensorAdapterContract`/`EntitlementContract`/`UserContextContract`/`AiPilotContract` + micro-prises multitables `CarnetTableDefinition`/`RelationFieldConfig`/`LookupFieldConfig`/`RollupFieldConfig` + `DataDictionaryEntry` scopé par `tableId?`, `CommandBus` avec `CommandBatch` atomique, `UiActionBus`/`AppContextSnapshot`, `Undo/Redo` 30 actions et `EntitlementGate` neutre, `src/theme/` Design Tokens + `src/ui-kit/` 6 primitives + `FieldRegistry`, `src/i18n/fr.json`, `DataWorker` + `ComputeWorker` paresseux, Écran d'Accueil, Moteur de Rendu Universel, Magasin Canonique Indépendant `records`/`links`/`spaces` typé par `kind` incluant `'user_profile'` et index `idx_records_carnet_kind` / `derived_field_values` / `media_blobs` multi-médias en `UUIDv7`/`HLC`/`Unknown-Field Pass-Through`/`PRAGMA quick_check` et verrouillage anti-couplage `architectureGuard.test.ts` interdisant aussi `eval()`/`new Function()`) ;
   - Implantation du **Template `#1 Carnet d'échéances`** réincarnant fidèlement l'application historique, avec ses briques modulaires (`Brique E` États), le module isolé de migration v1 (`carnet1LegacyMigrator.ts`) et le magasin des médias OPFS/SAF multi-médias (images, audio, vidéo, documents) avec vignettes ;
   - Implémentation des capacités neuves avec prompts dédiés (moteur financier exact aux centimes sans dérive flottante, passerelle `.ics` RFC 5545) et des premières briques réutilisables (150–400/600 l.).
-- **Modèle IA Free Tier conseillé :** **`Neon`** *(ou `Hydrogen`, criticité architecturale)*.
+- **Modèle IA Free Tier conseillé :** **`Neon`** *(ou `Helium` / `Hydrogen`, criticité architecturale)*.
 
 ### Jalon E.2 : Ergonomie Générale, Thème « Léger » & Gabarits d'Édition
 - **Contenu :**
@@ -104,7 +104,7 @@ L'ordre logique de succession des étapes, tranches et jalons garantit une appli
   - Tables de référence personnalisées partagées inter-Carnets (`shared_catalogs`), Annuaire des Acteurs et intégration progressive des 26 réglages dans `spaces` (configuration du Carnet & `app_global_preferences`, sans régression).
   - Intégration du moteur relationnel local `SQLite-Wasm + OPFS` (VFS `opfs-sahpool` sans `COOP/COEP`).
   - Première version du connecteur différentiel `DeltaSync`.
-- **Modèle IA Free Tier conseillé :** **`Neon`** *(ou `Hydrogen`)*.
+- **Modèle IA Free Tier conseillé :** **`Neon`** *(ou `Helium` / `Hydrogen`)*.
 
 ### Jalon E.4 : Les 58+ Archétypes de Carnets (« Cami le Carmalin »), Moteur d'Exécution Multitable, Création Libre Mode Simple, Ressources Partagées, Export Texte, `i18n` 6 Langues, Prêts & Scan
 - **Contenu :**
@@ -139,7 +139,7 @@ L'ordre logique de succession des étapes, tranches et jalons garantit une appli
   - **Emballages natifs multi-OS & Conformité Installation/Réinstallation 100 % Hors-Réseau sans perte depuis un seul build `dist/` (`ANNEXE_2 §4.2–§4.4`) :**
     - *Mobiles (`Capacitor`) :* **Android** (`.apk` hors-ligne autonome / `.aab`, `android:hasFragileUserData="true"`, `Documents/Cami-le-Carmalin/`, builds PC & CI, `NativeCapacitorSensorBridge` / `Health Connect`) et **Apple iOS / iPadOS** (`.ipa` Xcode autonome, app *Fichiers* / iCloud Drive / sauvegardes Finder, pont `HealthKit` / `CoreMotion`) ;
     - *Bureau (`Tauri` / WebView système léger) :* **Windows** (`.exe`/`.msi` léger + **Pack Hors-Ligne WebView2 Standalone** + **Portable `.zip` USB sans droits admin** + conservation des données NSIS/MSI par défaut), **macOS** (`.dmg`/`.app` universel 100 % hors réseau + conservation `Application Support`) et **Linux** (`.AppImage` base LTS compatible sans `libfuse2` + mode Portable, `.deb`/`.rpm`, `.flatpak` hors-ligne optionnel + conservation XDG `~/.local/share/`) avec `NativeDesktopBridge`.
-- **Modèle IA Free Tier conseillé :** **`Neon`** *(ou `Hydrogen`)*.
+- **Modèle IA Free Tier conseillé :** **`Neon`** *(ou `Helium` / `Hydrogen`)*.
 
 ### Jalon E.7 : Mode « Expert » & Studio Créatif Déclaratif *(ultérieur, branché sans refonte sur les prises `Étape 3`)*
 - **Positionnement :** totalement invisible dans l'interface jusqu'à son développement effectif (`REGLES_UI.md §1.3`), puis activable volontairement via un interrupteur dédié dans les Paramètres (rattaché à l'Étage 4 *Expert* une fois le `Jalon E.8` actif).
