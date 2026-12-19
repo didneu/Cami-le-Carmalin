@@ -21,7 +21,7 @@ src/contracts/ (0 octet runtime)
 - **`src/appEntry.ts`** : point d'entrée unique et source canonique de `APP_VERSION` (`2.0.0.0`) et `APP_NAME` (`Cami le Carmalin`).
 - **`public/sw.js`** : Service Worker PWA v2 hors-ligne (`CACHE_PREFIX = 'cami-le-carmalin-v2-'`, `SW_PRECACHE_MANIFEST` injecté avec `.wasm` et chunks, zéro `skipWaiting` dans `install`, zéro `firebase`).
 - **`vite.config.ts`** : build PWA 100 % hors-ligne (`base: './'`, zéro `COOP/COEP`, estampillage `sw.js`, injection `SW_PRECACHE_MANIFEST`, génération `dist/` et `dist_pret_a_heberger/`, exclusion totale de `/reference_historique_v1/`).
-- **`scripts/syncVersion.ts`** : synchronisation (`npm run bump-version`) et contrôle (`npm run check-version`) de `APP_VERSION` et `"name": "Cami le Carmalin"`.
+- **`scripts/syncVersion.ts` & `scripts/runTestsSafe.mjs`** : synchronisation/contrôle de `APP_VERSION` (`npm run bump-version` / `check-version`) et superviseur OS anti-gel des tests (isolation par fichier, `--test-timeout=15000`, `--test-force-exit`, `SIGKILL` groupe de processus).
 - **`.github/workflows/deploy.yml` & `.gitignore`** : déploiement GitHub Pages (`./dist`, `--legacy-peer-deps`) et exclusions strictes (`dist*`, `*.pdf`, `public/icones_catalogue/`, `public/assets/`, `.aistudio/`, secrets).
 
 ---
@@ -61,5 +61,5 @@ src/contracts/ (0 octet runtime)
 
 - **Plafonds modulaires & économie de contexte :** tout module `src/**/*.ts` reste entre **`150` et `400` lignes** (plafond dur **`<= 600` l.**), `index.html < 150` l., tests `< 1 500` l. Lors d'une consultation dans `/reference_historique_v1/`, localiser d'abord par `grep -rn` puis lire par fenêtre de 150–250 lignes.
 - **Contraintes GitHub (Push & Pages) :** chemins strictement relatifs (`base: './'`), zéro `COOP/COEP`, `< 500` fichiers/push et `< 10 Mo`/fichier.
-- **Commandes de vérification :** `npm run lint` (`tsc --noEmit`), `npm run test:guard` (garde-fou architectural, anti-gel harnais/timeouts & auto-tests), `npm run test:domain` / `test:storage` / `test:kernel` / `test:ui`, `npm test` (tous les scripts `test*` bornés par `--test-timeout=15000`), `npm run check-version`, `npm run build`.
+- **Commandes de vérification :** `npm run lint` (`tsc --noEmit`), `npm run test:guard` (garde-fou architectural, superviseur `runTestsSafe.mjs`, anti-gel harnais/boucles & auto-tests), `npm run test:domain` / `test:storage` / `test:kernel` / `test:ui`, `npm test` (tous les scripts `test*` supervisés par `scripts/runTestsSafe.mjs` avec `--test-timeout=15000 --file-timeout=25000 --total-timeout=...`), `npm run check-version`, `npm run build`.
 - **Conformité permanente Google Drive virtuel / Android SAF (6 règles intégrales) :** `[voir /regles-evolutions/REGLES_CONCEPTION_DEV.md §5.1]` *(source unique sans duplication)*.

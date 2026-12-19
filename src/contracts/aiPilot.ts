@@ -62,6 +62,7 @@ export interface QueryAccessOptions {
   readonly includeDeleted?: boolean;
   readonly actorKind?: AiActorKind;
   readonly cloudContext?: boolean;
+  readonly allowVaultOptInCarnetIds?: readonly UUIDv7[];
 }
 
 /** Requête sur le graphe relationnel `links` autour d'une fiche. */
@@ -71,6 +72,9 @@ export interface QueryLinksRequest {
   readonly relationType?: string;
   readonly scopeCarnetId?: UUIDv7 | null;
   readonly includeDeleted?: boolean;
+  readonly actorKind?: AiActorKind;
+  readonly cloudContext?: boolean;
+  readonly allowVaultOptInCarnetIds?: readonly UUIDv7[];
 }
 
 /** Résumé auto-découvrable des champs et du `DataDictionary` d'un Carnet/table. */
@@ -85,7 +89,7 @@ export interface QuerySchemaSummary {
 export interface QueryBusContract {
   queryRecords(req: QueryRecordsRequest): Promise<QueryRecordsResponse>;
   getRecord(recordId: UUIDv7, opts?: QueryAccessOptions): Promise<CanonicalRecord | null>;
-  getSpace(spaceId: UUIDv7 | 'app_global_preferences'): Promise<CanonicalSpace | null>;
+  getSpace(spaceId: UUIDv7 | 'app_global_preferences', opts?: QueryAccessOptions): Promise<CanonicalSpace | null>;
   listSpaces(kind?: SpaceKind, opts?: QueryAccessOptions): Promise<readonly CanonicalSpace[]>;
   queryLinks(req: QueryLinksRequest): Promise<readonly CanonicalLink[]>;
   getSchemaSummary(carnetId: UUIDv7 | null, tableId?: UUIDv7 | null): Promise<QuerySchemaSummary>;

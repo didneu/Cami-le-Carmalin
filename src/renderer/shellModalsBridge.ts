@@ -131,9 +131,7 @@ export function extractCarnetAccessRule(space: CanonicalSpace): CarnetAccessRule
 export function isCarnetSpaceReadOnly(space: CanonicalSpace, userContext: UserContext, gate: EntitlementGate): boolean {
   if (space.kind === 'meta_carnet') return true;
   const access = extractCarnetAccessRule(space);
-  const byEntitlement = space.templateId?.trim()
-    ? gate.isCarnetReadOnlyByEntitlement(space.templateId)
-    : gate.getSnapshot().mode === 'downgraded_readonly';
+  const byEntitlement = space.templateId?.trim() ? gate.isCarnetReadOnlyByEntitlement(space.templateId) : false;
   return !userContext.canWriteCarnet(access) || byEntitlement;
 }
 
@@ -205,6 +203,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
 
   const getDoc = (): Document => options.doc ?? options.win?.document ?? document;
   const track = (m: ModalController): ModalController => { activeModals.add(m); return m; };
+  const untrack = (m: ModalController | null): void => { if (m) activeModals.delete(m); };
   const pushBlockedIfFailed = (res: CommandExecutionResult): boolean => {
     if (res.ok) return false;
     options.notificationStack?.push({
@@ -215,6 +214,9 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
   };
   const pushInfo = (titleKey: string, params?: Record<string, string | number>): void => {
     options.notificationStack?.push({ id: `info-${nowFn()}`, level: 'info', titleKey, params, persistent: false });
+  };
+  const pushCriticalError = (titleKey: string, dedupeKey: string): void => {
+    options.notificationStack?.push({ id: `err-${dedupeKey}-${nowFn()}`, level: 'critical', titleKey, persistent: true, dedupeKey });
   };
 
   async function readDeviceSettings(): Promise<LocalDeviceSettings> {
@@ -229,21 +231,31 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     const profile: UserProfile = matched ? normalizeUserProfile(matched.payload, active ?? undefined) : (active ?? createDefaultSoloAdminProfile());
     const globalPrefs = normalizeGlobalPrefs(prefsSpace?.payload);
 
-    return track(openGlobalSettingsModal({
+    let modalRef: ModalController | null = null;
+    modalRef = track(openGlobalSettingsModal({
       profile, globalPrefs, doc: getDoc(), stack, i18n: i18nSvc,
       onThemePreview: (theme) => applyTheme(theme, getDoc(), false),
       onOpenDeviceLabelsSettings: () => { void openDeviceModal(); },
       onOpenBackupZip: () => { openBackupModal(); },
+      onClose: () => { untrack(modalRef); },
       onSave: async (next) => {
         const doc = getDoc();
+        const mergedPrefs: JsonObject = {
+          ...(isObj(prefsSpace?.payload) ? prefsSpace.payload : {}),
+          ...(next.globalPrefs as unknown as JsonObject),
+        };
         const r1 = await commandBus.dispatch({
           kind: 'space.upsert',
-          space: { id: 'app_global_preferences', kind: 'app_global_preferences', name: 'App Global Preferences', templateId: null, payload: next.globalPrefs as unknown as JsonObject, fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null },
+          space: { id: 'app_global_preferences', kind: 'app_global_preferences', name: 'App Global Preferences', templateId: null, payload: mergedPrefs, fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null },
         });
         if (pushBlockedIfFailed(r1)) return;
+        const mergedProfile: JsonObject = {
+          ...(isObj(matched?.payload) ? matched.payload : {}),
+          ...(next.profile as unknown as JsonObject),
+        };
         const r2 = await commandBus.dispatch({
           kind: 'space.upsert',
-          space: { id: next.profile.userId, kind: 'user_profile', name: next.profile.displayName, templateId: null, payload: next.profile as unknown as JsonObject, fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null },
+          space: { id: next.profile.userId, kind: 'user_profile', name: next.profile.displayName, templateId: null, payload: mergedProfile, fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null },
         });
         if (pushBlockedIfFailed(r2)) return;
         userContext.upsertUser(next.profile);
@@ -253,26 +265,45 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         await options.onReloadView?.();
       },
     }));
+    return modalRef;
   }
 
   async function openDeviceModal(): Promise<ModalController> {
-    const [settings, diagRes] = await Promise.all([readDeviceSettings(), dataPort.getDiagnosticReport({ appVersion, syncTransportType: 'none' })]);
+    const [settings, prefsSpace] = await Promise.all([readDeviceSettings(), queryBus.getSpace('app_global_preferences')]);
+    const syncTransportType = normalizeGlobalPrefs(prefsSpace?.payload).syncTransport;
+    const diagRes = await dataPort.getDiagnosticReport({ appVersion, syncTransportType });
     const mergedMap = new Map<string, AnonymizedErrorLogEntry>();
     for (const err of [...diagRes.report.recentErrors, ...crashGuard.getRecentErrors()]) {
       mergedMap.set(`${err.atMs}|${err.source}|${err.code}`, err);
     }
     const diagnosticReport: AnonymizedDiagnosticReport = { ...diagRes.report, recentErrors: Array.from(mergedMap.values()).slice(-20) };
 
-    return track(openDeviceSettingsModal({
+    let modalRef: ModalController | null = null;
+    modalRef = track(openDeviceSettingsModal({
       settings, diagnosticReport, schemaVersion: options.schemaVersion ?? diagRes.report.dbSchemaVersion,
       doc: getDoc(), stack, i18n: i18nSvc,
+      onClose: () => { untrack(modalRef); },
       onToggleDevMode: (enabled) => {
         options.getMenuDrawer?.()?.setDevMode(enabled);
         pushInfo(enabled ? 'menu.dev_mode_enabled' : 'menu.dev_mode_disabled');
       },
-      onExportBackupZip: () => { void exportBackupZip(); },
+      onExportBackupZip: () => {
+        void exportBackupZip().catch(() => { pushCriticalError('rescue.export_error', 'backup-export'); });
+      },
       onRestoreOpfsBackup: () => {
-        void (async () => { await dataPort.restorePreMigrationBackup(); pushInfo('notify.saved'); await options.onReloadView?.(); })();
+        void (async () => {
+          try {
+            const restored = await dataPort.restorePreMigrationBackup();
+            if (restored === false || (isObj(restored) && restored.restored === false)) {
+              pushCriticalError('notify.validation_error_why', 'opfs-restore');
+              return;
+            }
+            pushInfo('progress.backup_import_done');
+            await options.onReloadView?.();
+          } catch {
+            pushCriticalError('notify.validation_error_why', 'opfs-restore');
+          }
+        })();
       },
       onSave: async (next) => {
         const doc = getDoc();
@@ -286,6 +317,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         await options.onSettingsApplied?.(next);
       },
     }));
+    return modalRef;
   }
 
   async function openCarnetModal(carnetId: UUIDv7): Promise<ModalController | null> {
@@ -297,9 +329,11 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     const rawCats = Array.isArray(sharedLists?.payload?.carnetCategories) ? sharedLists.payload.carnetCategories : [];
     const categories = rawCats.filter((c): c is string => typeof c === 'string' && c.length > 0).map((c) => ({ id: c, label: c }));
 
-    return track(openCarnetSettingsModal({
+    let modalRef: ModalController | null = null;
+    modalRef = track(openCarnetSettingsModal({
       carnet: spaceToCarnetSettings(space, readOnly), readOnly, devMode: settings.devMode, categories,
       doc: getDoc(), stack, i18n: i18nSvc,
+      onClose: () => { untrack(modalRef); },
       onSave: async (next) => {
         const nextPayload: JsonObject = {
           ...(isObj(space.payload) ? space.payload : {}),
@@ -321,6 +355,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         if (!pushBlockedIfFailed(res)) await options.onCarnetDeleted?.(targetId);
       },
     }));
+    return modalRef;
   }
 
   async function openSharedModal(): Promise<ModalController> {
@@ -354,9 +389,11 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
       };
     };
 
-    return track(openSharedCatalogsModal({
+    let modalRef: ModalController | null = null;
+    modalRef = track(openSharedCatalogsModal({
       catalogs: { physicalPersons, legalEntities, carnetCategories: rawCats.filter((v): v is string => typeof v === 'string'), icsRecipients: rawIcs.filter((v): v is string => typeof v === 'string') },
       doc: getDoc(), stack, i18n: i18nSvc,
+      onClose: () => { untrack(modalRef); },
       onAddPhysicalPerson: async (facet, affiliatedIds) => {
         const title = `${facet.firstName ?? ''} ${facet.lastName ?? ''}`.trim() || i18nSvc.t('modal4.unnamed');
         const res = await commandBus.dispatch({ kind: 'record.create', targetCarnetId: null, record: makeBase('person_physical', title, { ...facet } as unknown as JsonObject) });
@@ -371,12 +408,18 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         pushBlockedIfFailed(await commandBus.dispatch({ kind: 'record.create', targetCarnetId: null, record: makeBase('person_legal', title, { ...facet } as unknown as JsonObject) }));
       },
       onUpdateSharedLists: async (next) => {
+        const mergedLists: JsonObject = {
+          ...(isObj(listsSpace?.payload) ? listsSpace.payload : {}),
+          carnetCategories: next.carnetCategories,
+          icsRecipients: next.icsRecipients,
+        };
         pushBlockedIfFailed(await commandBus.dispatch({
           kind: 'space.upsert',
-          space: { id: SHARED_CATALOG_LISTS_ID, kind: 'shared_catalog', name: 'Shared Catalog Lists', templateId: null, payload: { carnetCategories: next.carnetCategories, icsRecipients: next.icsRecipients }, fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null },
+          space: { id: SHARED_CATALOG_LISTS_ID, kind: 'shared_catalog', name: 'Shared Catalog Lists', templateId: null, payload: mergedLists, fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null },
         }));
       },
     }));
+    return modalRef;
   }
 
   async function exportBackupZip(): Promise<{ readonly fileName: string; readonly byteLength: number }> {
@@ -427,7 +470,10 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     content.className = 'cami-modal-form cami-workspace-backup-modal';
     const desc = doc.createElement('p'); desc.textContent = i18nSvc.t('workspace.backup_export_desc'); content.appendChild(desc);
     const btns: ButtonController[] = []; const fields: FieldController[] = [];
-    const expBtn = createButton({ label: i18nSvc.t('modal2.diagnostic_export_zip'), variant: 'primary', doc, onClick: () => { void exportBackupZip(); } });
+    const expBtn = createButton({
+      label: i18nSvc.t('modal2.diagnostic_export_zip'), variant: 'primary', doc,
+      onClick: () => { void exportBackupZip().catch(() => { pushCriticalError('rescue.export_error', 'backup-export'); }); },
+    });
     expBtn.element.setAttribute('data-action', 'backup-export-zip'); expBtn.mount(content); btns.push(expBtn);
     const modeField = createField({
       name: 'backup_import_mode', label: i18nSvc.t('workspace.backup_import_label'), control: 'select', value: 'smart_merge', doc,
@@ -448,15 +494,19 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         void (async () => {
           const file = fileInput.files?.[0];
           if (!file || typeof file.arrayBuffer !== 'function') { pushInfo('workspace.backup_import_empty'); return; }
-          await importBackupZip(new Uint8Array(await file.arrayBuffer()), modeField.getValue() === 'full_replace' ? 'full_replace' : 'smart_merge', false);
-          await modal.close('programmatic');
+          try {
+            await importBackupZip(new Uint8Array(await file.arrayBuffer()), modeField.getValue() === 'full_replace' ? 'full_replace' : 'smart_merge', false);
+            await modal.close('programmatic');
+          } catch {
+            pushCriticalError('workspace.backup_import_error', 'backup-import');
+          }
         })();
       },
     });
     impBtn.element.setAttribute('data-action', 'backup-import-zip'); impBtn.mount(footer); btns.push(impBtn);
     const modal = createModal({
       id: 'cami-modal-backup-zip', title: i18nSvc.t('workspace.backup_modal_title'), content, footer, doc, stack,
-      onClose: () => { for (const f of fields) f.unmount(); for (const b of btns) b.unmount(); },
+      onClose: () => { untrack(modal); for (const f of fields) f.unmount(); for (const b of btns) b.unmount(); },
     });
     modal.open();
     return track(modal);
@@ -506,7 +556,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
       const modal = createModal({
         id: 'cami-modal-quick-carnet', title: i18nSvc.t('workspace.quick_carnet_title'), content, footer,
         isFormModal: true, isDirty: () => false, onSaveShortcut: () => void submit(), doc, stack,
-        onClose: () => { nameField.unmount(); for (const b of btns) b.unmount(); done(null); },
+        onClose: () => { untrack(modal); nameField.unmount(); for (const b of btns) b.unmount(); done(null); },
       });
       modal.open();
       track(modal);

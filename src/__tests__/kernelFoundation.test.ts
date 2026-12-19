@@ -248,14 +248,18 @@ test('EntitlementGate — applyLicensePayload (actif, grâce, expiré) et downgr
 
   gate.applyLicensePayload(payload, 20_000);
   assert.equal(gate.getSnapshot().mode, 'downgraded_readonly');
-  assert.equal(gate.isCarnetReadOnlyByEntitlement('1'), true);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('1'), false);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('template:1'), false);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('14'), false);
   assert.equal(gate.isCarnetReadOnlyByEntitlement('31'), true);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('template:31'), true);
   assert.equal(gate.can('feature:ai_assistant'), false);
 
   gate.setMode('trial');
   assert.equal(gate.getSnapshot().mode, 'trial');
   gate.setMode('downgraded_readonly');
-  assert.equal(gate.isCarnetReadOnlyByEntitlement('1'), true);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('1'), false);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('31'), true);
 
   gate.applyLicensePayload(null);
   assert.equal(gate.getSnapshot().mode, 'dev_unrestricted');
@@ -302,6 +306,11 @@ test('UserContext — solo admin silencieux, isolation stricte private (même vs
   assert.equal(ctx.getEffectiveAccess(privateCarnet, admin2), 'none');
   assert.equal(ctx.getEffectiveAccess(privateCarnet, standardUser), 'none');
   assert.equal(ctx.canWriteCarnet(privateCarnet, admin2), false);
+
+  // P1.8 : en mode multi-utilisateurs, un Carnet historique ownerUserId: null reste accessible aux admins (jamais au standard)
+  assert.equal(ctx.getEffectiveAccess(soloPrivateRule, solo), 'write');
+  assert.equal(ctx.getEffectiveAccess(soloPrivateRule, admin2), 'write');
+  assert.equal(ctx.getEffectiveAccess(soloPrivateRule, standardUser), 'none');
 
   const sharedCarnet: CarnetAccessRule = {
     visibility: 'shared', ownerUserId: solo.userId, acl: { [standardUser.userId]: 'read' },

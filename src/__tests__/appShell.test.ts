@@ -103,8 +103,10 @@ function createReadyProbe(): OpfsEnvironmentProbe {
 }
 
 function drainOverlayStack(): void {
-  while (navigationOverlayStack.getTop()) {
-    navigationOverlayStack.pop(navigationOverlayStack.getTop()!.id, 'programmatic');
+  for (let i = 0; i < 32; i += 1) {
+    const top = navigationOverlayStack.getTop();
+    if (!top) break;
+    if (!navigationOverlayStack.pop(top.id, 'programmatic')) break;
   }
 }
 
@@ -573,3 +575,75 @@ test('pwaAndTabsController — SW waiting, report si modale formulaire ouverte &
     harness.cleanup();
   }
 });
+
+test('mountShell() — P1.6 (relance ComputeWorker via CrashGuard) & P2.2 (appVersion transmis au init DataWorker)', async () => {
+  const harness = installDomHarness();
+  const driver = createNodeSqliteTestDriver();
+  let handle: MountShellHandle | null = null;
+  try {
+    const { client, requests } = createSqliteWorkerClient(driver);
+    interface MockComputePort {
+      onmessage: ((ev: { readonly data: unknown }) => void) | null;
+      onerror: ((ev: { readonly message?: string; readonly error?: unknown }) => void) | null;
+      onmessageerror: ((ev: unknown) => void) | null;
+      postMessage(msg: unknown): void;
+      terminate(): void;
+    }
+    let computePort: MockComputePort | null = null;
+    const getPort = (): MockComputePort | null => computePort;
+    let terminateCount = 0;
+    const computeClient = createComputeWorkerClient({
+      workerFactory: () => {
+        computePort = {
+          onmessage: null,
+          onerror: null,
+          onmessageerror: null,
+          postMessage() {},
+          terminate() { terminateCount += 1; },
+        };
+        return computePort;
+      },
+    });
+    const root = harness.document.createElement('div');
+    root.id = 'cami-root';
+    harness.document.body.appendChild(root);
+
+    handle = mountShell(harness.document as unknown as Document, {
+      dataWorkerClient: client,
+      computeWorkerClient: computeClient,
+      opfsProbe: createReadyProbe(),
+      skipSwRegistration: true,
+    });
+    await handle.ready;
+
+    // P2.2 : appVersion transmis directement sur l'appel init
+    const initReq = requests.find((r) => r.kind === 'init');
+    assert.ok(initReq && initReq.kind === 'init');
+    assert.equal(initReq.appVersion, APP_VERSION);
+
+    // P1.6 : 1re erreur ComputeWorker déclenche terminate() (redémarrage) sans écran de secours
+    const pendingCall = computeClient.evaluateRollup({ targetFieldId: 'f', aggregation: 'count', values: [1] });
+    pendingCall.catch(() => {});
+    const p1 = getPort();
+    assert.ok(p1 !== null);
+    p1.onerror?.({ message: 'Compute crash 1' });
+    await flushUi();
+    assert.equal(terminateCount, 1, '1re erreur ComputeWorker redémarre le worker paresseux');
+    assert.equal(harness.document.querySelector('.cami-rescue-screen'), null);
+
+    // 2e erreur ComputeWorker déclenche l'écran de secours
+    const pendingCall2 = computeClient.evaluateRollup({ targetFieldId: 'f', aggregation: 'count', values: [2] });
+    pendingCall2.catch(() => {});
+    const p2 = getPort();
+    assert.ok(p2 !== null);
+    p2.onerror?.({ message: 'Compute crash 2' });
+    await flushUi();
+    assert.ok(harness.document.querySelector('.cami-rescue-screen') !== null);
+  } finally {
+    handle?.unmount();
+    drainOverlayStack();
+    driver.close();
+    harness.cleanup();
+  }
+});
+

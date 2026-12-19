@@ -565,3 +565,35 @@ test('Backup ZIP P1.5 — transition clair->vault nettoie le clair, tombstone pu
   }
 });
 
+test('Backup ZIP P1.7 — export sélectif filtré par carnetIds (isole uniquement les Carnets demandés)', async () => {
+  const db = createInitializedDb();
+  try {
+    const devId = generateUuidV7(1_765_005_000_000);
+    const clock = createHlcClock(devId, () => 1_765_005_000_000);
+    const ctx = () => ({ deviceId: devId, hlc: clock.tick(), nowMs: 1_765_005_000_000 });
+
+    const c1 = upsertSpace(db, { kind: 'carnet', name: 'Carnet Retenu' }, ctx());
+    const c2 = upsertSpace(db, { kind: 'carnet', name: 'Carnet Exclu' }, ctx());
+    const r1 = upsertRecord(db, { ownerCarnetId: c1.id, title: 'Élément Retenu' }, ctx());
+    const r2 = upsertRecord(db, { ownerCarnetId: c2.id, title: 'Élément Exclu' }, ctx());
+    upsertLink(db, { scopeCarnetId: c1.id, sourceId: r1.id, targetId: r1.id, relationType: 'self' }, ctx());
+    upsertLink(db, { scopeCarnetId: c2.id, sourceId: r2.id, targetId: r2.id, relationType: 'self' }, ctx());
+
+    const partial = await exportCanonicalBackupZip(db, nativeZipCodec, { carnetIds: [c1.id] });
+    const report = await inspectBackupZip(partial.zipBytes, nativeZipCodec);
+    assert.equal(report.valid, true);
+    assert.equal(report.counts.carnets, 1);
+    assert.equal(report.counts.activeRecords, 1);
+    assert.equal(report.counts.links, 1);
+
+    const files = new Map((await nativeZipCodec.extractZip(partial.zipBytes)).map((e) => [e.path, bytesToUtf8(e.data)]));
+    assert.equal(files.get('data/spaces.jsonl')?.includes('Carnet Retenu'), true);
+    assert.equal(files.get('data/spaces.jsonl')?.includes('Carnet Exclu'), false);
+    assert.equal(files.get('data/records.jsonl')?.includes('Élément Retenu'), true);
+    assert.equal(files.get('data/records.jsonl')?.includes('Élément Exclu'), false);
+  } finally {
+    db.close();
+  }
+});
+
+

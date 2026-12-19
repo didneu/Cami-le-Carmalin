@@ -1,7 +1,7 @@
 /**
  * @file src/ui-kit/modalsGlobalAndDevice.ts
  * @description Modale 1 (Préférences générales & Synchronisation, `'global'`) et
- *   Modale 2 (Réglages appareil & Diagnostic, `'device'`) en DOM pur (`<= 420` l.).
+ *   Modale 2 (Réglages appareil & Diagnostic, `'device'`) en DOM pur (`<= 600` l.).
  */
 
 import type { ButtonLabelMode, CalendarHeightMode, DensityId, ThemeId } from '../contracts/core.ts';
@@ -192,7 +192,7 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
   for (const opt of THEME_OPTIONS) {
     const b = addBtn(doc, themeGroup, btns, {
       label: t.t(opt.key), variant: opt.id === draftPrefs.theme ? 'primary' : 'neutral',
-      onClick: () => { draftPrefs = { ...draftPrefs, theme: opt.id }; dirty = true; applyTheme(opt.id, doc); options.onThemePreview?.(opt.id); syncThemeBtns(); },
+      onClick: () => { draftPrefs = { ...draftPrefs, theme: opt.id }; dirty = true; applyTheme(opt.id, doc, false); options.onThemePreview?.(opt.id); syncThemeBtns(); },
     }, ['data-theme-choice', opt.id]);
     b.element.setAttribute('role', 'radio');
     themeButtons.set(opt.id, b);
@@ -305,7 +305,7 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
     id: 'cami-modal-global-settings', title: t.t('modal1.title'), scopeBadge: { scope: 'global' },
     content, footer, isFormModal: true, isDirty: () => dirty, onSaveShortcut: () => void submitSave(),
     onClose: (reason) => {
-      if (!saved) applyTheme(initialTheme, doc);
+      if (!saved) applyTheme(initialTheme, doc, false);
       for (const f of fields) f.unmount();
       for (const b of [...btns, ...rowButtons]) b.unmount();
       options.onClose?.(reason);

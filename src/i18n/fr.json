@@ -440,5 +440,10 @@
   "workspace.backup_import_mode_merge": "Fusion intelligente (conserver l'existant)",
   "workspace.backup_import_mode_replace": "Remplacement complet",
   "workspace.backup_import_action": "Restaurer l'archive (.zip)",
-  "workspace.backup_import_empty": "Sélectionnez d'abord un fichier .zip valide."
+  "workspace.backup_import_empty": "Sélectionnez d'abord un fichier .zip valide.",
+  "workspace.copy_suffix": "copie",
+  "workspace.element_duplicated": "Élément dupliqué.",
+  "workspace.element_archived": "Élément archivé.",
+  "workspace.element_marked_done_hidden": "Élément marqué terminé (masqué par défaut).",
+  "workspace.backup_import_error": "Archive .zip invalide ou endommagée : restauration annulée."
 }

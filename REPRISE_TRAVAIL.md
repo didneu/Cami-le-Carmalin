@@ -1,5 +1,10 @@
 # Point de Reprise Automatique (Anti-Interruption)
 
-- **STATUT :** `INACTIF`
-- **DERNIÈRE CLÔTURE (`18/12/2026`) :** **Étape 3 · Tranche `3.2` (`Lots 3.2.1`–`3.2.10` + `Prompt 12` Audit N+1 `Option A + 1A + 2A` + Garde-Fous Préventifs) `✅ CLÔTURÉE & STABILISÉE`** (`v2.0.0.0` inchangée, `127/127` tests, `8/8` garde-fous, build PWA & recette Chromium OK).
-- **PROCHAINE ÉTAPE PRÊTE :** **Arbitrages `n°29` (« Parler à Cami ») & `n°30` (Légèreté & Performance sur Petits Appareils — 4 points de vigilance) `✅ ENREGISTRÉS` (`18/12/2026`, `0` fichier code modifié)** — prêt pour l'ouverture d'un **nouveau chat vierge (`Neon`)** dédié à la préparation (`Phases 6–8`) de la **Tranche `3.3`** (Micro-Noyau, 9ᵉ Prise Jour 1 à `0` octet IA au boot, micro-retouche `.ics`/confidentialité profil & Écran d'Accueil `Option 1`, clôturant l'Étape 3).
+- **STATUT :** `EN_COURS`
+- **PÉRIMÈTRE CODE AUTORISÉ :** Diagnostic sécurisé puis finalisation de l'Étape 5 de `/regles-evolutions/Audit_Etat_Situation_Tranche_3_3.md` (`v2.0.0.0` inchangée — ne pas incrémenter `APP_VERSION`).
+- **CONTEXTE DISQUE (`19/12/2026`) :** La session précédente d'assainissement Tranche `3.3` a déjà créé `src/kernel/commandBusHelpers.ts` + `src/renderer/workspaceViewBuilder.ts` et modifié `25` fichiers avant interruption.
+- **ÉTAPES :**
+  - `[x]` Dispositif anti-gel en 7 couches installé & vérifié (`scripts/runTestsSafe.mjs`, `package.json`, gardes boucles/harnais, `architectureGuard.test.ts`, `REGLES_EVOLUTIONS.md §2.10.1`, `REGLES_CONCEPTION_DEV.md §6`, `ARCHITECTURE_MAP.md`, `REGLE_SYSTEME_AI_STUDIO.md`).
+  - `[>]` **Passe 1 (Diagnostic sécurisé en nouveau chat vierge `Neon` — lecture seule d'abord) :** exécuter `timeout -k 3 45 npm run lint` puis `timeout -k 3 130 npm test` (supervisé par `scripts/runTestsSafe.mjs`) pour identifier immédiatement tout fichier en échec ou en timeout (`124`) parmi les modifications Tranche `3.3`.
+  - `[ ]` **Passe 2 (Correctifs résiduels bornés si besoin) :** corriger par micro-passes `<= 6` fichiers (disjoncteur STOP `<= 2` tentatives sur un même blocage) puis revérifier `lint` + `npm test`.
+  - `[ ]` **Passe 3 (Clôture Tranche `3.3`) :** `timeout -k 3 30 npm run check-version`, `timeout -k 3 60 npm run build`, recette Chromium bornée (`timeout -k 3 25 playwright-cli ...` + `playwright-cli close-all`, max 2 cycles), passage de `Audit_Etat_Situation_Tranche_3_3.md` à `✅ APPLIQUÉ`, synchro `D.1`–`D.4`, et remise de `/REPRISE_TRAVAIL.md` à `INACTIF`.

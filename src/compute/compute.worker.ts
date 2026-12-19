@@ -264,7 +264,6 @@ export function createComputeWorkerController(
   const emitZipProgress = (
     operationId: string,
     labelKey: string,
-    percent: number,
     done: boolean,
     errorCode?: string
   ): void => {
@@ -274,8 +273,7 @@ export function createComputeWorkerController(
       presentation: 'panel',
       phaseMode: 'indeterminate',
       labelKey,
-      percent,
-      cancellable: true,
+      cancellable: false,
       done,
       ...(errorCode ? { errorCode } : {}),
     });
@@ -291,14 +289,14 @@ export function createComputeWorkerController(
           if (!Array.isArray(request.entries)) {
             throw new ComputeWorkerCodedError('INVALID_ZIP_ENTRIES', 'Entrées ZIP invalides pour zip_create.');
           }
-          emitZipProgress(request.requestId, 'progress.backup_export_package_zip', 0, false);
+          emitZipProgress(request.requestId, 'progress.backup_export_package_zip', false);
           try {
             const zipBytes = await requireZipCodec().createZip(request.entries);
-            emitZipProgress(request.requestId, 'progress.backup_export_done', 100, true);
+            emitZipProgress(request.requestId, 'progress.backup_export_done', true);
             return { requestId: request.requestId, kind: 'zip_create', ok: true, zipBytes };
           } catch (err) {
             const errResp = toErrorResponse(request.requestId, err);
-            emitZipProgress(request.requestId, 'progress.backup_export_package_zip', 100, true, errResp.code);
+            emitZipProgress(request.requestId, 'progress.backup_export_package_zip', true, errResp.code);
             return errResp;
           }
         }
@@ -307,14 +305,14 @@ export function createComputeWorkerController(
           if (!(request.zipBytes instanceof Uint8Array)) {
             throw new ComputeWorkerCodedError('INVALID_ZIP_BYTES', 'Tampon binaire Uint8Array requis pour zip_extract.');
           }
-          emitZipProgress(request.requestId, 'progress.backup_import_start', 0, false);
+          emitZipProgress(request.requestId, 'progress.backup_import_start', false);
           try {
             const entries = await requireZipCodec().extractZip(request.zipBytes);
-            emitZipProgress(request.requestId, 'progress.backup_import_done', 100, true);
+            emitZipProgress(request.requestId, 'progress.backup_import_done', true);
             return { requestId: request.requestId, kind: 'zip_extract', ok: true, entries };
           } catch (err) {
             const errResp = toErrorResponse(request.requestId, err);
-            emitZipProgress(request.requestId, 'progress.backup_import_start', 100, true, errResp.code);
+            emitZipProgress(request.requestId, 'progress.backup_import_start', true, errResp.code);
             return errResp;
           }
         }

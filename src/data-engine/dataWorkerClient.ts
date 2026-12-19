@@ -227,8 +227,16 @@ export class DataWorkerClient {
     });
   }
 
-  init(dbName?: string, options?: DataWorkerCallOptions): Promise<DataWorkerResultFor<'init'>> {
-    return this.request(dbName ? { kind: 'init', dbName } : { kind: 'init' }, options);
+  init(
+    dbName?: string,
+    options?: DataWorkerCallOptions & { readonly appVersion?: string }
+  ): Promise<DataWorkerResultFor<'init'>> {
+    const payload = {
+      kind: 'init' as const,
+      ...(dbName ? { dbName } : {}),
+      ...(options?.appVersion ? { appVersion: options.appVersion } : {}),
+    };
+    return this.request(payload, options);
   }
 
   quickCheck(options?: DataWorkerCallOptions): Promise<DataWorkerResultFor<'quick_check'>> {

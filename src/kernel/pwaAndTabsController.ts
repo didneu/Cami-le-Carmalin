@@ -35,7 +35,7 @@ export interface ServiceWorkerContainerLike {
   addEventListener?(type: string, listener: () => void): void; removeEventListener?(type: string, listener: () => void): void;
 }
 export interface PwaDataWorkerPort {
-  init(dbName?: string): Promise<unknown>;
+  init(dbName?: string, options?: { readonly appVersion?: string }): Promise<unknown>;
   request?(payload: { readonly kind: 'init'; readonly dbName?: string; readonly appVersion?: string }): Promise<unknown>;
   shutdownForHandoff(): Promise<void>;
   getSpace(spaceId: 'app_global_preferences'): Promise<{ readonly space: CanonicalSpace | null }>;
@@ -120,11 +120,7 @@ export function createPwaAndTabsController(options: PwaAndTabsControllerOptions)
 
   async function initDataWorker(): Promise<void> {
     const { dataWorkerClient, dbName, appVersion } = options;
-    if (typeof dataWorkerClient.request === 'function') {
-      await dataWorkerClient.request({ kind: 'init', ...(dbName ? { dbName } : {}), ...(appVersion ? { appVersion } : {}) });
-    } else {
-      await dataWorkerClient.init(dbName);
-    }
+    await dataWorkerClient.init(dbName, appVersion ? { appVersion } : undefined);
   }
 
   async function resyncBootCacheAndDictionary(): Promise<void> {

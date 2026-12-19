@@ -49,6 +49,7 @@ export interface BackupManifest {
 }
 export interface DecryptedRecordCsvOverlay { readonly title?: string; readonly facets?: Record<string, JsonObject>; }
 export interface ExportBackupZipOptions {
+  readonly carnetIds?: readonly UUIDv7[];
   readonly includeHumanCsv?: boolean; readonly includeDictionaryCsv?: boolean;
   readonly includeVaultCarnetsInHumanCsv?: boolean;
   readonly decryptedRecordsMap?: ReadonlyMap<UUIDv7, DecryptedRecordCsvOverlay> | Readonly<Record<string, DecryptedRecordCsvOverlay>>;
@@ -213,9 +214,30 @@ export async function exportCanonicalBackupZip(
   const createdAtIso = nowDate.toISOString();
   const fileName = `cami_v2_backup_${createdAtIso.slice(0, 10)}.zip`;
 
-  const spaces = driver.query<SqlRow>('SELECT * FROM spaces ORDER BY id ASC;').map(rowToCanonicalSpace);
-  const records = driver.query<SqlRow>('SELECT * FROM records ORDER BY id ASC;').map(rowToCanonicalRecord);
-  const { links, mediaBlobs } = readLinksAndMedia(driver);
+  const allSpaces = driver.query<SqlRow>('SELECT * FROM spaces ORDER BY id ASC;').map(rowToCanonicalSpace);
+  const allRecords = driver.query<SqlRow>('SELECT * FROM records ORDER BY id ASC;').map(rowToCanonicalRecord);
+  const { links: allLinks, mediaBlobs } = readLinksAndMedia(driver);
+  const carnetFilter = options.carnetIds && options.carnetIds.length > 0 ? new Set<string>(options.carnetIds) : null;
+  let spaces = allSpaces;
+  let records = allRecords;
+  let links = allLinks;
+  if (carnetFilter) {
+    spaces = allSpaces.filter((s) => (s.kind === 'carnet' || s.kind === 'meta_carnet' ? carnetFilter.has(s.id) : true));
+    const scopedRecordIds = new Set<string>();
+    for (const r of allRecords) {
+      if (r.ownerCarnetId !== null && carnetFilter.has(r.ownerCarnetId)) scopedRecordIds.add(r.id);
+    }
+    links = allLinks.filter((l) =>
+      (l.scopeCarnetId !== null && carnetFilter.has(l.scopeCarnetId)) ||
+      scopedRecordIds.has(l.sourceId) ||
+      scopedRecordIds.has(l.targetId)
+    );
+    const linkedIds = new Set<string>();
+    for (const l of links) { linkedIds.add(l.sourceId); linkedIds.add(l.targetId); }
+    records = allRecords.filter((r) =>
+      scopedRecordIds.has(r.id) || (r.ownerCarnetId === null && linkedIds.has(r.id))
+    );
+  }
   emit(25, 'progress.backup_export_serialize_data');
   checkAbort(options.signal, emit);
 

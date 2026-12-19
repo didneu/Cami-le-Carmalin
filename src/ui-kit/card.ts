@@ -15,6 +15,7 @@ export interface CardProps {
   subtitle?: string;
   toneId?: CarnetToneId;
   interactive?: boolean;
+  hasChildActions?: boolean;
   selected?: boolean;
   active?: boolean;
   thumbnailSrc?: string;
@@ -31,6 +32,18 @@ export interface CardController {
   unmount(): void;
   setSelected(selected: boolean): void;
   setActive(active: boolean): void;
+}
+
+function isNestedInteractiveTarget(target: EventTarget | null, root: HTMLElement): boolean {
+  let node = target as HTMLElement | null;
+  while (node && node !== root) {
+    const tag = typeof node.tagName === 'string' ? node.tagName.toUpperCase() : '';
+    if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+      return !node.classList?.contains('cami-card-trigger');
+    }
+    node = node.parentNode as HTMLElement | null;
+  }
+  return false;
 }
 
 export function createCard(props: CardProps = {}): CardController {
@@ -88,6 +101,9 @@ export function createCard(props: CardProps = {}): CardController {
     element.appendChild(img);
   }
 
+  const useButtonTrigger = Boolean(props.interactive && props.hasChildActions);
+  let triggerBtn: HTMLButtonElement | null = null;
+
   // En-tête titre / sous-titre
   if (props.title || props.subtitle) {
     const header = doc.createElement('header') as HTMLElement;
@@ -95,7 +111,15 @@ export function createCard(props: CardProps = {}): CardController {
     if (props.title) {
       const titleEl = doc.createElement('h3');
       titleEl.className = 'cami-card-title';
-      titleEl.textContent = props.title;
+      if (useButtonTrigger) {
+        triggerBtn = doc.createElement('button') as HTMLButtonElement;
+        triggerBtn.type = 'button';
+        triggerBtn.className = 'cami-card-trigger';
+        triggerBtn.textContent = props.title;
+        titleEl.appendChild(triggerBtn);
+      } else {
+        titleEl.textContent = props.title;
+      }
       header.appendChild(titleEl);
     }
     if (props.subtitle) {
@@ -115,21 +139,35 @@ export function createCard(props: CardProps = {}): CardController {
   // Gestion de l'interactivité
   let clickHandler: ((event: Event) => void) | null = null;
   let keyHandler: ((event: KeyboardEvent) => void) | null = null;
+  let triggerClickHandler: ((event: Event) => void) | null = null;
   let isListenerAttached = false;
 
   if (props.interactive) {
     element.classList.add('cami-card--interactive');
-    element.tabIndex = 0;
-    element.setAttribute('role', 'button');
+    if (!useButtonTrigger) {
+      element.tabIndex = 0;
+      element.setAttribute('role', 'button');
+    }
 
     if (props.onSelect) {
-      clickHandler = props.onSelect;
-      keyHandler = (event: KeyboardEvent) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          props.onSelect!(event);
-        }
+      const onSelect = props.onSelect;
+      clickHandler = (event: Event) => {
+        if (useButtonTrigger && isNestedInteractiveTarget(event.target, element)) return;
+        onSelect(event);
       };
+      if (useButtonTrigger && triggerBtn) {
+        triggerClickHandler = (event: Event) => {
+          event.stopPropagation();
+          onSelect(event);
+        };
+      } else {
+        keyHandler = (event: KeyboardEvent) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            onSelect(event);
+          }
+        };
+      }
     }
   }
 
@@ -138,6 +176,9 @@ export function createCard(props: CardProps = {}): CardController {
       element.addEventListener('click', clickHandler);
       if (keyHandler) {
         element.addEventListener('keydown', keyHandler as EventListener);
+      }
+      if (triggerBtn && triggerClickHandler) {
+        triggerBtn.addEventListener('click', triggerClickHandler);
       }
       isListenerAttached = true;
     }
@@ -148,6 +189,9 @@ export function createCard(props: CardProps = {}): CardController {
       element.removeEventListener('click', clickHandler);
       if (keyHandler) {
         element.removeEventListener('keydown', keyHandler as EventListener);
+      }
+      if (triggerBtn && triggerClickHandler) {
+        triggerBtn.removeEventListener('click', triggerClickHandler);
       }
       isListenerAttached = false;
     }

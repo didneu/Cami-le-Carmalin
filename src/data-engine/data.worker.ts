@@ -447,6 +447,7 @@ export function createDataWorkerController(
           return { requestId: request.requestId, kind: 'sync_dictionary_labels', ok: true };
         case 'export_backup_zip': {
           const res = await exportCanonicalBackupZip(requireDriver(), requireZipCodec(), {
+            carnetIds: request.carnetIds,
             dictionaryLabels,
             appVersion: request.appVersion ?? runtimeAppVersion,
             includeHumanCsv: request.includeHumanCsv,

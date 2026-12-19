@@ -117,9 +117,29 @@ test('QueryBus — étanchéité stricte vault_scope Cloud IA (Arbitrage n°29),
   });
   const vaultSpace = makeSpace(carnetVault, 'Carnet Coffre', { vaultKeyRing: { keyId: 'vk-1', wrappedKeys: {} } });
   const recClear = makeRecord('01950000-0000-7000-8000-000000000201', carnetClear, 'Facture claire');
+  const recClear2 = makeRecord('01950000-0000-7000-8000-000000000203', carnetClear, 'Note claire');
   const recVault = makeRecord('01950000-0000-7000-8000-000000000202', carnetVault, 'Secret bancaire', carnetVault);
+  const linkClearOnly: CanonicalLink = {
+    id: '01950000-0000-7000-8000-000000000301', scopeCarnetId: carnetClear,
+    sourceId: recClear.id, targetId: recClear2.id, relationType: 'related', meta: {},
+    schemaVersion: 1, hlcUpdated: '1700000000000-0000-node1', deletedAt: null,
+  };
+  const linkVaultScoped: CanonicalLink = {
+    id: '01950000-0000-7000-8000-000000000302', scopeCarnetId: carnetVault,
+    sourceId: recClear.id, targetId: recVault.id, relationType: 'references', meta: {},
+    schemaVersion: 1, hlcUpdated: '1700000000000-0000-node1', deletedAt: null,
+  };
+  const linkCrossToVault: CanonicalLink = {
+    id: '01950000-0000-7000-8000-000000000303', scopeCarnetId: carnetClear,
+    sourceId: recClear.id, targetId: recVault.id, relationType: 'mentions', meta: {},
+    schemaVersion: 1, hlcUpdated: '1700000000000-0000-node1', deletedAt: null,
+  };
 
-  const { port } = createFakeDataPort({ spaces: [clearSpace, vaultSpace], records: [recClear, recVault] });
+  const { port } = createFakeDataPort({
+    spaces: [clearSpace, vaultSpace],
+    records: [recClear, recClear2, recVault],
+    links: [linkClearOnly, linkVaultScoped, linkCrossToVault],
+  });
   const dict = createDataDictionary(i18n);
   dict.registerEntry({
     carnetId: carnetClear, tableId: tableMain, fieldId: 'budget_plafond',
@@ -132,12 +152,25 @@ test('QueryBus — étanchéité stricte vault_scope Cloud IA (Arbitrage n°29),
   assert.deepEqual(aiSpaces.map((s) => s.id), [carnetClear]);
   assert.equal(await queryBus.getRecord(recVault.id, { actorKind: 'ai', cloudContext: true }), null);
 
+  // P0.4 : getSpace et queryLinks excluent vault_scope en Cloud IA sauf opt-in explicite
+  assert.equal(await queryBus.getSpace(carnetVault, { actorKind: 'ai', cloudContext: true }), null);
+  assert.equal(
+    (await queryBus.getSpace(carnetVault, { actorKind: 'ai', cloudContext: true, allowVaultOptInCarnetIds: [carnetVault] }))?.id,
+    carnetVault
+  );
+  const aiLinksBlocked = await queryBus.queryLinks({ recordId: recClear.id, actorKind: 'ai', cloudContext: true });
+  assert.deepEqual(aiLinksBlocked.map((l) => l.id), [linkClearOnly.id]);
+  const aiLinksOptIn = await queryBus.queryLinks({
+    recordId: recClear.id, actorKind: 'ai', cloudContext: true, allowVaultOptInCarnetIds: [carnetVault],
+  });
+  assert.equal(aiLinksOptIn.length, 3);
+
   const blockedQuery = await queryBus.queryRecords({ ownerCarnetId: carnetVault, limit: 50, offset: 0, actorKind: 'ai', cloudContext: true });
   assert.deepEqual(blockedQuery.page, { items: [], totalCount: 0, hasMore: false, nextOffset: null });
   assert.equal(blockedQuery.excludedVaultCount >= 1, true);
 
   const globalQuery = await queryBus.queryRecords({ ownerCarnetId: null, limit: 50, offset: 0, actorKind: 'ai', cloudContext: true });
-  assert.deepEqual(globalQuery.page.items.map((r) => r.id), [recClear.id]);
+  assert.deepEqual(globalQuery.page.items.map((r) => r.id), [recClear.id, recClear2.id]);
   assert.equal(globalQuery.excludedVaultCount, 1);
 
   const optInQuery = await queryBus.queryRecords({
@@ -176,9 +209,18 @@ test('UiActionBus — registerHandler, dispatchUiAction, désabonnement et AppCo
   assert.deepEqual(uiBus.getContextSnapshot().selectedRecordIds, ['rec-1']);
   assert.deepEqual(receivedSnapshots, ['table']);
 
+  // P2.3 : un abonné qui lève une exception ne bloque pas les suivants
+  const throwingUnsub = uiBus.subscribeContext(() => { throw new Error('LISTENER_BOOM'); });
+  const resilientSnapshots: Array<string | null> = [];
+  const resilientUnsub = uiBus.subscribeContext((snap) => { resilientSnapshots.push(snap.activeViewId); });
+  uiBus.updateContextSnapshot({ activeViewId: 'liste' });
+  assert.deepEqual(resilientSnapshots, ['liste']);
+  throwingUnsub();
+  resilientUnsub();
+
   unsubContext();
   uiBus.updateContextSnapshot({ activeViewId: 'calendar' });
-  assert.deepEqual(receivedSnapshots, ['table']);
+  assert.deepEqual(receivedSnapshots, ['table', 'liste']);
 });
 
 test('crashGuard — ring buffer 20 entrées anonymisées, 1 redémarrage max/Worker et révocation Blob URL', async () => {

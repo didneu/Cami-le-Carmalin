@@ -1,0 +1,316 @@
+#!/usr/bin/env node
+/**
+ * @file scripts/runTestsSafe.mjs
+ * @description Superviseur OS anti-gel pour la suite de tests Node (`tsx --test`) :
+ *   - Isolation stricte fichier par fichier dans un groupe de processus dédié (`detached: true`) ;
+ *   - Double garde Node (`--test-timeout` + `--test-force-exit`) contre promesses pendantes & handles ouverts ;
+ *   - Double watchdog OS (`fileTimeoutMs` par fichier + `totalTimeoutMs` global) envoyant
+ *     `SIGTERM` puis `SIGKILL` à tout l'arbre de processus + destruction des flux `stdout`/`stderr` ;
+ *   - Diagnostic immédiat du fichier/test fautif avec code de sortie `124` (fail-fast sur timeout).
+ *   0 dépendance externe — portable Linux / macOS / Windows.
+ */
+
+import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import process from 'node:process';
+
+const DEFAULT_TEST_TIMEOUT_MS = 15_000;
+const DEFAULT_FILE_TIMEOUT_MS = 25_000;
+const DEFAULT_TOTAL_TIMEOUT_MS = 120_000;
+const DEFAULT_KILL_GRACE_MS = 2_000;
+const MAX_RING_LINES = 20;
+
+const require = createRequire(import.meta.url);
+
+function resolveTsxCli() {
+  try {
+    return require.resolve('tsx/cli');
+  } catch {
+    return path.resolve(process.cwd(), 'node_modules/tsx/dist/cli.mjs');
+  }
+}
+
+function parsePositiveInt(raw, fallback, flagName) {
+  const n = Number.parseInt(String(raw), 10);
+  if (!Number.isFinite(n) || n <= 0) {
+    console.error(`[runTestsSafe] Valeur invalide pour ${flagName}: "${raw}" (repli: ${fallback})`);
+    return fallback;
+  }
+  return n;
+}
+
+function parseArgs(argv) {
+  let testTimeoutMs = DEFAULT_TEST_TIMEOUT_MS;
+  let fileTimeoutMs = DEFAULT_FILE_TIMEOUT_MS;
+  let totalTimeoutMs = DEFAULT_TOTAL_TIMEOUT_MS;
+  let killGraceMs = DEFAULT_KILL_GRACE_MS;
+  let bailOnTimeout = true;
+  let reporter = 'spec';
+  const forwardedArgs = [];
+  const files = [];
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg.startsWith('--test-timeout=')) {
+      testTimeoutMs = parsePositiveInt(arg.slice('--test-timeout='.length), DEFAULT_TEST_TIMEOUT_MS, '--test-timeout');
+    } else if (arg.startsWith('--file-timeout=')) {
+      fileTimeoutMs = parsePositiveInt(arg.slice('--file-timeout='.length), DEFAULT_FILE_TIMEOUT_MS, '--file-timeout');
+    } else if (arg.startsWith('--total-timeout=')) {
+      totalTimeoutMs = parsePositiveInt(arg.slice('--total-timeout='.length), DEFAULT_TOTAL_TIMEOUT_MS, '--total-timeout');
+    } else if (arg.startsWith('--kill-grace=')) {
+      killGraceMs = parsePositiveInt(arg.slice('--kill-grace='.length), DEFAULT_KILL_GRACE_MS, '--kill-grace');
+    } else if (arg === '--no-bail') {
+      bailOnTimeout = false;
+    } else if (arg.startsWith('--reporter=')) {
+      reporter = arg.slice('--reporter='.length) || 'spec';
+    } else if (arg.startsWith('--test-name-pattern=')) {
+      forwardedArgs.push(arg);
+    } else if (arg === '--test-name-pattern' && i + 1 < argv.length) {
+      forwardedArgs.push(arg, argv[++i]);
+    } else if (arg.startsWith('--')) {
+      forwardedArgs.push(arg);
+    } else if (arg.trim().length > 0) {
+      files.push(arg);
+    }
+  }
+
+  return { testTimeoutMs, fileTimeoutMs, totalTimeoutMs, killGraceMs, bailOnTimeout, reporter, forwardedArgs, files };
+}
+
+function killProcessTree(child, signal) {
+  if (!child || typeof child.pid !== 'number') return;
+  const pid = child.pid;
+  if (process.platform === 'win32') {
+    if (signal === 'SIGKILL') {
+      try {
+        spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch {
+        /* ignore */
+      }
+    }
+    try {
+      child.kill(signal);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    /* groupe déjà terminé */
+  }
+  try {
+    child.kill(signal);
+  } catch {
+    /* processus déjà terminé */
+  }
+}
+
+function parseSpecCounts(output) {
+  const read = (label) => {
+    const matches = [...output.matchAll(new RegExp(`ℹ\\s+${label}\\s+(\\d+)`, 'g'))];
+    if (matches.length === 0) return 0;
+    return Number.parseInt(matches[matches.length - 1][1], 10) || 0;
+  };
+  return {
+    tests: read('tests'),
+    pass: read('pass'),
+    fail: read('fail'),
+    cancelled: read('cancelled'),
+  };
+}
+
+let activeChild = null;
+let totalTimer = null;
+
+function cleanupActiveChild(signal = 'SIGKILL') {
+  if (activeChild) {
+    killProcessTree(activeChild, signal);
+    activeChild.stdout?.destroy();
+    activeChild.stderr?.destroy();
+    activeChild = null;
+  }
+}
+
+process.on('SIGINT', () => {
+  cleanupActiveChild('SIGKILL');
+  process.exit(130);
+});
+process.on('SIGTERM', () => {
+  cleanupActiveChild('SIGKILL');
+  process.exit(143);
+});
+process.on('exit', () => {
+  cleanupActiveChild('SIGKILL');
+});
+
+function runSingleFile(tsxCli, file, opts) {
+  return new Promise((resolve) => {
+    const startedAt = Date.now();
+    const args = [
+      tsxCli,
+      '--test',
+      `--test-timeout=${opts.testTimeoutMs}`,
+      '--test-force-exit',
+      `--test-reporter=${opts.reporter}`,
+      ...opts.forwardedArgs,
+      file,
+    ];
+
+    const child = spawn(process.execPath, args, {
+      cwd: process.cwd(),
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, FORCE_COLOR: '0' },
+    });
+    activeChild = child;
+
+    let fullOutput = '';
+    const ringLines = [];
+    let lastTestLine = '';
+    let settled = false;
+    let timedOut = false;
+    let fileTimer = null;
+    let killTimer = null;
+
+    const pushChunk = (chunk) => {
+      const text = chunk.toString('utf8');
+      fullOutput += text;
+      const lines = text.split(/\r?\n/);
+      for (const raw of lines) {
+        const trimmed = raw.trim();
+        if (!trimmed) continue;
+        ringLines.push(trimmed);
+        if (ringLines.length > MAX_RING_LINES) ringLines.shift();
+        if (/^(?:▶|✔|✖|-#|# Subtest:|not ok |ok )/.test(trimmed)) {
+          lastTestLine = trimmed;
+        }
+      }
+    };
+
+    child.stdout?.on('data', pushChunk);
+    child.stderr?.on('data', pushChunk);
+
+    const finish = (code, signal) => {
+      if (settled) return;
+      settled = true;
+      if (fileTimer) { clearTimeout(fileTimer); fileTimer = null; }
+      if (killTimer) { clearTimeout(killTimer); killTimer = null; }
+      if (activeChild === child) activeChild = null;
+      const durationMs = Date.now() - startedAt;
+      resolve({
+        file,
+        code: timedOut ? 124 : (code ?? (signal ? 1 : 0)),
+        signal: signal ?? null,
+        timedOut,
+        durationMs,
+        fullOutput,
+        ringLines,
+        lastTestLine,
+        counts: parseSpecCounts(fullOutput),
+      });
+    };
+
+    fileTimer = setTimeout(() => {
+      timedOut = true;
+      killProcessTree(child, 'SIGTERM');
+      killTimer = setTimeout(() => {
+        killProcessTree(child, 'SIGKILL');
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish(124, 'SIGKILL');
+      }, opts.killGraceMs);
+    }, opts.fileTimeoutMs);
+
+    child.once('error', (err) => {
+      pushChunk(`\n[spawn error] ${err instanceof Error ? err.message : String(err)}\n`);
+      finish(1, null);
+    });
+    child.once('close', (code, signal) => finish(code, signal));
+  });
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.files.length === 0) {
+    console.error('[runTestsSafe] Usage: node scripts/runTestsSafe.mjs [--file-timeout=25000] [--total-timeout=120000] <file1.test.ts> [...]');
+    process.exit(2);
+  }
+
+  const tsxCli = resolveTsxCli();
+  const suiteStart = Date.now();
+  let completedFiles = 0;
+
+  totalTimer = setTimeout(() => {
+    cleanupActiveChild('SIGKILL');
+    console.error(
+      `\n[runTestsSafe] TIMEOUT GLOBAL (${opts.totalTimeoutMs} ms) — arrêt forcé SIGKILL après ${completedFiles}/${opts.files.length} fichier(s).`
+    );
+    process.exit(124);
+  }, opts.totalTimeoutMs);
+
+  let totalTests = 0;
+  let totalPass = 0;
+  let totalFail = 0;
+  const failedFiles = [];
+  const timedOutFiles = [];
+
+  for (const file of opts.files) {
+    const res = await runSingleFile(tsxCli, file, opts);
+    completedFiles += 1;
+    totalTests += res.counts.tests;
+    totalPass += res.counts.pass;
+    totalFail += res.counts.fail;
+
+    if (res.timedOut) {
+      timedOutFiles.push(file);
+      console.error(`\n[TIMEOUT ${opts.fileTimeoutMs}ms -> SIGKILL] ${file} (${res.durationMs} ms)`);
+      if (res.lastTestLine) {
+        console.error(`  Dernier test repéré : ${res.lastTestLine}`);
+      }
+      if (res.ringLines.length > 0) {
+        console.error('  Dernières lignes avant gel :');
+        for (const line of res.ringLines.slice(-10)) {
+          console.error(`    | ${line}`);
+        }
+      }
+      console.error(`  Commande d'isolation : node scripts/runTestsSafe.mjs --file-timeout=15000 ${file}\n`);
+      if (opts.bailOnTimeout) break;
+    } else if (res.code !== 0) {
+      failedFiles.push(file);
+      console.error(`\n[FAIL code=${res.code} ${res.durationMs}ms] ${file}`);
+      if (res.fullOutput.trim().length > 0) {
+        console.error(res.fullOutput.trimEnd());
+      }
+      console.error('');
+    } else {
+      const detail = res.counts.tests > 0 ? ` (${res.counts.pass}/${res.counts.tests})` : '';
+      console.log(`[PASS ${String(res.durationMs).padStart(4)}ms] ${file}${detail}`);
+    }
+  }
+
+  if (totalTimer) { clearTimeout(totalTimer); totalTimer = null; }
+  const totalMs = Date.now() - suiteStart;
+
+  if (timedOutFiles.length > 0) {
+    console.error(
+      `[runTestsSafe] ÉCHEC PAR TIMEOUT (code 124) — ${timedOutFiles.length} fichier(s) gelé(s) : ${timedOutFiles.join(', ')} (${totalMs} ms)`
+    );
+    process.exit(124);
+  }
+  if (failedFiles.length > 0) {
+    console.error(
+      `[runTestsSafe] ÉCHEC — ${failedFiles.length} fichier(s) en erreur : ${failedFiles.join(', ')} · ${totalPass}/${totalTests} passés, ${totalFail} échec(s) (${totalMs} ms)`
+    );
+    process.exit(1);
+  }
+
+  console.log(
+    `[runTestsSafe] OK — ${completedFiles}/${opts.files.length} fichier(s) · ${totalPass}/${totalTests} tests passés, 0 échec (${totalMs} ms)`
+  );
+  process.exit(0);
+}
+
+void main();

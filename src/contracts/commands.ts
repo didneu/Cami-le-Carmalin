@@ -157,6 +157,7 @@ export type AppCommand =
   | (AppCommandBase & {
       readonly kind: 'link.delete';
       readonly linkId: UUIDv7;
+      readonly sourceRecordId?: UUIDv7;
     });
 
 /** Codes de rejet structurés (toujours accompagnés des clés pédagogiques `4B`). */

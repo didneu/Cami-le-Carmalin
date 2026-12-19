@@ -5,10 +5,10 @@
  *   `UiActionBus`, `ProgressBus`, `UserContext`, `EntitlementGate`). Zéro import de `views`, `briques`, `templates`.
  */
 
-import type { CarnetToneId, JsonObject, PriorityCode, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
+import type { CarnetToneId, JsonObject, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
-import type { FieldDefinition, UserProfile } from '../contracts/extensibility.ts';
-import type { AiPilotContract, AppContextSnapshot, QuerySchemaSummary } from '../contracts/aiPilot.ts';
+import type { UserProfile } from '../contracts/extensibility.ts';
+import type { AiPilotContract, AppContextSnapshot } from '../contracts/aiPilot.ts';
 import type { FieldRegistryContract, ViewPlugin } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
@@ -23,10 +23,7 @@ import { i18n as defaultI18n } from '../i18n/i18n.ts';
 import { applyDensity, applyTheme, applyZoomPrefs } from '../theme/themeController.ts';
 import { writeVisualBootCache } from '../theme/visualBootCache.ts';
 import { createFixedContextActionBar, type FixedContextActionBarController } from '../ui-kit/actionBar.ts';
-import { createBadge, type BadgeController } from '../ui-kit/badge.ts';
-import { createEmptyState, createPermanentBannerStack, type EmptyStateController, type PermanentBannerStackController } from '../ui-kit/bannersAndOpfsScreens.ts';
-import { createButton, type ButtonController } from '../ui-kit/button.ts';
-import { createCard, type CardController } from '../ui-kit/card.ts';
+import { createPermanentBannerStack, type PermanentBannerStackController } from '../ui-kit/bannersAndOpfsScreens.ts';
 import { mkEl, resolveDoc } from '../ui-kit/domUtils.ts';
 import { createDefaultFieldRegistry } from '../ui-kit/fieldRegistry.ts';
 import { createFirstRunScreen, type FirstRunProfileDraft, type FirstRunScreenController } from '../ui-kit/firstRunScreen.ts';
@@ -35,7 +32,14 @@ import { createMainMenuDrawer, type MainMenuDrawerController } from '../ui-kit/m
 import { navigationOverlayStack, type NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import { createNotificationStack, type NotificationStackController } from '../ui-kit/notifications.ts';
 import { createProgressFeedback, type ProgressFeedbackController } from '../ui-kit/progressFeedback.ts';
-import { createShellModalsBridge, isCarnetSpaceReadOnly, type ShellModalsBridgeController, type ShellModalsDataPort, type UrlObjectApiLike } from './shellModalsBridge.ts';
+import {
+  createShellModalsBridge, DEVICE_SETTINGS_KV_KEY, isCarnetSpaceReadOnly,
+  type ShellModalsBridgeController, type ShellModalsDataPort, type UrlObjectApiLike,
+} from './shellModalsBridge.ts';
+import {
+  createOperationalBarActions, createPersistentWorkspaceShell, openQuickEditTitleModal,
+  renderRecordsBody, type PersistentWorkspaceShellHandle, type RenderedRecordsBodyHandle,
+} from './workspaceViewBuilder.ts';
 
 export type ViewPluginLoader = () => Promise<ViewPlugin<HTMLElement>>;
 export type AiPilotLoader = () => Promise<AiPilotContract<HTMLElement>>;
@@ -47,47 +51,39 @@ export function registerViewPlugin(viewId: string, loader: ViewPluginLoader): vo
 export function clearRegisteredViewPlugins(): void { globalViewPluginLoaders.clear(); }
 
 export interface UniversalRendererOptions {
-  readonly dataPort: ShellModalsDataPort;
-  readonly commandBus: CommandBus;
-  readonly queryBus: QueryBus;
-  readonly uiActionBus: UiActionBus;
-  readonly progressBus: ProgressBus;
-  readonly userContext: UserContext;
-  readonly entitlementGate: EntitlementGate;
-  readonly crashGuard: Pick<CrashGuardController, 'getRecentErrors'>;
-  readonly fieldRegistry?: FieldRegistryContract<HTMLElement>;
-  readonly aiPilotLoader?: AiPilotLoader;
-  readonly appVersion?: string;
-  readonly schemaVersion?: number;
-  readonly isSmallScreen?: boolean;
-  readonly doc?: Document;
-  readonly win?: Window;
-  readonly stack?: NavigationOverlayStack;
-  readonly urlApi?: UrlObjectApiLike;
-  readonly i18n?: I18nContract;
-  readonly now?: () => number;
+  readonly dataPort: ShellModalsDataPort; readonly commandBus: CommandBus; readonly queryBus: QueryBus;
+  readonly uiActionBus: UiActionBus; readonly progressBus: ProgressBus; readonly userContext: UserContext;
+  readonly entitlementGate: EntitlementGate; readonly crashGuard: Pick<CrashGuardController, 'getRecentErrors'>;
+  readonly fieldRegistry?: FieldRegistryContract<HTMLElement>; readonly aiPilotLoader?: AiPilotLoader;
+  readonly appVersion?: string; readonly schemaVersion?: number; readonly isSmallScreen?: boolean;
+  readonly doc?: Document; readonly win?: Window; readonly stack?: NavigationOverlayStack;
+  readonly urlApi?: UrlObjectApiLike; readonly i18n?: I18nContract; readonly now?: () => number;
 }
-
 export interface UniversalRendererState {
   readonly mounted: boolean; readonly homeMode: boolean; readonly activeCarnetId: UUIDv7 | null;
   readonly activeTableId: UUIDv7 | null; readonly activeViewId: string; readonly readOnly: boolean;
   readonly searchQuery: string; readonly statusFilter: readonly SystemStatusCode[];
   readonly includeTrashed: boolean; readonly offset: number; readonly totalCount: number; readonly activePluginId: string | null;
 }
-
 export interface UniversalRendererController {
-  mount(container: HTMLElement): Promise<void>;
-  unmount(): void;
-  refresh(): Promise<void>;
+  mount(container: HTMLElement): Promise<void>; unmount(): void; refresh(): Promise<void>;
   registerViewPlugin(viewId: string, loader: ViewPluginLoader): void;
-  getState(): UniversalRendererState;
-  getBridge(): ShellModalsBridgeController | null;
-  getNotifications(): NotificationStackController | null;
+  getState(): UniversalRendererState; getBridge(): ShellModalsBridgeController | null; getNotifications(): NotificationStackController | null;
 }
 
 const DEFAULT_PAGE_LIMIT = 50;
+const ALL_NON_TRASHED_STATUSES: readonly SystemStatusCode[] = ['active', 'nouveau', 'en_attente', 'bloque', 'reporte', 'termine', 'archivable'];
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const readStr = (v: unknown, fb: string): string => (typeof v === 'string' && v.trim().length > 0 ? v : fb);
+
+function detectIsSmallViewport(override?: boolean, win?: Window): boolean {
+  if (typeof override === 'boolean') return override;
+  const w = win ?? (typeof window !== 'undefined' ? window : undefined);
+  if (w && typeof w.matchMedia === 'function') {
+    try { return w.matchMedia('(max-width: 640px)').matches; } catch { return false; }
+  }
+  return false;
+}
 
 function toHeaderSummary(space: CanonicalSpace, userCtx: UserContext, gate: EntitlementGate): HeaderCarnetSummary {
   const p = isObj(space.payload) ? space.payload : {};
@@ -100,14 +96,13 @@ function toHeaderSummary(space: CanonicalSpace, userCtx: UserContext, gate: Enti
   };
 }
 
-function readFacetFieldValue(record: CanonicalRecord, field: FieldDefinition): JsonObject[string] | undefined {
-  const facets = isObj(record.facets) ? record.facets : {};
-  if (field.briqueId && isObj(facets[field.briqueId])) {
-    const val = (facets[field.briqueId] as Record<string, unknown>)[field.fieldId];
-    if (val !== undefined) return val as JsonObject[string];
-  }
-  const custom = isObj(facets.custom) ? facets.custom : facets;
-  return custom[field.fieldId] as JsonObject[string] | undefined;
+function resolveEffectiveStatusFilter(space: CanonicalSpace, explicitFilter: readonly SystemStatusCode[], includeTrashed: boolean): SystemStatusCode[] | undefined {
+  if (explicitFilter.length > 0) return [...explicitFilter];
+  if (includeTrashed) return undefined;
+  const hideCompleted = space.payload?.hideCompletedByDefault === true;
+  const hideArchivable = space.payload?.hideArchivableByDefault === true;
+  if (!hideCompleted && !hideArchivable) return undefined;
+  return ALL_NON_TRASHED_STATUSES.filter((s) => !(hideCompleted && s === 'termine') && !(hideArchivable && s === 'archivable'));
 }
 
 export function createUniversalRenderer(options: UniversalRendererOptions): UniversalRendererController {
@@ -120,8 +115,8 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
   const instancePluginLoaders = new Map<string, ViewPluginLoader>();
 
   let doc: Document | null = null, shellEl: HTMLElement | null = null, mainViewportEl: HTMLElement | null = null;
-  let mounted = false, disposed = false, renderInFlight = false, pendingRefresh = false;
-  let latestQuerySeq = 0, renderSeq = 0, offset = 0, totalCount = 0;
+  let mounted = false, disposed = false, renderInFlight = false, pendingRefresh = false, userToggledToolbar = false;
+  let latestQuerySeq = 0, renderSeq = 0, offset = 0, totalCount = 0, internalDispatchDepth = 0;
   let homeMode = false, currentReadOnly = false, includeArchived = false, includeTrashed = false, devMode = false;
   let activeCarnetId: UUIDv7 | null = null, activeTableId: UUIDv7 | null = null, activeViewId = 'liste';
   let searchQuery = '', statusFilter: SystemStatusCode[] = [], lastActiveSpace: CanonicalSpace | null = null;
@@ -129,15 +124,18 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
   let banners: PermanentBannerStackController | null = null, header: HeaderOptionM1Controller | null = null;
   let progressUi: ProgressFeedbackController | null = null, actionBar: FixedContextActionBarController | null = null;
   let notifications: NotificationStackController | null = null, menuDrawer: MainMenuDrawerController | null = null, bridge: ShellModalsBridgeController | null = null;
-  let activeFirstRun: FirstRunScreenController | null = null, activeEmptyState: EmptyStateController | null = null;
-  let activePlugin: ViewPlugin<HTMLElement> | null = null, activePluginAbort: AbortController | null = null;
-  let activeCards: CardController[] = [], workspaceButtons: ButtonController[] = [], workspaceBadges: BadgeController[] = [], workspaceListeners: Array<() => void> = [];
+  let activeFirstRun: FirstRunScreenController | null = null, activeWorkspaceShell: PersistentWorkspaceShellHandle | null = null;
+  let activeRecordsBody: RenderedRecordsBodyHandle | null = null, activePlugin: ViewPlugin<HTMLElement> | null = null, activePluginAbort: AbortController | null = null;
   const cleanups: Array<() => void> = [];
 
   const isTypingTarget = (target: EventTarget | null): boolean => {
     const el = target as { tagName?: string; isContentEditable?: boolean } | null;
     const tag = typeof el?.tagName === 'string' ? el.tagName.toUpperCase() : '';
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable === true;
+  };
+  const runInternalDispatch = async <T>(fn: () => Promise<T>): Promise<T> => {
+    internalDispatchDepth += 1;
+    try { return await fn(); } finally { internalDispatchDepth -= 1; }
   };
   const pushBlockedResult = (res: CommandExecutionResult): void => {
     if (!res.ok && notifications) notifications.push({ id: `blocked-${res.code}-${nowFn()}`, level: 'blocked', titleKey: 'workspace.action_blocked', whyKey: res.whyKey, howToUnblockKey: res.howToUnblockKey, persistent: true, dedupeKey: res.code });
@@ -150,7 +148,7 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
     if (!activeCarnetId || homeMode) return;
     const snap = commandBus.getUndoSnapshot(activeCarnetId);
     if (dir === 'undo' ? !snap.canUndo : !snap.canRedo) return;
-    const res = dir === 'undo' ? await commandBus.undo(activeCarnetId) : await commandBus.redo(activeCarnetId);
+    const res = await runInternalDispatch(() => (dir === 'undo' ? commandBus.undo(activeCarnetId!) : commandBus.redo(activeCarnetId!)));
     if (!res.ok) { pushBlockedResult(res); return; }
     notifications?.push({ id: `${dir}-${nowFn()}`, level: 'info', titleKey: dir === 'undo' ? 'notify.undone' : 'notify.redone', persistent: false });
     await requestRefresh();
@@ -159,12 +157,9 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
   function teardownWorkspaceContent(): void {
     activePluginAbort?.abort(); activePluginAbort = null;
     if (activePlugin) { try { void activePlugin.unmount(); } catch { /* ignore */ } activePlugin = null; }
-    activeFirstRun?.unmount(); activeFirstRun = null; activeEmptyState?.unmount(); activeEmptyState = null;
-    for (const c of activeCards) c.unmount();
-    for (const b of workspaceButtons) b.unmount();
-    for (const bg of workspaceBadges) bg.unmount();
-    for (const fn of workspaceListeners) fn();
-    activeCards = []; workspaceButtons = []; workspaceBadges = []; workspaceListeners = [];
+    activeFirstRun?.unmount(); activeFirstRun = null;
+    activeRecordsBody?.dispose(); activeRecordsBody = null;
+    activeWorkspaceShell?.unmount(); activeWorkspaceShell = null;
     mainViewportEl?.replaceChildren();
   }
 
@@ -197,7 +192,9 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
     const th = prefsSpace?.payload?.theme;
     if (th === 'dark' || th === 'light' || th === 'forest' || th === 'leger') { applyTheme(th, doc); writeVisualBootCache({ theme: th }); }
     for (const ps of profiles) userContext.upsertUser(normalizeUserProfile({ ...ps.payload, userId: ps.id }));
-    if (profiles.length > 0) userContext.setActiveUser(profiles[0].id);
+    const preferredUid = devSettings.activeUserId && profiles.some((ps) => ps.id === devSettings.activeUserId)
+      ? devSettings.activeUserId : (profiles[0]?.id ?? null);
+    if (preferredUid) userContext.setActiveUser(preferredUid);
     applyDensity(devSettings.density, doc); applyZoomPrefs(devSettings.zoomPrefs, doc);
     writeVisualBootCache({ density: devSettings.density });
     devMode = devSettings.devMode; menuDrawer?.setDevMode(devMode);
@@ -207,22 +204,24 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
   async function handleFirstRunCreate(draft?: FirstRunProfileDraft): Promise<void> {
     if (disposed || !bridge) return;
     const name = draft?.displayName?.trim() ?? '', email = draft?.email?.trim() ?? '';
-    if (name.length > 0 || email.length > 0) {
-      const existing = userContext.getActiveUser();
-      const nextProfile: UserProfile = normalizeUserProfile({
-        ...(existing ?? {}), userId: existing?.userId ?? generateUuidV7(nowFn()),
-        displayName: name || (existing?.displayName ?? 'Cami'), email: email || (existing?.email ?? ''),
-        icsOwnCalendarTarget: existing?.icsOwnCalendarTarget ?? (email || ''), role: 'admin',
-      });
-      const res = await commandBus.dispatch({
-        kind: 'space.upsert',
-        space: { id: nextProfile.userId, kind: 'user_profile', name: nextProfile.displayName, templateId: null, payload: nextProfile as unknown as JsonObject, fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null },
-      });
-      if (!res.ok) { pushBlockedResult(res); return; }
-      userContext.upsertUser(nextProfile);
-    }
-    homeMode = false;
-    await bridge.createQuickCarnet({ direct: true });
+    await runInternalDispatch(async () => {
+      if (name.length > 0 || email.length > 0) {
+        const existing = userContext.getActiveUser();
+        const nextProfile: UserProfile = normalizeUserProfile({
+          ...(existing ?? {}), userId: existing?.userId ?? generateUuidV7(nowFn()),
+          displayName: name || (existing?.displayName ?? 'Cami'), email: email || (existing?.email ?? ''),
+          icsOwnCalendarTarget: existing?.icsOwnCalendarTarget ?? '', role: 'admin',
+        });
+        const res = await commandBus.dispatch({
+          kind: 'space.upsert',
+          space: { id: nextProfile.userId, kind: 'user_profile', name: nextProfile.displayName, templateId: null, payload: nextProfile as unknown as JsonObject, fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null },
+        });
+        if (!res.ok) { pushBlockedResult(res); return; }
+        userContext.upsertUser(nextProfile);
+      }
+      homeMode = false;
+      await bridge!.createQuickCarnet({ direct: true });
+    });
   }
 
   function mountFirstRun(): void {
@@ -242,149 +241,66 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
     syncSnapshot(null);
   }
 
-  function renderRecordsList(listWrap: HTMLElement, items: readonly CanonicalRecord[], schemaSummary: QuerySchemaSummary, carnetId: UUIDv7, toneId: CarnetToneId, readOnly: boolean): void {
-    if (!doc) return;
-    const activeDoc = doc, barState = actionBar?.getState(), visibleFields = schemaSummary.fields.slice(0, 3);
-    for (const record of items) {
-      const card = createCard({
-        title: record.title, toneId, interactive: true, doc: activeDoc,
-        selected: Boolean(barState?.selectedIds.has(record.id)), active: barState?.activeRecordId === record.id,
-        onSelect: () => { actionBar?.activateRecord(record.id, record.title); syncSnapshot(lastActiveSpace); },
-      });
-      card.element.setAttribute('data-record-id', record.id); card.element.setAttribute('data-status-code', record.statusCode);
-      const metaRow = mkEl(activeDoc, 'div', 'cami-workspace-card-meta');
-      const statusBadge = createBadge({ kind: 'status', status: record.statusCode, doc: activeDoc });
-      const prioBadge = createBadge({ kind: 'priority', priority: record.priorityCode, doc: activeDoc });
-      statusBadge.mount(metaRow); prioBadge.mount(metaRow); workspaceBadges.push(statusBadge, prioBadge);
-      card.body.appendChild(metaRow);
-
-      if (visibleFields.length > 0) {
-        const fieldsRow = mkEl(activeDoc, 'div', 'cami-workspace-card-fields');
-        for (const field of visibleFields) {
-          const val = readFacetFieldValue(record, field);
-          const desc = val !== undefined ? fieldRegistry.get(field.type) : undefined;
-          if (!desc?.render) continue;
-          const slot = mkEl(activeDoc, 'div', 'cami-workspace-card-field-slot');
-          desc.render(slot, field, val, 'badge'); fieldsRow.appendChild(slot);
-        }
-        if (fieldsRow.childNodes.length > 0) card.body.appendChild(fieldsRow);
-      }
-      if (!readOnly) {
-        const rowActions = mkEl(activeDoc, 'div', 'cami-workspace-card-actions');
-        const nextStatus: SystemStatusCode = record.statusCode === 'termine' ? 'active' : 'termine';
-        const toggleBtn = createButton({
-          label: i18nSvc.t(record.statusCode === 'termine' ? 'workspace.reopen_status' : 'workspace.mark_done'), variant: 'ghost', doc: activeDoc,
-          onClick: (ev) => {
-            ev.stopPropagation();
-            void commandBus.dispatch({ kind: 'record.update', targetCarnetId: carnetId, recordId: record.id, patch: { statusCode: nextStatus, updatedAtMs: nowFn() } })
-              .then((res) => { if (!res.ok) pushBlockedResult(res); else { pushUndoToast('notify.saved'); void requestRefresh(); } });
-          },
-        });
-        toggleBtn.element.setAttribute('data-record-action', 'toggle-status'); toggleBtn.element.setAttribute('data-target-record-id', record.id);
-        toggleBtn.mount(rowActions);
-        const trashBtn = createButton({
-          label: i18nSvc.t('action.delete'), trashIcon: true, variant: 'danger', doc: activeDoc,
-          onClick: (ev) => {
-            ev.stopPropagation();
-            void commandBus.dispatch({ kind: 'record.trash', targetCarnetId: carnetId, recordIds: [record.id] })
-              .then((res) => {
-                if (!res.ok) { pushBlockedResult(res); return; }
-                if (actionBar?.getState().activeRecordId === record.id) actionBar.deactivateRecord();
-                pushUndoToast('workspace.element_trashed'); void requestRefresh();
-              });
-          },
-        });
-        trashBtn.element.setAttribute('data-record-action', 'trash'); trashBtn.element.setAttribute('data-target-record-id', record.id);
-        trashBtn.mount(rowActions); workspaceButtons.push(toggleBtn, trashBtn); card.body.appendChild(rowActions);
-      }
-      card.mount(listWrap); activeCards.push(card);
-    }
-  }
-
-  async function renderDefaultWorkspaceBody(workspaceEl: HTMLElement, space: CanonicalSpace, readOnly: boolean, seq: number): Promise<void> {
+  async function renderDefaultWorkspaceBody(shell: PersistentWorkspaceShellHandle, space: CanonicalSpace, readOnly: boolean, seq: number): Promise<void> {
     if (!doc || disposed || seq !== renderSeq) return;
     const reqSeq = queryBus.nextRequestSeq(); latestQuerySeq = reqSeq;
+    const effStatus = resolveEffectiveStatusFilter(space, statusFilter, includeTrashed);
     const [recordsRes, schemaSummary] = await Promise.all([
       queryBus.queryRecords({
         ownerCarnetId: space.id, kind: activeTableId ? `tbl_${activeTableId}` : undefined,
-        searchQuery: searchQuery.trim() || undefined, statusFilter: statusFilter.length > 0 ? statusFilter : undefined,
+        searchQuery: searchQuery.trim() || undefined, statusFilter: effStatus,
         includeArchived, includeTrashed, limit: DEFAULT_PAGE_LIMIT, offset, requestSeq: reqSeq,
       }),
       queryBus.getSchemaSummary(space.id, activeTableId),
     ]);
     if (disposed || seq !== renderSeq || reqSeq !== latestQuerySeq) return;
     totalCount = recordsRes.page.totalCount;
+
+    const currentBarActiveId = actionBar?.getState().activeRecordId ?? null;
+    if (currentBarActiveId && !recordsRes.page.items.some((r) => r.id === currentBarActiveId)) {
+      actionBar?.deactivateRecord();
+    }
+
+    const barState = actionBar?.getState();
     const toneId = readStr(space.payload?.toneId, '1') as CarnetToneId;
-    const defaultPriority = readStr(space.payload?.defaultPriority, 'normale') as PriorityCode;
-    const defaultStatus = readStr(space.payload?.defaultStatus, 'active') as SystemStatusCode;
+    const hasFilters = Boolean(searchQuery.trim() || statusFilter.length > 0 || includeTrashed);
+    const hideCompleted = space.payload?.hideCompletedByDefault === true && statusFilter.length === 0 && !includeTrashed;
 
-    if (!readOnly) {
-      const quickCreate = mkEl(doc, 'div', 'cami-workspace-quick-create');
-      const quickInput = mkEl(doc, 'input', 'cami-field-control cami-workspace-quick-create-input') as HTMLInputElement;
-      quickInput.type = 'text'; quickInput.setAttribute('type', 'text'); quickInput.setAttribute('data-quick-create-input', 'true');
-      quickInput.setAttribute('placeholder', i18nSvc.t('workspace.quick_create_placeholder')); quickInput.setAttribute('aria-label', i18nSvc.t('workspace.quick_create_placeholder'));
-      const quickErr = mkEl(doc, 'p', 'cami-workspace-quick-create-error'); quickErr.setAttribute('data-quick-create-error', 'true');
-
-      const submitQuickCreate = async (): Promise<void> => {
-        const title = quickInput.value.trim();
-        if (!title) { quickInput.setAttribute('aria-invalid', 'true'); quickErr.textContent = i18nSvc.t('field.required_error'); return; }
-        quickInput.removeAttribute('aria-invalid'); quickErr.textContent = '';
-        const ts = nowFn(), actorId = userContext.getActiveUser()?.userId ?? null;
-        const record: CanonicalRecord = {
-          id: generateUuidV7(ts), ownerCarnetId: space.id, parentId: null, kind: activeTableId ? `tbl_${activeTableId}` : 'element',
-          rankKey: 'n', title, timeMode: 'none', startLocal: null, endLocal: null, startTz: null, endTz: null,
-          startUtcMs: null, endUtcMs: null, dueLocal: null, dueUtcMs: null, reminders: [],
-          statusCode: defaultStatus, priorityCode: defaultPriority, facets: {}, fieldHlc: {},
-          vaultScope: null, encryptedPayload: null, schemaVersion: 1, createdBy: actorId, updatedBy: actorId,
-          createdAtMs: ts, updatedAtMs: ts, hlcUpdated: '', archivedAtMs: null, archivePackId: null,
-          sealedHash: null, recurrenceOriginKey: null, trashedAtMs: null, deletedAt: null,
-        };
-        const res = await commandBus.dispatch({ kind: 'record.create', targetCarnetId: space.id, record });
-        if (!res.ok) { pushBlockedResult(res); return; }
-        quickInput.value = ''; quickInput.blur(); pushUndoToast('workspace.element_created'); await requestRefresh();
-      };
-      const onInputClear = (): void => { if (quickErr.textContent) { quickErr.textContent = ''; quickInput.removeAttribute('aria-invalid'); } };
-      const onInputKey = (ev: KeyboardEvent): void => { if (ev.key === 'Enter') { ev.preventDefault(); void submitQuickCreate(); } };
-      quickInput.addEventListener('input', onInputClear); quickInput.addEventListener('keydown', onInputKey as EventListener);
-      workspaceListeners.push(() => { quickInput.removeEventListener('input', onInputClear); quickInput.removeEventListener('keydown', onInputKey as EventListener); });
-      const addBtn = createButton({ label: `+ ${i18nSvc.t('action.new_element')}`, variant: 'primary', doc, onClick: () => { void submitQuickCreate(); } });
-      addBtn.element.setAttribute('data-action', 'quick-create-submit');
-      quickCreate.appendChild(quickInput); addBtn.mount(quickCreate); workspaceButtons.push(addBtn);
-      quickCreate.appendChild(quickErr); workspaceEl.appendChild(quickCreate);
-    }
-
-    const listWrap = mkEl(doc, 'div', 'cami-workspace-list'); listWrap.setAttribute('data-workspace-list', 'true');
-    if (recordsRes.page.items.length === 0) {
-      const hasFilters = Boolean(searchQuery.trim() || statusFilter.length > 0 || includeTrashed);
-      activeEmptyState = createEmptyState({
-        title: hasFilters ? i18nSvc.t('empty.filtered_elements') : i18nSvc.t('empty.carnet_elements'),
-        actionLabel: hasFilters ? i18nSvc.t('empty.reset_filters') : i18nSvc.t('empty.create_element'),
-        readOnly: hasFilters ? false : readOnly, doc,
-        onAction: () => {
-          if (hasFilters) { void uiActionBus.dispatchUiAction({ kind: 'reset_filters' }); return; }
-          (workspaceEl.querySelector('[data-quick-create-input="true"]') as HTMLElement | null)?.focus();
-        },
-      });
-      activeEmptyState.mount(listWrap);
-    } else {
-      renderRecordsList(listWrap, recordsRes.page.items, schemaSummary, space.id, toneId, readOnly);
-    }
-    workspaceEl.appendChild(listWrap);
-
-    if (offset > 0 || offset + recordsRes.page.items.length < totalCount) {
-      const pager = mkEl(doc, 'nav', 'cami-workspace-pagination');
-      const prevBtn = createButton({ label: i18nSvc.t('workspace.page_prev'), variant: 'neutral', disabled: offset <= 0, doc, onClick: () => { offset = Math.max(0, offset - DEFAULT_PAGE_LIMIT); void requestRefresh(); } });
-      prevBtn.mount(pager); workspaceButtons.push(prevBtn);
-      pager.appendChild(mkEl(doc, 'span', 'cami-workspace-page-info', i18nSvc.t('workspace.page_info', { page: Math.floor(offset / DEFAULT_PAGE_LIMIT) + 1, total: Math.max(1, Math.ceil(totalCount / DEFAULT_PAGE_LIMIT)) })));
-      const nextBtn = createButton({ label: i18nSvc.t('workspace.page_next'), variant: 'neutral', disabled: offset + recordsRes.page.items.length >= totalCount, doc, onClick: () => { offset += DEFAULT_PAGE_LIMIT; void requestRefresh(); } });
-      nextBtn.mount(pager); workspaceButtons.push(nextBtn);
-      workspaceEl.appendChild(pager);
-    }
+    activeRecordsBody?.dispose();
+    activeRecordsBody = renderRecordsBody({
+      doc, hostEl: shell.bodyHostEl, i18nSvc, fieldRegistry,
+      items: recordsRes.page.items, totalCount, offset, pageLimit: DEFAULT_PAGE_LIMIT,
+      schemaSummary, carnetId: space.id, toneId, readOnly, hasFilters,
+      activeRecordId: barState?.activeRecordId ?? null,
+      selectedIds: barState?.selectedIds ?? new Set(),
+      onSelectRecord: (rec) => { actionBar?.activateRecord(rec.id, rec.title); syncSnapshot(lastActiveSpace); },
+      onToggleStatus: (rec, nextStatus) => {
+        void runInternalDispatch(() => commandBus.dispatch({ kind: 'record.update', targetCarnetId: space.id, recordId: rec.id, patch: { statusCode: nextStatus, updatedAtMs: nowFn() } }))
+          .then((res) => {
+            if (!res.ok) { pushBlockedResult(res); return; }
+            const hiddenAfterDone = nextStatus === 'termine' && hideCompleted;
+            if (hiddenAfterDone && actionBar?.getState().activeRecordId === rec.id) actionBar.deactivateRecord();
+            pushUndoToast(hiddenAfterDone ? 'workspace.element_marked_done_hidden' : 'notify.saved');
+            void requestRefresh();
+          });
+      },
+      onTrashRecord: (rec) => {
+        void runInternalDispatch(() => commandBus.dispatch({ kind: 'record.trash', targetCarnetId: space.id, recordIds: [rec.id] }))
+          .then((res) => {
+            if (!res.ok) { pushBlockedResult(res); return; }
+            if (actionBar?.getState().activeRecordId === rec.id) actionBar.deactivateRecord();
+            pushUndoToast('workspace.element_trashed');
+            void requestRefresh();
+          });
+      },
+      onResetFilters: () => { void uiActionBus.dispatchUiAction({ kind: 'reset_filters' }); },
+      onFocusQuickCreate: () => { shell.focusQuickCreate(); },
+      onPageChange: (nextOffset) => { offset = nextOffset; void requestRefresh(); },
+    });
   }
 
   async function renderWorkspace(carnets: readonly CanonicalSpace[], activeSpace: CanonicalSpace, seq: number): Promise<void> {
     if (!doc || !mainViewportEl || disposed || seq !== renderSeq) return;
-    teardownWorkspaceContent();
     const readOnly = isCarnetSpaceReadOnly(activeSpace, userContext, entitlementGate);
     currentReadOnly = readOnly; activeCarnetId = activeSpace.id;
     const summaries = carnets.map((c) => toHeaderSummary(c, userContext, entitlementGate));
@@ -394,45 +310,51 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
     });
     actionBar?.setReadOnly(readOnly); syncBanners();
 
-    const toneId = readStr(activeSpace.payload?.toneId, '1') as CarnetToneId;
-    const workspaceEl = mkEl(doc, 'section', 'cami-workspace cami-data-zone');
-    workspaceEl.setAttribute('data-carnet-id', activeSpace.id); workspaceEl.setAttribute('data-carnet-tone', toneId); workspaceEl.setAttribute('data-readonly', readOnly ? 'true' : 'false');
-    const wsHeader = mkEl(doc, 'header', 'cami-workspace-header');
-    const titleRow = mkEl(doc, 'div', 'cami-workspace-title-row');
-    titleRow.appendChild(mkEl(doc, 'h1', 'cami-workspace-title', activeSpace.name));
-    if (readOnly) {
-      const ro = mkEl(doc, 'span', 'cami-badge cami-workspace-readonly-badge', i18nSvc.t('security.readonly_badge'));
-      ro.setAttribute('data-readonly-badge', 'true'); titleRow.appendChild(ro);
-    }
-    wsHeader.appendChild(titleRow);
-
-    const filtersBar = mkEl(doc, 'div', 'cami-workspace-filters');
-    const searchInput = mkEl(doc, 'input', 'cami-field-control cami-workspace-search-input') as HTMLInputElement;
-    searchInput.type = 'search'; searchInput.value = searchQuery; searchInput.setAttribute('type', 'search'); searchInput.setAttribute('data-workspace-search', 'true');
-    searchInput.setAttribute('placeholder', i18nSvc.t('workspace.search_placeholder')); searchInput.setAttribute('aria-label', i18nSvc.t('workspace.search_placeholder'));
-    const onSearchInput = (): void => { searchQuery = searchInput.value; offset = 0; void requestRefresh(); };
-    searchInput.addEventListener('input', onSearchInput); searchInput.addEventListener('change', onSearchInput);
-    workspaceListeners.push(() => { searchInput.removeEventListener('input', onSearchInput); searchInput.removeEventListener('change', onSearchInput); });
-    filtersBar.appendChild(searchInput);
-    if (searchQuery.trim() || statusFilter.length > 0 || includeTrashed) {
-      const resetBtn = createButton({ label: i18nSvc.t('empty.reset_filters'), variant: 'neutral', doc, onClick: () => { void uiActionBus.dispatchUiAction({ kind: 'reset_filters' }); } });
-      resetBtn.element.setAttribute('data-action', 'reset-filters'); resetBtn.mount(filtersBar); workspaceButtons.push(resetBtn);
-    }
-    wsHeader.appendChild(filtersBar); workspaceEl.appendChild(wsHeader); mainViewportEl.appendChild(workspaceEl);
-
     const loader = instancePluginLoaders.get(activeViewId) ?? globalViewPluginLoaders.get(activeViewId);
+    const isPluginView = Boolean(loader);
+    const toneId = readStr(activeSpace.payload?.toneId, '1') as CarnetToneId;
+    const hasFilters = Boolean(searchQuery.trim() || statusFilter.length > 0 || includeTrashed);
+    const desiredKey = `${activeSpace.id}|${activeTableId ?? ''}|${readOnly ? '1' : '0'}|${isPluginView ? 'p' : 'd'}`;
+
+    if (!activeWorkspaceShell || activeWorkspaceShell.key !== desiredKey) {
+      teardownWorkspaceContent();
+      activeWorkspaceShell = createPersistentWorkspaceShell({
+        doc, i18nSvc, space: activeSpace, readOnly, isPluginView,
+        initialSearchQuery: searchQuery, initialHasFilters: hasFilters, activeTableId,
+        getActorUserId: () => userContext.getActiveUser()?.userId ?? null, nowFn,
+        onSearchChange: (nextQuery) => { searchQuery = nextQuery; offset = 0; void requestRefresh(); },
+        onResetFilters: () => { void uiActionBus.dispatchUiAction({ kind: 'reset_filters' }); },
+        onQuickCreate: async (record, idempotencyToken) => {
+          const res = await runInternalDispatch(() => commandBus.dispatch({ kind: 'record.create', targetCarnetId: activeSpace.id, record, idempotencyToken }));
+          if (!res.ok) { pushBlockedResult(res); return false; }
+          pushUndoToast('workspace.element_created');
+          await requestRefresh();
+          return true;
+        },
+      });
+      mainViewportEl.appendChild(activeWorkspaceShell.element);
+    } else {
+      activeWorkspaceShell.updateHeader({ name: activeSpace.name, toneId, searchQuery, hasFilters });
+    }
+
     if (loader) {
-      const pluginHost = mkEl(doc, 'div', 'cami-workspace-plugin-host'); pluginHost.setAttribute('data-view-plugin-id', activeViewId);
-      workspaceEl.appendChild(pluginHost);
+      activePluginAbort?.abort(); activePluginAbort = null;
+      if (activePlugin) { try { void activePlugin.unmount(); } catch { /* ignore */ } activePlugin = null; }
+      activeRecordsBody?.dispose(); activeRecordsBody = null;
+      activeWorkspaceShell.bodyHostEl.replaceChildren();
+      const pluginHost = mkEl(doc, 'div', 'cami-workspace-plugin-host');
+      pluginHost.setAttribute('data-view-plugin-id', activeViewId);
+      activeWorkspaceShell.bodyHostEl.appendChild(pluginHost);
       const controller = new AbortController(); activePluginAbort = controller;
       const plugin = await loader();
       if (disposed || seq !== renderSeq || controller.signal.aborted) { try { await plugin.unmount(); } catch { /* ignore */ } return; }
       activePlugin = plugin;
       const enabledMods = Array.isArray(activeSpace.payload?.enabledModules) ? activeSpace.payload.enabledModules.filter((m): m is string => typeof m === 'string') : [];
       await plugin.mount({ carnetId: activeSpace.id, space: activeSpace, container: pluginHost, activeTableId, readOnly, enabledModules: enabledMods, commandBus, progressBus, queryBus, uiActionBus, signal: controller.signal });
-      syncSnapshot(activeSpace); return;
+      syncSnapshot(activeSpace);
+      return;
     }
-    await renderDefaultWorkspaceBody(workspaceEl, activeSpace, readOnly, seq);
+    await renderDefaultWorkspaceBody(activeWorkspaceShell, activeSpace, readOnly, seq);
     syncSnapshot(activeSpace);
   }
 
@@ -454,7 +376,71 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
     if (!mounted || disposed) return;
     if (renderInFlight) { pendingRefresh = true; return; }
     renderInFlight = true;
-    try { do { pendingRefresh = false; await runRender(); } while (pendingRefresh && mounted && !disposed); } finally { renderInFlight = false; }
+    let passes = 0;
+    try { do { pendingRefresh = false; passes += 1; await runRender(); } while (pendingRefresh && passes < 10 && mounted && !disposed); } finally { renderInFlight = false; pendingRefresh = false; }
+  }
+
+  function handleActionBarAction(actionId: string, state: ReturnType<FixedContextActionBarController['getState']>): void {
+    if (!activeCarnetId || !doc) return;
+    const cid = activeCarnetId;
+    const targetIds = state.activeRecordId ? [state.activeRecordId] : Array.from(state.selectedIds);
+    if (targetIds.length === 0) return;
+
+    if (actionId === 'edit' && targetIds.length === 1) {
+      const recId = targetIds[0];
+      void queryBus.getRecord(recId).then((rec) => {
+        if (!rec || !doc || disposed) return;
+        openQuickEditTitleModal({
+          doc, stack, i18nSvc, currentTitle: rec.title,
+          onSave: async (nextTitle) => {
+            const res = await runInternalDispatch(() => commandBus.dispatch({ kind: 'record.update', targetCarnetId: cid, recordId: recId, patch: { title: nextTitle, updatedAtMs: nowFn() } }));
+            if (!res.ok) { pushBlockedResult(res); return false; }
+            actionBar?.activateRecord(recId, nextTitle);
+            pushUndoToast('notify.saved');
+            await requestRefresh();
+            return true;
+          },
+        });
+      });
+      return;
+    }
+
+    if (actionId === 'duplicate' && targetIds.length === 1) {
+      void (async () => {
+        const src = await queryBus.getRecord(targetIds[0]);
+        if (!src || disposed) return;
+        const ts = nowFn(), actorId = userContext.getActiveUser()?.userId ?? src.createdBy;
+        const copyRec: CanonicalRecord = {
+          ...structuredClone(src), id: generateUuidV7(ts), title: `${src.title} (${i18nSvc.t('workspace.copy_suffix')})`,
+          createdBy: actorId, updatedBy: actorId, createdAtMs: ts, updatedAtMs: ts, hlcUpdated: '', archivedAtMs: null, trashedAtMs: null, deletedAt: null,
+        };
+        const res = await runInternalDispatch(() => commandBus.dispatch({ kind: 'record.create', targetCarnetId: cid, record: copyRec }));
+        if (!res.ok) { pushBlockedResult(res); return; }
+        pushUndoToast('workspace.element_duplicated');
+        await requestRefresh();
+      })();
+      return;
+    }
+
+    if (actionId === 'delete' || actionId === 'archive') {
+      void (async () => {
+        const ts = nowFn();
+        const res = await runInternalDispatch(() =>
+          actionId === 'delete'
+            ? commandBus.dispatch({ kind: 'record.trash', targetCarnetId: cid, recordIds: targetIds })
+            : targetIds.length === 1
+              ? commandBus.dispatch({ kind: 'record.update', targetCarnetId: cid, recordId: targetIds[0], patch: { statusCode: 'archivable', archivedAtMs: ts, updatedAtMs: ts } })
+              : commandBus.dispatchBatch({
+                  batchId: generateUuidV7(ts), carnetId: cid, labelKey: 'action.archive',
+                  commands: targetIds.map((rid) => ({ kind: 'record.update' as const, targetCarnetId: cid, recordId: rid, patch: { statusCode: 'archivable' as const, archivedAtMs: ts, updatedAtMs: ts } })),
+                })
+        );
+        if (!res.ok) { pushBlockedResult(res); return; }
+        actionBar?.deactivateRecord(); actionBar?.clearSelection();
+        pushUndoToast(actionId === 'delete' ? 'workspace.element_trashed' : 'workspace.element_archived');
+        await requestRefresh();
+      })();
+    }
   }
 
   function registerUiHandlers(): void {
@@ -490,7 +476,7 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
 
   async function mount(container: HTMLElement): Promise<void> {
     if (mounted) unmount();
-    disposed = false; mounted = true;
+    disposed = false; mounted = true; userToggledToolbar = false;
     doc = resolveDoc(options.doc ?? container.ownerDocument, 'UniversalRenderer.mount');
     shellEl = mkEl(doc, 'div', 'cami-app-shell');
     banners = createPermanentBannerStack({ doc, i18n: i18nSvc, onViewOffer: () => { void bridge?.openDeviceModal(); } });
@@ -509,19 +495,33 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
       onOpenCarnets: () => { void uiActionBus.dispatchUiAction({ kind: 'open_home' }); },
       onOpenModalGlobal: () => { void bridge?.openGlobalModal(); }, onOpenModalDevice: () => { void bridge?.openDeviceModal(); },
       onOpenModalShared: () => { void bridge?.openSharedModal(); }, onOpenBackupZip: () => { bridge?.openBackupModal(); },
-      onToggleDevMode: (enabled) => { devMode = enabled; },
+      onToggleDevMode: (enabled) => {
+        devMode = enabled;
+        void (async () => {
+          if (!bridge || disposed) return;
+          try {
+            const cur = await bridge.readDeviceSettings();
+            if (disposed) return;
+            await options.dataPort.setDeviceKv(DEVICE_SETTINGS_KV_KEY, { ...cur, devMode: enabled, devTierSim: enabled ? cur.devTierSim : null } as unknown as JsonObject);
+            if (!disposed) notifications?.push({ id: `dev-${nowFn()}`, level: 'info', titleKey: enabled ? 'menu.dev_mode_enabled' : 'menu.dev_mode_disabled', persistent: false });
+          } catch { /* Worker interrompu lors d'un unmount */ }
+        })();
+      },
     });
+    const initialSmall = detectIsSmallViewport(options.isSmallScreen, options.win);
     header = createHeaderOptionM1({
-      activeCarnet: null, carnets: [], securityState: 'unsecured', stack, i18n: i18nSvc, doc, isSmallScreen: options.isSmallScreen,
+      activeCarnet: null, carnets: [], securityState: 'unsecured', stack, i18n: i18nSvc, doc,
+      isSmallScreen: options.isSmallScreen, toolbarCollapsed: initialSmall,
       onOpenMenu: () => menuDrawer?.open(),
       onSelectCarnet: (carnetId) => { void uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId }); },
       onCreateCarnet: () => { void bridge?.createQuickCarnet(); },
       onOpenCarnetSettings: (carnetId) => { void bridge?.openCarnetModal(carnetId); },
       onConfigureSecurity: () => { void bridge?.openGlobalModal(); },
       onOpenTrash: () => { void uiActionBus.dispatchUiAction({ kind: 'apply_filters', includeTrashed: !includeTrashed }); },
+      onToggleToolbar: () => { userToggledToolbar = true; },
       onToolbarAction: (actionId) => {
-        if (actionId === 'new_element' && !currentReadOnly) (mainViewportEl?.querySelector('[data-quick-create-input="true"]') as HTMLElement | null)?.focus();
-        else if (actionId === 'display_filters') (mainViewportEl?.querySelector('[data-workspace-search="true"]') as HTMLElement | null)?.focus();
+        if (actionId === 'new_element' && !currentReadOnly) activeWorkspaceShell?.focusQuickCreate();
+        else if (actionId === 'display_filters') activeWorkspaceShell?.focusSearch();
         else if (actionId === 'tools') void bridge?.openDeviceModal();
       },
     });
@@ -531,26 +531,30 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
     cleanups.push(progressUi.attachBus(progressBus));
     const subscribeProgress = options.dataPort.onProgress;
     if (subscribeProgress) cleanups.push(bridgeWorkerProgress(progressBus, (listener) => subscribeProgress.call(options.dataPort, listener)));
-    mainViewportEl = mkEl(doc, 'main', 'cami-viewport-main');
-    shellEl.appendChild(mainViewportEl);
+
+    const actionBarSlot = mkEl(doc, 'div', 'cami-action-bar-slot');
+    shellEl.appendChild(actionBarSlot);
+    const barActions = createOperationalBarActions(i18nSvc);
     actionBar = createFixedContextActionBar({
       state: { activeRecordId: null, expandedIds: new Set(), selectedIds: new Set() },
-      readOnly: currentReadOnly, i18nService: i18nSvc, doc, onStateChange: () => { syncSnapshot(lastActiveSpace); },
-      onAction: (actionId, state) => {
-        if (!activeCarnetId || (actionId !== 'delete' && actionId !== 'archive')) return;
-        const targetIds = state.activeRecordId ? [state.activeRecordId] : Array.from(state.selectedIds);
-        if (targetIds.length === 0) return;
-        void (async () => {
-          const res = actionId === 'delete'
-            ? await commandBus.dispatch({ kind: 'record.trash', targetCarnetId: activeCarnetId!, recordIds: targetIds })
-            : await commandBus.dispatch({ kind: 'record.update', targetCarnetId: activeCarnetId!, recordId: targetIds[0], patch: { statusCode: 'archivable', archivedAtMs: nowFn() } });
-          if (!res.ok) { pushBlockedResult(res); return; }
-          actionBar?.deactivateRecord(); actionBar?.clearSelection();
-          pushUndoToast(actionId === 'delete' ? 'workspace.element_trashed' : 'notify.saved'); await requestRefresh();
-        })();
-      },
+      readOnly: currentReadOnly, individualActions: barActions.individualActions, batchActions: barActions.batchActions,
+      i18nService: i18nSvc, doc, onStateChange: () => { syncSnapshot(lastActiveSpace); }, onAction: handleActionBarAction,
     });
-    actionBar.mount(shellEl); notifications.mount(shellEl); container.appendChild(shellEl);
+    actionBar.mount(actionBarSlot);
+
+    mainViewportEl = mkEl(doc, 'main', 'cami-viewport-main');
+    shellEl.appendChild(mainViewportEl);
+    notifications.mount(shellEl);
+    container.appendChild(shellEl);
+
+    const winRef = options.win ?? (typeof window !== 'undefined' ? window : undefined);
+    if (options.isSmallScreen === undefined && winRef && typeof winRef.matchMedia === 'function') {
+      try {
+        const mq = winRef.matchMedia('(max-width: 640px)');
+        const onMqChange = (ev: MediaQueryListEvent): void => { if (!userToggledToolbar) header?.setToolbarCollapsed(ev.matches); };
+        if (typeof mq.addEventListener === 'function') { mq.addEventListener('change', onMqChange); cleanups.push(() => mq.removeEventListener('change', onMqChange)); }
+      } catch { /* ignore */ }
+    }
 
     const onKeyDown = (ev: KeyboardEvent): void => {
       if (disposed || !mounted || !(ev.ctrlKey || ev.metaKey) || ev.altKey || stack.getDepth() > 0 || isTypingTarget(doc?.activeElement ?? ev.target)) return;
@@ -562,7 +566,7 @@ export function createUniversalRenderer(options: UniversalRendererOptions): Univ
     const activeDocRef = doc;
     cleanups.push(() => activeDocRef.removeEventListener('keydown', onKeyDown as EventListener));
     registerUiHandlers();
-    cleanups.push(commandBus.subscribe(() => { if (!renderInFlight && mounted && !disposed) void requestRefresh(); }));
+    cleanups.push(commandBus.subscribe(() => { if (internalDispatchDepth === 0 && !renderInFlight && mounted && !disposed) void requestRefresh(); }));
     await hydrateInitialPreferences();
     await requestRefresh();
   }

@@ -170,7 +170,9 @@ export class UserContext implements UserContextContract {
   getEffectiveAccess(rule: CarnetAccessRule, user?: UserProfile | null): CarnetAccessLevel {
     const targetUser = user === undefined ? this.getActiveUser() : user;
     if (!targetUser || !rule) return 'none';
-    const isOwner = rule.ownerUserId === targetUser.userId || (rule.ownerUserId === null && this.users.size <= 1);
+    const isOwner =
+      rule.ownerUserId === targetUser.userId ||
+      (rule.ownerUserId === null && (this.users.size <= 1 || targetUser.role === 'admin'));
     if (rule.visibility === 'private') return isOwner ? 'write' : 'none';
     if (rule.visibility === 'shared') {
       if (isOwner) return 'write';

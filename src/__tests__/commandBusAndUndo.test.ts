@@ -814,3 +814,88 @@ test('Commandes avancées — propagation WBS, transfert inter-Carnets + liens, 
     env.cleanup();
   }
 });
+
+test('Audit Tranche 3.3 (P0.2/1A & P0.3) — création Carnet irréversible dans Undo & link.delete durci à froid', async () => {
+  const env = await createTestEnv();
+  try {
+    const admin = env.userContext.getActiveUser()!;
+    const cid = generateUuidV7(env.nextNow());
+    const createCarnetRes = await env.bus.dispatch({
+      kind: 'space.upsert',
+      space: makeSpace({
+        id: cid,
+        kind: 'carnet',
+        name: 'Carnet Initial',
+        templateId: '31',
+        payload: { access: { visibility: 'private', ownerUserId: admin.userId, acl: {} } },
+      }),
+    });
+    assert.equal(createCarnetRes.ok, true);
+    // Arbitrage 1A : la création d'un nouveau Carnet ne s'empile pas dans Undo
+    assert.equal(env.bus.getUndoSnapshot(cid).canUndo, false);
+    const undoEmpty = await env.bus.undo(cid);
+    assert.equal(undoEmpty.ok, false);
+    assert.equal((await env.client.getSpace(cid)).space?.name, 'Carnet Initial');
+
+    // La modification d'un Carnet existant reste annulable (Undo) sans jamais supprimer le Carnet
+    const renameRes = await env.bus.dispatch({
+      kind: 'space.upsert',
+      space: makeSpace({
+        id: cid,
+        kind: 'carnet',
+        name: 'Carnet Renommé',
+        templateId: '31',
+        payload: { access: { visibility: 'private', ownerUserId: admin.userId, acl: {} } },
+      }),
+    });
+    assert.equal(renameRes.ok, true);
+    assert.equal(env.bus.getUndoSnapshot(cid).canUndo, true);
+    assert.equal((await env.bus.undo(cid)).ok, true);
+    assert.equal((await env.client.getSpace(cid)).space?.name, 'Carnet Initial');
+    assert.equal(env.bus.getUndoSnapshot(cid).canUndo, false);
+
+    // P0.3 : créer 2 éléments + 1 lien, puis recréer un CommandBus à froid (linkCache vide)
+    const r1 = generateUuidV7(env.nextNow());
+    const r2 = generateUuidV7(env.nextNow());
+    const linkId = generateUuidV7(env.nextNow());
+    await env.bus.dispatch({ kind: 'record.create', record: makeRecord({ id: r1, ownerCarnetId: cid, title: 'Source' }) });
+    await env.bus.dispatch({ kind: 'record.create', record: makeRecord({ id: r2, ownerCarnetId: cid, title: 'Cible' }) });
+    await env.bus.dispatch({
+      kind: 'link.upsert',
+      link: makeLink({ id: linkId, scopeCarnetId: cid, sourceId: r1, targetId: r2, relationType: 'depends_on' }),
+    });
+
+    const coldBus = createCommandBus({
+      dataPort: env.client,
+      userContext: env.userContext,
+      entitlementGate: env.entitlementGate,
+      now: env.nextNow,
+    });
+
+    // 1. À froid sans targetCarnetId ni sourceRecordId -> VALIDATION_ERROR (jamais d'effacement aveugle)
+    const blindDel = await coldBus.dispatch({ kind: 'link.delete', linkId });
+    assert.equal(blindDel.ok, false);
+    if (!blindDel.ok) assert.equal(blindDel.code, 'VALIDATION_ERROR');
+    assert.equal((await env.client.queryLinks({ recordId: r1, direction: 'outgoing' })).links.length, 1);
+
+    // 2. À froid avec sourceRecordId sur Carnet readOnly -> READ_ONLY_CARNET
+    env.entitlementGate.setMode('downgraded_readonly');
+    const roDel = await coldBus.dispatch({ kind: 'link.delete', linkId, sourceRecordId: r1 });
+    assert.equal(roDel.ok, false);
+    if (!roDel.ok) assert.equal(roDel.code, 'READ_ONLY_CARNET');
+    assert.equal((await env.client.queryLinks({ recordId: r1, direction: 'outgoing' })).links.length, 1);
+    env.entitlementGate.setMode('dev_unrestricted');
+
+    // 3. À froid avec sourceRecordId sur Carnet inscriptible -> suppression + Undo/Redo exacts
+    const okDel = await coldBus.dispatch({ kind: 'link.delete', linkId, sourceRecordId: r1 });
+    assert.equal(okDel.ok, true);
+    assert.equal((await env.client.queryLinks({ recordId: r1, direction: 'outgoing' })).links.length, 0);
+    assert.equal((await coldBus.undo(cid)).ok, true);
+    assert.equal((await env.client.queryLinks({ recordId: r1, direction: 'outgoing' })).links.length, 1);
+    assert.equal((await coldBus.redo(cid)).ok, true);
+    assert.equal((await env.client.queryLinks({ recordId: r1, direction: 'outgoing' })).links.length, 0);
+  } finally {
+    env.cleanup();
+  }
+});
+

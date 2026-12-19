@@ -1946,6 +1946,40 @@ textarea.cami-field-control {
   gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
 }
 
+.cami-workspace-body-host {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-3) * var(--cami-scale-data));
+  min-width: 0;
+  width: 100%;
+}
+
+.cami-action-bar-slot {
+  width: 100%;
+  flex: 0 0 auto;
+  z-index: var(--cami-z-selection-bar);
+}
+
+.cami-card-trigger {
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cami-card-trigger:focus-visible {
+  outline: 2px solid var(--cami-focus);
+  outline-offset: 2px;
+  border-radius: var(--cami-radius-sm);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

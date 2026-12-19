@@ -55,6 +55,7 @@ export interface QueryBus extends QueryBusContract {
   nextRequestSeq(): number;
   getLatestRequestSeq(): number;
   getRecord(recordId: UUIDv7, opts?: QueryAccessWithOptIn): Promise<CanonicalRecord | null>;
+  getSpace(spaceId: UUIDv7 | 'app_global_preferences', opts?: QueryAccessWithOptIn): Promise<CanonicalSpace | null>;
   listSpaces(kind?: SpaceKind, opts?: QueryAccessWithOptIn): Promise<readonly CanonicalSpace[]>;
 }
 
@@ -253,8 +254,15 @@ export function createQueryBus(options: QueryBusOptions): QueryBus {
     return record.vaultScope === null ? record : null;
   }
 
-  async function getSpace(spaceId: UUIDv7 | 'app_global_preferences'): Promise<CanonicalSpace | null> {
-    return (await dataPort.getSpace(spaceId)).space;
+  async function getSpace(
+    spaceId: UUIDv7 | 'app_global_preferences',
+    opts?: QueryAccessWithOptIn
+  ): Promise<CanonicalSpace | null> {
+    const { space } = await dataPort.getSpace(spaceId, opts?.includeDeleted);
+    if (!space || !isCloudAiRequest(opts)) return space;
+    const optInIds = new Set(opts?.allowVaultOptInCarnetIds ?? []);
+    if (optInIds.has(space.id)) return space;
+    return isSpaceVaultEncrypted(space, isCarnetVaultEncrypted) ? null : space;
   }
 
   async function listSpaces(kind?: SpaceKind, opts?: QueryAccessWithOptIn): Promise<readonly CanonicalSpace[]> {
@@ -265,7 +273,61 @@ export function createQueryBus(options: QueryBusOptions): QueryBus {
   }
 
   async function queryLinks(req: QueryLinksRequest): Promise<readonly CanonicalLink[]> {
-    return (await dataPort.queryLinks(req)).links;
+    const cloudAi = isCloudAiRequest(req);
+    const optInIds = new Set(req.allowVaultOptInCarnetIds ?? []);
+    if (cloudAi) {
+      if (req.scopeCarnetId && (await isCarnetBlockedForCloudAi(req.scopeCarnetId, optInIds))) return [];
+      const rootRec = (await dataPort.getRecord(req.recordId, req.includeDeleted)).record;
+      if (rootRec) {
+        const rootCarnet = rootRec.ownerCarnetId;
+        if (rootCarnet !== null) {
+          if (!optInIds.has(rootCarnet) && (rootRec.vaultScope !== null || (await isCarnetBlockedForCloudAi(rootCarnet, optInIds)))) {
+            return [];
+          }
+        } else if (rootRec.vaultScope !== null) {
+          return [];
+        }
+      }
+    }
+
+    const { links } = await dataPort.queryLinks(req);
+    if (!cloudAi || links.length === 0) return links;
+
+    const carnetBlockedCache = new Map<UUIDv7, boolean>();
+    const isCarnetBlockedCached = async (cid: UUIDv7): Promise<boolean> => {
+      if (optInIds.has(cid)) return false;
+      const hit = carnetBlockedCache.get(cid);
+      if (hit !== undefined) return hit;
+      const blocked = await isCarnetBlockedForCloudAi(cid, optInIds);
+      carnetBlockedCache.set(cid, blocked);
+      return blocked;
+    };
+
+    const recBlockedCache = new Map<UUIDv7, boolean>();
+    const isRecordBlockedCached = async (rid: UUIDv7): Promise<boolean> => {
+      const hit = recBlockedCache.get(rid);
+      if (hit !== undefined) return hit;
+      const rec = (await dataPort.getRecord(rid, true)).record;
+      let blocked = false;
+      if (rec) {
+        if (rec.ownerCarnetId !== null) {
+          blocked = !optInIds.has(rec.ownerCarnetId) && (rec.vaultScope !== null || (await isCarnetBlockedCached(rec.ownerCarnetId)));
+        } else {
+          blocked = rec.vaultScope !== null;
+        }
+      }
+      recBlockedCache.set(rid, blocked);
+      return blocked;
+    };
+
+    const safeLinks: CanonicalLink[] = [];
+    for (const link of links) {
+      if (link.scopeCarnetId && (await isCarnetBlockedCached(link.scopeCarnetId))) continue;
+      if (await isRecordBlockedCached(link.sourceId)) continue;
+      if (await isRecordBlockedCached(link.targetId)) continue;
+      safeLinks.push(link);
+    }
+    return safeLinks;
   }
 
   async function getSchemaSummary(carnetId: UUIDv7 | null, tableId?: UUIDv7 | null): Promise<QuerySchemaSummary> {
@@ -326,7 +388,13 @@ export function createUiActionBus(initialSnapshot: Partial<AppContextSnapshot> =
       ...(patch.statusFilter !== undefined ? { statusFilter: [...patch.statusFilter] } : {}),
     });
     const copy = cloneContextSnapshot(snapshot);
-    for (const listener of [...contextListeners]) listener(copy);
+    for (const listener of [...contextListeners]) {
+      try {
+        listener(copy);
+      } catch {
+        // Isole les erreurs d'abonnés contexte UI.
+      }
+    }
   }
 
   return {

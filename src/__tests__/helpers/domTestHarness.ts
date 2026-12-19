@@ -59,9 +59,22 @@ export abstract class MockNode {
 
   get isConnected(): boolean {
     let curr: MockNode | null = this;
-    while (curr) {
+    let steps = 0;
+    while (curr && steps < 500) {
       if (curr.nodeType === 9) return true;
       curr = curr.parentNode;
+      steps += 1;
+    }
+    return false;
+  }
+
+  private _wouldCreateCycle(child: MockNode): boolean {
+    let curr: MockNode | null = this;
+    let steps = 0;
+    while (curr && steps < 500) {
+      if (curr === child) return true;
+      curr = curr.parentNode;
+      steps += 1;
     }
     return false;
   }
@@ -71,6 +84,9 @@ export abstract class MockNode {
       const frag = child as unknown as MockDocumentFragment;
       for (const c of [...frag.childNodes]) this.appendChild(c);
       return child;
+    }
+    if (this._wouldCreateCycle(child)) {
+      throw new Error('HierarchyRequestError: cycle DOM détecté dans appendChild');
     }
     if (child.parentNode) child.parentNode.removeChild(child);
     child.parentNode = this;
@@ -93,6 +109,9 @@ export abstract class MockNode {
       const frag = newNode as unknown as MockDocumentFragment;
       for (const c of [...frag.childNodes]) this.insertBefore(c, refNode);
       return newNode;
+    }
+    if (this._wouldCreateCycle(newNode)) {
+      throw new Error('HierarchyRequestError: cycle DOM détecté dans insertBefore');
     }
     if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
     const idx = this.childNodes.indexOf(refNode);
@@ -449,11 +468,13 @@ export class MockElement extends MockNode {
 
   closest(selector: string): MockElement | null {
     let curr: MockNode | null = this;
-    while (curr) {
+    let steps = 0;
+    while (curr && steps < 500) {
       if (curr.nodeType === 1 && matchSingle(curr as MockElement, selector)) {
         return curr as MockElement;
       }
       curr = curr.parentNode;
+      steps += 1;
     }
     return null;
   }

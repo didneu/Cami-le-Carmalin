@@ -84,10 +84,10 @@ async function waitUntil(pred: () => boolean, timeoutMs = 2000): Promise<void> {
 }
 
 function clearOverlayStack(): void {
-  while (navigationOverlayStack.getTop()) {
+  for (let i = 0; i < 32; i += 1) {
     const top = navigationOverlayStack.getTop();
     if (!top) break;
-    navigationOverlayStack.pop(top.id, 'programmatic');
+    if (!navigationOverlayStack.pop(top.id, 'programmatic')) break;
   }
 }
 
@@ -198,6 +198,176 @@ test('First-Run Option 1 -> profil Claire -> 1er Carnet -> ajout élément -> Ct
     env.harness.cleanup();
   }
 });
+
+test('Audit Tranche 3.3 (P0.1, P0.2, P0.6, P1.1-P1.5, P1.9, P2.5, P2.6) — focus recherche, barre action, modales, ARIA & mobile', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    // Pré-seeding Unknown-Field Pass-Through (P1.1) et syncTransport (P1.2)
+    await env.client.upsertSpace({
+      id: 'app_global_preferences', kind: 'app_global_preferences', name: 'App Global Preferences',
+      templateId: null, payload: { theme: 'dark', accent: '5', syncTransport: 'google_drive', futureGlobalFlag: 'keep-me' },
+      fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null,
+    });
+    await env.client.upsertSpace({
+      id: 'shared_catalog_lists', kind: 'shared_catalog', name: 'Shared Catalog Lists',
+      templateId: null, payload: { categories: [], priorities: [], futureCatalogKey: 'preserve-me' },
+      fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null,
+    });
+
+    renderer = createUniversalRenderer({
+      dataPort: env.client, commandBus: env.commandBus, queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus, progressBus: env.progressBus, userContext: env.userContext,
+      entitlementGate: env.entitlementGate, crashGuard: env.crashGuard,
+      doc: env.harness.document as unknown as Document, win: env.harness.window as unknown as Window,
+      isSmallScreen: true,
+    });
+    await renderer.mount(env.root);
+
+    // First-Run : laisse icsOwnCalendarTarget vide (P2.5) et crée Carnet irréversible dans Undo (P0.2/1A)
+    const nameInput = env.root.querySelector('input[name="first_run_display_name"]') as any;
+    const emailInput = env.root.querySelector('input[name="first_run_email"]') as any;
+    nameInput.value = 'Claire';
+    nameInput.dispatchEvent(new MockEvent('input', { bubbles: true }));
+    emailInput.value = 'claire@exemple.fr';
+    emailInput.dispatchEvent(new MockEvent('input', { bubbles: true }));
+    (env.root.querySelector('[data-first-run-action="create-carnet"]') as any).click();
+    await waitUntil(() => env.root.querySelector('.cami-workspace') !== null);
+
+    // P2.6 : ruban header replié par défaut sur mobile (isSmallScreen: true)
+    assert.equal(env.root.querySelector('.cami-header-toolbar')?.getAttribute('data-toolbar-collapsed'), 'true');
+
+    const profiles = await env.queryBus.listSpaces('user_profile');
+    assert.equal(profiles[0]?.payload?.icsOwnCalendarTarget, '');
+
+    // P1.4 : double clic rapide création rapide -> 1 seul élément créé
+    const quickInput = env.root.querySelector('[data-quick-create-input="true"]') as any;
+    const quickBtn = env.root.querySelector('[data-action="quick-create-submit"]') as any;
+    quickInput.value = 'Rappel dentiste';
+    quickBtn.click();
+    quickBtn.click();
+    await waitUntil(() => env.root.querySelectorAll('[data-record-id]').length === 1);
+    await flush(30);
+    assert.equal(env.root.querySelectorAll('[data-record-id]').length, 1);
+
+    // P0.1 : l'input de recherche reste exactement le même nœud DOM pendant la saisie
+    const searchBefore = env.root.querySelector('[data-workspace-search="true"]') as any;
+    assert.ok(searchBefore !== null);
+    searchBefore.value = 'dent';
+    searchBefore.dispatchEvent(new MockEvent('input', { bubbles: true }));
+    await flush(40);
+    const searchAfter = env.root.querySelector('[data-workspace-search="true"]');
+    assert.ok(searchBefore === searchAfter, 'Le champ recherche ne doit pas être démonté/remonté');
+    assert.equal(env.root.querySelectorAll('[data-record-id]').length, 1);
+    searchBefore.value = '';
+    searchBefore.dispatchEvent(new MockEvent('input', { bubbles: true }));
+    await flush(40);
+
+    // P1.9 : carte avec actions n'a pas role="button" sur <article> et utilise .cami-card-trigger
+    const cardEl = env.root.querySelector('[data-record-id]') as any;
+    assert.equal(cardEl.getAttribute('role'), null);
+    const triggerBtn = cardEl.querySelector('.cami-card-trigger') as any;
+    assert.ok(triggerBtn !== null);
+
+    // P0.6 / 2A : clic carte active FixedContextActionBar dans .cami-action-bar-slot AVANT <main> avec 4 actions réelles
+    triggerBtn.click();
+    const shellChildren = Array.from(env.root.querySelector('.cami-app-shell')?.children ?? []);
+    const slotIdx = shellChildren.findIndex((c) => c.classList.contains('cami-action-bar-slot'));
+    const mainIdx = shellChildren.findIndex((c) => c.tagName === 'MAIN');
+    assert.ok(slotIdx > 0 && mainIdx > slotIdx, 'FixedContextActionBar doit être placée sous le header et avant <main>');
+    assert.ok(env.root.querySelector('.cami-action-bar-slot .cami-action-bar') !== null);
+    assert.ok(env.root.querySelector('[data-action-id="edit"]') !== null);
+    assert.ok(env.root.querySelector('[data-action-id="duplicate"]') !== null);
+    assert.ok(env.root.querySelector('[data-action-id="archive"]') !== null);
+    assert.ok(env.root.querySelector('[data-action-id="delete"]') !== null);
+    assert.equal(env.root.querySelector('[data-action-id="sub_element"]'), null);
+    assert.equal(env.root.querySelector('[data-action-id="transfer_ics"]'), null);
+    assert.equal(env.root.querySelector('[data-action-id="move"]'), null);
+
+    // Action Dupliquer réelle -> 2 éléments dans SQLite
+    (env.root.querySelector('[data-action-id="duplicate"]') as any).click();
+    await waitUntil(() => env.root.querySelectorAll('[data-record-id]').length === 2);
+
+    // Action Modifier (modale d'édition rapide) -> titre mis à jour
+    (env.root.querySelector('[data-action-id="edit"]') as any).click();
+    await waitUntil(() => env.harness.document.querySelector('input[name="edit_element_title"]') !== null);
+    const editInput = env.harness.document.querySelector('input[name="edit_element_title"]') as any;
+    editInput.value = 'Dentiste confirmé';
+    editInput.dispatchEvent(new MockEvent('input', { bubbles: true }));
+    (env.harness.document.querySelector('[data-action="save-quick-edit"]') as any).click();
+    await waitUntil(() => (env.root.textContent ?? '').includes('Dentiste confirmé'));
+
+    // P1.9 : clic sur Marquer terminé n'active pas la barre d'action et affiche un toast Undo
+    (env.root.querySelector('[data-action-bar-close="true"]') as any)?.click();
+    (env.root.querySelector('[data-record-action="toggle-status"]') as any).click();
+    await waitUntil(() => (env.root.querySelector('.cami-toast-stack')?.textContent ?? '').length > 0);
+    assert.equal(env.root.querySelector('.cami-action-bar-slot .cami-action-bar'), null);
+
+    // P0.2 / 1A : plusieurs Ctrl+Z ne suppriment jamais le Carnet
+    for (let i = 0; i < 6; i += 1) {
+      env.harness.document.dispatchEvent(new MockEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+      await flush(30);
+    }
+    const carnetsAfterUndo = await env.queryBus.listSpaces('carnet');
+    assert.equal(carnetsAfterUndo.length, 1, 'Le Carnet ne doit jamais être supprimé par Ctrl+Z');
+    assert.ok(env.root.querySelector('.cami-workspace') !== null);
+
+    // P2.5 + P1.1 : aperçu thème Modale 1 sans Enregistrer n'écrit pas dans localStorage, et Enregistrer préserve accent + futureGlobalFlag
+    const bridge = renderer.getBridge()!;
+    env.harness.window.localStorage.setItem('cami_v2_theme', 'dark');
+    const m1Preview = await bridge.openGlobalModal();
+    (env.harness.document.querySelector('[data-theme-choice="forest"]') as any).click();
+    assert.equal(env.harness.window.localStorage.getItem('cami_v2_theme'), 'dark', 'Aperçu ne persiste pas avant Enregistrer');
+    await m1Preview.close('close_button');
+    assert.equal(env.harness.document.documentElement.getAttribute('data-theme'), 'dark');
+
+    const m1Save = await bridge.openGlobalModal();
+    (env.harness.document.querySelector('[data-theme-choice="light"]') as any).click();
+    (env.harness.document.querySelector('[data-action="save-global-settings"]') as any).click();
+    await waitUntil(() => !m1Save.isOpen());
+    const savedPrefs = await env.queryBus.getSpace('app_global_preferences');
+    assert.equal(savedPrefs?.payload?.theme, 'light');
+    assert.equal(savedPrefs?.payload?.accent, '5');
+    assert.equal(savedPrefs?.payload?.futureGlobalFlag, 'keep-me');
+
+    // P1.1 Modale 4 : préserve futureCatalogKey
+    const m4 = await bridge.openSharedModal();
+    (env.harness.document.querySelector('input[name="new_carnet_cat"]') as any).value = 'Maison';
+    (env.harness.document.querySelector('[data-action="add-category"]') as any).click();
+    await flush(30);
+    await m4.close('programmatic');
+    const savedCatalog = await env.queryBus.getSpace('shared_catalog_lists');
+    assert.equal(savedCatalog?.payload?.futureCatalogKey, 'preserve-me');
+
+    // P1.2 : Modale 2 affiche le vrai syncTransport configuré (google_drive)
+    const m2 = await bridge.openDeviceModal();
+    const diagText = env.harness.document.querySelector('[data-diagnostic-panel="true"]')?.textContent ?? '';
+    assert.equal(diagText.includes('google_drive'), true);
+    await m2.close('programmatic');
+
+    // P1.3 : import ZIP corrompu génère une notification critical persistante sans rejet non capté
+    await assert.rejects(() => bridge.importBackupZip(new Uint8Array([1, 2, 3, 4]), 'smart_merge', false));
+    assert.ok(env.root.querySelector('[data-level="critical"]') !== null);
+
+    // P1.5 : 5 clics devMode depuis le menu persistent devMode: true dans local_device_kv
+    (env.root.querySelector('.cami-header-menu-btn') as any).click();
+    const versionBtn = env.harness.document.querySelector('.cami-drawer-version-trigger') as any;
+    for (let i = 0; i < 5; i += 1) versionBtn.click();
+    await flush(40);
+    const devKv = await env.client.getDeviceKv('device_settings');
+    assert.equal((devKv as Record<string, unknown> | undefined)?.devMode, true);
+  } finally {
+    renderer?.unmount();
+    clearOverlayStack();
+    clearRegisteredViewPlugins();
+    env.crashGuard.dispose();
+    env.progressBus.dispose();
+    env.client.terminate();
+    env.driver.close();
+    env.harness.cleanup();
+  }
+});
+
 
 test('Étanchéité stricte readOnly : 0 contrôle d écriture dans le DOM (UserContext standard & EntitlementGate)', async () => {
   const ownerId = generateUuidV7(1000);
@@ -393,8 +563,8 @@ test('3 catégories négatives (rejet 4B, titre vide sans SQLite, 10 bascules sa
   let renderer: UniversalRendererController | null = null;
   try {
     const ownerId = env.userContext.getActiveUser()?.userId ?? null;
-    const c1 = makeCarnetSpace(generateUuidV7(1000), 'Carnet Un', { ownerUserId: ownerId });
-    const c2 = makeCarnetSpace(generateUuidV7(1010), 'Carnet Deux', { ownerUserId: ownerId });
+    const c1 = makeCarnetSpace(generateUuidV7(1000), 'Carnet Un', { ownerUserId: ownerId, templateId: 'template:31' });
+    const c2 = makeCarnetSpace(generateUuidV7(1010), 'Carnet Deux', { ownerUserId: ownerId, templateId: 'template:1' });
     await env.client.upsertSpace(c1);
     await env.client.upsertSpace(c2);
     await env.client.upsertRecord(makeElementRecord(c1.id, 'Élément protégé'));
@@ -418,8 +588,9 @@ test('3 catégories négatives (rejet 4B, titre vide sans SQLite, 10 bascules sa
     const beforeBlocked = await env.queryBus.queryRecords({ ownerCarnetId: c1.id, limit: 30, offset: 0 });
     assert.equal(beforeBlocked.page.totalCount, 1);
 
-    // Négatif 1 : rejet CommandBus READ_ONLY_CARNET -> notification persistante 4B (blocked)
+    // Négatif 1 : rejet CommandBus READ_ONLY_CARNET sur template payant (P0.5) -> notification persistante 4B (blocked)
     env.entitlementGate.setMode('downgraded_readonly');
+    assert.equal(env.entitlementGate.isCarnetReadOnlyByEntitlement('template:1'), false, 'Carnet gratuit reste inscriptible');
     const trashBtn = env.root.querySelector('[data-record-action="trash"]') as any;
     trashBtn.click();
     await waitUntil(() => env.root.querySelector('[data-level="blocked"]') !== null);

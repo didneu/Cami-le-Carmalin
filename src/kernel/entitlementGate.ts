@@ -107,8 +107,11 @@ export class EntitlementGate implements EntitlementGateContract {
 
   isCarnetReadOnlyByEntitlement(carnetTemplateId: string): boolean {
     if (this.mode === 'dev_unrestricted' && this.simulatedTier === null) return false;
-    if (this.mode === 'downgraded_readonly') return true;
-    return !this.can(normalizeTemplateCapability(carnetTemplateId));
+    const cap = normalizeTemplateCapability(carnetTemplateId);
+    if (this.mode === 'downgraded_readonly') {
+      return !matchesCapability(TIER_SPEC_MAP.gratuit.capabilities, cap);
+    }
+    return !this.can(cap);
   }
 
   getSnapshot(): EntitlementSnapshot {

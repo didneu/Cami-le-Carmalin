@@ -648,10 +648,47 @@ export function validatePackageTestTimeouts(pkgJson: { scripts?: Record<string, 
   const scripts = pkgJson.scripts || {};
   for (const [name, cmd] of Object.entries(scripts)) {
     if (name === 'test' || name.startsWith('test:')) {
+      if (!cmd.includes('scripts/runTestsSafe.mjs')) {
+        violations.push(`Script "${name}" dans package.json doit passer par node scripts/runTestsSafe.mjs (coupe-circuit OS)`);
+      }
       if (!/--test-timeout=\d+/.test(cmd)) {
         violations.push(`Script "${name}" dans package.json doit définir --test-timeout=<ms> (anti-gel)`);
       }
+      if (!/--file-timeout=\d+/.test(cmd) || !/--total-timeout=\d+/.test(cmd)) {
+        violations.push(`Script "${name}" dans package.json doit définir --file-timeout=<ms> et --total-timeout=<ms>`);
+      }
     }
+  }
+  return violations;
+}
+
+export function validateSafeTestRunnerScript(content: string | null): string[] {
+  if (!content) return ['scripts/runTestsSafe.mjs est manquant (coupe-circuit OS anti-gel obligatoire)'];
+  const violations: string[] = [];
+  const requiredTokens: Array<{ token: string; reason: string }> = [
+    { token: 'detached:', reason: 'isolation groupe de processus (detached: true)' },
+    { token: 'SIGKILL', reason: 'escalade noyau SIGKILL sur groupe de processus' },
+    { token: '--test-force-exit', reason: 'sortie forcée Node contre handles ouverts' },
+    { token: '--test-timeout=', reason: 'timeout interne Node par test' },
+    { token: 'fileTimeoutMs', reason: 'plafond dur par fichier' },
+    { token: 'totalTimeoutMs', reason: 'plafond dur global' },
+  ];
+  for (const { token, reason } of requiredTokens) {
+    if (!content.includes(token)) {
+      violations.push(`scripts/runTestsSafe.mjs doit implémenter ${reason} (jeton attendu : ${token})`);
+    }
+  }
+  return violations;
+}
+
+export function detectUnboundedTestLoops(relPosix: string, content: string): string[] {
+  const cleaned = stripComments(content, false);
+  const violations: string[] = [];
+  if (/\bwhile\s*\(\s*[^)]*\.getTop\s*\(\s*\)\s*\)/.test(cleaned)) {
+    violations.push(`Boucle while(...getTop()) non bornée interdite dans ${relPosix} (utiliser une boucle for bornée)`);
+  }
+  if (/\bwhile\s*\(\s*true\s*\)/.test(cleaned)) {
+    violations.push(`Boucle while(true) non bornée interdite dans ${relPosix}`);
   }
   return violations;
 }
@@ -994,7 +1031,7 @@ test('Garde-fou v2 — Classes CSS .cami-*, i18n (clés, placeholders, parité, 
   assert.deepEqual(distViolations, [], `Violations bundle prod hors-ligne :\n${distViolations.join('\n')}`);
 });
 
-test('Garde-fou v2 — Anti-gel des tests (harnais inspect.custom & Proxy, --test-timeout dans package.json, assertions DOM sûres)', () => {
+test('Garde-fou v2 — Anti-gel des tests (harnais inspect.custom & Proxy, runTestsSafe.mjs, assertions DOM sûres, boucles bornées)', () => {
   const rootDir = process.cwd();
   const helpersDir = path.join(rootDir, 'src', '__tests__', 'helpers');
   const helpers = new Map<string, string>();
@@ -1007,6 +1044,10 @@ test('Garde-fou v2 — Anti-gel des tests (harnais inspect.custom & Proxy, --tes
   const helperIssues = validateTestHarnessesAntiFreeze(helpers);
   assert.deepEqual(helperIssues, [], helperIssues.join('\n'));
 
+  const runnerPath = path.join(rootDir, 'scripts', 'runTestsSafe.mjs');
+  const runnerIssues = validateSafeTestRunnerScript(fs.existsSync(runnerPath) ? fs.readFileSync(runnerPath, 'utf8') : null);
+  assert.deepEqual(runnerIssues, [], runnerIssues.join('\n'));
+
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8')) as {
     scripts?: Record<string, string>;
   };
@@ -1015,15 +1056,18 @@ test('Garde-fou v2 — Anti-gel des tests (harnais inspect.custom & Proxy, --tes
 
   const testsDir = path.join(rootDir, 'src', '__tests__');
   const domAssertIssues: string[] = [];
+  const loopIssues: string[] = [];
   if (fs.existsSync(testsDir)) {
     for (const entry of fs.readdirSync(testsDir).sort()) {
       if (!entry.endsWith('.test.ts') || entry === 'architectureGuard.test.ts') continue;
       const rel = `src/__tests__/${entry}`;
       const content = fs.readFileSync(path.join(testsDir, entry), 'utf8');
       domAssertIssues.push(...detectUnsafeDomAssertions(rel, content));
+      loopIssues.push(...detectUnboundedTestLoops(rel, content));
     }
   }
   assert.deepEqual(domAssertIssues, [], domAssertIssues.join('\n'));
+  assert.deepEqual(loopIssues, [], loopIssues.join('\n'));
 });
 
 // ---------------------------------------------------------------------------
@@ -1276,21 +1320,25 @@ test('Auto-test nouveaux garde-fous — CSS orphelines, i18n/parité/vocabulaire
   );
 });
 
-test('Auto-test détecteurs anti-gel — harnais sans inspect.custom, Proxy non gardé, scripts sans timeout et assertions DOM circulaires', () => {
+test('Auto-test détecteurs anti-gel — harnais, superviseur runTestsSafe.mjs, scripts, assertions DOM et boucles non bornées', () => {
   const helperBad = validateTestHarnessesAntiFreeze(
     new Map([['src/__tests__/helpers/domTestHarness.ts', 'export class X { constructor() { new Proxy({}, {}); } }']])
   );
   assert.equal(helperBad.length, 4, 'Doit signaler absence inspect.custom, gardes Proxy symbol/then et purge _rafQueue');
 
+  const runnerBad = validateSafeTestRunnerScript('spawn("node", ["--test"]);');
+  assert.equal(runnerBad.length, 6, 'Doit vérifier les 6 garanties du superviseur OS runTestsSafe.mjs');
+  assert.equal(validateSafeTestRunnerScript(null).length, 1, 'Doit signaler un superviseur manquant');
+
   const timeoutBad = validatePackageTestTimeouts({
     scripts: {
       test: 'tsx --test src/__tests__/a.test.ts',
-      'test:ui': 'tsx --test --test-timeout=15000 src/__tests__/b.test.ts',
+      'test:ui': 'node scripts/runTestsSafe.mjs --test-timeout=15000 --file-timeout=25000 --total-timeout=60000 src/__tests__/b.test.ts',
       build: 'vite build',
     },
   });
-  assert.equal(timeoutBad.length, 1, 'Doit exiger --test-timeout sur chaque script test*');
-  assert.ok(timeoutBad[0].includes('"test"'));
+  assert.equal(timeoutBad.length, 3, 'Doit exiger runTestsSafe.mjs, --test-timeout, --file-timeout et --total-timeout');
+  assert.ok(timeoutBad.every((e) => e.includes('"test"')));
 
   const badDomAsserts = detectUnsafeDomAssertions(
     'src/__tests__/fake.test.ts',
@@ -1303,4 +1351,10 @@ test('Auto-test détecteurs anti-gel — harnais sans inspect.custom, Proxy non 
     ].join('\n')
   );
   assert.equal(badDomAsserts.length, 3, 'Doit bloquer uniquement les comparaisons de références DOM/harnais');
+
+  const badLoops = detectUnboundedTestLoops(
+    'src/__tests__/fake.test.ts',
+    'while (navigationOverlayStack.getTop()) { pop(); }\nwhile (true) { break; }'
+  );
+  assert.equal(badLoops.length, 2, 'Doit bloquer while(...getTop()) et while(true) dans les tests');
 });

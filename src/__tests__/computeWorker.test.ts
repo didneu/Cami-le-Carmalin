@@ -214,10 +214,18 @@ test('ComputeWorker — round-trip structuredClone() sur zip_create -> zip_extra
     assert.equal(progressEvents.length, 4);
     assert.equal(progressEvents[0].source, 'compute_worker');
     assert.equal(progressEvents[0].presentation, 'panel');
+    assert.equal(progressEvents[0].phaseMode, 'indeterminate');
+    assert.equal(progressEvents[0].percent, undefined);
+    assert.equal(progressEvents[0].cancellable, false);
     assert.equal(progressEvents[0].done, false);
     assert.equal(progressEvents[1].done, true);
+    assert.equal(progressEvents[1].percent, undefined);
+    assert.equal(progressEvents[1].cancellable, false);
     assert.equal(progressEvents[2].source, 'compute_worker');
     assert.equal(progressEvents[2].presentation, 'panel');
+    assert.equal(progressEvents[2].phaseMode, 'indeterminate');
+    assert.equal(progressEvents[2].percent, undefined);
+    assert.equal(progressEvents[2].cancellable, false);
     assert.equal(progressEvents[3].done, true);
   } finally {
     unsubscribe();

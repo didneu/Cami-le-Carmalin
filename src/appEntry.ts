@@ -112,6 +112,7 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
   const crashGuard = createCrashGuard({
     doc, win, onReload: options?.onReload,
     onRestartDataWorker: async () => { await pwaController?.retry(); },
+    onRestartComputeWorker: () => { computeWorkerClient.terminate(); },
     onExportEmergencyZip: async () => (await dataWorkerClient.exportBackupZip({ appVersion: APP_VERSION })).zipBytes,
   });
   crashGuard.installGlobalHandlers();
@@ -155,6 +156,5 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
   };
 }
 if (typeof document !== 'undefined') {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { void mountShell(); });
-  else void mountShell();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { void mountShell(); }); else void mountShell();
 }
