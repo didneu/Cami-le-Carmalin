@@ -1,7 +1,7 @@
 # Audit Global Transversal & État des Lieux — Étape 3 Complète (Mère Déclarative : Tranches 3.1 + 3.2 + 3.3)
 
 > **Date de l'audit :** `19/12/2026` · **Modèle d'exécution :** `Neon` (`Prompt 13` — Audit Global `N+2` de fin d'Étape 3) · **Version applicative :** `v2.0.0.0` *(inchangée)*
-> **Statut de l'audit :** **`EN ATTENTE D'ARBITRAGE`** *(Étape 1 à Étape 4 exécutées en lecture seule stricte du code applicatif ; aucune modification de `src/`, `index.html`, `public/`, tests, configuration ni fichier de règles effectuée — porte d'arrêt obligatoire active en attente d'accord explicite avant l'Étape 5).*
+> **Statut de l'audit :** **`ARBITRÉ — OPTION D (Périmètre Option A + 1A + 2A, délégation guidée Helium en 3 micro-passes)`** *(19/12/2026 — Arbitrage validé : Option D différée en chat vierge, périmètre complet Option A + `1A` masquage `Terminé`/`Archivable` à `true` par défaut + `2A` `public/icon.svg` vectoriel pur `< 5 Ko`, découpé en 3 micro-passes autonomes ultra-guidées pour exécution fiable par **Helium** sans consommer le quota `Neon`).*
 > **Périmètre audité :** Intégralité des **6 compartiments actifs** de l'Étape 3 (`Tranche 3.1` Stockage & Contrats + `Tranche 3.2` Thème, `i18n` & UI-Kit + `Tranche 3.3` Micro-Noyau, `ComputeWorker`, `UniversalRenderer` & 9ᵉ Prise Jour 1) — `67` modules TS applicatifs (`src/`), `25` suites de tests (`src/__tests__/`), `public/`, `index.html`, `vite.config.ts`, `tsconfig.json`, `tsconfig.worker.json`, `package.json`, `.gitignore`, build de production réel `dist/` + miroir `dist_pret_a_heberger/`, et documentation de gouvernance/suivi avant ouverture de l'Étape 4.
 
 ---
@@ -217,24 +217,204 @@ Recette exécutée sur un serveur HTTP statique local servant directement le dos
    - **`2A` *(Recommandé)* :** remplacer `public/icon.svg` par un SVG vectoriel pur (`< 5 Ko`) cohérent avec `#brand-logo`, réduisant le précache PWA de ~550 Ko.
    - **`2B` :** conserver `public/icon.svg` tel quel (illustration raster exacte conservée).
 
-### 8.3. Protocole & bloc prêt à copier pour reprise en chat vierge (Étape 5)
+### 8.3. Protocole & 3 micro-prompts prêts à copier pour exécution par **Helium** (Option D · `Option A + 1A + 2A`)
 
-En cas de choix **Option D** (ou après compaction), pousser d'abord ce rapport sur GitHub puis ouvrir un nouveau chat vierge **`Neon`** avec le message suivant (en remplaçant `<OPTION_RETENUE>` par votre arbitrage, ex. `Option A + 1A + 2A`) :
+**Verdict d'ingénierie sur le choix du modèle :** **Oui, `Helium` est pleinement capable d'exécuter l'intégralité de l'assainissement `Option A + 1A + 2A` sans erreur ni mauvaise interprétation**, car 100 % des causes racines sont déjà diagnostiquées à la ligne près (aucune recherche architecturale ni conception ouverte). La seule condition de fiabilité pour un modèle plus léger que `Neon` est d'**éviter un bloc monolithique de 16 items / ~15 fichiers** et de l'exécuter en **3 micro-passes courtes, séquentielles et vérifiées** (`Passe D1/3` ➔ Push GitHub ➔ `Passe D2/3` ➔ Push GitHub ➔ `Passe D3/3` ➔ Push GitHub), idéalement chacune dans un **nouveau chat vierge `Helium`**. *(Filet de sécurité `REGLES_PROJET.md §2.2` : si `Helium` rencontre un blocage persistant après 1 tentative sur une passe, il stoppe, met à jour `/REPRISE_TRAVAIL.md` et rend la main pour reprise `Neon`.)*
+
+---
+
+#### Passe `D1/3` — Couches `DataEngine`, `Compute` & `Kernel` (`P0.1` partiel, `P0.4`, `P1.4`, `P1.5` partiel, `P1.6`, `P2.4` partiel, `P2.5`)
 
 ````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge)
-COMPARTIMENT DAG : Étape 5 du Prompt 13 (Assainissement & Clôture documentaire d'Étape 3)
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge — Passe D1/3 de l'Option D)
+COMPARTIMENT DAG : DataEngine + Compute + Kernel + Garde-fou (aucune retouche UI/CSS dans cette passe)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Exécute directement l'Étape 5 de l'audit global transversal `/regles-evolutions/Audit_Etat_Situation_Etape_3.md` selon mon arbitrage validé : **<OPTION_RETENUE>**.
+Exécute UNIQUEMENT la **Passe D1/3** de l'assainissement de fin d'Étape 3 (`/regles-evolutions/Audit_Etat_Situation_Etape_3.md`, arbitrage validé : `Option A + 1A + 2A`), portant sur les couches basses (`DataWorker`, `DataWorkerClient`, `ComputeWorkerClient`, `backupZipImporter`, `CommandBus`, `crashGuard`, `architectureGuard.test.ts`) et leurs tests unitaires.
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire les sections §4–§6 de `/regles-evolutions/Audit_Etat_Situation_Etape_3.md`.
+▸ Lire les zones ciblées des fichiers listés ci-dessous avant toute modification (`view_file`).
+
+MODIFICATIONS CHIRURGICALES EXACTES (PLAFOND <= 600 L. PAR MODULE, ZÉRO RACCOURCI)
+
+1. **`P0.1` (repli défensif Worker) & `P1.5` (reset cache sur restauration OPFS) — `src/data-engine/data.worker.ts` :**
+   • Autour de la ligne `186` (`resolveWriteContext`) : lire d'abord `getDeviceKv<string | null>(driver, 'active_user_id')`. Si absent ou vide, ajouter un repli défensif qui lit `getDeviceKv<Record<string, unknown> | null>(driver, 'device_settings')` et extrait `deviceSettings.activeUserId` (chaîne non vide) avant de retomber sur `null`.
+   • Dans le `case 'restore_pre_migration_backup':` (autour de la ligne `502`, juste après `driver.exec('PRAGMA foreign_keys = OFF;');`) : réinitialiser `cachedDeviceId = null;` et `hlcClock = null;` (exactement comme dans `shutdown_for_handoff` lignes `512–513`) afin que la prochaine écriture relise le `device_id` restauré et réaligne l'horloge HLC.
+
+2. **`P1.6` (purge `sync_journal` sur `full_replace`) — `src/data-engine/backupZipImporter.ts` :**
+   • Dans le bloc `if (mode === 'full_replace')` (autour de la ligne `417`) qui exécute déjà `DELETE FROM records/links/spaces/media_blobs/derived_fts/derived_field_values` : ajouter `driver.exec('DELETE FROM sync_journal;');` dans la même transaction afin d'empêcher tout rejeu d'opérations locales obsolètes lors de la future `DeltaSync` Étape 4.
+
+3. **`P1.4` (rejet immédiat des promesses RPC en vol sur `worker.onerror`) — `src/data-engine/dataWorkerClient.ts` & `src/compute/computeWorkerClient.ts` :**
+   • Dans `dataWorkerClient.ts` (gestionnaire `worker.onerror` autour de la ligne `139`) et dans `computeWorkerClient.ts` (gestionnaire `worker.onerror` autour de la ligne `343`) : créer une helper locale `rejectAllPending(reason: Error)` qui parcourt toutes les entrées de la map `pending`, exécute `clearTimeout(entry.timer)` (si présent), détache éventuel `AbortSignal`, supprime les entrées et appelle `entry.reject(reason)` avec une erreur explicite portant le code `'WORKER_CRASHED'` (en conservant la notification des écouteurs d'erreur existants).
+
+4. **`P0.4` (bornes dures anti-gel sur boucles & WBS) — `src/kernel/commandBus.ts` & `src/kernel/commandBusHelpers.ts` :**
+   • Dans `commandBus.ts` :
+     - Définir `const MAX_QUERY_PAGES = 500;` et `const MAX_SUBTREE_NODES = 10_000;`.
+     - Dans `queryAllRecords` (autour de la ligne `223`) : remplacer `while (true)` par une boucle bornée `for (let pageIndex = 0; pageIndex < MAX_QUERY_PAGES; pageIndex += 1)` avec garde monotone obligatoire `if (page.nextOffset === null || page.nextOffset <= offset) break;` (et lever une erreur explicite si le plafond `MAX_QUERY_PAGES` est atteint alors que `page.nextOffset !== null`).
+     - Dans `collectSubtree` (autour de la ligne `383`) : ajouter un garde de sécurité `if (visited.size >= MAX_SUBTREE_NODES) break;` (ou plafond dur d'itérations) en complément du `Set` anti-cycle.
+   • Dans `commandBusHelpers.ts` :
+     - Définir `const MAX_WBS_ANCESTOR_DEPTH = 256;`.
+     - Dans `execPropagateWbsStep` (autour de la ligne `257`) : borner la remontée des ancêtres par `seen.size < MAX_WBS_ANCESTOR_DEPTH` en complément de `seen.has(currentParentId)`.
+
+5. **`P2.4` (révocation différée sûre de `Blob URL`) — `src/kernel/crashGuard.ts` :**
+   • Autour de la ligne `196` (téléchargement diagnostic JSON) : ne pas appeler `URL.revokeObjectURL(url)` dans le même tick synchrone que `anchor.click()`. Planifier la révocation via un `setTimeout(..., 1000)` stocké dans un `Set` (avec `.unref?.()` si disponible) et révoquer/annuler proprement tous les timers & `Blob URL` pendants dans `dispose()` (compatibilité anti-fuite tests).
+
+6. **`P2.5` (garde statique anti-`while (true)`) — `src/__tests__/architectureGuard.test.ts` :**
+   • Ajouter un contrôle dans `architectureGuard.test.ts` (en vérifiant que le fichier reste `< 1 500 l.`) qui interdit tout `while (true)` (avec espaces tolérés `while\s*\(\s*true\s*\)`) dans `src/kernel/*.ts` et `src/renderer/*.ts`.
+
+7. **Tests unitaires ciblés `P0`/`P1` à ajouter :**
+   • `src/__tests__/dataWorkerAndBackup.test.ts` (ou suite storage existante) :
+     - Tester `P0.1` (repli `device_settings.activeUserId` et clé `active_user_id` retrouvés dans `sync_journal.actor_user_id`).
+     - Tester `P1.6` (`import_backup_zip` en mode `full_replace` vide bien `sync_journal`).
+     - Tester `P1.5` (`restore_pre_migration_backup` réinitialise bien le cache device/HLC).
+   • `src/__tests__/dataWorkerClient.test.ts` / `computeWorker.test.ts` (ou suite kernel/compute existante) :
+     - Tester `P1.4` : déclencher un `onerror` pendant une requête RPC en vol et vérifier que la promesse rejette immédiatement (sans attendre le timeout) avec `WORKER_CRASHED`.
+   • `src/__tests__/commandBusAndUndo.test.ts` :
+     - Tester `P0.4` : simuler une pagination non monotone (`nextOffset <= offset`) dans `queryRecords` et vérifier l'arrêt immédiat sans boucle infinie.
+
+VÉRIFICATIONS OBLIGATOIRES DE FIN DE PASSE D1/3 (DISJONCTEURS ANTI-GEL)
+1. `timeout -k 3 45s npm run lint` (`0` erreur sur `tsconfig.json` + `tsconfig.worker.json`).
+2. `timeout -k 3 35s npm run test:guard`.
+3. `timeout -k 3 45s npm run test:storage`.
+4. `timeout -k 3 45s npm run test:kernel`.
+5. Mettre à jour `/REPRISE_TRAVAIL.md` (`STATUT: EN_COURS`, `[x] Passe D1/3`, `[>] Passe D2/3`, `[ ] Passe D3/3`, `< 35` lignes) — ne PAS encore passer `Audit_Etat_Situation_Etape_3.md` à `✅ APPLIQUÉ`.
+6. Si un blocage persiste après 2 tentatives distinctes sur une même erreur, STOPPER immédiatement et rendre la main avec diagnostic précis (sans boucle de rustines).
+7. Livrer le compte-rendu normé (`/REGLES_PROJET.md §4`, `Version : v2.0.0.0 (inchangée)`) + message de commit GitHub prêt à copier (`fix: passe D1/3 assainissement data-engine, compute et kernel (Audit Etape 3)`).
+````
+
+---
+
+#### Passe `D2/3` — Couches `Theme/Print`, `UI-Kit`, `Renderer`, `appEntry.ts` & `Assets/Hygiène` (`P0.1` UI, `P0.2`, `P0.3`, `P0.5`, `P1.1`, `P1.2/1A`, `P1.3`, `P1.5` UI, `P2.1`, `P2.2`, `P2.3/2A`, `P2.4` UI)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge — Passe D2/3 de l'Option D)
+COMPARTIMENT DAG : Theme/Print + i18n + UI-Kit + Renderer + appEntry + Assets/Config
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Exécute UNIQUEMENT la **Passe D2/3** de l'assainissement de fin d'Étape 3 (`/regles-evolutions/Audit_Etat_Situation_Etape_3.md`, arbitrage validé : `Option A + 1A + 2A`), portant sur l'impression A4, Modale 4, sauvegarde/restauration ZIP & OPFS, `PermanentBannerStack` unique, persistance zoom, défaut `1A` (`hideCompletedByDefault`/`hideArchivableByDefault`), `public/icon.svg` (`2A`) et `.gitignore`.
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire les sections §4–§6 de `/regles-evolutions/Audit_Etat_Situation_Etape_3.md`.
+▸ Lire les fichiers ciblés ci-dessous (`view_file`) avant toute édition.
+
+CONTRAINTES CRITIQUES À RESPECTER IMPÉRATIVEMENT
+• **Plafond `<= 600 l.` (`P2.2`) :** `universalRenderer.ts` est à `595 l.` et `shellModalsBridge.ts` à `575 l.`. Pour garder une marge confortable (`<= 520 l.`), **extraire impérativement** la modale Sauvegarde/Restauration `.zip`, le téléchargement `Blob URL` différé (`P2.4`) et la confirmation de restauration pré-migration OPFS (`P1.5`) dans un nouveau sous-module dédié **`src/renderer/shellBackupHelpers.ts`** (`<= 220 l.`).
+• **Zéro classe `.cami-*` orpheline et zéro texte UI français en dur hors `t()` :** toute nouvelle clé `t('...')` doit être ajoutée dans `src/i18n/fr.json` (et utilisée dans le code) ; aucune classe CSS `.cami-*` ajoutée sans règle correspondante dans `src/theme/*.css` (vérifié par `architectureGuard.test.ts`).
+
+MODIFICATIONS CHIRURGICALES EXACTES
+
+1. **`P0.5` (impression A4 lisible) — `src/theme/print.css` :**
+   • Ligne `53` : remplacer `button:not(.cami-print-keep)` par `button:not(.cami-print-keep):not(.cami-card-trigger)` afin que les titres d'éléments (`.cami-card-trigger` créés dans `src/ui-kit/card.ts:117`) restent parfaitement visibles en impression A4 !
+   • Ajouter une règle dédiée dans `@media print` pour `.cami-card-trigger` : `display: inline !important; border: none !important; padding: 0 !important; margin: 0 !important; text-align: left !important; font: inherit !important; color: #000000 !important;`.
+   • Ajouter les sélecteurs suivants au bloc `display: none !important;` de `src/theme/print.css` (lignes `39–55`) :
+     `.cami-workspace-filters`, `.cami-workspace-quick-create`, `.cami-workspace-pagination`, `.cami-popover-backdrop`, `.cami-first-run-install`.
+
+2. **`P0.2` (vrais `UUIDv7` sur créations Modale 4) — `src/ui-kit/modalsCarnetAndShared.ts` & `src/renderer/shellModalsBridge.ts` :**
+   • Dans `modalsCarnetAndShared.ts` :
+     - Faire évoluer les types de callbacks (`lines 65–66`) :
+       `readonly onAddPhysicalPerson?: (facet: PhysicalPersonFacet, affiliatedEntityIds: string[]) => void | string | Promise<void | string>;`
+       `readonly onAddLegalEntity?: (facet: LegalEntityFacet) => void | string | Promise<void | string>;`
+     - Lors de l'ajout d'une Personne morale (autour de la ligne `411`) : `await options.onAddLegalEntity?.(facet)` ; si une chaîne non vide (le vrai `UUIDv7`) est retournée, l'utiliser comme `id` dans `entities.push({ id: persistedId, facet })` (repli `pl-${entities.length + 1}` uniquement si le callback retourne `undefined` dans un test unitaire isolé), puis rafraîchir le rendu & la liste des options d'affiliation (`refreshAffiliationOptions()`).
+     - Appliquer exactement la même mécanique pour `onAddPhysicalPerson` (autour de la ligne `376`, `const returnedId = await options.onAddPhysicalPerson?.(facet, affiliatedIds); const id = typeof returnedId === 'string' && returnedId ? returnedId : ...`). Protéger contre les double-clics pendant l'`await` (désactiver le bouton le temps de la promesse).
+   • Dans `shellModalsBridge.ts` (`lines 397–416`) : faire retourner `rec.id` (`Promise<string>`) par `onAddPhysicalPerson` et `onAddLegalEntity`.
+
+3. **`P0.3` + `P1.5` (UI) + `P2.2` + `P2.4` (UI) — Nouveau sous-module `src/renderer/shellBackupHelpers.ts` + `src/renderer/shellModalsBridge.ts` + `src/i18n/fr.json` :**
+   • Créer `src/renderer/shellBackupHelpers.ts` (`<= 220 l.`) contenant :
+     - `triggerDeferredBlobDownload(doc, blob, filename, pendingCleanups)`: télécharge un `Blob` via `<a>` et diffère `URL.revokeObjectURL(url)` via `setTimeout(..., 1000)` enregistré dans `pendingCleanups` (révoqué proprement dans `dispose()`).
+     - `confirmAndRestoreOpfsBackup(...)` (`P1.5`) : demande une double confirmation destructrice via `openConfirmDialog({ destructive: true, doubleConfirm: true, ... })` (avec nouvelles clés `i18n` dans `src/i18n/fr.json`), exécute `dataPort.restorePreMigrationBackup()`, affiche un toast de succès et appelle `onAfterRestore()` (qui déclenche la ré-hydratation complète préférences/profils/vues !).
+     - `openBackupZipModal(...)` (`P0.3`) :
+       • Mode `smart_merge` vs `full_replace` ;
+       • Ajouter une case à cocher (`createField({ control: 'checkbox', ... })`) **« Restaurer aussi les éléments supprimés depuis cette sauvegarde »** (`restoreDeletedItems`, décochée par défaut `false`), visible/active uniquement lorsque le mode est `smart_merge` (masquée ou désactivée en `full_replace`), avec sa clé `i18n` dédiée dans `src/i18n/fr.json` ;
+       • Si le mode choisi est `full_replace`, ouvrir **obligatoirement** `openConfirmDialog({ destructive: true, doubleConfirm: true, ... })` (avec clés `i18n` dédiées) AVANT d'appeler `importBackupZip(bytes, 'full_replace', false)` — si l'utilisateur annule, ne rien importer ;
+       • Après tout import `.zip` réussi (`smart_merge` ou `full_replace`), appeler `onAfterRestore()` pour ré-hydrater intégralement thème, densité, zoom, profils, `active_user_id` et vues.
+   • Brancher `shellBackupHelpers.ts` depuis `shellModalsBridge.ts` (réduisant `shellModalsBridge.ts` sous `500 l.`).
+
+4. **`P0.1` (sync `active_user_id` dans `local_device_kv`) & `P1.2` (Arbitrage `1A`) — `src/renderer/shellModalsBridge.ts` & `src/renderer/universalRenderer.ts` :**
+   • `P0.1` : à chaque sauvegarde de `device_settings` contenant `activeUserId` (dans `shellModalsBridge.ts`) ET lors de l'hydratation initiale dans `universalRenderer.ts` (`hydrateInitialPreferences`), synchroniser `dataPort.setDeviceKv('active_user_id', activeUserId ?? null)`.
+   • `P1.2` (**Arbitrage `1A` validé**) : dans `shellModalsBridge.ts` lignes `181` et `525`, passer les valeurs par défaut à `hideCompletedByDefault: true` et `hideArchivableByDefault: true`. Vérifier si un test existant dans `universalRenderer.test.ts` ou `appShell.test.ts` supposait `false` par défaut à la création d'un Carnet et l'ajuster proprement si nécessaire (sans affaiblir le test).
+
+5. **`P1.3` (instance unique `PermanentBannerStack`) & `P1.1` (persistance zoom `Ctrl+0`/pincement) — `src/kernel/pwaAndTabsController.ts`, `src/renderer/universalRenderer.ts`, `src/appEntry.ts` :**
+   • `P1.3` :
+     - Dans `pwaAndTabsController.ts` : exposer `readonly banners: PermanentBannerStackController;` sur le contrôleur retourné (ou accepter un `banners?: PermanentBannerStackController` injecté) afin qu'il n'y ait **qu'une seule** instance `.cami-banner-stack` montée dans le DOM (celle équipée de `isFormModalOpen`).
+     - Dans `universalRenderer.ts` : accepter `readonly banners?: PermanentBannerStackController;` dans les options ; si fourni, l'utiliser au lieu d'en créer une 2ᵉ à la ligne `482` (et ne pas la démonter si elle appartient au parent) ; si non fourni (tests isolés de `universalRenderer`), créer l'instance locale de repli avec `isFormModalOpen`.
+     - Dans `appEntry.ts` : passer l'instance unique `banners` de `pwaController` à `createUniversalRenderer(...)` (et garder `appEntry.ts <= 160 l.` si possible, sinon mettre à jour le commentaire d'en-tête pour `<= 180 l.`). Vérifier que `document.querySelectorAll('.cami-banner-stack').length === 1` au runtime !
+   • `P1.1` :
+     - Dans `appEntry.ts` (`lines 109–110`) : lors de `Ctrl+0` (`attachZoomKeyboardShortcut`) et du pincement tactile `P1` (`attachDataPinchZoom`), après `applyZoomPrefs(next, doc)`, persister `next` dans `local_device_kv` (`device_settings`) via un helper asynchrone (fusionné avec le `device_settings` courant sans écraser les autres champs) + notifier/mettre à jour les réglages en mémoire du renderer pour que Modale 2 reste synchronisée.
+
+6. **`P2.1` (`.gitignore`) & `P2.3` (Arbitrage `2A` — `public/icon.svg` `< 5 Ko`) :**
+   • Dans `/.gitignore` : ajouter `ios/App/build/`, `src-tauri/target/`, `*.pem`, `*.key`.
+   • Dans `/public/icon.svg` (**Arbitrage `2A` validé**) : remplacer le SVG de `554 Ko` contenant un PNG base64 par un SVG vectoriel pur (`< 5 Ko`, `viewBox="0 0 64 64"` ou `0 0 512 512`) reprenant fidèlement les tracés vectoriels du logo `#brand-logo` de `src/theme/icons.ts` (fond arrondi bleu nuit `#0f172a` + tracés vectoriels propres du carnet/caméléon Cami). Vérifier `wc -c public/icon.svg < 5120`.
+
+7. **Tests unitaires ciblés `P0`/`P1` à ajouter :**
+   • `src/__tests__/scopeModals.test.ts` : tester `P0.2` (création Personne morale retournant un `UUIDv7` ➔ création Personne physique affiliée dans la même session Modale 4 ➔ `affiliatedEntityIds` contient le vrai `UUIDv7`, jamais `'pl-1'`).
+   • `src/__tests__/universalRenderer.test.ts` & `src/__tests__/appShell.test.ts` :
+     - Tester `P0.3` (annulation double confirmation `full_replace` n'appelle PAS `importBackupZip` ; confirmation complète appelle `importBackupZip` puis ré-hydrate ; case `restoreDeletedItems` transmise en `smart_merge`).
+     - Tester `P1.1` (changement de zoom via raccourci/pincement persiste dans `device_settings`).
+     - Tester `P1.2` (`1A` : nouveau Carnet créé avec `hideCompletedByDefault: true` et `hideArchivableByDefault: true`).
+     - Tester `P1.3` (`document.querySelectorAll('.cami-banner-stack').length === 1` au montage complet `appEntry`).
+
+VÉRIFICATIONS OBLIGATOIRES DE FIN DE PASSE D2/3 (DISJONCTEURS ANTI-GEL)
+1. `timeout -k 3 45s npm run lint` (`0` erreur).
+2. `timeout -k 3 35s npm run test:guard` (vérifie `<= 600 l.`, zéro `.cami-*` orpheline, zéro clé `t()` manquante, zéro `while (true)`).
+3. `timeout -k 3 45s npm run test:ui` (ou en 2 sous-lots courts si besoin).
+4. `timeout -k 3 45s npm run test:bundle`.
+5. Mettre à jour `/REPRISE_TRAVAIL.md` (`STATUT: EN_COURS`, `[x] Passe D1/3`, `[x] Passe D2/3`, `[>] Passe D3/3`, `< 35` lignes).
+6. Si un blocage persiste après 2 tentatives distinctes sur une même erreur, STOPPER et rendre la main avec diagnostic précis.
+7. Livrer le compte-rendu normé (`/REGLES_PROJET.md §4`, `Version : v2.0.0.0 (inchangée)`) + message de commit GitHub prêt à copier (`fix: passe D2/3 print A4, modale 4, import zip, banner unique, zoom, defauts 1A et icon.svg 2A`).
+````
+
+---
+
+#### Passe `D3/3` — Validation Complète, Recette Navigateur Réelle `dist/` (4 Modes) & Clôture Documentaire d'Étape 3 (`D.1`–`D.2`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge — Passe D3/3 Finale de l'Option D)
+COMPARTIMENT DAG : Tests globaux + Build dist/ + Recette Chromium 4 modes + Clôture documentaire Étape 3
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Exécute la **Passe D3/3 finale** de l'assainissement de fin d'Étape 3 : exécuter la chaîne complète de validation, re-valider en navigateur réel Chromium sur le vrai build `dist/` les 4 configurations obligatoires (avec preuve visuelle que `@media print` A4 affiche désormais les titres d'éléments et masque les champs de saisie), puis clôturer officiellement la documentation de l'Étape 3 (`D.1`–`D.2`).
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/Audit_Etat_Situation_Etape_3.md`.
+▸ Lire les sections à synchroniser dans `/regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md` (§1), `/regles-evolutions/Strategie_Reimplantation_FromScratch_Mere_Declarative.md`, `/regles-evolutions/Resume_Suivi_Global_Projet.md`, `/regles-evolutions/Inventaire_Chronologique_Points_A_Definir_Ou_Modifier.md` et `/regles-evolutions/ANNEXE_3_FEUILLE_DE_ROUTE_JALONS.md`.
 
-EXÉCUTION ATTENDUE
-1. Implémenter en micro-passes chirurgicales courtes (<= 3–4 fichiers par passe, avec suivi `/REPRISE_TRAVAIL.md` si > 1 passe, respect strict du DAG et du plafond <= 600 l.) uniquement les items validés dans `<OPTION_RETENUE>` + tests unitaires `P0`/`P1`.
-2. Exécuter dans l'ordre exact : `npm run lint`, `npm test`, `npm run check-version`, `npm run build` (encadrés par `timeout -k 3`).
-3. Re-valider en navigateur réel Chromium sur le build `dist/` les 4 modes (Desktop `1440×900`, Mobile `390×844`, Hors-ligne `offline: true` + `./docs/mode-d-emploi.html`, `@media print` A4 avec preuve visuelle que les titres d'éléments s'impriment et que les barres de saisie sont masquées, `0` erreur console, `0` requête externe).
-4. Passer `/regles-evolutions/Audit_Etat_Situation_Etape_3.md` à `✅ APPLIQUÉ`, synchroniser les documents de clôture d'Étape 3 (`D.1`–`D.2`, `/REPRISE_TRAVAIL.md` à `INACTIF`) et livrer le compte-rendu normé (`/REGLES_PROJET.md §4`) + message de commit GitHub sans incrémenter `APP_VERSION`.
+ÉTAPES STRICTES À EXÉCUTER DANS L'ORDRE
+
+1. **Contrôles automatisés complets (ordre strict, encadrés `timeout -k 3`) :**
+   • `timeout -k 3 45s npm run lint` (`0` erreur).
+   • `timeout -k 3 130s npm test` (toutes les suites + `architectureGuard.test.ts` 100 % vertes).
+   • `timeout -k 3 25s npm run check-version` (`v2.0.0.0` inchangée).
+   • `timeout -k 3 60s npm run build` (vérifier parité `dist/` ⇄ `dist_pret_a_heberger/` et poids `dist/icon.svg < 5 Ko`).
+
+2. **Recette en navigateur réel Chromium (`playwright-cli`) sur le build de production `dist/` (4 modes, `0` erreur console, `0` requête externe) :**
+   • Servir `dist/` via un serveur HTTP statique local éphémère (`127.0.0.1:4173`, sans `COOP/COEP`, avec `trap "playwright-cli close-all >/dev/null 2>&1 || true; kill $SRV_PID 2>/dev/null || true" EXIT`, encadré par `timeout -k 3 45s`).
+   • **Mode 1 — Desktop (`1440×900`) :** boot OPFS + SQLite-Wasm, First-Run Option 1, création Carnet, création rapide 2 éléments, `Ctrl+Z` / `Ctrl+Y`, vérification `document.querySelectorAll('.cami-banner-stack').length === 1` (`P1.3`), ouverture/fermeture Modales 1–4, export `.zip`.
+   • **Mode 2 — Émulation `@media print` A4 (preuve visuelle `P0.5`) :** capturer `.playwright-cli/e3-postfix-print-a4.png` et inspecter visuellement (`view_file`) + vérifier en DOM que :
+     - `.cami-card-trigger` a `getComputedStyle(el).display !== 'none'` et que les titres des éléments sont lisibles en noir sur blanc ;
+     - `.cami-header`, `.cami-banner-stack`, `.cami-toast-stack`, `.cami-workspace-filters`, `.cami-workspace-quick-create` ont tous `display === 'none'`.
+   • **Mode 3 — Mobile (`390×844`) :** `scrollWidth === innerWidth` (`0 px` débordement horizontal), `bannerStacks === 1`, tiroir `☰`, Modales 1–4.
+   • **Mode 4 — Mode hors-ligne simulé (`offline: true`) :** attendre `navigator.serviceWorker.ready`, recharger 1 fois en ligne pour contrôleur SW actif, passer `setOffline(true)`, recharger l'application (vérifier `recordsVisible >= 1`, `0` erreur console) et ouvrir `./docs/mode-d-emploi.html` hors-ligne (`HTTP 200`, titre v2.0.0.0).
+   • Si la recette révèle un écart de code mineur, appliquer un correctif chirurgical ciblé puis re-exécuter `lint` + `test` + `build` + contrôle navigateur (max 2 tentatives, sinon STOP et diagnostic).
+
+3. **Clôture documentaire officielle de l'Étape 3 (`D.1`–`D.2`) — zéro modification de règles (`REGLES_PROJET.md §2.0`) :**
+   • Passer `/regles-evolutions/Audit_Etat_Situation_Etape_3.md` au statut **`✅ APPLIQUÉ`** (avec résumé chiffré des contrôles post-fix : `lint`, nb suites/tests verts, `check-version`, `build`, poids `icon.svg`, preuve visuelle `@media print` A4 + 4 modes `dist/`).
+   • Mettre à jour `/ARCHITECTURE_MAP.md` (`35–180 l.`) : ajouter `src/renderer/shellBackupHelpers.ts` et acter l'**Étape 3 complète `✅ CLÔTURÉE & STABILISÉE`**.
+   • Mettre à jour `/regles-evolutions/Inventaire_Chronologique_Points_A_Definir_Ou_Modifier.md` (`D.1` : Groupe 3 — Tranches `3.1`, `3.2` et `3.3` + Audit Global `N+2` `✅ CLÔTURÉS & STABILISÉS`, Étape 3 complète clôturée).
+   • Mettre à jour en cohérence (`/REGLES_EVOLUTIONS.md §3.2`) :
+     - `/regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md` (§1 Bloc Exécutif `< 90 l.`, total avant `§2 < 120 l.`),
+     - `/regles-evolutions/Strategie_Reimplantation_FromScratch_Mere_Declarative.md` (Étape 3 complète clôturée, ouverture prête pour Étape 4),
+     - `/regles-evolutions/Resume_Suivi_Global_Projet.md` (format en 10 phases numérotées + préfixe `FAIT :`),
+     - `/regles-evolutions/ANNEXE_3_FEUILLE_DE_ROUTE_JALONS.md` (jalon Étape 3 marqué clôturé).
+   • Remettre `/REPRISE_TRAVAIL.md` (`< 35 l.`) à **`STATUT: INACTIF`** en actant la clôture complète de l'**Étape 3** et en annonçant l'ouverture de l'**Étape 4** (`Carnet #1`, `DeltaSync`, Migration v1).
+
+4. **Garde-fou final & Compte-rendu :**
+   • Exécuter `timeout -k 3 35s npm run test:guard` (vérifie tous les plafonds documentaires : `ARCHITECTURE_MAP`, `REPRISE_TRAVAIL`, `Reflexion §1`, Tables des matières).
+   • Livrer le compte-rendu normé (`/REGLES_PROJET.md §4`, `Version : v2.0.0.0 (inchangée)`) + rappel GitHub et message de commit prêt à copier (`docs: cloture officielle de l'etape 3 apres assainissement et recette dist 4 modes`).
 ````
+
