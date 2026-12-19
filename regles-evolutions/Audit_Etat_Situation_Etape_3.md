@@ -1,7 +1,7 @@
 # Audit Global Transversal & État des Lieux — Étape 3 Complète (Mère Déclarative : Tranches 3.1 + 3.2 + 3.3)
 
 > **Date de l'audit :** `19/12/2026` · **Modèle d'exécution :** `Neon` (`Prompt 13` — Audit Global `N+2` de fin d'Étape 3) · **Version applicative :** `v2.0.0.0` *(inchangée)*
-> **Statut de l'audit :** **`ARBITRÉ — OPTION D (Périmètre Option A + 1A + 2A, délégation guidée Helium en 3 micro-passes)`** *(19/12/2026 — Arbitrage validé : Option D différée en chat vierge, périmètre complet Option A + `1A` masquage `Terminé`/`Archivable` à `true` par défaut + `2A` `public/icon.svg` vectoriel pur `< 5 Ko`, découpé en 3 micro-passes autonomes ultra-guidées pour exécution fiable par **Helium** sans consommer le quota `Neon`).*
+> **Statut de l'audit :** **`✅ APPLIQUÉ`** *(19/12/2026 — Exécution intégrale de l'arbitrage `Option D` [`Option A + 1A + 2A`] en 3 micro-passes `D1/3`, `D2/3` et `D3/3` par **Helium** : `P0.1`–`P0.5`, `P1.1`–`P1.6`, `P2.1`–`P2.5` et `D.1`–`D.2` appliqués et vérifiés, `APP_VERSION` maintenue à `v2.0.0.0`, Étape 3 complète officiellement clôturée & stabilisée).*
 > **Périmètre audité :** Intégralité des **6 compartiments actifs** de l'Étape 3 (`Tranche 3.1` Stockage & Contrats + `Tranche 3.2` Thème, `i18n` & UI-Kit + `Tranche 3.3` Micro-Noyau, `ComputeWorker`, `UniversalRenderer` & 9ᵉ Prise Jour 1) — `67` modules TS applicatifs (`src/`), `25` suites de tests (`src/__tests__/`), `public/`, `index.html`, `vite.config.ts`, `tsconfig.json`, `tsconfig.worker.json`, `package.json`, `.gitignore`, build de production réel `dist/` + miroir `dist_pret_a_heberger/`, et documentation de gouvernance/suivi avant ouverture de l'Étape 4.
 
 ---
@@ -78,6 +78,22 @@ Périmètre contrôlé via les Tables des matières (`REGLES_EVOLUTIONS.md §1.1
 - **`REGLES_PROJET.md §3.8`, `Arbitrage n°22` & `REGLES_UI.md §6.2` (Masquage par défaut `Terminé` et `Archivable`) :** initialisés à `false` dans `shellModalsBridge.ts:181, 525` au lieu de `true` ➔ **`P1.2`** *(soumis à arbitrage `1A/1B`)*.
 - **`REGLES_PROJET.md §3.7` (`.gitignore` natifs & clés privées) :** `ios/App/build/`, `src-tauri/target/`, `*.pem`, `*.key` absents de `.gitignore` ➔ **`P2.1`**.
 - **Synchronisation documentaire de clôture (`Inventaire` Groupe 3 + clôture Étape 3) :** ➔ **`D.1`–`D.2`**.
+
+### 1.5. Bilan post-assainissement (`Passes D1/3 + D2/3 + D3/3` — `19/12/2026`) — `✅ APPLIQUÉ`
+
+Tous les constats arbitrés (`Option A + 1A + 2A`) ont été appliqués et validés sur le build de production `dist/` :
+- **Contrôles automatisés post-fix (ordre strict) :**
+  - `npm run lint` : **PASS** (`0` erreur sur `tsconfig.json` + `tsconfig.worker.json`).
+  - `npm test` : **PASS** (**`25 / 25` suites, `176 / 176` tests**, `0` échec, `30 773 ms`, incluant `architectureGuard.test.ts` `10/10` et nouveaux tests `P0`/`P1`).
+  - `npm run check-version` : **PASS** (**`v2.0.0.0`** inchangée sur les `5` cibles).
+  - `npm run build` : **PASS** (`1,25 s`, `48` modules transformés, parité `dist/` ⇄ `dist_pret_a_heberger/` **`18 / 18` fichiers identiques**, poids total `dist/` `2 756 954 o` / `2,63 Mio`).
+  - **Métriques post-fix :** `68` fichiers TS applicatifs (`940 715 o`), `src/kernel/` = `130 350 o` (**`13,86 % < 15 %`**), **`dist/icon.svg` = `1 810 o`** (`< 5 Ko`, `-99,7 %` vs `554 Ko`), nouveau sous-module `src/renderer/shellBackupHelpers.ts` (`196 l.`), `shellModalsBridge.ts` (`540 l.`), `universalRenderer.ts` (`589 l.`), `appEntry.ts` (`175 l.`).
+- **Recette Chromium réelle post-fix sur `dist/` (4 modes, `0` erreur console, `0` requête externe) :**
+  - **Mode 1 — Desktop (`1440×900`) : PASS** — boot OPFS + SQLite-Wasm, First-Run `Option 1` (`0` champ mot de passe, lien `./docs/mode-d-emploi.html`), création Carnet, création rapide 2 éléments, `Ctrl+Z`/`Ctrl+Y` (`2 ➔ 1 ➔ 2`), **`bannerStacks: 1`** (`P1.3` résolu), ouverture/fermeture Modales 1–4 avec croix `×`, téléchargement `cami_v2_backup_2026-12-19.zip`.
+  - **Mode 2 — Émulation `@media print` A4 (`P0.5` résolu) : PASS** — capture `.playwright-cli/e3-postfix-print-a4.png` inspectée visuellement : titres `.cami-card-trigger` (*« Alpha Element Test »*, *« Beta Element Test »*) parfaitement lisibles (`display: inline-block`, `rgb(0, 0, 0)` sur `rgb(255, 255, 255)`) ; `.cami-header`, `.cami-banner-stack`, `.cami-toast-stack`, `.cami-workspace-filters` et `.cami-workspace-quick-create` tous à `display: none` (`.cami-workspace-pagination` absent du DOM à 2 éléments et couvert par `print.css`).
+  - **Mode 3 — Mobile (`390×844`) : PASS** — `scrollWidth === innerWidth` (`390 === 390`, `0 px` débordement), `bannerStacks: 1`, en-tête `142 px`, `hasTrashEmoji: false`, tiroir `☰` et Modales 1–4 sans débordement.
+  - **Mode 4 — Hors-ligne simulé (`offline: true`) : PASS** — SW `cami-le-carmalin-v2-v2.0.0.0-46d41c333d56` actif (`activated`, `16` entrées précachées, contrôleur actif après reload), rechargement `navigator.onLine === false` (`recordsVisible: 2`, `bannerStacks: 1`, `0` erreur console), `./docs/mode-d-emploi.html` ouvert hors-ligne (`HTTP 200`, *« Guide de démarrage v2 — Cami le Carmalin (v2.0.0.0) »*, `4 379` car.).
+- **Clôture documentaire (`D.1`–`D.2`) : PASS** — `/ARCHITECTURE_MAP.md`, `/REPRISE_TRAVAIL.md` (`INACTIF`), `Inventaire`, `Reflexion §1`, `Strategie`, `Resume_Suivi_Global_Projet.md` et `ANNEXE_3` synchronisés pour ouverture de l'**Étape 4**.
 
 ---
 
