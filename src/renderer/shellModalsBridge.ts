@@ -459,6 +459,9 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
       pushInfo('progress.backup_import_done');
       await options.onReloadView?.();
       return restoredCounts;
+    } catch (err) {
+      pushCriticalError('workspace.backup_import_error', 'backup-import');
+      throw err;
     } finally {
       progressBus.complete(handle.operationId);
     }
@@ -498,7 +501,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
             await importBackupZip(new Uint8Array(await file.arrayBuffer()), modeField.getValue() === 'full_replace' ? 'full_replace' : 'smart_merge', false);
             await modal.close('programmatic');
           } catch {
-            pushCriticalError('workspace.backup_import_error', 'backup-import');
+            /* Notification critique persistante déjà émise par importBackupZip */
           }
         })();
       },

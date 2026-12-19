@@ -280,9 +280,9 @@ test('Audit Tranche 3.3 (P0.1, P0.2, P0.6, P1.1-P1.5, P1.9, P2.5, P2.6) — focu
     assert.ok(env.root.querySelector('[data-action-id="duplicate"]') !== null);
     assert.ok(env.root.querySelector('[data-action-id="archive"]') !== null);
     assert.ok(env.root.querySelector('[data-action-id="delete"]') !== null);
-    assert.equal(env.root.querySelector('[data-action-id="sub_element"]'), null);
-    assert.equal(env.root.querySelector('[data-action-id="transfer_ics"]'), null);
-    assert.equal(env.root.querySelector('[data-action-id="move"]'), null);
+    assert.equal(env.root.querySelector('[data-action-id="sub_element"]') === null, true);
+    assert.equal(env.root.querySelector('[data-action-id="transfer_ics"]') === null, true);
+    assert.equal(env.root.querySelector('[data-action-id="move"]') === null, true);
 
     // Action Dupliquer réelle -> 2 éléments dans SQLite
     (env.root.querySelector('[data-action-id="duplicate"]') as any).click();
@@ -298,10 +298,12 @@ test('Audit Tranche 3.3 (P0.1, P0.2, P0.6, P1.1-P1.5, P1.9, P2.5, P2.6) — focu
     await waitUntil(() => (env.root.textContent ?? '').includes('Dentiste confirmé'));
 
     // P1.9 : clic sur Marquer terminé n'active pas la barre d'action et affiche un toast Undo
-    (env.root.querySelector('[data-action-bar-close="true"]') as any)?.click();
+    const closeBarBtn = env.root.querySelector('[data-action-id="close-active"]') as any;
+    assert.ok(closeBarBtn !== null, 'Le bouton de fermeture de FixedContextActionBar doit exister');
+    closeBarBtn.click();
     (env.root.querySelector('[data-record-action="toggle-status"]') as any).click();
     await waitUntil(() => (env.root.querySelector('.cami-toast-stack')?.textContent ?? '').length > 0);
-    assert.equal(env.root.querySelector('.cami-action-bar-slot .cami-action-bar'), null);
+    assert.equal(env.root.querySelector('.cami-action-bar-slot .cami-action-bar') === null, true);
 
     // P0.2 / 1A : plusieurs Ctrl+Z ne suppriment jamais le Carnet
     for (let i = 0; i < 6; i += 1) {
@@ -318,7 +320,11 @@ test('Audit Tranche 3.3 (P0.1, P0.2, P0.6, P1.1-P1.5, P1.9, P2.5, P2.6) — focu
     const m1Preview = await bridge.openGlobalModal();
     (env.harness.document.querySelector('[data-theme-choice="forest"]') as any).click();
     assert.equal(env.harness.window.localStorage.getItem('cami_v2_theme'), 'dark', 'Aperçu ne persiste pas avant Enregistrer');
-    await m1Preview.close('close_button');
+    const closingPreview = m1Preview.close('close_button');
+    const discardConfirmBtn = env.harness.document.querySelector('[data-confirm-dialog="true"] [data-confirm-action="confirm"]') as any;
+    assert.ok(discardConfirmBtn !== null, 'Le garde-fou anti-perte ConfirmDialog doit s ouvrir sur fermeture modifiée');
+    discardConfirmBtn.click();
+    await closingPreview;
     assert.equal(env.harness.document.documentElement.getAttribute('data-theme'), 'dark');
 
     const m1Save = await bridge.openGlobalModal();

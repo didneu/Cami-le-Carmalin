@@ -15,8 +15,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
 
-const DEFAULT_TEST_TIMEOUT_MS = 15_000;
-const DEFAULT_FILE_TIMEOUT_MS = 25_000;
+const DEFAULT_TEST_TIMEOUT_MS = 10_000;
+const DEFAULT_FILE_TIMEOUT_MS = 20_000;
 const DEFAULT_TOTAL_TIMEOUT_MS = 120_000;
 const DEFAULT_KILL_GRACE_MS = 2_000;
 const MAX_RING_LINES = 20;
@@ -279,12 +279,22 @@ async function main() {
       console.error(`  Commande d'isolation : node scripts/runTestsSafe.mjs --file-timeout=15000 ${file}\n`);
       if (opts.bailOnTimeout) break;
     } else if (res.code !== 0) {
-      failedFiles.push(file);
-      console.error(`\n[FAIL code=${res.code} ${res.durationMs}ms] ${file}`);
+      const isNodeTestTimeout = /test timed out after \d+ms/i.test(res.fullOutput);
+      if (isNodeTestTimeout) timedOutFiles.push(file);
+      else failedFiles.push(file);
+      console.error(`\n[${isNodeTestTimeout ? 'TEST_TIMEOUT' : 'FAIL'} code=${res.code} ${res.durationMs}ms] ${file}`);
+      if (isNodeTestTimeout && res.lastTestLine) {
+        console.error(`  Dernier test repéré avant blocage : ${res.lastTestLine}`);
+      }
       if (res.fullOutput.trim().length > 0) {
         console.error(res.fullOutput.trimEnd());
       }
-      console.error('');
+      if (isNodeTestTimeout) {
+        console.error(`  Commande d'isolation : node scripts/runTestsSafe.mjs --test-timeout=8000 --file-timeout=12000 ${file}\n`);
+        if (opts.bailOnTimeout) break;
+      } else {
+        console.error('');
+      }
     } else {
       const detail = res.counts.tests > 0 ? ` (${res.counts.pass}/${res.counts.tests})` : '';
       console.log(`[PASS ${String(res.durationMs).padStart(4)}ms] ${file}${detail}`);

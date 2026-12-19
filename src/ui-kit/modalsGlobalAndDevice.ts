@@ -420,6 +420,7 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
     [t.t('modal2.diagnostic_quick_check'), rep.quickCheckStatus],
     [t.t('modal2.diagnostic_quota'), t.t('modal2.quota_summary', { sqlite: formatBytesKb(rep.quotaUsageBytes.sqliteBytes), media: formatBytesKb(rep.quotaUsageBytes.mediaBytes) })],
     [t.t('modal2.diagnostic_sw'), rep.swState],
+    [t.t('modal1.sync_transport_label'), rep.syncTransportType],
   ];
   for (const [k, v] of rows) {
     const p = doc.createElement('p'); p.className = 'cami-diag-row'; p.textContent = `${k} : ${v}`; diagSec.appendChild(p);
