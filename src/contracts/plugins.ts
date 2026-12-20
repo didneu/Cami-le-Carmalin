@@ -9,7 +9,9 @@ import type {
   CarnetToneId,
   JsonObject,
   JsonValue,
+  PriorityCode,
   SchemaVersion,
+  SystemStatusCode,
   TimeMode,
   UUIDv7,
   UnknownFieldsBag,
@@ -68,6 +70,8 @@ export interface BriqueTransferPreparationResult {
 /** Contexte transmis à `BriquePlugin.mount()` (conteneur cible, portée et bus noyau). */
 export interface BriqueMountContext<TContainer = DomContainerLike> {
   readonly carnetId: UUIDv7;
+  /** Format `'<briqueId>:<uuidv7>'` lorsque `allowMultipleInstances === true`. */
+  readonly instanceId?: string;
   readonly space: CanonicalSpace;
   readonly container: TContainer;
   readonly readOnly: boolean;
@@ -81,7 +85,7 @@ export interface BriqueMountContext<TContainer = DomContainerLike> {
 
 /**
  * Contrat d'une Brique modulaire étanche chargée paresseusement via `import()`.
- * - `alwaysActive: true` est réservé exclusivement aux 10 briques socles obligatoires
+ * - `alwaysActive: true` est réservé exclusivement aux 12 briques socles obligatoires
  *   absentes de *Sélection de modules*.
  * - `isTransversalShared: true` (ex. `acteurs`, `ressources`) protège les référentiels
  *   transversaux (`owner_carnet_id IS NULL` / `shared_catalog`) lors de `purgeZeroTrace`.
@@ -92,10 +96,12 @@ export interface BriquePlugin<TContainer = DomContainerLike> {
   readonly descriptionKey: string;
   readonly iconId: string;
   readonly alwaysActive?: boolean;
+  readonly allowMultipleInstances?: boolean;
   readonly requiredCapability?: CapabilityId;
   readonly isTransversalShared?: boolean;
   mount(ctx: BriqueMountContext<TContainer>): void | Promise<void>;
   unmount(): void | Promise<void>;
+  canArchiveRecords?(): boolean;
   detecterUsageDansDonnees(
     records: readonly CanonicalRecord[],
     space: CanonicalSpace
@@ -104,7 +110,7 @@ export interface BriquePlugin<TContainer = DomContainerLike> {
     records: readonly CanonicalRecord[],
     targetSpace: CanonicalSpace
   ): BriqueTransferPreparationResult;
-  purgeZeroTrace(carnetId: UUIDv7): Promise<void>;
+  purgeZeroTrace(carnetId: UUIDv7, instanceId?: string): Promise<void>;
   getDataDictionaryEntries?(carnetId: UUIDv7): readonly DataDictionaryEntry[];
 }
 
@@ -159,6 +165,14 @@ export interface CarnetBlueprint {
   readonly defaultViewId: string;
   readonly allowedViewIds: readonly string[];
   readonly defaultEnabledModules: readonly string[];
+  readonly defaultCategoryId?: string | null;
+  readonly defaultVisibleFieldIds?: readonly string[];
+  readonly defaultFields?: readonly FieldDefinition[];
+  readonly defaultStatus?: SystemStatusCode;
+  readonly defaultPriority?: PriorityCode | null;
+  readonly hideCompletedByDefault?: boolean;
+  readonly hideArchivableByDefault?: boolean;
+  readonly hideRecurrencesByDefault?: boolean;
   readonly tables?: readonly CarnetTableDefinition[];
   readonly requiredCapability?: CapabilityId;
   readonly schemaVersion: SchemaVersion;

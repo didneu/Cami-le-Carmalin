@@ -29,10 +29,30 @@ export type CapabilityId =
   | 'feature:vault_global'
   | 'feature:multi_user'
   | 'feature:ai_assistant'
+  | 'feature:no_ads'
+  | 'feature:custom_formulas'
   | `feature:${string}`
   | 'service:managed_sync'
   | 'service:ai_assistant'
   | `service:${string}`;
+
+/**
+ * Union littérale pure des 12 briques socles obligatoires (`alwaysActive: true`).
+ * La constante runtime gelée `ALWAYS_ACTIVE_BRIQUE_IDS` réside hors de `src/contracts/`.
+ */
+export type AlwaysActiveBriqueId =
+  | 'wbs'
+  | 'statuts'
+  | 'filtres'
+  | 'medias'
+  | 'corbeille'
+  | 'archivage'
+  | 'annuaires'
+  | 'ics'
+  | 'deduplication'
+  | 'progress-feedback'
+  | 'tableur-impression-html'
+  | 'interactive-entities';
 
 /** Quotas quantitatifs déclaratifs associés à une licence (`null` = illimité). */
 export type QuotaId = 'max_carnets' | 'max_media_mb' | 'max_custom_fields';

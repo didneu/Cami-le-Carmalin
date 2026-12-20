@@ -85,6 +85,10 @@ export type AppCommand =
       readonly kind: 'record.update';
       readonly recordId: UUIDv7;
       readonly patch: Partial<CanonicalRecord>;
+      /** Opt-out de la réouverture automatique d'ancêtres `'termine'`/`'archivable'` (`I.6`). */
+      readonly skipReopenAncestors?: boolean;
+      /** Préserve `updatedAtMs` lors des acquittements/reports de rappels (`I.8`). */
+      readonly preserveUpdatedAtMs?: boolean;
     })
   | (AppCommandBase & {
       readonly kind: 'record.trash';
@@ -112,6 +116,8 @@ export type AppCommand =
       readonly kind: 'record.propagate_wbs';
       readonly parentRecordId: UUIDv7;
       readonly scope: WbsPropagationScope;
+      /** Décalage calendaire `DST`-safe en jours, préféré à `deltaMs` (`I.6`). */
+      readonly deltaDays?: number;
       readonly deltaMs?: number;
       readonly targetStatus?: SystemStatusCode;
       readonly attributesPatch?: JsonObject;
@@ -122,6 +128,8 @@ export type AppCommand =
       readonly idempotencyKey: RecurrenceIdempotencyKey;
       readonly completedAtMs: number;
       readonly nextStatusCode?: SystemStatusCode;
+      /** Clonage paresseux du sous-arbre WBS d'une série récurrente (`I.7`). */
+      readonly cloneSubtree?: boolean;
     })
   | (AppCommandBase & {
       readonly kind: 'record.detach_recurrence';
@@ -142,12 +150,15 @@ export type AppCommand =
       readonly kind: 'brique.enable';
       readonly carnetId: UUIDv7;
       readonly briqueId: string;
+      readonly instanceId?: string;
+      readonly instanceLabel?: string;
       readonly initialConfigPatch?: JsonObject;
     })
   | (AppCommandBase & {
       readonly kind: 'brique.purge_zero_trace';
       readonly carnetId: UUIDv7;
       readonly briqueId: string;
+      readonly instanceId?: string;
       readonly confirmedDoubleCheck: boolean;
     })
   | (AppCommandBase & {
