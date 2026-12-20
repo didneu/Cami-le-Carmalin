@@ -1,1012 +1,1046 @@
-# Nouveaux Prompts — Étape 3 · Tranche 3.3 (Micro-Noyau, 9ᵉ Prise Jour 1, ComputeWorker, UniversalRenderer, Accueil Option 1 & Audits N+1 / N+2)
+# Nouveaux Prompts — Étape 4 · Sous-tranche 4.1a (Socle Données, SQLite v2, CRDT Différentiel, Moteurs Purs & Micro-Noyau `#1`)
 
-> **Périmètre verrouillé (Phases 6–8, 18/12/2026) :** 11 micro-prompts de code (`Lots 3.3.1` à `3.3.11`, **Option `Z1`** retenue pour `nativeZipCodec` dans `DataWorker`, `0` nouvelle dépendance npm) + **`Prompt 12 (N+1)`** d'audit complet de la Tranche `3.3` + **`Prompt 13 (N+2)`** d'audit global transversal clôturant l'intégralité de l'**Étape 3** (`Tranches 3.1 + 3.2 + 3.3`).
+> **Périmètre verrouillé (Phase 8 de `4.1a`, 20/12/2026 — Option `10A`, `4.1a` uniquement) :** `13` micro-prompts de code strictement bornés (`1` compartiment DAG, `1–3` fichiers applicatifs `+1` scission préventive autorisée, `<= 400` l. net/prompt, `0` nouvelle dépendance npm) couvrant l'intégralité de `4.1a.1` à `4.1a.9` (avec subdivision propre `4.1a.1` ➔ `1a`/`1b`/`1c`, `4.1a.2` ➔ `2a`/`2b` et `4.1a.6` ➔ `6a`/`6b` suite à l'audit réel du code) + **`Prompt 14 (N+1)`** d'audit complet, sauvegarde de l'état des lieux et assainissement de la sous-tranche `4.1a`.
 > **Versionnage :** `APP_VERSION` reste figée à **`v2.0.0.0`** sur toute la série (aucun bump sans demande explicite).
 > **Planning Free Tier :** voir `/regles-evolutions/Planning_Execution_Prompts_FreeTier.md` (discipline par défaut : **1 prompt = 1 nouveau chat vierge** après Push GitHub).
 
 ---
 
-## Prompt 1 : Lot 3.3.1 — Contrats 9ᵉ Prise Jour 1 « Parler à Cami », `CommandBatch`, `AI_HUMAN_CONFIRMATION_REQUIRED` & Capacités IA (`src/contracts/`)
+## Prompt 1 : Sous-tranche 4.1a.1a — Contrats Socle Données, Priorité Nullable `'faible'` & `FieldType` (`15 ➔ 19`) (`src/contracts/`)
 
 ````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge recommandé)
-COMPARTIMENT DAG : src/contracts/ (0 octet runtime strict) + test dédié src/__tests__/contractsZeroRuntime.test.ts
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : src/contracts/ (0 octet runtime strict) + micro-garde de compilation `tsc --noEmit` (3 lignes sur consommateurs `PriorityCode`)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Poser dans `src/contracts/` (strictement 0 octet runtime en production) les contrats purs de la 9ᵉ Prise Extensible Jour 1 (« Parler à Cami », Arbitrage n°29) : bus déclaratifs `QueryBusContract` et `UiActionBusContract`, instantané `AppContextSnapshot`, lots atomiques `CommandBatch`, sécurité IA en 3 niveaux (`AiSafetyTier`, `AiActorKind`, rejet `AI_HUMAN_CONFIRMATION_REQUIRED`), adaptateur agnostique `AiProviderAdapter`, configuration utilisateur `AiUserConfig` / `EncryptedApiKeyEnvelope`, et capacités atomiques `feature:ai_assistant` / `service:ai_assistant`.
+Étendre les contrats purs socle dans `src/contracts/` (strictement `0` octet runtime en production) pour livrer les décisions `I.1` (priorité `'faible'` + `CanonicalRecord.priorityCode: PriorityCode | null`), `I.8` (`ReminderRule.dismissedAtMs?` / `snoozedUntilMs?`), `I.2` / `Solution 2` (`CoreRecordFacet`, `DeviceProfileEntry`, `DeviceProfileMap`), `D.4` (`FieldType` `15 ➔ 19` : `'url'`, `'email'`, `'phone'`, `'address'`) et `F.4` (`UserProfile.dismissedTemplateNotices?`), tout en maintenant immédiatement `npm run lint` (`tsc --noEmit`) vert à 100 %.
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire les sections pertinentes de `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.4, §5.2) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§10, §11, §12.2).
-▸ Lire `/src/contracts/commands.ts`, `/src/contracts/entitlements.ts`, `/src/contracts/extensibility.ts`, `/src/contracts/workers.ts` et `/src/__tests__/contractsZeroRuntime.test.ts`.
+▸ Lire `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.1`, `I.2`, `I.8`) et `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §3, §4.1).
+▸ Lire `/src/contracts/core.ts`, `/src/contracts/store.ts`, `/src/contracts/extensibility.ts` et `/src/__tests__/contractsZeroRuntime.test.ts`.
+▸ Inspecter les seules lignes touchées par la nullabilité/`'faible'` de `PriorityCode` : `/src/data-engine/backupZipExporter.ts` (l. 70–78 & 333–337), `/src/renderer/workspaceViewBuilder.ts` (l. 344–352) et `/src/__tests__/uiPrimitivesBase.test.ts` (l. 242–255).
 
-FICHIERS CIBLÉS (3 fichiers source + 1 fichier test)
-1. CRÉER `src/contracts/aiPilot.ts` (cible <= 260 lignes)
-2. MODIFIER `src/contracts/commands.ts` (plafond <= 600 lignes)
-3. MODIFIER `src/contracts/entitlements.ts` (plafond <= 600 lignes)
-4. MODIFIER `src/__tests__/contractsZeroRuntime.test.ts` (mise à jour de `EXPECTED_CONTRACT_FILES` de 8 à 9 fichiers)
+FICHIERS CIBLÉS (3 fichiers contrat + 2 micro-gardes de compilation + 1 fichier test)
+1. MODIFIER `src/contracts/core.ts` (cible <= 160 lignes)
+2. MODIFIER `src/contracts/store.ts` (cible <= 360 lignes)
+3. MODIFIER `src/contracts/extensibility.ts` (cible <= 410 lignes, respecter le cap `LEGACY_STAGE3_COMPACTION_CAPS`)
+4. MICRO-GARDE COMPILATION `tsc --noEmit` UNIQUEMENT (zéro logique métier anticipée) :
+   - `src/data-engine/backupZipExporter.ts` (l. 71 : ajouter `faible: 'Faible'` ; l. 335 : garde `record.priorityCode ? ... : ''`)
+   - `src/renderer/workspaceViewBuilder.ts` (l. 347–350 : ne créer/monter `prioBadge` que si `record.priorityCode !== null`)
+   - `src/__tests__/uiPrimitivesBase.test.ts` (l. 245 : `Partial<Record<PriorityCode, string>>` jusqu'à ajout de la clé i18n `priority.faible` en `4.1b`)
 
 SPÉCIFICATIONS DÉTAILLÉES
-▸ 1. `src/contracts/aiPilot.ts` (types et interfaces uniquement — zéro `const`, `let`, `var`, `function`, `class`, `enum`, uniquement `import type`) :
-   • `AiSafetyTier` : `0 | 1 | 2` (0 = lecture seule / navigation, 1 = mutation réversible couverte par `Undo`, 2 = action destructive ou sensible exigeant une confirmation humaine réelle).
-   • `AiActorKind` : `'human' | 'ai'`.
-   • `CommandBatch` :
-     - `batchId: UUIDv7`
-     - `carnetId: UUIDv7 | null`
-     - `labelKey: string`
-     - `actorKind?: AiActorKind`
-     - `actorUserId?: UUIDv7 | null`
-     - `idempotencyToken?: string`
-     - `commands: readonly AppCommand[]`
-   • `QueryRecordsRequest` : étend ou compose `PaginatedRecordsQuery` avec `requestSeq?: number`, `actorKind?: AiActorKind`, `cloudContext?: boolean`, `allowVaultOptInCarnetIds?: readonly UUIDv7[]`.
-   • `QueryLinksRequest` : `{ recordId: UUIDv7; direction?: 'outgoing' | 'incoming' | 'both'; relationType?: string; scopeCarnetId?: UUIDv7 | null; includeDeleted?: boolean }`.
-   • `QuerySchemaSummary` : `{ carnetId: UUIDv7 | null; tableId?: UUIDv7 | null; fields: readonly FieldDefinition[]; dictionary: readonly DataDictionaryEntry[] }`.
-   • `QueryBusContract` :
-     - `queryRecords(req: QueryRecordsRequest): Promise<{ readonly page: PaginatedRecordsPage; readonly requestSeq: number; readonly excludedVaultCount: number }>`
-     - `getRecord(recordId: UUIDv7, opts?: { readonly includeDeleted?: boolean; readonly actorKind?: AiActorKind; readonly cloudContext?: boolean }): Promise<CanonicalRecord | null>`
-     - `getSpace(spaceId: UUIDv7 | 'app_global_preferences'): Promise<CanonicalSpace | null>`
-     - `listSpaces(kind?: SpaceKind, opts?: { readonly includeDeleted?: boolean; readonly actorKind?: AiActorKind; readonly cloudContext?: boolean }): Promise<readonly CanonicalSpace[]>`
-     - `queryLinks(req: QueryLinksRequest): Promise<readonly CanonicalLink[]>`
-     - `getSchemaSummary(carnetId: UUIDv7 | null, tableId?: UUIDv7 | null): Promise<QuerySchemaSummary>`
-   • `UiAction` (union discriminée déclarative, zéro sélecteur CSS ni clic simulé) :
-     - `{ readonly kind: 'open_carnet'; readonly carnetId: UUIDv7; readonly tableId?: UUIDv7 | null }`
-     - `{ readonly kind: 'open_home' }`
-     - `{ readonly kind: 'open_record'; readonly recordId: UUIDv7; readonly carnetId?: UUIDv7 | null }`
-     - `{ readonly kind: 'switch_view'; readonly viewId: string; readonly savedViewId?: UUIDv7 | null }`
-     - `{ readonly kind: 'apply_filters'; readonly searchQuery?: string; readonly statusFilter?: readonly SystemStatusCode[]; readonly includeArchived?: boolean; readonly includeTrashed?: boolean }`
-     - `{ readonly kind: 'reset_filters' }`
-     - `{ readonly kind: 'open_modal'; readonly modalId: 'global' | 'device' | 'carnet' | 'shared' | 'backup_zip' }`
-     - `{ readonly kind: 'close_top_overlay' }`
-     - `{ readonly kind: 'notify'; readonly notification: UiNotification }`
-   • `AppContextSnapshot` :
-     - `activeCarnetId: UUIDv7 | null`
-     - `activeCarnetName: string | null`
-     - `activeTableId: UUIDv7 | null`
-     - `activeViewId: string | null`
-     - `selectedRecordIds: readonly UUIDv7[]`
-     - `searchQuery: string`
-     - `statusFilter: readonly SystemStatusCode[]`
-     - `readOnly: boolean`
-     - `isVaultLocked: boolean`
-     - `locale: SupportedLocale`
-     - `aiReadOnlyMode: boolean`
-     - `aiCapabilityEnabled: boolean`
-   • `UiActionBusContract` :
-     - `dispatchUiAction(action: UiAction): Promise<boolean>`
-     - `registerHandler<K extends UiAction['kind']>(kind: K, handler: (action: Extract<UiAction, { readonly kind: K }>) => void | boolean | Promise<void | boolean>): () => void`
-     - `getContextSnapshot(): AppContextSnapshot`
-     - `updateContextSnapshot(patch: Partial<AppContextSnapshot>): void`
-     - `subscribeContext(listener: (snapshot: AppContextSnapshot) => void): () => void`
-   • `AiProviderKind` : `'gemini_byok' | 'openai_compatible_byok' | 'anthropic_byok' | 'local_ollama' | 'os_native_ai' | 'managed_service'`.
-   • `AiToolDescriptor` : `{ readonly name: string; readonly descriptionKey: string; readonly safetyTier: AiSafetyTier; readonly inputSchema: JsonObject }`.
-   • `AiTurnMessage` : `{ readonly role: 'user' | 'assistant' | 'tool'; readonly content: string; readonly createdAtMs: number; readonly toolName?: string; readonly untrustedDataTagged?: boolean }`.
-   • `AiProviderRequest` & `AiProviderResponse` : échanges structurés avec `signal?: AbortSignal`, `maxToolSteps: number`, `tools: readonly AiToolDescriptor[]`, `estimatedInputTokens?: number`, `estimatedOutputTokens?: number`.
-   • `AiProviderAdapter` : `{ readonly id: string; readonly kind: AiProviderKind; readonly requiresNetwork: boolean; readonly corsCompatibleInPwa: boolean; isAvailable(): Promise<boolean>; runTurn(req: AiProviderRequest): Promise<AiProviderResponse> }`.
-   • `EncryptedApiKeyEnvelope` : `{ readonly version: 1; readonly providerKind: AiProviderKind; readonly algorithm: 'AES-GCM-256'; readonly kdf: 'PBKDF2-SHA256'; readonly saltB64: string; readonly ivB64: string; readonly ciphertextB64: string; readonly updatedAtMs: number }` (jamais de clé API en clair).
-   • `AiUserConfig` : `{ readonly enabled: boolean; readonly readOnlyDefault: boolean; readonly preferredProvider: AiProviderKind | null; readonly syncEncryptedKeyAcrossDevices: boolean; readonly encryptedApiKeyEnvelope?: EncryptedApiKeyEnvelope | null; readonly vaultOptInCarnetIds: readonly UUIDv7[]; readonly monthlyTokenAlertThreshold?: number | null; readonly unknownFields?: UnknownFieldsBag }`.
-   • `AiPilotContract` : interface du futur module paresseux `import()` (`mount`, `unmount`, `isReady`, `setReadOnlyMode`, `abortActiveTurn`).
+▸ 1. `src/contracts/core.ts` (0 octet runtime — types et interfaces uniquement) :
+   • Étendre `PriorityCode` en union à 6 valeurs :
+     `'faible' | 'normale' | 'important' | 'urgent' | 'critique' | 'super'`.
+   • Étendre `ReminderRule` avec deux champs optionnels rétrocompatibles :
+     - `readonly dismissedAtMs?: number | null;`
+     - `readonly snoozedUntilMs?: number | null;`
+   • Conserver strictement intacts tous les autres types existants (`UUIDv7`, `HlcTimestamp`, `SystemStatusCode`, `TimeMode`, `JsonObject`, etc.).
 
-▸ 2. `src/contracts/commands.ts` :
-   • Importer uniquement en `import type { AiActorKind, CommandBatch } from './aiPilot.ts';` (attention : éviter tout cycle runtime, et s'assurer que `aiPilot.ts` n'importe `AppCommand` / `UiNotification` qu'en `import type`, ce qui est strictement légal en TypeScript `0` octet). Vérifier que `architectureGuard.test.ts` ne détecte aucun cycle DFS entre `commands.ts` et `aiPilot.ts` !
-   • ATTENTION CRITIQUE AU GARDE-FOU DAG (`architectureGuard.test.ts`) : le détecteur DFS de cycles inspecte TOUS les imports `.ts` y compris `import type`. Il est donc **INTERDIT** que `commands.ts` importe `aiPilot.ts` pendant que `aiPilot.ts` importe `commands.ts` !
-   • SOLUTION PROPRE SANS CYCLE :
-     - Déclarer `AiActorKind` (`'human' | 'ai'`), `AiSafetyTier` (`0 | 1 | 2`) et `CommandBatch` directement dans `src/contracts/commands.ts` (puisque `CommandBatch` compose `AppCommand` et est consommé par `CommandBusContract.dispatchBatch`).
-     - Dans `src/contracts/aiPilot.ts`, importer `import type { AiActorKind, AiSafetyTier, CommandBatch, UiNotification } from './commands.ts';` (sens unique `aiPilot.ts ➔ commands.ts`, zéro cycle !), et ré-exporter en `export type { AiActorKind, AiSafetyTier, CommandBatch } from './commands.ts';` si utile.
-   • Dans `src/contracts/commands.ts` :
-     - Ajouter `readonly actorKind?: AiActorKind;` à `AppCommandBase`.
-     - Ajouter `| 'AI_HUMAN_CONFIRMATION_REQUIRED'` à `CommandErrorCode`.
-     - Ajouter `dispatchBatch(batch: CommandBatch): Promise<CommandExecutionResult>;` à `CommandBusContract`.
+▸ 2. `src/contracts/store.ts` (0 octet runtime) :
+   • Modifier `CanonicalRecord.priorityCode` :
+     `readonly priorityCode: PriorityCode | null;` (reflète la possibilité de priorité vide/absente `I.1`, notamment lorsque la brique `priorites` est désactivée ou purgée).
+   • Ajouter `CoreRecordFacet` :
+     ```ts
+     export interface CoreRecordFacet {
+       readonly description?: string | null;
+       readonly notes?: string | null;
+     }
+     ```
+   • Ajouter les contrats de profils d'appareil nommés (`Solution 2`, distinct de `syncDeviceId`, stockés en map `app_global_preferences.payload.device_profiles`) :
+     - `DeviceProfileEntry` : `{ readonly deviceProfileId: UUIDv7; readonly shortCode: string; readonly deviceName: string; readonly updatedAtMs: number; readonly prefs: Record<string, JsonValue>; }`
+     - `DeviceProfileMap` : `Record<string, DeviceProfileEntry>`
+     (harmoniser/lier proprement avec `DeviceProfileSnapshot` existant sans casser aucun import existant).
 
-▸ 3. `src/contracts/entitlements.ts` :
-   • Ajouter explicitement dans `CapabilityId` les littéraux documentés :
-     - `| 'feature:ai_assistant'`
-     - `| 'service:ai_assistant'`
-   • Conserver toutes les capacités existantes et les modèles génériques `` `feature:${string}` `` / `` `service:${string}` `` sans rupture.
+▸ 3. `src/contracts/extensibility.ts` (0 octet runtime) :
+   • Étendre `FieldType` de `15` à `19` types en ajoutant exactement :
+     `'url' | 'email' | 'phone' | 'address'`.
+   • Ajouter sur `UserProfile` :
+     `readonly dismissedTemplateNotices?: readonly string[];` (IDs de templates dont la notice de 1ʳᵉ ouverture a été masquée par l'utilisateur, `F.4`).
+   • Ne pas compacter le code existant : préserver ou réduire le nombre de lignes multi-instructions.
 
-▸ 4. `src/__tests__/contractsZeroRuntime.test.ts` :
-   • Ajouter `'aiPilot.ts'` dans `EXPECTED_CONTRACT_FILES` (9 fichiers au total) et mettre à jour le message/titre de test (`8` ➔ `9` fichiers).
+▸ 4. Micro-gardes de compilation immédiate (`tsc --noEmit`) :
+   • `src/data-engine/backupZipExporter.ts` : ajouter `faible: 'Faible'` dans `PRIORITY_FR` et sécuriser la lecture `record.priorityCode ? (PRIORITY_FR[record.priorityCode] ?? record.priorityCode) : ''` (l'enrichissement complet CSV/priorités personnalisées sera fait en Prompt `4.1a.6b`).
+   • `src/renderer/workspaceViewBuilder.ts` : conditionner le montage de `prioBadge` à `if (record.priorityCode)` afin qu'un élément sans priorité (`null`) n'affiche aucun badge cassé.
+   • `src/__tests__/uiPrimitivesBase.test.ts` : typer `expectedLabels` en `Partial<Record<PriorityCode, string>>` pour ne pas bloquer avant l'ajout des clés `fr.json` en `4.1b`.
 
-CAS LIMITES & INVARIANTS À GARANTIR
-• Zéro cycle dans le graphe d'imports de `src/contracts/` (vérifié par `architectureGuard.test.ts` DFS 3 couleurs).
-• Compilation `esbuild` de `src/contracts/index.ts` et `src/contracts/aiPilot.ts` strictement vide (`0` octet runtime).
-• Compatibilité stricte avec `tsconfig.json` ET `tsconfig.worker.json` (aucun type DOM exclusif comme `HTMLElement` dans `src/contracts/`).
-• Zéro clé API en clair dans `AiUserConfig` / `EncryptedApiKeyEnvelope`.
+RÈGLES DE QUALITÉ, ANTI-COMPACTION & ANTI-GEL
+▸ `src/contracts/` doit rester à **0 octet runtime** (zéro `const`, `let`, `var`, `function`, `class`, `enum` ; uniquement `import type` / `export type` / `interface`).
+▸ Interdiction absolue de compacter plusieurs instructions par ligne ou de dépasser `180` caractères par ligne de code (`architectureCompactionGuard.ts`).
+▸ Encadrer toute commande shell de test par `timeout -k 3 <N>s` et utiliser `scripts/runTestsSafe.mjs`.
 
-VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
-1. `npm run lint` (`tsc --noEmit && tsc -p tsconfig.worker.json --noEmit`)
-2. `npm run test:guard`
-3. `npm run test:domain`
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint` (`tsc --noEmit` + `tsc -p tsconfig.worker.json --noEmit` : 0 erreur).
+  2. `timeout -k 3 45s npm run test:guard` (0 violation DAG, 0 violation anti-compaction).
+  3. `timeout -k 3 45s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 src/__tests__/contractsZeroRuntime.test.ts src/__tests__/uiPrimitivesBase.test.ts`.
+▸ Vérifier qu'aucune valeur `APP_VERSION` n'a été modifiée (`v2.0.0.0`).
 
-CHECKLIST D'ACCEPTATION
-- [ ] `src/contracts/aiPilot.ts` existe, ne contient que des `export type`/`export interface` et `<= 260` lignes.
-- [ ] `src/contracts/commands.ts` expose `AiActorKind`, `AiSafetyTier`, `CommandBatch`, `actorKind?`, `'AI_HUMAN_CONFIRMATION_REQUIRED'` et `dispatchBatch(batch)`.
-- [ ] `src/contracts/entitlements.ts` expose `'feature:ai_assistant'` et `'service:ai_assistant'`.
-- [ ] `src/__tests__/contractsZeroRuntime.test.ts` passe avec les 9 fichiers et `0` octet esbuild.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:domain` passent à 100 % sans erreur.
-- [ ] `APP_VERSION` reste à `v2.0.0.0`.
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, résumer les ajouts de contrats et les résultats des contrôles, et fournir un message de commit GitHub prêt à copier (`feat(contracts): ...`).
 ````
 
 ---
 
-## Prompt 2 : Lot 3.3.2 — Extension Contrats Plugins, 5 RPC `DataWorker` & Export Barrel (`src/contracts/`)
+## Prompt 2 : Sous-tranche 4.1a.1b — Contrats Capacités `E.2`, `BriquePlugin` (`Option M1` / `canArchiveRecords`), `CarnetBlueprint` (`F.1`) & `AppCommand` (`src/contracts/`)
 
 ````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge recommandé)
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/contracts/ (0 octet runtime strict)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Compléter les contrats de plugins (`src/contracts/plugins.ts`), exposer les 5 commandes RPC manquantes du `DataWorker` (`src/contracts/workers.ts`) nécessaires au Micro-Noyau (`CommandBus`, `QueryBus`, `UniversalRenderer`), et ré-exporter `aiPilot.ts` dans le barrel `src/contracts/index.ts` en maintenant l'invariant strict 0 octet runtime.
+Compléter les contrats purs de licences (`E.2`), de plugins/templates (`I.4`, `Option M1`, `canArchiveRecords()`, `CarnetBlueprint` source unique `F.1`) et de commandes transactionnelles (`I.4`, `I.6`, `I.7`, `I.8`) dans `src/contracts/` tout en maintenant `0` octet runtime et une rétrocompatibilité descendante totale sur les consommateurs existants.
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/src/contracts/plugins.ts`, `/src/contracts/workers.ts`, `/src/contracts/index.ts`, `/src/contracts/aiPilot.ts` ainsi que les signatures exportées de `/src/data-engine/recordsRepository.ts` (`getRecordById`, `getLinksForRecord`, `countIncomingLinks`) et `/src/data-engine/spacesRepository.ts` (`getSpaceById`, `listSpacesByKind`, `deleteCarnetZeroTrace`).
+▸ Lire `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.4`, `I.5`, `I.6`, `I.7`) et `/regles-evolutions/Strategie_Reimplantation_FromScratch_Mere_Declarative.md` (l. 245–260 : `F.1`–`F.4`).
+▸ Lire `/src/contracts/entitlements.ts`, `/src/contracts/plugins.ts` et `/src/contracts/commands.ts`.
 
-FICHIERS CIBLÉS (3 fichiers source)
-1. MODIFIER `src/contracts/plugins.ts` (plafond <= 600 lignes)
-2. MODIFIER `src/contracts/workers.ts` (plafond <= 600 lignes)
-3. MODIFIER `src/contracts/index.ts` (barrel `export type *`)
+FICHIERS CIBLÉS (3 fichiers contrat)
+1. MODIFIER `src/contracts/entitlements.ts` (cible <= 160 lignes)
+2. MODIFIER `src/contracts/plugins.ts` (cible <= 260 lignes)
+3. MODIFIER `src/contracts/commands.ts` (cible <= 360 lignes)
 
 SPÉCIFICATIONS DÉTAILLÉES
-▸ 1. `src/contracts/plugins.ts` :
-   • Importer en type uniquement : `import type { QueryBusContract, UiActionBusContract } from './aiPilot.ts';` (sens unique `plugins.ts ➔ aiPilot.ts`, zéro cycle).
-   • Ajouter dans `BriqueMountContext<TContainer>` et dans `ViewMountContext<TContainer>` les propriétés optionnelles :
-     - `readonly queryBus?: QueryBusContract;`
-     - `readonly uiActionBus?: UiActionBusContract;`
+▸ 1. `src/contracts/entitlements.ts` (0 octet runtime strict — ATTENTION : ne jamais déclarer de `const` runtime ici !) :
+   • Ajouter dans le type `CapabilityId` (ou union de capacités `feature:*`) :
+     - `'feature:no_ads'` (droit sans publicité, absent en `gratuit`, `trial` et `downgraded_readonly`, `E.2`) ;
+     - `'feature:custom_formulas'` (formules libres utilisateur, `D.3`).
+   • Déclarer le type littéral pur `AlwaysActiveBriqueId` recensant exactement les `12` briques socles obligatoires :
+     `'wbs' | 'statuts' | 'filtres' | 'medias' | 'corbeille' | 'archivage' | 'annuaires' | 'ics' | 'deduplication' | 'progress-feedback' | 'tableur-impression-html' | 'interactive-entities'`.
+     *(La constante runtime gelée `ALWAYS_ACTIVE_BRIQUE_IDS` sera créée dans `src/compute/moduleKeyUtils.ts` en Prompt `4.1a.2a` afin que `src/contracts/` conserve `0` octet runtime.)*
 
-▸ 2. `src/contracts/workers.ts` :
-   • Vérifier l'import de `SpaceKind` depuis `./core.ts` (ou `./store.ts`, selon son fichier d'origine — vérifier avant d'importer).
-   • Ajouter ces 5 requêtes dans l'union `DataWorkerRequest` :
-     1. `{ readonly requestId: string; readonly kind: 'get_record'; readonly recordId: UUIDv7; readonly includeDeleted?: boolean }`
-     2. `{ readonly requestId: string; readonly kind: 'get_space'; readonly spaceId: UUIDv7 | 'app_global_preferences'; readonly includeDeleted?: boolean }`
-     3. `{ readonly requestId: string; readonly kind: 'list_spaces'; readonly spaceKind?: SpaceKind; readonly includeDeleted?: boolean }`
-     4. `{ readonly requestId: string; readonly kind: 'query_links'; readonly recordId: UUIDv7; readonly direction?: 'outgoing' | 'incoming' | 'both'; readonly relationType?: string; readonly scopeCarnetId?: UUIDv7 | null; readonly includeDeleted?: boolean }`
-     5. `{ readonly requestId: string; readonly kind: 'delete_carnet_zero_trace'; readonly carnetId: UUIDv7 }`
-   • Ajouter les 5 réponses correspondantes dans `DataWorkerSuccessResponse` :
-     1. `{ readonly requestId: string; readonly kind: 'get_record'; readonly ok: true; readonly record: CanonicalRecord | null }`
-     2. `{ readonly requestId: string; readonly kind: 'get_space'; readonly ok: true; readonly space: CanonicalSpace | null }`
-     3. `{ readonly requestId: string; readonly kind: 'list_spaces'; readonly ok: true; readonly spaces: readonly CanonicalSpace[] }`
-     4. `{ readonly requestId: string; readonly kind: 'query_links'; readonly ok: true; readonly links: readonly CanonicalLink[]; readonly incomingCount: number }`
-     5. `{ readonly requestId: string; readonly kind: 'delete_carnet_zero_trace'; readonly ok: true; readonly carnetId: UUIDv7; readonly deletedRecordsCount: number; readonly deletedLinksCount: number }`
-   • NOTE DE COMPILATION CRITIQUE : `src/data-engine/data.worker.ts` possède un `switch (request.kind)` exhaustif (`const exhaustive: never = request;`). Vérifier immédiatement par `npm run lint` si l'ajout des 5 cas dans `DataWorkerRequest` provoque une erreur d'exhaustivité dans `src/data-engine/data.worker.ts`. Si `tsc --noEmit` signale cette exhaustivité, NE PAS laisser la base cassée : prévoir dans `DataWorkerRequest` uniquement les types alignés et, **si et seulement si** `tsc` bloque sur `data.worker.ts`, signaler ce point — OU mieux : ne pas casser `npm run lint` en vérifiant l'erreur exacte. Attention : en TypeScript, `default: const exhaustive: never = request` va immédiatement échouer au `tsc` tant que `data.worker.ts` n'a pas les 5 `case`.
-   • RÈGLE DE CONTINUITÉ COMPILABLE (`REGLES_EVOLUTIONS.md §3.1`) : l'application doit compiler proprement à la fin de CHAQUE prompt ! Par conséquent, si `src/data-engine/data.worker.ts` échoue sur `exhaustive: never` après l'ajout des 5 RPC dans `workers.ts`, **NE PAS ajouter de stub bricolé dans `data.worker.ts`** ; au lieu de cela, garder le compartiment `contracts/` propre en laissant `workers.ts` recevoir ses 5 nouveaux types d'interfaces de payload/réponse exportés (`DataWorkerExtendedReadRequest`, etc.) et **n'unir ces 5 cas dans `DataWorkerRequest` qu'au Prompt 3** OU ajouter un court `case` temporaire `NOT_IMPLEMENTED` uniquement s'il ne viole pas le compartiment.
-   • ARBITRAGE STRICT POUR GARANTIR `1` COMPARTIMENT ET `0` ERREUR `tsc` :
-     - Dans le présent **Prompt 2 (`src/contracts/` uniquement)** :
-       1. Mettre à jour `src/contracts/plugins.ts` (`queryBus?`, `uiActionBus?`).
-       2. Mettre à jour `src/contracts/index.ts` (`export type * from './aiPilot.ts';`).
-       3. Dans `src/contracts/workers.ts`, définir et exporter les interfaces nommées `DataWorkerGetRecordRequest`, `DataWorkerGetSpaceRequest`, `DataWorkerListSpacesRequest`, `DataWorkerQueryLinksRequest`, `DataWorkerDeleteCarnetRequest` ainsi que leurs 5 interfaces de succès `DataWorkerGetRecordResponse`, `DataWorkerGetSpaceResponse`, `DataWorkerListSpacesResponse`, `DataWorkerQueryLinksResponse`, `DataWorkerDeleteCarnetResponse` (le raccordement final dans les unions `DataWorkerRequest` / `DataWorkerSuccessResponse` sera effectué conjointement avec les `case` exhaustifs de `data.worker.ts` dans le Prompt 3).
-     - Ainsi, `Prompt 2` touche **exclusivement `src/contracts/`**, reste **100 % compilable** (`npm run lint` vert) et prépare exactement tous les types pour le Prompt 3 !
+▸ 2. `src/contracts/plugins.ts` (0 octet runtime) :
+   • Enrichir `BriquePlugin` (champs optionnels 100 % rétrocompatibles, `Option I.4-A` & `Option M1`) :
+     - `readonly allowMultipleInstances?: boolean;`
+     - `canArchiveRecords?(): boolean;`
+   • Enrichir `BriqueMountContext` :
+     - `readonly instanceId?: string;` (format `'<briqueId>:<uuidv7>'` lorsque `allowMultipleInstances === true`).
+   • Mettre à jour `BriquePlugin.purgeZeroTrace` en signature rétrocompatible :
+     - `purgeZeroTrace(carnetId: UUIDv7, instanceId?: string): Promise<void>;`
+   • Enrichir `CarnetBlueprint` (source unique officielle `F.1`, tous les nouveaux champs optionnels pour rétrocompatibilité) :
+     - `readonly defaultCategoryId?: string | null;`
+     - `readonly defaultVisibleFieldIds?: readonly string[];`
+     - `readonly defaultFields?: readonly FieldDefinition[];`
+     - `readonly defaultStatus?: SystemStatusCode;`
+     - `readonly defaultPriority?: PriorityCode | null;`
+     - `readonly hideCompletedByDefault?: boolean;`
+     - `readonly hideArchivableByDefault?: boolean;`
+     - `readonly hideRecurrencesByDefault?: boolean;`
+     *(Importer les types manquants `PriorityCode`, `SystemStatusCode`, `FieldDefinition` exclusivement via `import type`.)*
 
-▸ 3. `src/contracts/index.ts` :
-   • Ajouter `export type * from './aiPilot.ts';`.
+▸ 3. `src/contracts/commands.ts` (0 octet runtime) :
+   • Sur la commande `brique.enable` : ajouter `readonly instanceId?: string;` et `readonly instanceLabel?: string;`.
+   • Sur la commande `brique.purge_zero_trace` : ajouter `readonly instanceId?: string;`.
+   • Sur la commande `record.propagate_wbs` : ajouter `readonly deltaDays?: number;` (décalage calendaire `DST`-safe en jours, préféré à `deltaMs` pour les changements d'heure, `I.6`).
+   • Sur la commande `record.update` : ajouter :
+     - `readonly skipReopenAncestors?: boolean;` (opt-out de la réouverture automatique d'ancêtres `'termine'`/`'archivable'`, `I.6`) ;
+     - `readonly preserveUpdatedAtMs?: boolean;` (utilisé par les acquittements/reports de rappels pour ne pas fausser « Modifié le », `I.8`).
+   • Sur la commande `record.complete_recurrence` : ajouter `readonly cloneSubtree?: boolean;` (clonage paresseux du sous-arbre WBS d'une série récurrente, `I.7`).
 
-CAS LIMITES & INVARIANTS À GARANTIR
-• `src/contracts/` conserve exactement 9 fichiers et `0` octet esbuild.
-• Zéro modification hors `src/contracts/`.
-• Zéro cycle d'imports dans `src/contracts/`.
-• `npm run lint` passe à 100 % (main + worker).
+RÈGLES DE QUALITÉ, ANTI-COMPACTION & ANTI-GEL
+▸ `src/contracts/` strictement à **0 octet runtime** (uniquement `import type`, `export type`, `interface`).
+▸ Aucune ligne `> 180` caractères et `0` ligne multi-instructions.
+▸ Encadrer toute commande shell de test par `timeout -k 3 <N>s`.
 
-VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npm run test:domain`
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint` (0 erreur main + worker).
+  2. `timeout -k 3 45s npm run test:guard` (0 violation).
+  3. `timeout -k 3 45s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 src/__tests__/contractsZeroRuntime.test.ts`.
+▸ Vérifier qu'aucun fichier hors `src/contracts/` n'a été cassé par les champs optionnels.
 
-CHECKLIST D'ACCEPTATION
-- [ ] `BriqueMountContext` et `ViewMountContext` exposent `queryBus?` et `uiActionBus?`.
-- [ ] `src/contracts/workers.ts` définit et exporte les 5 couples d'interfaces RPC (`get_record`, `get_space`, `list_spaces`, `query_links`, `delete_carnet_zero_trace`) alignés sur `recordsRepository.ts` et `spacesRepository.ts`.
-- [ ] `src/contracts/index.ts` ré-exporte `export type * from './aiPilot.ts';`.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:domain` passent à 100 %.
-- [ ] `APP_VERSION` reste à `v2.0.0.0`.
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, lister les extensions de contrats ajoutées, indiquer le statut des vérifications et fournir le message de commit GitHub prêt à copier (`feat(contracts): ...`).
 ````
 
 ---
 
-## Prompt 3 : Lot 3.3.3 — 5 RPC `DataWorker`, Option `Z1` (`nativeZipCodec` par défaut) & Façade `DataWorkerClient` (`src/data-engine/`)
+## Prompt 3 : Sous-tranche 4.1a.1c — Scission `workers.ts ➔ workerQueries.ts`, `PaginatedRecordsQuery` (`I.3`), `ComputeIdlePolicy` (`Option A`) & Nouveaux RPC (`src/contracts/`)
 
 ````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire — changement de compartiment DAG)
-COMPARTIMENT DAG : src/data-engine/ (+ union RPC dans src/contracts/workers.ts et liste blanche Option Z1 dans architectureGuard.test.ts)
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : src/contracts/ (0 octet runtime strict) + tests de garde-fou contrat/compaction
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Raccorder dans `DataWorker` et `DataWorkerClient` les 5 RPC manquantes (`get_record`, `get_space`, `list_spaces`, `query_links`, `delete_carnet_zero_trace`), appliquer l'**Option Z1 validée par le développeur** (injection par défaut de `nativeZipCodec` dans `data.worker.ts` + autorisation explicite de `src/compute/zipEngine.ts` dans `architectureGuard.test.ts`), et couvrir le protocole RPC par des tests `structuredClone()` et négatifs.
+Scinder préventivement `src/contracts/workers.ts` en créant le sous-module frère `src/contracts/workerQueries.ts`, enrichir `PaginatedRecordsQuery` (`I.3`), ajouter `ComputeIdlePolicy` (`Option A`) et déclarer les nouveaux contrats RPC `DataWorker` / `ComputeWorker` nécessaires à `4.1a` (`get_record_by_recurrence_origin_key`, `instanceId?` sur `purge_brique_facet`, `preserveUpdatedAtMs?` sur `upsert_record`, `expand_recurrences`), tout en préservant 100 % la rétrocompatibilité des imports existants et en abaissant le cap anti-compaction de `workers.ts`.
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/src/contracts/workers.ts`, `/src/data-engine/data.worker.ts`, `/src/data-engine/dataWorkerClient.ts`, `/src/data-engine/recordsRepository.ts` (lignes 170–210 & 370–410), `/src/data-engine/spacesRepository.ts` (lignes 110–230) et `/src/__tests__/architectureGuard.test.ts` (lignes 145–175).
-▸ Lire `/src/__tests__/opfsAndDrafts.test.ts` pour vérifier comment `DataWorkerClient` et `createDataWorkerController` y sont testés.
+▸ Lire `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.3`, `I.4`, `I.7`, `I.8`) et `/regles-evolutions/Plan_Etape_4_DAG_Et_Tranches.md` (§2.1 : `4.1a.1`, `4.1a.3`, `4.1a.7`).
+▸ Lire `/src/contracts/workers.ts`, `/src/contracts/index.ts`, `/src/contracts/aiPilot.ts`, `/src/__tests__/contractsZeroRuntime.test.ts` et `/src/__tests__/architectureCompactionGuard.ts` (l. 30–65).
 
-FICHIERS CIBLÉS
-1. MODIFIER `src/contracts/workers.ts` (rattacher les 5 interfaces définies au Prompt 2 dans `DataWorkerRequest` et `DataWorkerSuccessResponse`)
-2. MODIFIER `src/data-engine/data.worker.ts` (plafond <= 600 lignes — actuellement 492 l., rester concis <= 560 l.)
-3. MODIFIER `src/data-engine/dataWorkerClient.ts` (plafond <= 600 lignes — actuellement 379 l., rester <= 490 l.)
-4. MODIFIER `src/__tests__/architectureGuard.test.ts` (Option Z1 validée par le développeur : ajouter `'src/compute/zipEngine.ts'` dans la liste blanche `isAllowedCompute` pour `src/data-engine/ ➔ src/compute/` vers la ligne 157, sans toucher aux autres règles)
-5. COMPLÉTER `src/__tests__/opfsAndDrafts.test.ts` (ou créer `src/__tests__/dataWorkerRpc.test.ts` si `opfsAndDrafts.test.ts` approche les 500 l. ; si un nouveau fichier test est créé, l'ajouter aux scripts `test` et `test:storage` de `package.json`)
+FICHIERS CIBLÉS (3 fichiers contrat + 2 fichiers test/guard)
+1. CRÉER `src/contracts/workerQueries.ts` (cible <= 220 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+2. MODIFIER `src/contracts/workers.ts` (aéré, <= 340 lignes, 0 ligne multi-instructions, ré-exporte `export type * from './workerQueries.ts'`)
+3. MODIFIER `src/contracts/index.ts` (ajouter `export type * from './workerQueries.ts'`)
+4. MODIFIER `src/__tests__/contractsZeroRuntime.test.ts` (`EXPECTED_CONTRACT_FILES` mis à jour de `9` à `10` fichiers incluant `'workerQueries.ts'`)
+5. MODIFIER `src/__tests__/architectureCompactionGuard.ts` (retirer ou abaisser à `{ maxMultiStmtLines: 0, maxOverlongLines: 0, ... }` l'entrée héritée de `src/contracts/workers.ts` si totalement aérée)
 
 SPÉCIFICATIONS DÉTAILLÉES
-▸ 1. Option `Z1` — Codec ZIP par défaut dans `DataWorker` :
-   • Dans `src/__tests__/architectureGuard.test.ts` (~ligne 157), étendre la liste blanche `src/data-engine/ ➔ src/compute/` avec `'src/compute/zipEngine.ts'` (module 100 % pur sans DOM ni dépendance externe).
-   • Dans `src/data-engine/data.worker.ts`, importer `nativeZipCodec` depuis `'../compute/zipEngine.ts'` et l'utiliser comme défaut de `zipCodec` dans `createDataWorkerController` : `const zipCodec = options.zipCodec === undefined ? nativeZipCodec : options.zipCodec;` (permettant encore aux tests d'injecter un codec custom ou `null` explicite si souhaité).
-   • Vérifier ainsi que `createDataWorkerController()` sans option exécute `export_backup_zip` et `import_backup_zip` de bout en bout en vrai navigateur sans erreur `ZIP_CODEC_NOT_CONFIGURED`.
+▸ 1. `src/contracts/workerQueries.ts` (0 octet runtime) :
+   • Déplacer/définir proprement `PaginatedRecordsPage` et enrichir `PaginatedRecordsQuery` (`I.3`) de façon 100 % rétrocompatible (tous les nouveaux filtres optionnels) :
+     - Conservés : `ownerCarnetId: UUIDv7 | null`, `kind?`, `parentId?`, `includeArchived?`, `includeTrashed?`, `searchQuery?`, `statusFilter?`, `limit: number`, `offset: number`.
+     - Nouveaux champs optionnels `I.3` :
+       • `readonly carnetIds?: readonly UUIDv7[];` (recherche/vues multi-carnets ou Méta-Carnet)
+       • `readonly tableId?: UUIDv7 | null;` (filtrage table interne)
+       • `readonly excludeStatuses?: readonly SystemStatusCode[];` (masquage indépendant `'termine'` / `'archivable'`)
+       • `readonly priorityFilter?: readonly (PriorityCode | 'none')[];`
+       • `readonly categoryIds?: readonly string[];`
+       • `readonly dateRange?: { readonly field: 'start' | 'due' | 'end' | 'any'; readonly fromIso?: string | null; readonly toIso?: string | null };`
+       • `readonly hasReminders?: boolean;`
+       • `readonly onlyRecurring?: boolean;`
+       • `readonly onlyVaultScope?: boolean;`
+       • `readonly vaultLocked?: boolean;` (bloque la recherche texte sur éléments coffrés sans fuite)
+       • `readonly sortBy?: 'rank' | 'title' | 'start_local' | 'due_local' | 'priority' | 'status' | 'created_at' | 'updated_at';`
+       • `readonly sortDirection?: 'asc' | 'desc';`
+   • Définir `ComputeIdlePolicy = 'immediate' | 'interactive'` (`Option A` : `0 ms` immédiat pour tâches lourdes ponctuelles, `3 000 ms` interactif pour navigation calendaire).
+   • Définir les contrats purs du calcul de récurrences dans `ComputeWorker` :
+     - `RecurrenceEndRule` : `{ readonly kind: 'never' } | { readonly kind: 'until_date'; readonly untilIso: string } | { readonly kind: 'max_occurrences'; readonly maxCount: number } | { readonly kind: 'after_duration'; readonly amount: number; readonly unit: 'days' | 'weeks' | 'months' | 'years' }`.
+     - `RecurrenceRuleSpec` : fréquence (`'daily' | 'weekly' | 'monthly' | 'yearly'`), `interval`, `byWeekdays?`, `byMonthDay?`, `nthWeekday?`, `endRule?`, `excludedOriginDates?`, `maxWindowOccurrences?`.
+     - `VirtualOccurrenceSlot` : `{ readonly seriesRecordId: UUIDv7; readonly originDate: string; readonly occIdx: number; readonly originKey: string; readonly startLocal: string; readonly endLocal: string | null; readonly dueLocal: string | null }`.
+     - `ComputeRecurrenceExpandInput` : `{ readonly seriesRecords: readonly CanonicalRecord[]; readonly windowStartIso: string; readonly windowEndIso: string; readonly maxOccurrencesPerSeries?: number }`.
+     - `ComputeRecurrenceExpandOutput` : `{ readonly occurrences: readonly VirtualOccurrenceSlot[]; readonly truncatedSeriesIds: readonly UUIDv7[] }`.
 
-▸ 2. Implémentation des 5 RPC dans `src/data-engine/data.worker.ts` :
-   • Importer `getRecordById`, `getLinksForRecord`, `countIncomingLinks` depuis `./recordsRepository.ts` et `getSpaceById`, `listSpacesByKind`, `deleteCarnetZeroTrace` depuis `./spacesRepository.ts`.
-   • Traiter les 5 `case` dans `handleRequest` :
-     - `case 'get_record'` : appelle `getRecordById(requireDriver(), request.recordId, { includeDeleted: request.includeDeleted })` et renvoie `{ requestId, kind: 'get_record', ok: true, record }`.
-     - `case 'get_space'` : appelle `getSpaceById(requireDriver(), request.spaceId, { includeDeleted: request.includeDeleted })` et renvoie `{ requestId, kind: 'get_space', ok: true, space }`.
-     - `case 'list_spaces'` : si `request.spaceKind` est fourni, appelle `listSpacesByKind(requireDriver(), request.spaceKind, { includeDeleted: request.includeDeleted })` ; sinon liste tous les espaces actifs (ou tous si `includeDeleted: true`, dans l'ordre `name ASC`) via une requête dédiée propre de `spacesRepository.ts` ou un helper court (sans SQL brut dupliqué hors repository — réutiliser `listSpacesByKind` si `spaceKind` présent ou lire tous les `SpaceKind` canoniques / ajouter un paramètre optionnel `spaceKind?: SpaceKind` si nécessaire dans `spacesRepository.ts` en restant <= 3 fichiers de `src/data-engine/`). Note : dans `data.worker.ts`, si `request.spaceKind` est omis, on peut itérer sur les `7` valeurs `SpaceKind` connues via `listSpacesByKind` afin de ne même pas toucher `spacesRepository.ts` !
-     - `case 'query_links'` : appelle `getLinksForRecord(requireDriver(), request.recordId, { direction: request.direction, relationType: request.relationType, scopeCarnetId: request.scopeCarnetId, includeDeleted: request.includeDeleted })` et `countIncomingLinks(requireDriver(), request.recordId)` puis renvoie `{ requestId, kind: 'query_links', ok: true, links, incomingCount }`.
-     - `case 'delete_carnet_zero_trace'` : appelle `deleteCarnetZeroTrace(requireDriver(), request.carnetId, resolveSyncContext(driver))` et renvoie `{ requestId, kind: 'delete_carnet_zero_trace', ok: true, carnetId: request.carnetId, deletedRecordsCount: res.deletedRecordsCount, deletedLinksCount: res.deletedLinksCount }`.
+▸ 2. `src/contracts/workers.ts` (0 octet runtime) :
+   • Ré-exporter `export type * from './workerQueries.ts';` en tête/pied pour garantir qu'aucun consommateur existant important `PaginatedRecordsQuery` depuis `contracts/workers.ts` ne soit cassé.
+   • Étendre `DataWorkerRequest` et `DataWorkerSuccessResponse` (vérifier qu'un `switch` exhaustif dans `data.worker.ts` ou `compute.worker.ts` continue de compiler — ATTENTION : si `data.worker.ts` ou `compute.worker.ts` possède un `const exhaustive: never = request;`, ajouter uniquement les champs optionnels sur les RPC existants OU un `case` de renvoi propre `NOT_IMPLEMENTED` uniquement si nécessaire ; **meilleure approche 100 % DAG-propre** : déclarer les types `GetRecordByRecurrenceOriginKeyRequest/Response` et `ExpandRecurrencesComputeRequest/Response` dans `workerQueries.ts`, et ajouter `instanceId?: string` sur `purge_brique_facet` + `preserveUpdatedAtMs?: boolean` sur `upsert_record` dans `workers.ts`, puis raccorder les deux nouveaux membres d'union `get_record_by_recurrence_origin_key` et `expand_recurrences` dans `workers.ts` dès leurs Prompts respectifs `4.1a.3` et `4.1a.7` — ainsi **ZERO fichier hors `src/contracts/`** n'est touché et `npm run lint` passe à 100 % !).
+   • Aérer entièrement `src/contracts/workers.ts` (1 propriété par ligne, zéro ligne multi-instructions, zéro ligne `> 180` car.).
 
-▸ 3. Façade typée complète dans `src/data-engine/dataWorkerClient.ts` :
-   • Ajouter les méthodes pratiques typées (déléguant toutes à `this.request(...)`) :
-     - `queryRecords(query, options?)`
-     - `getRecord(recordId, includeDeleted?, options?)`
-     - `upsertRecord(record, options?)`
-     - `getSpace(spaceId, includeDeleted?, options?)`
-     - `listSpaces(spaceKind?, includeDeleted?, options?)`
-     - `upsertSpace(space, options?)`
-     - `queryLinks(params, options?)`
-     - `upsertLink(link, options?)`
-     - `purgeBriqueFacet(carnetId, briqueId, options?)`
-     - `deleteCarnetZeroTrace(carnetId, options?)`
-     - `exportBackupZip(params?, options?)`
-     - `importBackupZip(params, options?)`
-   • Veiller à ce que `src/data-engine/dataWorkerClient.ts` reste sous `520` lignes et `src/data-engine/data.worker.ts` sous `560` lignes (plafond dur `<= 600` l.).
+▸ 3. `src/contracts/index.ts`, `contractsZeroRuntime.test.ts` & `architectureCompactionGuard.ts` :
+   • Ajouter `export type * from './workerQueries.ts';` dans `src/contracts/index.ts`.
+   • Mettre à jour `EXPECTED_CONTRACT_FILES` (`9 ➔ 10` fichiers) dans `src/__tests__/contractsZeroRuntime.test.ts`.
+   • Retirer `'src/contracts/workers.ts'` de `LEGACY_STAGE3_COMPACTION_CAPS` (ou abaisser son plafond à `0/0`) dans `src/__tests__/architectureCompactionGuard.ts` une fois le fichier entièrement aéré.
 
-▸ 4. Tests unitaires & Invariants préventifs (`REGLES_CONCEPTION_DEV.md §6`) :
-   • Tester les 5 nouvelles RPC de bout en bout sur `NodeSqliteTestDriver` + `createDataWorkerController` + `DataWorkerClient` avec un pont de test qui passe **chaque requête et chaque réponse par `structuredClone()`** (famille d'invariant n°1 : sérialisation réelle Worker).
-   • Tester `export_backup_zip` ➔ `import_backup_zip` avec `createDataWorkerController()` **sans injecter `options.zipCodec`** (validation directe de l'Option `Z1`).
-   • Tester `delete_carnet_zero_trace` : supprime les `records` et `links` scopés au Carnet tout en préservant les entités transversales (`owner_carnet_id IS NULL`) et les autres Carnets.
-   • Couvrir les 3 catégories de tests négatifs :
-     1. Annulation via `AbortSignal` (avant envoi et en vol) sans fuite dans `pending` ;
-     2. Requêtes invalides (`get_record` sur ID inexistant ➔ `null`, `delete_carnet_zero_trace` sur Carnet inexistant ➔ `0` supprimé sans erreur, appel avant `init` ➔ erreur `DB_NOT_INITIALIZED`) ;
-     3. Cycle complet `init` ➔ requêtes ➔ `shutdownForHandoff` ➔ `terminate()` (toutes les requêtes en vol rejetées proprement avec `DATA_WORKER_TERMINATED`, `getPendingCount() === 0`).
+RÈGLES DE QUALITÉ, ANTI-COMPACTION & ANTI-GEL
+▸ `src/contracts/` = 0 octet runtime vérifié par `contractsZeroRuntime.test.ts`.
+▸ Zéro ligne compactée dans `workerQueries.ts` et `workers.ts`.
+▸ Encadrer toute commande shell par `timeout -k 3 <N>s`.
 
-VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npm run test:storage`
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint` (0 erreur).
+  2. `timeout -k 3 45s npm run test:guard` (0 violation, cliquet anti-compaction abaissé).
+  3. `timeout -k 3 45s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 src/__tests__/contractsZeroRuntime.test.ts`.
+▸ Vérifier que `src/contracts/aiPilot.ts` (`QueryRecordsRequest`) hérite sans erreur des nouveaux champs de `PaginatedRecordsQuery`.
 
-CHECKLIST D'ACCEPTATION
-- [ ] `src/__tests__/architectureGuard.test.ts` autorise `'src/compute/zipEngine.ts'` pour `src/data-engine/` et tous les garde-fous passent.
-- [ ] `createDataWorkerController()` sans `options.zipCodec` exécute `export_backup_zip` et `import_backup_zip` via `nativeZipCodec`.
-- [ ] Les 5 nouvelles RPC (`get_record`, `get_space`, `list_spaces`, `query_links`, `delete_carnet_zero_trace`) fonctionnent via `DataWorkerClient` et traversent `structuredClone()` sans perte.
-- [ ] `data.worker.ts <= 600` l. et `dataWorkerClient.ts <= 600` l.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:storage` passent à 100 %.
-- [ ] `APP_VERSION` reste à `v2.0.0.0`.
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, résumer la scission `workers.ts ➔ workerQueries.ts`, les résultats des tests et le message de commit GitHub prêt à copier (`refactor(contracts): ...`).
 ````
 
 ---
 
-## Prompt 4 : Lot 3.3.4 — `ComputeWorker` Paresseux (`0 Mo` RAM au repos) & Client RPC (`src/compute/`)
+## Prompt 4 : Sous-tranche 4.1a.2a — Moteurs Purs `dateTimeMath.ts`, `reminderMath.ts` & `moduleKeyUtils.ts` (`src/compute/`)
 
 ````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire — changement de compartiment DAG)
-COMPARTIMENT DAG : src/compute/ (autorisé uniquement : src/contracts/ et src/compute/ — zéro DOM, zéro data-engine)
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : src/compute/ (moteurs purs sans DOM, sans SQLite, sans réseau) + test dédié & liste blanche DAG
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Construire le Worker n°2 paresseux `ComputeWorker` (`src/compute/compute.worker.ts`) et son client RPC paresseux `ComputeWorkerClient` (`src/compute/computeWorkerClient.ts`) respectant strictement l'invariant **`0 Mo` de RAM au repos** (zéro instanciation au boot, spawn au 1ᵉʳ appel réel, arrêt automatique après inactivité, watchdog 30 s, `AbortSignal`, flux `ProgressEvent`, opérations ZIP et `rollup_evaluate` exact aux centimes `INTEGER`).
+Implémenter dans `src/compute/` trois moteurs purs, déterministes et sans dépendance DOM :
+1. `dateTimeMath.ts` : calculs calendaires et fuseaux `DST`-safe (`I.6`) ;
+2. `reminderMath.ts` : évaluation pure des rappels multi-délais avec `09:00` par défaut sur `date_only`, exclusions de statuts, `dismissedAtMs` et `snoozedUntilMs` (`I.8`) ;
+3. `moduleKeyUtils.ts` : source unique runtime des identifiants multi-instances `Option M1`, des `12` briques `alwaysActive`, des facettes non purgeables et des garde-fous Fail-Closed (`I.4`, `I.5`).
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.1, §6) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§5, §12.8).
-▸ Lire `/src/contracts/workers.ts` (section 5 `ComputeWorkerRequest` / `ComputeWorkerResponse`), `/src/compute/zipEngine.ts` et `/src/data-engine/dataWorkerClient.ts` (pour harmoniser le style du client RPC).
+▸ Lire `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.4`, `I.5`, `I.6`, `I.8`) et `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.1, §4.2, §6).
+▸ Lire `/src/contracts/core.ts`, `/src/contracts/entitlements.ts`, `/src/contracts/store.ts` et `/src/__tests__/architectureGuard.test.ts` (l. 155–180 & autour de `1150–1175` pour la liste blanche DAG `data-engine -> compute`).
+▸ Lire `/package.json` (l. 1–35 pour le câblage des scripts `test` et `test:domain`).
 
-FICHIERS CIBLÉS (2 nouveaux fichiers source + 1 nouveau fichier test)
-1. CRÉER `src/compute/compute.worker.ts` (cible 200–320 lignes, plafond <= 600 l.)
-2. CRÉER `src/compute/computeWorkerClient.ts` (cible 240–360 lignes, plafond <= 600 l.)
-3. CRÉER `src/__tests__/computeWorker.test.ts` (cible 200–350 lignes)
+FICHIERS CIBLÉS (3 nouveaux modules `src/compute/` + 1 test dédié + 2 câblages guard/package)
+1. CRÉER `src/compute/dateTimeMath.ts` (cible 180–280 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+2. CRÉER `src/compute/reminderMath.ts` (cible 160–260 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+3. CRÉER `src/compute/moduleKeyUtils.ts` (cible 120–200 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+4. CRÉER `src/__tests__/computeTimeAndModules.test.ts` (tests complets + 3 catégories négatives)
+5. MODIFIER `src/__tests__/architectureGuard.test.ts` (ajouter `'src/compute/moduleKeyUtils.ts'` dans la liste blanche unidirectionnelle `data-engine -> compute`, sans dépasser `1 470` lignes)
+6. MODIFIER `package.json` (ajouter `src/__tests__/computeTimeAndModules.test.ts` aux scripts `test` et `test:domain` via `replace_file_content` uniquement)
 
 SPÉCIFICATIONS DÉTAILLÉES
-▸ 1. `src/compute/compute.worker.ts` :
-   • 100 % pur sans DOM (compatible `tsconfig.worker.json` et Node `node:test`).
-   • Exposer une fabrique testable `createComputeWorkerController(options?)` retournant `{ handleRequest, registerHandler, emitProgress }`, ainsi qu'une instance par défaut `computeWorkerController` branchée sur `self.onmessage` uniquement lorsqu'on s'exécute dans un vrai contexte Worker (`typeof self !== 'undefined' && typeof (self as any).postMessage === 'function' && typeof window === 'undefined'`).
-   • Implémenter dès la Tranche 3.3 :
-     - `zip_create` : délègue à `nativeZipCodec.createZip(request.entries)`, émet `ProgressEvent` (`source: 'compute_worker'`, `presentation: 'panel'`, début/fin).
-     - `zip_extract` : délègue à `nativeZipCodec.extractZip(request.zipBytes)`, émet `ProgressEvent`.
-     - `rollup_evaluate` : fonction pure exportée `evaluateRollupAggregation(aggregation, values)` traitant exactement :
-       • `'count'` : compte les valeurs non `null`/`undefined` (renvoie `0` sur tableau vide).
-       • `'sum'` : somme numérique exacte sur nombres finis (`0` sur tableau vide).
-       • `'sum_cents'` : arithmétique entière stricte aux centimes `INTEGER` (`Math.trunc` / rejet ou conversion sûre des entiers sûrs, zéro dérive flottante type `0.1 + 0.2`, renvoie un entier `number`, `0` si aucune valeur numérique).
-       • `'avg'` : moyenne arithmétique des nombres finis (`null` si aucun nombre).
-       • `'min'` / `'max'` : min / max numérique ou lexicographique cohérent (`null` si tableau vide ou que des `null`).
-       • `'concat'` : concaténation des valeurs non vides séparées par `', '` (`''` si vide).
-     - Pour les opérations planifiées en Étapes `4`–`5` (`deduplicate_analyze`, `vault_encrypt`, `vault_decrypt`, `recurrence_expand`, `license_verify_ed25519`, `formula_evaluate`) : vérifier d'abord `extraHandlers.get(request.kind)` (permettant leur branchement futur sans alourdir le noyau), sinon retourner une `ComputeWorkerErrorResponse` propre `{ ok: false, code: 'NOT_IMPLEMENTED', error: ... }` sans lever d'exception non attrapée.
+▸ 1. `src/compute/dateTimeMath.ts` (zéro DOM, zéro dépendance externe, `Intl.DateTimeFormat` natif) :
+   • `parseIsoDateParts(iso: string)` : valide strictement `YYYY-MM-DD` (et `YYYY-MM-DDTHH:mm[:ss]`), rejette les dates impossibles (`2026-02-30`, `2026-13-01`, mois `00`).
+   • `isLeapYear(year: number): boolean` & `daysInMonth(year: number, month1: number): number`.
+   • `addCalendarDays(isoDate: string, deltaDays: number): string | null` : arithmétique pure en UTC sans dérive d'heure d'été/hiver (`2026-03-28 + 2 jours === '2026-03-30'`).
+   • `addCalendarMonths(isoDate: string, deltaMonths: number): string | null` : bornage propre fin de mois (`2026-01-31 + 1 mois === '2026-02-28'`, `2028-01-31 + 1 mois === '2028-02-29'`).
+   • `shiftLocalIso(iso: string | null, delta: { readonly deltaDays?: number; readonly deltaMs?: number }): string | null` :
+     - Si `iso` est `YYYY-MM-DD` (`date_only`) et `deltaDays` fourni : utilise `addCalendarDays` (conserve le format `YYYY-MM-DD`).
+     - Si `iso` est `YYYY-MM-DDTHH:mm[:ss]` et `deltaDays` fourni : décale la partie date via `addCalendarDays` **en conservant exactement l'heure murale `HH:mm[:ss]`** (résistant aux transitions DST printemps/automne `Europe/Paris` et `America/New_York` !).
+     - Si seul `deltaMs` est fourni (rétrocompatibilité) : décale proprement sans produire `Invalid Date`.
+   • `localIsoToUtcMs(localIso: string | null, timeZone?: string | null): number | null` :
+     - Résout l'horodatage UTC exact pour un fuseau IANA (`Europe/Paris`, `UTC`, etc.) via `Intl.DateTimeFormat(..., { timeZone })` avec convergence itérative (`2` passes max) pour gérer correctement les transitions DST (printemps : heure inexistante décalée proprement vers l'heure valide suivante ; automne : résolution déterministe sans NaN).
+     - Pour `date_only` (`YYYY-MM-DD`), accepte un paramètre optionnel `defaultTimeOfDay = '00:00:00'` (et `'09:00:00'` depuis `reminderMath.ts`).
+     - Si `timeZone` invalide ou inconnu : repli propre sans exception non gérée (`null` ou UTC documenté).
 
-▸ 2. `src/compute/computeWorkerClient.ts` :
-   • Constantes exportées : `DEFAULT_COMPUTE_WORKER_TIMEOUT_MS = 30_000`, `DEFAULT_COMPUTE_IDLE_TERMINATE_MS = 60_000`, codes `COMPUTE_WORKER_TIMEOUT_CODE`, `COMPUTE_WORKER_ABORTED_CODE`, `COMPUTE_WORKER_TERMINATED_CODE`.
-   • **Invariant paresseux strict (`0 Mo` RAM au repos) :**
-     - Le constructeur **n'appelle jamais** `workerFactory()`. `isRunning()` retourne `false` après construction.
-     - Le Worker n'est instancié qu'au premier `request(...)`.
-     - Dès que `pending.size === 0`, un minuteur d'inactivité (`idleTerminateMs`, désactivable si `<= 0`) termine automatiquement le Worker et remet `worker = null` afin de libérer 100 % de la RAM (`isRunning()` repasse à `false`). Un appel ultérieur ré-instancie proprement un Worker neuf.
-     - Un compteur `getSpawnCount()` est exposé pour les tests et diagnostics.
-   • Watchdog par requête (`timeoutMs` par défaut `30 000 ms`), support `AbortSignal` (avant envoi et en vol), support `transfer?: Transferable[]`, abonnements `onProgress(listener)` et `onWorkerError(listener)` (pour `ProgressBus` et `crashGuard.ts`), et `terminate()` / `dispose()` propre.
-   • Méthodes typées de commodité : `createZip(entries, opts?)`, `extractZip(zipBytes, opts?)`, `evaluateRollup(params, opts?)`.
+▸ 2. `src/compute/reminderMath.ts` (`I.8`, pur et déterministe) :
+   • Constante `DEFAULT_DATE_ONLY_REMINDER_TIME = '09:00:00'`.
+   • Constante `REMINDER_EXCLUDED_STATUSES: ReadonlySet<SystemStatusCode> = new Set(['termine', 'archivable', 'supprime'])`.
+   • `resolveReminderAnchorIso(record, rule)` : choisit `dueLocal` si `rule.anchor === 'due'` (ou par défaut si défini) sinon `startLocal` (avec repli documenté si l'ancre visée est `null` -> retourne `null`).
+   • `computeReminderTriggerUtcMs(record, rule, options?: { readonly fallbackTimeZone?: string | null; readonly defaultDateOnlyTime?: string }) : number | null` :
+     - Si `REMINDER_EXCLUDED_STATUSES.has(record.statusCode)` ou `record.deletedAt !== null` ou `record.trashedAtMs !== null` ou `record.archivedAtMs !== null` : retourne `null`.
+     - Si `rule.dismissedAtMs !== null && rule.dismissedAtMs !== undefined` : retourne `null` (déjà marqué vu).
+     - Si `typeof rule.snoozedUntilMs === 'number' && Number.isFinite(rule.snoozedUntilMs)` : retourne `rule.snoozedUntilMs` (report prioritaire).
+     - Calcule l'ancre (`date_only` ➔ ancre à `09:00:00` locale via `dateTimeMath.localIsoToUtcMs`), puis applique l'offset (négatif ou positif : minutes, heures, jours calendaires, semaines, mois calendaires via `addCalendarMonths`/`addCalendarDays` avant conversion UTC pour rester `DST`-safe sur rappels multi-mois !).
+   • `collectDueAndUpcomingReminders(records, nowMs, options?)` : retourne `{ dueNow: ReminderTriggerCandidate[]; nextTriggerAtMs: number | null }` trié de manière déterministe par `(triggerAtMs, recordId, ruleId)` afin d'alimenter un unique `setTimeout` dans `reminderScheduler.ts`.
 
-▸ 3. `src/__tests__/computeWorker.test.ts` :
-   • Vérifier `isRunning() === false` et `getSpawnCount() === 0` juste après `createComputeWorkerClient()` (preuve de `0 Mo` au boot).
-   • Vérifier le spawn paresseux au 1ᵉʳ appel, la réutilisation sur un 2ᵉ appel immédiat (`spawnCount === 1`), l'arrêt automatique après `idleTerminateMs` court (ex. `30 ms`) puis le respawn propre au 3ᵉ appel (`spawnCount === 2`).
-   • Vérifier le round-trip `structuredClone()` sur `zip_create` ➔ `zip_extract` (fichiers texte + binaire).
-   • Vérifier `rollup_evaluate` sur les 7 agrégations, y compris `sum_cents` (`[10, 20, 30]` ➔ `60`, valeurs négatives, tableau vide, valeurs `null` ignorées) et `0` dérive flottante.
-   • Couvrir les 3 catégories de tests négatifs :
-     1. Annulation `AbortSignal` et timeout watchdog (`COMPUTE_WORKER_TIMEOUT`) émettant `onWorkerError` avec `source: 'rpc_timeout'` ;
-     2. Opération non encore activée (`formula_evaluate`) ➔ rejet `ComputeWorkerRpcError` propre avec code `'NOT_IMPLEMENTED'` ; entrées `rollup_evaluate` vides / `NaN` / `null` ;
-     3. Cycle complet `request` ➔ `terminate()` en vol (`COMPUTE_WORKER_TERMINATED`, `pending === 0`) ➔ `dispose()`.
+▸ 3. `src/compute/moduleKeyUtils.ts` (`I.4`, `I.5`) :
+   • `ALWAYS_ACTIVE_BRIQUE_IDS: readonly AlwaysActiveBriqueId[]` (`Object.freeze([...])` des `12` IDs exacts : `'wbs'`, `'statuts'`, `'filtres'`, `'medias'`, `'corbeille'`, `'archivage'`, `'annuaires'`, `'ics'`, `'deduplication'`, `'progress-feedback'`, `'tableur-impression-html'`, `'interactive-entities'`).
+   • `PROTECTED_NON_PURGEABLE_FACET_KEYS: ReadonlySet<string>` (`'core'`, `'statuts'`, `'wbs'`, `'corbeille'`, `'archivage'`, `'medias'`, `'filtres'`, `'annuaires'`, `'ics'`, `'deduplication'`, `'progress-feedback'`, `'tableur-impression-html'`, `'interactive-entities'`).
+   • `RESERVED_NATIVE_FACET_KEYS: ReadonlySet<string>` (`'core'`, `'statuts'`, `'priorites'`, `'categories'`, `'recurrences'`, `'durees'`, `'etats_personnalises'`).
+   • `MULTI_INSTANCE_BRIQUE_IDS: ReadonlySet<string>` (ensemble extensible des briques multi-instanciables, incluant dès `4.1a` les identifiants multi-instances prévus : `'etats_personnalises'`, `'etiquettes'`, `'listes_choix'`, `'champs_libres'`, `'finance'`, `'checklists'`).
+   • `parseBriqueModuleKey(rawKey: string): { readonly briqueId: string; readonly instanceId: string | null; readonly fullKey: string; readonly isValid: boolean }` :
+     - Ex. `'priorites'` ➔ `{ briqueId: 'priorites', instanceId: null, fullKey: 'priorites', isValid: true }` ;
+     - Ex. `'etats_personnalises:01950000-0000-7000-8000-000000000001'` ➔ `{ briqueId: 'etats_personnalises', instanceId: 'etats_personnalises:01950000-0000-7000-8000-000000000001', fullKey: '...', isValid: true }` ;
+     - Tolère préfixe `'brique:'` dans un helper dédié `extractBriqueIdFromCapability(cap: string)` ;
+     - Rejette chaîne vide, espaces, caractères non sûrs (`;`, `%`, `'`, `..`, `/`) ➔ `isValid: false`.
+   • `buildBriqueInstanceKey(briqueId: string, instanceUuid: string): string` (valide les deux segments, lève une erreur explicite sinon).
+   • `isAlwaysActiveBrique(keyOrId: string): boolean`, `isProtectedFacetKey(keyOrId: string): boolean`, `isMultiInstanceBrique(briqueId: string): boolean`, `assertPurgeableBriqueTarget(targetKey: string): { ok: true; briqueId: string; instanceId: string | null; facetKey: string } | { ok: false; reason: string }` (garde Fail-Closed réutilisable dans `recordsRepository.ts` ET `commandBusBriquesAndTrash.ts` : rejette clé invalide, rejette `ALWAYS_ACTIVE_BRIQUE_IDS`, rejette `PROTECTED_NON_PURGEABLE_FACET_KEYS`, rejette un `briqueId` nu si `isMultiInstanceBrique(briqueId)` sans `:<uuid>`).
 
-VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npx tsx --test src/__tests__/computeWorker.test.ts`
+RÈGLES DE QUALITÉ, TESTS NÉGATIFS OBLIGATOIRES & ANTI-GEL
+▸ `src/__tests__/computeTimeAndModules.test.ts` doit couvrir :
+  1. Passage heure d'été/hiver (`Europe/Paris` mars & octobre) sur `shiftLocalIso` et `localIsoToUtcMs` (l'heure murale `09:00` reste `09:00` après `+2` jours !), fin de mois `31 janv + 1 mois`, année bissextile `2028-02-29`.
+  2. Rappels `date_only` à `09:00`, rappels multi-mois, exclusion `termine`/`archivable`/`supprime`, `dismissedAtMs` ignoré, `snoozedUntilMs` prioritaire, calcul exact de `nextTriggerAtMs`.
+  3. **3 catégories de tests négatifs :**
+     - Saisies invalides (`'2026-02-30'`, `'invalid'`, `NaN`, fuseau inconnu `'Mars/Phobos'`, clé module avec injection SQL `'priorites;DROP'`, chaîne vide) ;
+     - Rejets Fail-Closed de `assertPurgeableBriqueTarget` (toutes les 12 `alwaysActive`, `'core'`, `'statuts'`, `'etats_personnalises'` nu sans `:uuid`, acceptation de `'etats_personnalises:<uuid>'` et de `'priorites'`) ;
+     - Cycles / limites (rappel déjà expiré + rappel futur + `records` vide ➔ `nextTriggerAtMs: null`, zéro boucle infinie).
+▸ Zéro compaction (`0` ligne multi-instructions, `0` ligne `> 180` car., `<= 26 Ko`).
+▸ Encadrer les tests via `timeout -k 3` et `scripts/runTestsSafe.mjs`.
 
-CHECKLIST D'ACCEPTATION
-- [ ] `src/compute/compute.worker.ts` et `src/compute/computeWorkerClient.ts` respectent strictement le DAG (`contracts` + `compute` uniquement, zéro DOM).
-- [ ] Le client ne démarre aucun Worker au constructeur et libère le Worker après inactivité.
-- [ ] `zip_create`, `zip_extract` et `rollup_evaluate` (7 agrégations dont `sum_cents` entier exact) passent via `structuredClone()`.
-- [ ] `npm run lint`, `npm run test:guard` et `computeWorker.test.ts` passent à 100 %.
-- [ ] `APP_VERSION` reste à `v2.0.0.0`.
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint`
+  2. `timeout -k 3 45s npm run test:guard`
+  3. `timeout -k 3 60s npm run test:domain`
+▸ Vérifier que `src/compute/` n'importe aucun autre compartiment hors `src/contracts/` et `src/compute/`.
+
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, résumer les 3 moteurs purs créés et les résultats des tests, puis fournir le message de commit GitHub prêt à copier (`feat(compute): ...`).
 ````
 
 ---
 
-## Prompt 5 : Lot 3.3.5 — Socle Micro-Noyau : `ProgressBus`, `EntitlementGate` & `UserContext` (`src/kernel/`)
+## Prompt 5 : Sous-tranche 4.1a.2b — Moteur Pur de Recherche Booléenne `searchQueryMatcher.ts` (AST Linéaire, Zéro `eval()`, Anti-ReDoS) (`src/compute/`)
 
 ````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire — changement de compartiment DAG)
-COMPARTIMENT DAG : src/kernel/ (aveugle aux renderer, views, briques et templates)
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : src/compute/ (moteur pur sans DOM) + test dédié & liste blanche DAG
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Construire les 3 premiers piliers du Micro-Noyau (`src/kernel/`) : le bus unique de progression `ProgressBus` (`progressBus.ts`), le contrôleur de capacités atomiques `EntitlementGate` (`entitlementGate.ts` en mode neutre + simulateur Dev + garantie Zéro prise d'otage), et le contexte utilisateur / contrôle d'accès `UserContext` (`userContext.ts` avec création silencieuse solo admin, isolation stricte `private`/`shared`/`public` et invariant `isLastActiveAdmin`).
+Créer `src/compute/searchQueryMatcher.ts` (`I.3`) : un moteur pur de parsing et d'évaluation de recherche textuelle booléenne en temps strictement linéaire (`AND`, `OR`, `NOT` / `-`, guillemets `"phrase exacte"`, parenthèses bornées, désaccentuation Unicode `NFD` insensible à la casse), **sans `eval()`, sans `new Function()`, sans `new RegExp(userInput)`**, résistant aux entrées malveillantes (anti-ReDoS, plafond `<= 200` caractères et profondeur max `<= 10`), accompagné de `extractFts5SafeTerms()` pour le pré-filtrage SQLite `FTS5` de `recordsQueryEngine.ts`.
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.1, §5.2) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§11, §12.2, §12.8).
-▸ Lire `/src/contracts/commands.ts`, `/src/contracts/entitlements.ts`, `/src/contracts/extensibility.ts` et `/src/ui-kit/progressFeedback.ts` (pour vérifier la compatibilité exacte avec `attachBus(bus: ProgressBusContract)`).
+▸ Lire `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.3`) et `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §6 — bornage `B1` & sécurité).
+▸ Lire `/src/__tests__/architectureGuard.test.ts` (l. 160–175 pour la liste blanche DAG `data-engine -> compute`) et `/package.json` (`test` et `test:domain`).
 
-FICHIERS CIBLÉS (3 nouveaux fichiers source + 1 nouveau fichier test)
-1. CRÉER `src/kernel/progressBus.ts` (cible 150–230 lignes)
-2. CRÉER `src/kernel/entitlementGate.ts` (cible 180–260 lignes)
-3. CRÉER `src/kernel/userContext.ts` (cible 180–260 lignes)
-4. CRÉER `src/__tests__/kernelFoundation.test.ts` (cible 240–380 lignes)
+FICHIERS CIBLÉS (1 nouveau module `src/compute/` + 1 test dédié + 2 câblages guard/package)
+1. CRÉER `src/compute/searchQueryMatcher.ts` (cible 220–320 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+2. CRÉER `src/__tests__/searchQueryMatcher.test.ts` (tests exhaustifs + anti-ReDoS + 3 catégories négatives)
+3. MODIFIER `src/__tests__/architectureGuard.test.ts` (ajouter `'src/compute/searchQueryMatcher.ts'` à la liste blanche `data-engine -> compute`)
+4. MODIFIER `package.json` (ajouter `src/__tests__/searchQueryMatcher.test.ts` aux scripts `test` et `test:domain` via `replace_file_content` uniquement)
 
 SPÉCIFICATIONS DÉTAILLÉES
-▸ 1. `src/kernel/progressBus.ts` :
-   • Implémente intégralement `ProgressBusContract` (`start`, `emit`, `complete`, `cancel`, `subscribe`, `getActiveOperations`).
-   • Chaque `start(options)` génère un `operationId` (`options.operationId` ou `generateUuidV7()`), instancie un `AbortController`, enregistre l'opération active (en bornant `percent` sur `[0, 100]` si `phaseMode === 'determinate'`, et sans jamais inventer de faux `%` en `'indeterminate'`), notifie les abonnés et retourne `{ operationId, signal }`.
-   • `emit(event)` met à jour l'opération active (monotonie défensive optionnelle si non `done`/`cancelled`), crée l'entrée si elle arrive directement d'un Worker (ex. `DataWorker` ou `ComputeWorker`) et notifie les abonnés. Si `event.done || event.cancelled`, notifie d'abord l'état terminal aux abonnés (afin que `progressFeedback.ts` effectue le maintien `250 ms` à 100 %) puis retire l'opération de la carte active.
-   • `cancel(operationId)` : vérifie que l'opération existe et est `cancellable`, déclenche `controller.abort()` et `options.onCancel?.()`, émet l'événement `cancelled: true` et retourne `true` (sinon `false`).
-   • Helper exporté `bridgeWorkerProgress(bus: ProgressBusContract, onProgress: (fn: (event: ProgressEvent) => void) => () => void): () => void` pour raccorder `DataWorkerClient` et `ComputeWorkerClient` sans fuite d'écouteur.
-   • Méthode `dispose()` annulant/vidant les écouteurs proprement.
+▸ 1. Constantes de bornage (`B1`) dans `src/compute/searchQueryMatcher.ts` :
+   • `MAX_SEARCH_QUERY_LENGTH = 200` (toute requête plus longue est tronquée proprement avant lexing avec drapeau `truncated: true`, jamais de crash).
+   • `MAX_SEARCH_TOKENS = 64`.
+   • `MAX_SEARCH_AST_DEPTH = 10`.
+   • `normalizeSearchText(raw: string): string` : `raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()`.
 
-▸ 2. `src/kernel/entitlementGate.ts` :
-   • Implémente `EntitlementGateContract` (`can`, `quota`, `getSnapshot`, `isCarnetReadOnlyByEntitlement`) + méthodes de pilotage `setDevSimulatedTier(tier: LicenseTier | null)`, `applyLicensePayload(payload: LicensePayload | null, nowMs?: number)`, `setMode(mode: EntitlementMode)`.
-   • **Mode par défaut (`dev_unrestricted`) :** tant que le Jalon `E.8` n'est pas activé, `can(...)` retourne `true` pour toutes les capacités, `quota(...)` retourne `null` (illimité), `isCarnetReadOnlyByEntitlement(...)` retourne `false`.
-   • **Simulateur d'étages Dev Mode (`setDevSimulatedTier`) :** mappe de façon pure et déclarative les capacités et quotas des 4 étages (`gratuit`, `plus`, `complet`, `expert`), y compris `'feature:mode_expert'`, `'feature:multitable_studio'`, `'feature:ai_assistant'`, `'service:managed_sync'`, `'service:ai_assistant'` et matching wildcard (`'template:*'`, `'brique:*'`, `'view:*'`).
-   • **Garantie « Zéro prise d'otage » :** en mode `downgraded_readonly` ou lorsque `can(\`template:${carnetTemplateId}\`) === false`, `isCarnetReadOnlyByEntitlement(carnetTemplateId)` retourne `true` (bloquant uniquement l'écriture dans `CommandBus` et masquant les boutons d'édition dans l'UI, tandis que lecture, recherche, impression A4 et exports restent toujours autorisés).
+▸ 2. Grammaire booléenne linéaire (parseur descendant récursif sans backtracking exponentiel) :
+   • Tokens : `LPAREN '('`, `RPAREN ')'`, `AND` (mot-clé `AND` / `ET` en majuscules ou implicite entre deux termes contigus), `OR` (mot-clé `OR` / `OU` en majuscules), `NOT` (mot-clé `NOT` / `NON` en majuscules ou préfixe `-terme` / `-"phrase"`), `PHRASE` (`"..."` — guillemet non fermé toléré jusqu'à la fin de chaîne), `TERM` (mot normalisé).
+   • Précédence standard : `NOT` > `AND` (explicite ou implicite) > `OR`.
+   • AST typé exporté (`SearchAstNode` : `term | phrase | not | and | or`).
+   • `compileSearchQuery(rawQuery: string): CompiledSearchQuery` :
+     - Retourne `{ raw, normalized, ast: SearchAstNode | null, isEmpty, isSimpleFtsCompatible, positiveTerms, truncated }`.
+     - `isSimpleFtsCompatible` vaut `true` uniquement si la requête ne contient que des termes simples / `AND` implicite sans `OR`, `NOT`, `-` ni parenthèses (permet à `recordsQueryEngine.ts` d'emprunter la voie `1` FTS5 directe `I.3`).
+     - Parenthèses déséquilibrées (`((impot`, `facture))`) ou opérateurs orphelins (`AND OR`, `NOT`, `""`) : **jamais d'exception levée**, repli gracieux déterministe (termes valides conservés ou `ast: null` si vide).
+   • `matchesCompiledSearch(compiled: CompiledSearchQuery, haystack: string | readonly (string | null | undefined)[]): boolean` :
+     - Évaluation pure par `String.prototype.includes()` sur texte normalisé `NFD` (**zéro `new RegExp()`**, complexité linéaire garantie).
+     - Si `compiled.isEmpty` ou `compiled.ast === null` : retourne `true`.
+   • `extractFts5SafeTerms(compiled: CompiledSearchQuery): readonly string[]` :
+     - Extrait les termes positifs sûrs (alphanumériques normalisés, sans opérateurs SQL/FTS5 spéciaux `*`, `"`, `^`, `:`, `;`) utilisables en pré-filtre SQLite FTS5 avant raffinage `matchesCompiledSearch`.
 
-▸ 3. `src/kernel/userContext.ts` :
-   • Implémente `UserContextContract` (`getActiveUser`, `listUsers`, `getEffectiveAccess`, `canWriteCarnet`, `isLastActiveAdmin`, `canUseExpertMode`) + helpers :
-     - `createDefaultSoloAdminProfile(overrides?)` : crée silencieusement le 1ᵉʳ profil solo (`role: 'admin'`, `locale: 'fr'`, `allowedAppMode: 'simple'`, `defaultPublicCarnetAccess: 'read'`, les 3 droits de création/partage à `true`, `menuPrefs` Épuré par défaut) — zéro écran de login imposé en solo.
-     - `normalizeUserProfile(raw)` : parseur défensif préservant `unknownFields` (*Unknown-Field Pass-Through*) et n'écrasant jamais de champ existant par `undefined`/`null`.
-     - `setUsers(profiles, activeUserId?)`, `setActiveUser(userId)`, `upsertUser(profile)`, `subscribe(listener)`.
-   • **Matrice d'accès stricte (`getEffectiveAccess(rule, user?)`) :**
-     1. Utilisateur absent ➔ `'none'`.
-     2. `rule.visibility === 'private'` : **uniquement** `rule.ownerUserId === user.userId` (ou `ownerUserId === null` en solo sans multi-utilisateur) obtient `'write'` ; **tout autre utilisateur — y compris un autre `admin` — reçoit strictement `'none'`** !
-     3. `rule.visibility === 'shared'` : propriétaire ➔ `'write'` ; sinon `rule.acl[user.userId] ?? 'none'` (un administrateur sans entrée ACL ne peut pas forcer l'accès en écriture sur un Carnet partagé dont il n'est pas destinataire, sauf si propriétaire ; si un `admin` a un accès explicite `'read'`, respecter l'invariant « un administrateur ne peut être restreint en lecture seule » uniquement sur les Carnets publics ou qu'il administre — préciser clairement : sur `'public'`, un `admin` obtient toujours `'write'`, tandis qu'un utilisateur `'standard'` obtient `rule.acl[user.userId] ?? user.defaultPublicCarnetAccess ?? 'read'`).
-     4. `canWriteCarnet(rule, user?)` retourne `getEffectiveAccess(rule, user) === 'write'`.
-   • **Invariant `isLastActiveAdmin(userId)` :** retourne `true` si `userId` a `role === 'admin'` et qu'il n'existe aucun autre profil actif avec `role === 'admin'`.
+RÈGLES DE QUALITÉ, TESTS NÉGATIFS OBLIGATOIRES & ANTI-GEL
+▸ `src/__tests__/searchQueryMatcher.test.ts` doit couvrir :
+  1. Cas nominaux : mot simple, accents (`"échéance"` matche `"Echeance"`), `"phrase exacte"`, `AND` implicite et explicite, `OR`, `NOT` / `-terme`, parenthèses `(impot OR urssaf) -paye`, priorité `NOT > AND > OR`, `extractFts5SafeTerms`.
+  2. **3 catégories de tests négatifs :**
+     - Saisies invalides / malformées : chaîne vide, espaces seuls, `""`, `(((((`, `))))`, `AND OR NOT`, `-`, caractères spéciaux SQL/regex `(a+)+$`, `.*`, `' OR 1=1 --` ;
+     - Anti-ReDoS & bornage `B1` : chaîne de `10 000` caractères avec `500` parenthèses imbriquées compilée et évaluée en `< 20 ms` (`truncated === true`, profondeur respectée, zéro stack overflow) ;
+     - Étanchéité : `matchesCompiledSearch` avec tableau de champs contenant `null`/`undefined`/chaînes vides, et immutabilité de l'objet compilé réutilisé sur plusieurs appels successifs.
+▸ Zéro compaction (`0` ligne multi-instructions, `0` ligne `> 180` car.).
 
-▸ 4. `src/__tests__/kernelFoundation.test.ts` :
-   • Tester `ProgressBus` : cycle `start ➔ emit ➔ complete`, `cancel()` déclenchant `AbortSignal` + `onCancel`, `cancel()` sur opération non annulable (`false`), pont `bridgeWorkerProgress` + désabonnement sans fuite.
-   • Tester `EntitlementGate` : mode `dev_unrestricted`, simulation des 4 étages (`gratuit` ➔ `expert`), wildcards `'template:*'`, `feature:ai_assistant`, mode `downgraded_readonly` activant `isCarnetReadOnlyByEntitlement`.
-   • Tester `UserContext` : création silencieuse solo `admin`, isolation absolue d'un Carnet `private` vis-à-vis d'un 2ᵉ utilisateur **même `admin`**, accès `public` par défaut en `'read'` pour un standard, `isLastActiveAdmin` avec 1 admin (`true`) puis 2 admins (`false`), `normalizeUserProfile` avec champs inconnus préservés (*Unknown-Field Pass-Through*).
-   • Couvrir les 3 catégories de tests négatifs (annulation, entrées invalides/IDs inconnus, cycles `subscribe`/`unsubscribe`/`dispose`).
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint`
+  2. `timeout -k 3 45s npm run test:guard`
+  3. `timeout -k 3 60s npm run test:domain`
 
-VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npx tsx --test src/__tests__/kernelFoundation.test.ts`
-
-CHECKLIST D'ACCEPTATION
-- [ ] `src/kernel/{progressBus,entitlementGate,userContext}.ts` respectent le DAG strict (aucun import de `renderer`, `views`, `briques` ou `templates`) et chacun reste `<= 280` lignes.
-- [ ] `ProgressBus` est 100 % compatible avec `ProgressFeedbackController.attachBus(...)`.
-- [ ] Un Carnet `visibility: 'private'` est strictement inaccessible (`'none'`) à tout autre utilisateur, y compris un second administrateur.
-- [ ] `isLastActiveAdmin` protège le dernier administrateur actif.
-- [ ] `npm run lint`, `npm run test:guard` et `kernelFoundation.test.ts` passent à 100 %.
-- [ ] `APP_VERSION` reste à `v2.0.0.0`.
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, résumer le moteur `searchQueryMatcher.ts` et les résultats des tests, puis fournir le message de commit GitHub prêt à copier (`feat(compute): ...`).
 ````
 
 ---
 
-## Prompt 6 : Lot 3.3.6 — Pile `Undo / Redo` Scopée par Carnet, `CommandBus` & `CommandBatch` Atomique (`src/kernel/`)
+## Prompt 6 : Sous-tranche 4.1a.3 — Moteur de Récurrences `recurrenceEngine.ts` & `ComputeWorker` `Option A` (`src/compute/`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : src/compute/ (Worker paresseux + moteur pur) + contrat RPC `ComputeWorker`
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Transplanter et moderniser en TypeScript pur v2 le moteur de récurrences dans `src/compute/recurrenceEngine.ts` (sans jamais importer `/reference_historique_v1/`), le câbler en chargement paresseux `await import('./recurrenceEngine.ts')` dans `src/compute/compute.worker.ts`, et appliquer l'**Option A** (`DEFAULT_COMPUTE_IDLE_TERMINATE_MS = 3_000` + `idlePolicy?: 'immediate' | 'interactive'`) dans `src/compute/computeWorkerClient.ts`.
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire `/regles-evolutions/Plan_Etape_4_DAG_Et_Tranches.md` (§2.1 : `4.1a.3`) et `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.7`, `I.12`).
+▸ Consulter en lecture ciblée (par fenêtre de 150–250 lignes, **jamais d'import**) les algorithmes de référence dans `/reference_historique_v1/src/domain/recurrenceMath.ts` (l. 30–255 et 490–720) et `/reference_historique_v1/src/domain/recurrenceEngine.ts` (l. 45–90 et 370–560) pour respecter la fidélité métier des fréquences et des `3` limites de fin.
+▸ Lire `/src/contracts/workerQueries.ts`, `/src/contracts/workers.ts`, `/src/compute/dateTimeMath.ts`, `/src/compute/compute.worker.ts`, `/src/compute/computeWorkerClient.ts` et `/src/__tests__/computeWorker.test.ts`.
+
+FICHIERS CIBLÉS (3 fichiers `src/compute/` + 1 ajout union contrat + tests)
+1. CRÉER `src/compute/recurrenceEngine.ts` (cible 280–400 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }` — si le code aéré approche `430` lignes, scinder immédiatement en `recurrenceMath.ts` + `recurrenceEngine.ts` en dérogation `+1` fichier)
+2. MODIFIER `src/contracts/workers.ts` (ajouter l'unique cas `'expand_recurrences'` dans `ComputeWorkerRequest` et `ComputeWorkerSuccessResponse` — 0 octet runtime)
+3. MODIFIER `src/compute/compute.worker.ts` (cible <= 430 lignes : handler paresseux `await import('./recurrenceEngine.ts')`, zéro import statique en tête)
+4. MODIFIER `src/compute/computeWorkerClient.ts` (cible <= 520 lignes : `DEFAULT_COMPUTE_IDLE_TERMINATE_MS = 3_000`, `idlePolicy?: 'immediate' | 'interactive'`, méthode `expandRecurrences(...)`)
+5. CRÉER `src/__tests__/recurrenceEngine.test.ts` + MODIFIER `src/__tests__/computeWorker.test.ts` + brancher `recurrenceEngine.test.ts` dans `package.json` (`test` et `test:domain`)
+
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/compute/recurrenceEngine.ts` (zéro DOM, zéro import v1, s'appuie sur `src/compute/dateTimeMath.ts`) :
+   • `buildRecurrenceOriginKey(seriesRecordId: UUIDv7, originDate: string, occIdx: number): string` : format canonique déterministe `${seriesRecordId}|${originDate}|${occIdx}`.
+   • `extractRecurrenceRule(record: CanonicalRecord): RecurrenceRuleSpec | null` : lecture défensive depuis `record.facets.recurrences` (tolère les anciens formats partiels sans crash).
+   • Calcul des `3` limites facultatives de fin (`RecurrenceEndRule`) :
+     1. `'until_date'` : arrêt strict dès que `originDate > untilIso` ;
+     2. `'max_occurrences'` : arrêt strict dès `occIdx >= maxCount` (borné `>= 1`) ;
+     3. `'after_duration'` : calcul de la date limite depuis la date de départ (`days`, `weeks`, `months`, `years` via `addCalendarDays` / `addCalendarMonths`).
+   • Fréquences prises en charge :
+     - `'daily'` (tous les `interval` jours) ;
+     - `'weekly'` (toutes les `interval` semaines, `byWeekdays` ISO `1..7` triés, plusieurs jours/semaine supportés) ;
+     - `'monthly'` (jour fixe du mois avec bornage fin de mois `31 ➔ 28/29/30` OU `nthWeekday` ex. 1ᵉʳ lundi / dernier vendredi du mois) ;
+     - `'yearly'` (date annuelle avec gestion bissextile `29 fév ➔ 28 fév` les années non bissextiles).
+   • `expandRecurrenceWindow(input: ComputeRecurrenceExpandInput): ComputeRecurrenceExpandOutput` :
+     - Exclut les séries supprimées (`deletedAt !== null`, `statusCode === 'supprime'`, `trashedAtMs !== null`), archivées (`archivedAtMs !== null`) ou sans date de départ valide ;
+     - Respecte `excludedOriginDates` (occurrences déjà matérialisées, complétées ou détachées) ;
+     - Préserve l'heure murale `HH:mm[:ss]` et la durée relative `(end - start)` / `(due - start)` sur chaque `VirtualOccurrenceSlot` ;
+     - **Plafond dur anti-boucle infinie (`B1`) :** `MAX_OCCURRENCES_PER_SERIES = 400` (surchargeable par `maxOccurrencesPerSeries` borné `<= 1 000`) et compteur d'itérations max ; si tronqué, ajoute `series.id` dans `truncatedSeriesIds`.
+   • `computeNextOccurrenceAfter(record: CanonicalRecord, afterOriginDate: string, currentOccIdx?: number): VirtualOccurrenceSlot | null` : calcule l'occurrence suivante après complétion (retourne `null` si une limite `RecurrenceEndRule` est atteinte).
+
+▸ 2. `src/compute/compute.worker.ts` (chargement paresseux strict) :
+   • Ajouter le cas `'expand_recurrences'` dans le routeur du contrôleur.
+   • **INTERDICTION d'importer `recurrenceEngine.ts` en haut du fichier** : charger exclusivement via `const { expandRecurrenceWindow } = await import('./recurrenceEngine.ts');` au moment de l'appel (respecte la règle `0` octet chargé au boot si aucune récurrence).
+   • Vérifier `AbortSignal` / annulation propre si applicable.
+
+▸ 3. `src/compute/computeWorkerClient.ts` (`Option A` — discipline mémoire mobile) :
+   • Passer `DEFAULT_COMPUTE_IDLE_TERMINATE_MS` de `30_000` (ou valeur actuelle) à **`3_000`** (`3 s` pour `interactive`).
+   • Ajouter `readonly idlePolicy?: ComputeIdlePolicy;` sur `ComputeWorkerCallOptions` (défaut `'interactive'`).
+   • Comportement `scheduleIdleTerminate` :
+     - Quand toutes les requêtes en vol sont terminées (`pending.size === 0`) :
+       • si toutes les requêtes du cycle utilisaient `'immediate'` (ou si la dernière option reçue est `'immediate'`), planifier la terminaison immédiate (`0 ms` / micro-tâche / `setTimeout(..., 0)` ou immédiat si aucune nouvelle requête n'entre) pour libérer instantanément la RAM après import/export/calcul ponctuel ;
+       • si `'interactive'`, armer le timer à `idleTerminateMs` (`3 000 ms` par défaut), réinitialisé sur toute nouvelle requête.
+   • Exposer la méthode typée `expandRecurrences(input: ComputeRecurrenceExpandInput, options?: ComputeWorkerCallOptions)`.
+   • Mettre à jour les assertions de `src/__tests__/computeWorker.test.ts` impactées par le passage à `3 000 ms` et ajouter des tests couvrant `'immediate'` vs `'interactive'` + appel `expandRecurrences` via `structuredClone()`.
+
+RÈGLES DE QUALITÉ, TESTS NÉGATIFS OBLIGATOIRES & ANTI-GEL
+▸ `src/__tests__/recurrenceEngine.test.ts` doit couvrir :
+  1. Quotidienne, hebdo multi-jours, mensuelle `31` + `nthWeekday` (dernier vendredi), annuelle `29 février` sur `2028 ➔ 2029 ➔ 2032`, les `3` limites `RecurrenceEndRule` (`until_date`, `max_occurrences`, `after_duration`), exclusion des dates déjà matérialisées (`excludedOriginDates`), `computeNextOccurrenceAfter` qui retourne `null` à la limite.
+  2. **3 catégories de tests négatifs :**
+     - Règle corrompue (`interval: 0` ou `-5`, date de départ invalide, `windowEndIso < windowStartIso`, `byWeekdays: []`) ➔ repli sûr sans boucle infinie ni exception ;
+     - Plafond anti-saturation `B1` : série quotidienne sur fenêtre de `10` ans bornée proprement (`truncatedSeriesIds` renseigné, temps d'exécution `< 50 ms`) ;
+     - Cycle `ComputeWorkerClient` : terminaison `idlePolicy: 'immediate'`, redémarrage transparent sur la requête suivante, annulation `AbortSignal` et `terminate()` propre sans timer orphelin (`try ... finally`).
+
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint`
+  2. `timeout -k 3 45s npm run test:guard` (vérifier `0` fuite vers `reference_historique_v1`, `<= 600` l., `0` compaction)
+  3. `timeout -k 3 60s npm run test:domain`
+
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, résumer le moteur `recurrenceEngine.ts`, la politique `Option A` et les résultats des tests, puis fournir le message de commit GitHub prêt à copier (`feat(compute): ...`).
+````
+
+---
+
+## Prompt 7 : Sous-tranche 4.1a.4 — Migration SQLite `user_version 1 ➔ 2` (`priority_code` Nullable + `'faible'` + `facets.core`) (`src/data-engine/`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : src/data-engine/ (schéma SQLite & mappers) + test de migration
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Faire évoluer le Magasin Canonique SQLite de `user_version 1` à `user_version 2` (`I.1`, `I.2`) avec une migration incrémentale transactionnelle, idempotente et sans aucune perte de données : autoriser `records.priority_code = NULL` (par défaut `NULL`) et la valeur `'faible'` dans la contrainte `CHECK`, recréer proprement la table `records` (`34` colonnes) et ses `9` index + triggers `records_fts`, appeler le hook pré-migration `onBeforeMigration(1, 2)`, et aligner `recordMappers.ts` (`asStrOrNull` sur `priority_code`, lecture/écriture sûre de `facets.core`).
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.1`, `I.2`) et `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§3, §6 — migrations SQLite & `PRAGMA quick_check`).
+▸ Lire intégralement `/src/data-engine/schemaDdl.ts`, `/src/data-engine/recordMappers.ts` et `/src/__tests__/storageSchema.test.ts`.
+▸ Vérifier les lignes `259–290` de `/src/data-engine/data.worker.ts` pour confirmer l'appel pré-migration automatique lorsque `previousVersion < CURRENT_DB_SCHEMA_VERSION`.
+
+FICHIERS CIBLÉS (2 fichiers `src/data-engine/` + 1 fichier test)
+1. MODIFIER `src/data-engine/schemaDdl.ts` (cible <= 380 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+2. MODIFIER `src/data-engine/recordMappers.ts` (cible <= 320 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+3. MODIFIER `src/__tests__/storageSchema.test.ts` (ajout des tests de migration `1 ➔ 2` sur base v1 peuplée + tests négatifs)
+
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/data-engine/schemaDdl.ts` :
+   • Passer `CURRENT_DB_SCHEMA_VERSION = 2`.
+   • Mettre à jour la définition DDL fraîche (`createSchemaV2` / `SCHEMA_TABLES_SQL`) pour que la table `records` définisse :
+     `priority_code TEXT DEFAULT NULL CHECK (priority_code IS NULL OR priority_code IN ('faible','normale','important','urgent','critique','super'))`
+     (en conservant strictement les `34` colonnes dans le même ordre et les `9` index + table virtuelle `records_fts` + triggers synchrones).
+   • Implémenter la migration incrémentale `migrateSchemaV1ToV2(driver)` exécutée dans `initializeCanonicalDatabase` quand `currentVersion === 1` :
+     1. Appeler `options.onBeforeMigration?.(1, 2)` **avant** toute altération DDL ;
+     2. Dans une transaction SQLite atomique (`driver.transaction(...)`) :
+        - Désactiver/supprimer proprement les triggers FTS dépendants de `records` avant le renommage ;
+        - Créer `records_v2` avec les `34` colonnes exactes et le nouveau `CHECK` nullable + `'faible'` ;
+        - Copier **intégralement** toutes les lignes de `records` vers `records_v2` en listant explicitement les `34` colonnes (zéro `SELECT *` fragile, conservation intacte des `priority_code` existants `'normale'`, `'important'`, `'urgent'`, `'critique'`, `'super'`) ;
+        - `DROP TABLE records;` puis `ALTER TABLE records_v2 RENAME TO records;` ;
+        - Recréer les `9` index de `records` (`CREATE INDEX IF NOT EXISTS ...`) ainsi que les triggers `records_fts` ;
+        - Reconstruire/resynchroniser l'index `records_fts` (`INSERT INTO records_fts(records_fts) VALUES('rebuild');`) ;
+        - Exécuter `PRAGMA user_version = 2;`.
+     3. Après commit, exécuter `PRAGMA quick_check` (ou laisser la vérification de fin d'initialisation valider `'ok'`).
+   • Garantir l'idempotence totale : ré-appeler `initializeCanonicalDatabase` sur une base déjà en `user_version = 2` est un no-op complet (`migrated: false`, `currentVersion: 2`, `0` écriture DDL destructive).
+   • Conserver `PRAGMA foreign_keys = OFF;` (cohérent avec le contrat multi-appareils / tombstones).
+
+▸ 2. `src/data-engine/recordMappers.ts` :
+   • `VALID_PRIORITY_CODES` : ensemble des 6 valeurs `'faible' | 'normale' | 'important' | 'urgent' | 'critique' | 'super'`.
+   • `normalizePriorityCode(raw: unknown): PriorityCode | null` :
+     - Retourne `null` si `raw === null || raw === undefined || raw === '' || raw === 'null'` ;
+     - Retourne la valeur normalisée si valide dans `VALID_PRIORITY_CODES` ;
+     - Repli défensif propre (`null`) sur valeur inconnue (jamais de chaîne littérale `"null"` !).
+   • Dans `rowToCanonicalRecord(row)` : remplacer `String(row.priority_code) as PriorityCode` par `normalizePriorityCode(row.priority_code)` (via `asStrOrNull` / validation stricte).
+   • Dans `recordToUpsertParams(record)` : écrire `record.priorityCode ?? null` (jamais `'normale'` forcé si l'appelant passe `null`).
+   • Garantir que `facets.core` (`CoreRecordFacet` : `{ description?, notes? }`) est préservé tel quel en lecture/écriture JSON sans écrasement ni perte des autres clés (`Unknown-Field Pass-Through`).
+
+RÈGLES DE QUALITÉ, TESTS NÉGATIFS OBLIGATOIRES & ANTI-GEL
+▸ `src/__tests__/storageSchema.test.ts` doit couvrir :
+  1. Base neuve initialisée directement en `user_version = 2` : accepte `priority_code = NULL`, `'faible'`, `'normale'`, `'super'`, rejette `'invalide'` par `CHECK`.
+  2. **Migration réelle `user_version 1 ➔ 2` sur base v1 peuplée** (créer manuellement le schéma v1 exact avec l'ancien `CHECK NOT NULL` + insérer des `spaces`, `records`, `links`, `sync_journal`, `records_fts`, fixer `PRAGMA user_version = 1`, puis lancer `initializeCanonicalDatabase`) :
+     - Vérifier l'appel à `onBeforeMigration(1, 2)` ;
+     - Vérifier `user_version === 2` et `quickCheckStatus === 'ok'` ;
+     - Vérifier `0` perte de données sur les `34` colonnes, présence des `9` index sur `records`, bon fonctionnement de la recherche `records_fts` après migration ;
+     - Insérer après migration un élément avec `priority_code = NULL` et un autre avec `priority_code = 'faible'`, puis vérifier `rowToCanonicalRecord` (`priorityCode === null`, jamais `"null"` !).
+  3. **3 catégories de tests négatifs :**
+     - Rejet SQLite `CHECK` sur `priority_code = 'critique_invalide'` ;
+     - Rollback transactionnel si une erreur survient en cours de migration `1 ➔ 2` (la base reste intacte en `user_version = 1` sans table `records_v2` orpheline) ;
+     - Idempotence : double appel `initializeCanonicalDatabase` sur v2 + base corrompue détectée avant migration (`quickCheck !== 'ok'`).
+▸ Zéro compaction dans `schemaDdl.ts` et `recordMappers.ts`.
+
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint`
+  2. `timeout -k 3 45s npm run test:guard`
+  3. `timeout -k 3 90s npm run test:storage`
+
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, résumer la migration SQLite `1 ➔ 2`, les garde-fous et les résultats des tests, puis fournir le message de commit GitHub prêt à copier (`feat(storage): ...`).
+````
+
+---
+
+## Prompt 8 : Sous-tranche 4.1a.5 — Scission `syncJournalWriter.ts ➔ hlcFieldMerger.ts` (CRDT Niveau 2 `spaces.payload`) & Patch Différentiel `spacesRepository.ts` (`src/data-engine/`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : src/data-engine/ (CRDT HLC & persistance `spaces`) + test dédié
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Scinder préventivement `src/data-engine/syncJournalWriter.ts` en extrayant le moteur de fusion HLC dans `src/data-engine/hlcFieldMerger.ts` (`I.1`, `I.2`, `Solution 2`), étendre la fusion champ-par-champ aux **4 maps Niveau 2 de `spaces.payload`** (`device_profiles`, `acl`, `categoryOverrides`, `dismissedDuplicatePairs`), rendre `spacesRepository.ts` **strictement différentiel** sur `sync_journal` (`0` op si aucun champ métier n'a changé), et garantir la préservation des clés nullables légitimes (`priorityCode`, `customStatusId`, `customPriorityId`) ainsi que l'Option B anti-perte sur textes longs (`facets.core.description` / `notes`).
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.1`, `I.2`) et `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§3, §6 — CRDT HLC & rétrocompatibilité).
+▸ Lire intégralement `/src/data-engine/syncJournalWriter.ts` et `/src/data-engine/spacesRepository.ts`.
+▸ Lire `/package.json` (`test` et `test:storage`).
+
+FICHIERS CIBLÉS (3 fichiers `src/data-engine/` dont 1 scission préventive + 1 test dédié + `package.json`)
+1. CRÉER `src/data-engine/hlcFieldMerger.ts` (cible 220–340 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+2. MODIFIER `src/data-engine/syncJournalWriter.ts` (ramené à <= 320 lignes, ré-exporte les symboles publics de `hlcFieldMerger.ts` pour rétrocompatibilité totale des imports existants)
+3. MODIFIER `src/data-engine/spacesRepository.ts` (cible <= 340 lignes : patch différentiel strict + `field_hlc` Niveau 2 sur les 4 maps)
+4. CRÉER `src/__tests__/crdtFieldMerger.test.ts` + brancher dans `package.json` (`test` et `test:storage` via `replace_file_content` uniquement)
+
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/data-engine/hlcFieldMerger.ts` :
+   • Extraire et enrichir `KNOWN_NULLABLE_SCHEMA_KEYS` en ajoutant explicitement :
+     - `'priorityCode'`, `'priority_code'` ;
+     - `'facets.statuts.customStatusId'` ;
+     - `'facets.priorites.customPriorityId'` ;
+     (en conservant toutes les clés nullables déjà présentes : `parentId`, `startLocal`, `endLocal`, `dueLocal`, `archivedAtMs`, `trashedAtMs`, `recurrenceOriginKey`, etc.).
+   • Définir `LEVEL2_MERGEABLE_SPACE_MAPS: ReadonlySet<string>` contenant exactement les `4` maps métier :
+     `new Set(['device_profiles', 'acl', 'categoryOverrides', 'dismissedDuplicatePairs'])`.
+   • Implémenter l'aplatissement/reconstruction Niveau 2 (`flattenSpacePayloadForHlc`, `unflattenSpacePayloadFromHlc`, `mergeSpacePayloadWithHlc`) :
+     - Pour toute clé `mapKey` appartenant à `LEVEL2_MERGEABLE_SPACE_MAPS` dont la valeur est un objet plain `{ [entryKey]: entryValue }`, chaque sous-entrée est suivie et fusionnée indépendamment sous la clé HLC **`payload.${mapKey}.${entryKey}`** !
+     - Exemple concret multi-appareils (`Solution 2`) : l'appareil A met à jour `payload.device_profiles.profA` à `HLC_1`, l'appareil B met à jour `payload.device_profiles.profB` à `HLC_2` (sans connaître `profA`) ➔ après fusion LWW Niveau 2, **les deux profils `profA` ET `profB` coexistent sans écrasement mutuel** ! Même comportement garanti pour `acl`, `categoryOverrides` et `dismissedDuplicatePairs`.
+     - Une suppression volontaire d'une entrée de map Niveau 2 est représentée proprement par `null` dans le patch différentiel (ou tombstone clé HLC) et résolue par comparaison HLC stricte.
+   • **Option B textes longs (`facets.core.description`, `facets.core.notes`) :**
+     - Lors d'une fusion `mergeFieldMapsWithHlc`, si un champ texte long (`facets.core.description` ou `facets.core.notes`) arrive avec un HLC plus ancien, ne jamais écraser ; si un HLC concurrent arrive avec `undefined` (absent d'une ancienne version), ne jamais effacer la valeur locale (Pass-Through) ; seuls une valeur explicite `string` ou un effacement explicite `null` de HLC strictement supérieur (ou égal avec tie-breaker `deviceId` supérieur) gagnent.
+   • Exposer `computeDifferentialPatch(beforeMap, afterMap)` comparant proprement par égalité structurelle canonique (`deepJsonEqual`, sans sensibilité à l'ordre des clés d'objet) afin de retourner `{ changed: boolean; patch: Record<string, JsonValue | null>; changedKeys: string[] }`.
+
+▸ 2. `src/data-engine/syncJournalWriter.ts` :
+   • Ré-exporter `KNOWN_NULLABLE_SCHEMA_KEYS`, `LEVEL2_MERGEABLE_SPACE_MAPS`, `mergeFieldMapsWithHlc`, `mergeSpacePayloadWithHlc`, `computeDifferentialPatch` depuis `./hlcFieldMerger.ts` afin de ne casser aucun import existant (`backupZipImporter.ts`, tests, etc.).
+   • Maintenir strictement la propreté de `appendSyncOp`, `readSyncOpsSince`, `compactSyncJournal` sous `<= 320` lignes.
+
+▸ 3. `src/data-engine/spacesRepository.ts` :
+   • Dans `upsertSpace(driver, space, syncCtx)` :
+     - Lors d'une mise à jour d'un `space` existant, aplatir l'état précédent et le nouvel état (incluant le Niveau 2 sur les `4` maps `LEVEL2_MERGEABLE_SPACE_MAPS`) et calculer le patch **strictement différentiel** via `computeDifferentialPatch` ;
+     - **Zéro bruit sync (`!changed`) :** si aucun champ métier (`name`, `templateId`, `payload`, `deletedAt`, `unknownFields`) n'a réellement changé, **n'écrire aucune nouvelle ligne dans `sync_journal`** et retourner l'espace existant intact (sans gonfler `hlc_updated`) ;
+     - Si au moins un champ a changé : ne mettre à jour `fieldHlc[k] = syncCtx.hlc` **que pour les clés réellement modifiées** (y compris `payload.device_profiles.<id>`, `payload.acl.<uid>`, etc.), et n'inscrire dans `sync_journal.patch_json` que ce delta strictement différentiel.
+     - À la création (`!existing`), enregistrer les clés initiales (incluant Niveau 2) dans `fieldHlc` et l'opération initiale dans `sync_journal`.
+
+RÈGLES DE QUALITÉ, TESTS NÉGATIFS OBLIGATOIRES & ANTI-GEL
+▸ `src/__tests__/crdtFieldMerger.test.ts` doit couvrir :
+  1. Fusion concurrente 2 appareils sur `device_profiles`, `acl`, `categoryOverrides` et `dismissedDuplicatePairs` (conservation des deux entrées + arbitrage LWW HLC sur une même sous-clé).
+  2. Nullabilité légitime : `priorityCode: null` gagne si HLC supérieur, mais `priorityCode: undefined` (ancienne version) n'efface jamais la valeur locale ; même contrôle pour `facets.statuts.customStatusId` et `facets.priorites.customPriorityId`.
+  3. `spacesRepository.upsertSpace` strictement différentiel : ré-enregistrer le même espace (même avec clés d'objet dans un ordre différent) génère **`0` nouvelle ligne `sync_journal`** ; modifier 1 entrée de `device_profiles` ne journalise que `payload.device_profiles.<id>` sans toucher `fieldHlc` des autres champs.
+  4. **3 catégories de tests négatifs :**
+     - Clé inconnue mise à `null` ou `undefined` (ne doit pas effacer un champ inconnu / Pass-Through) ;
+     - Objet `vaultLocked: true` (refus de fusionner en clair un champ chiffré ou préservation de l'enveloppe) ;
+     - Map Niveau 2 malformée (ex. `acl: "corrompu"` ou `device_profiles: [1, 2]` au lieu d'un objet) ➔ repli défensif sûr sans crash ni perte des autres champs.
+
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint`
+  2. `timeout -k 3 45s npm run test:guard`
+  3. `timeout -k 3 90s npm run test:storage`
+
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, résumer la scission `hlcFieldMerger.ts`, le CRDT Niveau 2 et les résultats des tests, puis fournir le message de commit GitHub prêt à copier (`feat(storage): ...`).
+````
+
+---
+
+## Prompt 9 : Sous-tranche 4.1a.6a — Scission `recordsRepository.ts ➔ recordsQueryEngine.ts` (Différentiel, `O(1)` Récurrences, Purge Fail-Closed & Recherche 3 Voies `I.3`) (`src/data-engine/`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : src/data-engine/ (dépôt `records` & moteur de requêtes) + test stockage
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Scinder préventivement `src/data-engine/recordsRepository.ts` en créant `src/data-engine/recordsQueryEngine.ts`, puis livrer quatre fondations critiques de `4.1a` :
+1. Moteur `queryRecordsPage` en **3 voies (`I.3`)** (SQL+FTS5 / SQL+`searchQueryMatcher` / RAM `vault_scope` avec étanchéité `vaultLocked`) supportant tous les filtres/tris de `PaginatedRecordsQuery` ;
+2. Lecture `O(1)` `getRecordByRecurrenceOriginKey` via `idx_records_recurrence_origin` (`I.7`) ;
+3. Écriture `upsertRecord` **strictement différentielle** sur `sync_journal` (`0` op si `!businessChanged`, défaut `priorityCode = null`, option `preserveUpdatedAtMs`) (`I.1`, `I.8`) ;
+4. Garde **Fail-Closed** centralisée dans `purgeBriqueFacetZeroTrace` via `src/compute/moduleKeyUtils.ts` (`I.4`).
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.1`, `I.3`, `I.4`, `I.7`, `I.8`).
+▸ Lire intégralement `/src/data-engine/recordsRepository.ts`, `/src/data-engine/hlcFieldMerger.ts`, `/src/compute/searchQueryMatcher.ts`, `/src/compute/moduleKeyUtils.ts` et `/src/contracts/workerQueries.ts`.
+▸ Consulter `/src/__tests__/storageRepositories.test.ts` (par fenêtre ciblée, 888 l.).
+
+FICHIERS CIBLÉS (2 fichiers `src/data-engine/` dont 1 scission préventive + 1 fichier test)
+1. CRÉER `src/data-engine/recordsQueryEngine.ts` (cible 260–380 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+2. MODIFIER `src/data-engine/recordsRepository.ts` (ramené à <= 340 lignes, ré-exporte `queryRecordsPage` et `getRecordByRecurrenceOriginKey` depuis `./recordsQueryEngine.ts` pour rétrocompatibilité totale)
+3. MODIFIER `src/__tests__/storageRepositories.test.ts` (ajouter les tests `I.3`, `I.4`, `I.7`, différentiel, `preserveUpdatedAtMs` et 3 catégories négatives, rester strictement `< 1 350` l.)
+
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/data-engine/recordsQueryEngine.ts` :
+   • `getRecordByRecurrenceOriginKey(driver: SqlStorageDriver, ownerCarnetId: UUIDv7 | null, originKey: string, opts?: { readonly includeDeleted?: boolean }): CanonicalRecord | null` :
+     - Requête indexée `O(1)` ciblant `idx_records_recurrence_origin` (`WHERE recurrence_origin_key = ?` + filtre `owner_carnet_id` et `deleted_at IS NULL` sauf `includeDeleted`).
+     - Rejette proprement (`null`) si `originKey.trim().length === 0`.
+   • `queryRecordsPage(driver: SqlStorageDriver, query: PaginatedRecordsQuery): PaginatedRecordsPage` — **Architecture 3 voies (`I.3`)** :
+     - Bornage strict pagination : `limit` borné dans `[1, 500]` (les appels UI/QueryBus bornent à `30..80`), `offset >= 0`.
+     - Filtres SQL paramétrés (`?`, zéro concaténation d'entrée utilisateur !) :
+       • `ownerCarnetId` OU `carnetIds` (`IN (?, ...)`, si `carnetIds` vide `[]` ➔ page vide immédiate) ;
+       • `kind`, `tableId` (`kind = 'tbl_' || tableId`), `parentId` (`IS NULL` si `null`, `= ?` si UUID) ;
+       • `includeArchived` (par défaut `false` : `archived_at_ms IS NULL`), `includeTrashed` (par défaut `false` : `trashed_at_ms IS NULL AND status_code != 'supprime'`) ;
+       • `statusFilter` (`IN (...)`) et `excludeStatuses` (`NOT IN (...)`) ;
+       • `priorityFilter` (gère `'none'` ➔ `priority_code IS NULL` combiné par `OR` aux valeurs `'faible'..'super'`) ;
+       • `dateRange` (`field: 'start' | 'due' | 'end' | 'any'`, bornes `fromIso` / `toIso`) ;
+       • `hasReminders` (`reminders_json != '[]'`), `onlyRecurring` (`facets_json LIKE '%"recurrences"%'` vérifié finement), `onlyVaultScope` (`vault_scope IS NOT NULL`) ;
+       • `categoryIds` (filtrage sur `facets.categories` / `categoryId`).
+     - Tris sûrs via table de correspondance statique (`sortBy` + `sortDirection` `'asc' | 'desc'`, avec tie-breaker déterministe `id ASC`) ; pour `priority`, ordre métier exact (`super > critique > urgent > important > normale > faible > NULL`).
+     - **3 voies pour `searchQuery` :**
+       • *Voie 1 (FTS5 directe) :* si `compiled.isSimpleFtsCompatible && !hasVaultCandidates` et pas de filtre purement RAM, exécute la jointure `records_fts MATCH ?` (termes échappés via `extractFts5SafeTerms`, jamais de syntaxe brute utilisateur passée à FTS5 !).
+       • *Voie 2 (SQL + `searchQueryMatcher`) :* si requête booléenne (`OR`, `NOT`, `-`, parenthèses, `"phrase"`) ou `categoryIds` / `onlyRecurring` : charge les candidats filtrés SQL (en pré-filtrant FTS5 uniquement s'il n'y a pas de `OR`/`NOT` racine bloquant), puis applique `matchesCompiledSearch(compiled, [r.title, r.facets.core?.description, r.facets.core?.notes])` en RAM avant tri et découpage `slice(offset, offset + limit)` avec `totalCount` exact.
+       • *Voie 3 (étanchéité `vault_scope`) :* si `query.vaultLocked === true` ET `searchQuery` non vide : **exclut strictement tout élément `vaultScope !== null`** des résultats de recherche textuelle (zéro fuite d'information, même sur le titre ou la présence de texte).
+
+▸ 2. `src/data-engine/recordsRepository.ts` :
+   • `upsertRecord(driver, record, syncCtx, options?: { readonly preserveUpdatedAtMs?: boolean })` :
+     - Défaut sur `priorityCode` : `record.priorityCode ?? null` (ne force plus `'normale'` !).
+     - Si le `record` existe déjà : calcule le patch **strictement différentiel** (colonnes métier + clés `facets.<briqueId>` modifiées) via `computeDifferentialPatch` (`hlcFieldMerger.ts`).
+     - **Zéro bruit sync :** si `!changed`, ne crée aucune ligne dans `sync_journal` et retourne l'enregistrement existant sans modifier `hlcUpdated`.
+     - Si `changed` : met à jour `fieldHlc` uniquement sur les clés modifiées, journalise uniquement le patch différentiel dans `sync_journal`, et respecte `options?.preserveUpdatedAtMs === true` (conserve `existing.updatedAtMs` au lieu d'écraser avec `syncCtx.nowMs` — `I.8`).
+   • `purgeBriqueFacetZeroTrace(driver, carnetId, briqueIdOrInstanceId, syncCtx)` — **Garde Fail-Closed (`I.4`)** :
+     - Appelle `assertPurgeableBriqueTarget(briqueIdOrInstanceId)` depuis `../compute/moduleKeyUtils.ts` : si `!check.ok`, lève immédiatement une `Error` explicite (code/message `VALIDATION_ERROR` / motif exact) **sans modifier aucune ligne SQLite**.
+     - Ciblage strict d'instance : supprime uniquement `facets[check.facetKey]` et les clés `fieldHlc` correspondantes (`facets.${check.facetKey}` ou préfixe exact `facets.${check.facetKey}.`), **jamais** `LIKE '${briqueId}:%'` qui détruirait d'autres instances sœurs !
+     - Cas spécial `'priorites'` (`check.briqueId === 'priorites'`) : remet atomiquement dans la même transaction `records.priority_code = NULL`, `fieldHlc.priorityCode = syncCtx.hlc` (pour tous les éléments du Carnet dont `priority_code IS NOT NULL`), et journalise le delta dans `sync_journal`.
+
+RÈGLES DE QUALITÉ, TESTS NÉGATIFS OBLIGATOIRES & ANTI-GEL
+▸ `src/__tests__/storageRepositories.test.ts` doit vérifier :
+  1. `queryRecordsPage` sur les 3 voies : recherche simple FTS5, requête booléenne `(impot OR urssaf) -paye`, filtre `excludeStatuses: ['termine', 'archivable']`, `priorityFilter: ['none', 'faible']`, `dateRange`, `sortBy: 'priority'`, pagination exacte `totalCount`/`hasMore`/`nextOffset`.
+  2. `getRecordByRecurrenceOriginKey` : retrouve en `O(1)` l'occurrence exacte et retourne `null` hors correspondance.
+  3. `upsertRecord` différentiel : no-op ➔ `0` ligne ajoutée dans `sync_journal` ; `preserveUpdatedAtMs: true` ➔ `updatedAtMs` inchangé malgré modification de `reminders`.
+  4. `purgeBriqueFacetZeroTrace` : purge `'priorites'` remet `priority_code = NULL` + `fieldHlc.priorityCode` ; purge `'etats_personnalises:<uuid1>'` laisse `'etats_personnalises:<uuid2>'` 100 % intact.
+  5. **3 catégories de tests négatifs :**
+     - Rejets Fail-Closed : purge de `'wbs'`, `'statuts'`, `'core'`, `'archivage'`, `'tableur-impression-html'`, `'interactive-entities'`, et `'etats_personnalises'` nu (sans `:uuid`) ➔ rejetés sans aucune altération DB ;
+     - Étanchéité `vault_scope` : `queryRecordsPage({ searchQuery: 'secret', vaultLocked: true })` ne renvoie aucun élément coffré ;
+     - Saisies invalides sur `searchQuery` (`'(((" OR AND * ^'`, injection SQL `'test" OR 1=1 --'`) ➔ `0` erreur SQLite FTS5, résultat sûr.
+▸ Zéro compaction dans `recordsQueryEngine.ts` et `recordsRepository.ts`.
+
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint`
+  2. `timeout -k 3 45s npm run test:guard`
+  3. `timeout -k 3 90s npm run test:storage`
+
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, résumer la scission `recordsQueryEngine.ts`, les 3 voies `I.3`, la purge Fail-Closed `I.4` et les résultats des tests, puis fournir le message de commit GitHub prêt à copier (`feat(storage): ...`).
+````
+
+---
+
+## Prompt 10 : Sous-tranche 4.1a.6b — Scission `backupZipImporter.ts ➔ backupZipMergeHelpers.ts` & Alignement `backupZipExporter.ts` (`I.1`, `I.2`, `facets.core`) (`src/data-engine/`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : src/data-engine/ (import/export `.zip`) + tests & abaissement cliquet anti-compaction
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Scinder et aérer `src/data-engine/backupZipImporter.ts` (actuellement `523` l. / `31.7 Ko`, au-dessus du plafond cible `<= 26 Ko`) en créant le sous-module frère `src/data-engine/backupZipMergeHelpers.ts`, aligner l'import et l'export `.zip` sur `priorityCode` nullable / `'faible'` / priorités personnalisées (`I.1`), les textes longs `facets.core.{description,notes}` dans les CSV humains via `DataDictionary` (`I.2`) et la fusion Niveau 2 des `4` maps `spaces.payload` (`hlcFieldMerger.ts`), puis abaisser les plafonds hérités de compaction dans `architectureCompactionGuard.ts`.
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.1`, `I.2`).
+▸ Lire `/src/data-engine/backupZipImporter.ts`, `/src/data-engine/backupZipExporter.ts`, `/src/data-engine/hlcFieldMerger.ts`, `/src/__tests__/backupZip.test.ts` et `/src/__tests__/architectureCompactionGuard.ts` (l. 30–65).
+
+FICHIERS CIBLÉS (3 fichiers `src/data-engine/` dont 1 scission préventive + 2 fichiers test/guard)
+1. CRÉER `src/data-engine/backupZipMergeHelpers.ts` (cible 220–320 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+2. MODIFIER `src/data-engine/backupZipImporter.ts` (ramené à <= 350 lignes, `< 22 Ko`, 0 ligne multi-instructions, 0 ligne `> 180` car.)
+3. MODIFIER `src/data-engine/backupZipExporter.ts` (cible <= 410 lignes, `< 25 Ko`, libellés FR complets + résolution priorité personnalisée + mapping CSV `facets.core.{description,notes}`)
+4. MODIFIER `src/__tests__/backupZip.test.ts` (tests round-trip `priorityCode: null` / `'faible'` / priorité personnalisée, `facets.core`, fusion Niveau 2 `device_profiles` / `acl` + négatifs)
+5. MODIFIER `src/__tests__/architectureCompactionGuard.ts` (abaisser/retirer le cap hérité de `src/data-engine/backupZipImporter.ts` et abaisser celui de `backupZipExporter.ts` selon le résultat réel mesuré)
+
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/data-engine/backupZipMergeHelpers.ts` :
+   • Extraire de `backupZipImporter.ts` les fonctions pures de parsing défensif (`parseSpace`, `parseRecord`, `parseLink`, `parseMedia`, `extractUnknown`, `parseJsonl`) et de fusion HLC (`mergeActiveSpace`, `mergeActiveRecord`, `mergeGroupedHlc`, `nextFreshHlcAbove`).
+   • **Alignement `I.1` (`priorityCode`) :**
+     - Dans `parseRecord` : utiliser `normalizePriorityCode(o.priorityCode)` (de `recordMappers.ts`) — accepte `null`, `''`, `'faible'`, `'normale'`, `'important'`, `'urgent'`, `'critique'`, `'super'` ; ne force plus `'normale'` quand `o.priorityCode === null` (tout en conservant `'normale'` UNIQUEMENT si une très vieille archive v1 omet complètement la propriété et que `o.priorityCode === undefined`? Non : conforme `I.1`, `null` reste `null`, et si absent/inconnu ➔ `null` pour respecter la cohérence avec `schemaDdl v2`, sauf valeur valide existante conservée intacte ! Vérifier qu'aucun test existant dans `backupZip.test.ts` n'attend `'normale'` sur une archive qui n'a pas de `priorityCode` — si un test passe explicitement `'normale'`, il est préservé).
+     - Dans `mergeActiveRecord` : préserver `priorityCode: null` quand il gagne par HLC (`KNOWN_NULLABLE_SCHEMA_KEYS` contient `'priorityCode'`).
+   • **Alignement `I.2` (CRDT Niveau 2 sur `spaces`) :**
+     - Dans `mergeActiveSpace` : déléguer la fusion de `payload` à `mergeSpacePayloadWithHlc` (`hlcFieldMerger.ts`) afin que l'import en mode `'merge'` fusionne indépendamment les sous-entrées de `device_profiles`, `acl`, `categoryOverrides` et `dismissedDuplicatePairs` sans perte croisée entre appareils !
+
+▸ 2. `src/data-engine/backupZipImporter.ts` :
+   • Déléguer le parsing et la fusion à `./backupZipMergeHelpers.ts`.
+   • Aérer entièrement le fichier restant (`<= 350` l., `< 22 Ko`, `0` ligne multi-instructions, `0` ligne `> 180` car.) afin de supprimer son exception historique `31_700` octets dans `architectureCompactionGuard.ts`.
+
+▸ 3. `src/data-engine/backupZipExporter.ts` :
+   • `PRIORITY_FR` complet : `{ faible: 'Faible', normale: 'Normale', important: 'Important', urgent: 'Urgent', critique: 'Critique', super: 'Super Critique' }`.
+   • Résolution de la colonne `Priorité` dans `lecture_humaine/elements.csv` :
+     - Si `record.facets.priorites?.customPriorityId` existe et correspond à une priorité personnalisée définie dans le `Carnet` (`space.payload.priorites` / `customPriorities`), afficher son libellé utilisateur ;
+     - Sinon si `record.priorityCode !== null`, afficher `PRIORITY_FR[record.priorityCode] ?? record.priorityCode` ;
+     - Sinon (`null`) : chaîne vide `''`.
+   • Colonnes CSV dédiées lisibles pour `facets.core.description` et `facets.core.notes` :
+     - Résoudre leurs intitulés et descriptions depuis `dictionaryLabels` (`['facets.core.description', 'core.description', 'description']` ➔ repli `'Description'`, et `['facets.core.notes', 'core.notes', 'notes']` ➔ repli `'Notes'`), uniquement si au moins un élément visible possède une description/note non vide (et éviter le doublon avec la boucle générique `presentFacets` !).
+
+RÈGLES DE QUALITÉ, TESTS NÉGATIFS OBLIGATOIRES & ANTI-GEL
+▸ `src/__tests__/backupZip.test.ts` doit vérifier :
+  1. Export ➔ Inspect ➔ Import round-trip d'éléments avec `priorityCode: null`, `'faible'`, priorité personnalisée (`facets.priorites.customPriorityId`) et `facets.core.{description,notes}` (vérifier les colonnes propres dans `elements.csv` et `Dictionnaire_donnees.csv`, sans doublon `core — description`).
+  2. Import en mode `'merge'` de `app_global_preferences` avec `device_profiles` venant de 2 appareils distincts : les 2 profils sont fusionnés sans perte.
+  3. **3 catégories de tests négatifs :**
+     - Archive `.zip` contenant un `priorityCode: "invalide_v99"` ou `null` ➔ normalisation défensive sûre sans crash SQLite ;
+     - Archive corrompue (`CHECKSUM_MISMATCH`) ou `AbortSignal` annulé ➔ rollback propre sans corruption ;
+     - Élément coffré (`vaultScope !== null`) avec `facets.core.notes` ➔ jamais exposé dans `lecture_humaine/elements.csv` lorsque le coffre n'est pas déverrouillé.
+
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint`
+  2. `timeout -k 3 45s npm run test:guard` (vérifier que le cap anti-compaction de `backupZipImporter.ts` est abaissé et passe 100 %)
+  3. `timeout -k 3 90s npm run test:storage`
+
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, résumer la scission `backupZipMergeHelpers.ts`, l'abaissement du cliquet anti-compaction et les résultats des tests, puis fournir le message de commit GitHub prêt à copier (`refactor(storage): ...`).
+````
+
+---
+
+## Prompt 11 : Sous-tranche 4.1a.7 — Scission `data.worker.ts ➔ dataWorkerHandlers.ts` & Mise à Jour `dataWorkerClient.ts` (Nouveaux RPC `4.1a` + `structuredClone()`) (`src/data-engine/`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : src/data-engine/ (pont RPC DataWorker) + contrat RPC `workers.ts` & test RPC
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Scinder préventivement `src/data-engine/data.worker.ts` (`571` lignes, proche du plafond dur `600` l.) en extrayant les gestionnaires RPC dans `src/data-engine/dataWorkerHandlers.ts`, raccorder les nouveaux RPC de `4.1a` (`get_record_by_recurrence_origin_key`, `preserveUpdatedAtMs?` sur `upsert_record`, `instanceId?` sur `purge_brique_facet`, `PaginatedRecordsQuery` complet `I.3`) dans `contracts/workers.ts`, `dataWorkerHandlers.ts` et `dataWorkerClient.ts`, et valider les allers-retours `structuredClone()`.
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire `/regles-evolutions/Plan_Etape_4_DAG_Et_Tranches.md` (§2.1 : `4.1a.7`) et `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.3`, `I.4`, `I.7`, `I.8`).
+▸ Lire `/src/contracts/workers.ts`, `/src/data-engine/data.worker.ts`, `/src/data-engine/dataWorkerClient.ts` et `/src/__tests__/dataWorkerRpc.test.ts`.
+
+FICHIERS CIBLÉS (3 fichiers `src/data-engine/` dont 1 scission préventive + 1 ajout union contrat + 1 test RPC)
+1. MODIFIER `src/contracts/workers.ts` (ajouter l'unique cas `'get_record_by_recurrence_origin_key'` dans `DataWorkerRequest` et `DataWorkerSuccessResponse`, 0 octet runtime)
+2. CRÉER `src/data-engine/dataWorkerHandlers.ts` (cible 260–360 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+3. MODIFIER `src/data-engine/data.worker.ts` (ramené à <= 280 lignes, contrôleur mince + pont Worker `onmessage`)
+4. MODIFIER `src/data-engine/dataWorkerClient.ts` (cible <= 545 lignes, `< 20 Ko`, expose les nouveaux paramètres et méthodes typées)
+5. MODIFIER `src/__tests__/dataWorkerRpc.test.ts` (tests `structuredClone()` des nouveaux RPC et cas d'erreur)
+
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/contracts/workers.ts` :
+   • Ajouter dans `DataWorkerRequest` :
+     `{ readonly requestId: string; readonly kind: 'get_record_by_recurrence_origin_key'; readonly ownerCarnetId: UUIDv7 | null; readonly originKey: string; readonly includeDeleted?: boolean }`
+   • Ajouter dans `DataWorkerSuccessResponse` :
+     `{ readonly requestId: string; readonly kind: 'get_record_by_recurrence_origin_key'; readonly ok: true; readonly record: CanonicalRecord | null }`
+   • Vérifier que `purge_brique_facet` comporte `readonly instanceId?: string` et `upsert_record` comporte `readonly preserveUpdatedAtMs?: boolean` (ajoutés en `4.1a.1c`, sinon les ajouter ici).
+
+▸ 2. `src/data-engine/dataWorkerHandlers.ts` & `src/data-engine/data.worker.ts` :
+   • Déplacer l'implémentation du routage des commandes RPC (`dispatchDataWorkerRequest` + `handleInit`, `handleQuickCheck`, `handleDeleteTombstone`) dans `dataWorkerHandlers.ts` tout en conservant **strictement** toutes les exportations publiques actuelles de `data.worker.ts` (`createDataWorkerController`, `dataWorkerController`, `emitProgress`, `DataWorkerCodedError`, interfaces publiques).
+   • Raccorder les nouveaux comportements :
+     - `case 'get_record_by_recurrence_origin_key'` ➔ appelle `getRecordByRecurrenceOriginKey(requireDriver(), req.ownerCarnetId, req.originKey, { includeDeleted: req.includeDeleted })`.
+     - `case 'upsert_record'` ➔ passe `{ preserveUpdatedAtMs: req.preserveUpdatedAtMs }` à `upsertRecord(...)`.
+     - `case 'purge_brique_facet'` ➔ passe `req.instanceId ?? req.briqueId` à `purgeBriqueFacetZeroTrace(...)` ; si `purgeBriqueFacetZeroTrace` lève une erreur de validation Fail-Closed, retourner une `DataWorkerErrorResponse` propre avec `code: 'VALIDATION_ERROR'` (sans crasher le Worker).
+     - `case 'query_records'` ➔ transmet intégralement le `PaginatedRecordsQuery` étendu `I.3`.
+
+▸ 3. `src/data-engine/dataWorkerClient.ts` :
+   • Ajouter `getRecordByRecurrenceOriginKey(ownerCarnetId: UUIDv7 | null, originKey: string, includeDeleted?: boolean, options?: DataWorkerCallOptions)`.
+   • Étendre rétrocompatiblément `upsertRecord(record: CanonicalRecord, options?: DataWorkerCallOptions & { readonly preserveUpdatedAtMs?: boolean })` : transmet `preserveUpdatedAtMs` dans le message RPC si défini.
+   • Étendre rétrocompatiblément `purgeBriqueFacet(carnetId: UUIDv7, briqueId: string, options?: DataWorkerCallOptions & { readonly instanceId?: string })` : transmet `instanceId` dans le message RPC si défini.
+
+RÈGLES DE QUALITÉ, TESTS NÉGATIFS OBLIGATOIRES & ANTI-GEL
+▸ `src/__tests__/dataWorkerRpc.test.ts` doit vérifier (en passant systématiquement chaque message par `structuredClone()` dans le mock port Worker !) :
+  1. `queryRecords` avec les nouveaux champs `I.3` (`excludeStatuses`, `priorityFilter`, `dateRange`, `sortBy`, `vaultLocked`) ;
+  2. `getRecordByRecurrenceOriginKey` (trouvé & `null`) ;
+  3. `upsertRecord` avec `preserveUpdatedAtMs: true` (`updatedAtMs` préservé) ;
+  4. `purgeBriqueFacet` avec `instanceId` ciblé (`'etats_personnalises:<uuid>'`) ;
+  5. **3 catégories de tests négatifs :**
+     - `purgeBriqueFacet` sur brique `alwaysActive` (`'wbs'`) ou `briqueId` nu multi-instance ➔ `DataWorkerRpcError` avec `code === 'VALIDATION_ERROR'` (et Worker reste opérationnel pour les requêtes suivantes) ;
+     - Appel `getRecordByRecurrenceOriginKey` avant `init` ➔ rejet propre `DB_NOT_INITIALIZED` ;
+     - Annulation `AbortSignal` & `terminate()` en vol ➔ 0 timer pendant, `pending.size === 0` (`try ... finally`).
+▸ Zéro compaction dans `dataWorkerHandlers.ts` et `data.worker.ts`.
+
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint`
+  2. `timeout -k 3 45s npm run test:guard`
+  3. `timeout -k 3 90s npm run test:storage`
+
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, résumer la scission `dataWorkerHandlers.ts`, les nouveaux RPC et les résultats des tests, puis fournir le message de commit GitHub prêt à copier (`feat(storage): ...`).
+````
+
+---
+
+## Prompt 12 : Sous-tranche 4.1a.8 — `EntitlementGate` (`I.5`/`E.2`) & Scission `CommandBus` (`commandBusBriquesAndTrash.ts` + `commandBusHelpers.ts` : `I.4`, `I.6`, `I.7`) (`src/kernel/`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : src/kernel/ (Micro-Noyau aveugle aux Briques/Vues/Templates) + tests noyau
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Aligner le Micro-Noyau `src/kernel/` sur toutes les décisions critiques de `4.1a` :
+1. `entitlementGate.ts` (`I.5`, `E.2`) : résolution tolérante des IDs templates (`'01-carnet-echeances'` / `'template:01-carnet-echeances'` / `'1'`), `CORE_FREE_CAPABILITIES` aligné sur la parité `#1` (`12` `alwaysActive`, `6` briques `#1`, `'brique:etats_personnalises'`, `8` vues anglaises canoniques), retrait garanti de `'feature:no_ads'` en `'gratuit'` / `'trial'` / `'downgraded_readonly'`, et support `parseBriqueModuleKey()` sur `can('brique:<id>:<uuid>')` ;
+2. Scission préventive `commandBus.ts ➔ commandBusBriquesAndTrash.ts` (`I.4`, `I.6`) : corbeille avec `preTrashStatus` + détachement orphelin, `brique.enable` `Option M1` (`instanceId`/`instanceLabel`), `brique.purge_zero_trace` Fail-Closed (double rempart avec `recordsRepository.ts`) ;
+3. `commandBus.ts` & `commandBusHelpers.ts` (`I.6`, `I.7`, `I.8`) : réouverture auto des ancêtres `'termine'`/`'archivable'` dans `record.update` (opt-out `skipReopenAncestors`), propagation `preserveUpdatedAtMs`, `execPropagateWbsStep` `DST`-safe (`dateTimeMath.shiftLocalIso` + `deltaDays?`) couvrant `'archivable'` et `priorityCode: null`, et `execRecurrenceStep` en `O(1)` (`getRecordByRecurrenceOriginKey`) avec retrait règle de récurrence, `statusBeforeComplete` sans repli sur statut déjà clos, et clonage paresseux du sous-arbre WBS (`cloneSubtree`).
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.4`, `I.5`, `I.6`, `I.7`, `I.8`) et `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.1, §4.2, §5.2).
+▸ Lire `/src/kernel/entitlementGate.ts`, `/src/kernel/commandBus.ts`, `/src/kernel/commandBusHelpers.ts`, `/src/compute/moduleKeyUtils.ts` et `/src/compute/dateTimeMath.ts`.
+▸ Lire `/src/__tests__/kernelFoundation.test.ts` (l. 175–270), `/src/__tests__/commandBusAndUndo.test.ts` (fenêtre autour de trash, WBS, récurrences et briques) et `/src/__tests__/architectureCompactionGuard.ts` (l. 36–65).
+
+FICHIERS CIBLÉS (3 fichiers `src/kernel/` + 1 scission préventive autorisée + 3 fichiers test/guard)
+1. MODIFIER `src/kernel/entitlementGate.ts` (cible <= 290 lignes)
+2. CRÉER `src/kernel/commandBusBriquesAndTrash.ts` (cible 160–240 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+3. MODIFIER `src/kernel/commandBus.ts` (ramené à <= 370 lignes, aéré, abaisse son cap dans `architectureCompactionGuard.ts`)
+4. MODIFIER `src/kernel/commandBusHelpers.ts` (cible <= 410 lignes, 0 compaction)
+5. MODIFIER `src/__tests__/kernelFoundation.test.ts` + `src/__tests__/commandBusAndUndo.test.ts` + `src/__tests__/architectureCompactionGuard.ts` (abaisser le cap de `commandBus.ts`)
+
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/kernel/entitlementGate.ts` (`I.5`, `E.2`) :
+   • `CORE_FREE_CAPABILITIES` (étage `'gratuit'`) :
+     - Templates gratuits : `'template:1'`, `'template:2'`, `'template:3'`, `'template:13'`, `'template:14'` (la résolution tolérante fait correspondre `'01-carnet-echeances'` ➔ `'template:1'`, `'02-...'` ➔ `'template:2'`, etc.) ;
+     - Les `12` briques `alwaysActive` (`ALWAYS_ACTIVE_BRIQUE_IDS.map((id) => \`brique:${id}\`)`) ;
+     - Les `6` briques pré-cochées `#1` + états personnalisés : `'brique:priorites'`, `'brique:categories'`, `'brique:recurrences'`, `'brique:durees'`, `'brique:rappels'`, `'brique:tags'`, `'brique:etats_personnalises'` *(remplacer partout `'brique:etats'` par `'brique:etats_personnalises'` dans `TIER_SPEC_MAP`, y compris sur `'plus'`)* ;
+     - Les `8` vues anglaises canoniques Étape 4 : `'view:list'`, `'view:calendar-day'`, `'view:calendar-week'`, `'view:calendar-month'`, `'view:calendar-year'`, `'view:kanban'`, `'view:gallery'`, `'view:table'`.
+   • `normalizeTemplateCapability(raw: string)` (`I.5`) :
+     - Extrait le préfixe numérique initial si présent (`'01-carnet-echeances'` ou `'template:01-carnet-echeances'` ou `'1'` ou `'template:1'` ➔ vérifie la correspondance contre `'template:1'` ET contre `'template:01-carnet-echeances'`), afin que le Carnet `#1` ne soit JAMAIS verrouillé en lecture seule hors mode dev !
+   • `matchesCapability(granted, requested)` :
+     - Si `requested` commence par `'brique:'` et contient un `instanceId` (`'brique:etats_personnalises:<uuid>'`), normaliser via `parseBriqueModuleKey()` vers `'brique:etats_personnalises'` avant matching (support `Option M1`).
+   • **Règle publicitaire `E.2` (`'feature:no_ads'`) :**
+     - `'feature:no_ads'` est présent dans les étages payants `'plus'`, `'complet'`, `'expert'` (`licensed`), **jamais** dans `'gratuit'` ;
+     - Dans `getSnapshot()` et `can('feature:no_ads')` : lorsque `mode === 'trial'` ou `mode === 'downgraded_readonly'` ou `activeTier === 'gratuit'`, filtrer/retirer systématiquement `'feature:no_ads'` (sauf si `mode === 'licensed'` avec une licence payante ou option explicite contenant `'feature:no_ads'`, ou en `dev_unrestricted`).
+
+▸ 2. `src/kernel/commandBusBriquesAndTrash.ts` (scission préventive de `commandBus.ts`) :
+   • `execTrashOrRestoreStep(ctx, cmd)` (`I.6`) :
+     - Sur `record.trash` : sauvegarde l'état précédent dans `facets.core` ou métadonnée système dédiée `facets.corbeille = { preTrashStatus: b.statusCode, previousParentId: b.parentId }` (si pas déjà `'supprime'`), puis passe `statusCode: 'supprime'` et `trashedAtMs: nowMs`.
+     - Sur `record.restore` : restaure `preTrashStatus` (si valide et `!== 'supprime'`, sinon `'active'`), remet `trashedAtMs: null`, nettoie `facets.corbeille`, et **vérifie l'existence/état du parent** (`b.parentId`) : si le parent est introuvable, supprimé (`deletedAt !== null`) ou encore en corbeille (`statusCode === 'supprime'`), détache proprement l'élément à la racine (`parentId: null`) sans jamais créer d'orphelin invisible !
+   • `execBriqueEnableStep(ctx, cmd)` (`I.4`, `Option M1`) :
+     - Calcule `moduleKey = cmd.instanceId?.trim() || cmd.briqueId`.
+     - Ajoute `moduleKey` à `sp.payload.enabledModules` (dédupliqué), enregistre `instanceLabel` éventuel et `initialConfigPatch` sous `sp.payload[moduleKey]` (ou patch direct si rétrocompatible), en 1 transaction `Undo`.
+   • `execBriquePurgeZeroTraceStep(ctx, cmd, onPurged)` (`I.4` — garde Fail-Closed) :
+     - Appelle `assertPurgeableBriqueTarget(cmd.instanceId ?? cmd.briqueId)` (`src/compute/moduleKeyUtils.ts`) : si `!check.ok`, retourne immédiatement `fail('VALIDATION_ERROR')` **avant même d'appeler `dataPort.purgeBriqueFacet`** !
+     - Vérifie `cmd.confirmedDoubleCheck === true`, appelle `dataPort.purgeBriqueFacet(cmd.carnetId, cmd.briqueId, { instanceId: cmd.instanceId })`, retire uniquement `targetKey` de `sp.payload.enabledModules` et supprime uniquement `sp.payload[targetKey]` (les autres instances sœurs `briqueId:<autreUuid>` restent 100 % intactes !), puis purge `undoStack` pour `carnetId`.
+
+▸ 3. `src/kernel/commandBus.ts` & `src/kernel/commandBusHelpers.ts` :
+   • Étendre `CommandBusDataPort` (rétrocompatible avec `DataWorkerClient` et les mocks tests existants — les nouvelles méthodes/options restent optionnelles si un mock de test ne les implémente pas encore, avec repli propre) :
+     - `getRecordByRecurrenceOriginKey?(ownerCarnetId: UUIDv7 | null, originKey: string, includeDeleted?: boolean): Promise<{ readonly record: CanonicalRecord | null }>;`
+     - `upsertRecord(record: CanonicalRecord, opts?: { readonly preserveUpdatedAtMs?: boolean }): Promise<...>;`
+     - `purgeBriqueFacet(carnetId: UUIDv7, briqueId: string, opts?: { readonly instanceId?: string }): Promise<...>;`
+   • Dans `commandBus.ts` (`case 'record.update'`) :
+     - Propage `cmd.preserveUpdatedAtMs` à `saveRecord` ;
+     - **Réouverture automatique d'ancêtres (`I.6`) :** lorsque l'élément passe d'un statut clos (`'termine' | 'archivable'`) vers un statut actif (`!['termine', 'archivable', 'supprime'].includes(next.statusCode)`), ET que `cmd.skipReopenAncestors !== true` ET `next.parentId !== null` : remonte la chaîne des ancêtres (bornée `MAX_WBS_ANCESTOR_DEPTH = 256`, anti-cycle `Set`) et rouvre tout ancêtre en `'termine'` ou `'archivable'` vers `'active'` **dans la même transaction `Undo`** !
+   • Dans `commandBusHelpers.ts` (`execPropagateWbsStep`, `I.6`) :
+     - `status_reopen_parent` couvre `'termine'` **ET** `'archivable'` ;
+     - `dates_shift` utilise `shiftLocalIso(iso, { deltaDays: cmd.deltaDays, deltaMs: cmd.deltaMs })` de `src/compute/dateTimeMath.ts` (`DST`-safe quand `deltaDays` est fourni, et recalcule `startUtcMs`/`endUtcMs`/`dueUtcMs` via `localIsoToUtcMs` quand un fuseau est présent) ;
+     - `attributes_apply` accepte explicitement `priorityCode: null` (`'priorityCode' in p && (p.priorityCode === null || typeof p.priorityCode === 'string')`).
+   • Dans `commandBusHelpers.ts` (`execRecurrenceStep`, `I.7`) :
+     - Recherche en **`O(1)`** via `dp.getRecordByRecurrenceOriginKey?.(cid, originKey, true)` (avec repli `queryAllRecords` uniquement si un mock minimal de test n'expose pas la méthode) ;
+     - Lors de la matérialisation d'une occurrence (`!existing`) : **retire la règle de récurrence** (`delete nextFacets.recurrences`) de l'occurrence matérialisée pour éviter toute double génération ;
+     - Sur `record.complete_recurrence` : enregistre `statusBeforeComplete` uniquement si le statut d'origine n'était pas déjà clos (`'termine' | 'archivable' | 'supprime'`, sinon aucun repli mensonger), passe au statut `cmd.nextStatusCode ?? 'termine'` ;
+     - Si `cmd.cloneSubtree === true` et `!existing` : clone paresseusement les sous-éléments actifs directs/descendants de `series` sous le nouvel ID d'occurrence (avec décalage calendaire si dates présentes, dans la même transaction `Undo`).
+
+RÈGLES DE QUALITÉ, TESTS NÉGATIFS OBLIGATOIRES & ANTI-GEL
+▸ `src/__tests__/kernelFoundation.test.ts` : mettre à jour les assertions `EntitlementGate` pour `I.5` (`'01-carnet-echeances'` gratuit jamais read-only, `8` vues anglaises, `'brique:etats_personnalises'`, `'brique:etats_personnalises:<uuid>'`, `'feature:no_ads' === false` en `gratuit`, `trial`, `downgraded_readonly` et `true` en `plus`/`complet`/`expert`).
+▸ `src/__tests__/commandBusAndUndo.test.ts` : ajouter les tests `I.4`, `I.6`, `I.7`, `I.8` :
+  1. `record.trash` + `record.restore` restaure `preTrashStatus` (ex. `'en_attente'`) et détache `parentId = null` si le parent a été purgé/trashing ;
+  2. `record.update` rouvre automatiquement un parent `'archivable'` / `'termine'` en 1 `Undo`, et respecte `skipReopenAncestors: true` ;
+  3. `record.propagate_wbs` (`dates_shift` `deltaDays` `DST`-safe, `status_reopen_parent` sur `'archivable'`, `attributes_apply` avec `priorityCode: null`) ;
+  4. `record.complete_recurrence` en `O(1)`, sans règle `recurrences` résiduelle, avec `cloneSubtree: true` réversible en 1 `Undo` ;
+  5. **3 catégories de tests négatifs :**
+     - Rejet Fail-Closed `brique.purge_zero_trace` sur `'wbs'`, `'archivage'`, `'interactive-entities'`, `'etats_personnalises'` nu (retourne `VALIDATION_ERROR`, `0` appel `purgeBriqueFacet`) ;
+     - Rejet IA Niveau 2 (`actorKind: 'ai'`) toujours maintenu sur `brique.purge_zero_trace` et `record.purge` ;
+     - Conflit HLC sur `Undo` d'une réouverture auto ou d'un `restore` + cycle circulaire parent/enfant borné sans boucle infinie.
+
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint`
+  2. `timeout -k 3 45s npm run test:guard` (vérifier abaissement du cap `commandBus.ts`, `0` violation DAG `kernel`)
+  3. `timeout -k 3 60s npm run test:kernel`
+
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, résumer les évolutions `EntitlementGate` et `CommandBus`, les résultats des tests, puis fournir le message de commit GitHub prêt à copier (`feat(kernel): ...`).
+````
+
+---
+
+## Prompt 13 : Sous-tranche 4.1a.9 — `ReminderScheduler` (`I.8`), Relais `QueryBus`, Extraction `architectureTemplateGuard.ts` (`F.1`) & Clôture `4.1a` (`src/kernel/` + `src/__tests__/`)
+
+````
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
+COMPARTIMENT DAG : src/kernel/ (ordonnanceur de rappels & QueryBus) + garde-fou templates & clôture `4.1a`
+VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
+
+OBJECTIF
+Clore la sous-tranche `4.1a` en livrant :
+1. `src/kernel/reminderScheduler.ts` (`I.8`) : ordonnanceur de rappels à **unique `setTimeout`** (zéro polling / zéro `setInterval`), pont vers `NotificationStack` (`[ Ouvrir ]`, `[ Reporter ]`, `[ Marquer vu ]`), Web `Notification` opt-in étanche `vault_scope` (jamais de titre/contenu d'élément coffré), persistance `dismissedAtMs`/`snoozedUntilMs` via `CommandBus` (`preserveUpdatedAtMs: true`) et déduplication `local_device_kv` (`90` j) pour occurrences virtuelles ;
+2. Mise à jour de `src/kernel/queryAndUiBus.ts` (`VALID_FIELD_TYPES` `15 ➔ 19`, relais complet de `PaginatedRecordsQuery` `I.3`) ;
+3. Extraction de `validateTemplateManifestJson` de `src/__tests__/architectureGuard.test.ts` (`1 460 / 1 500` l.) vers `src/__tests__/architectureTemplateGuard.ts` aligné sur le schéma unique `CarnetBlueprint` (`F.1`) ;
+4. Mise à jour de `/ARCHITECTURE_MAP.md` (recensement des nouveaux modules `4.1a`) et validation intégrale (`lint`, `npm test`, `check-version`, `build`).
+
+LECTURES OBLIGATOIRES PRÉALABLES
+▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
+▸ Lire `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md` (§3 : `I.8`) et `/regles-evolutions/Strategie_Reimplantation_FromScratch_Mere_Declarative.md` (l. 248–253 : `F.1`).
+▸ Lire `/src/kernel/queryAndUiBus.ts`, `/src/compute/reminderMath.ts`, `/src/contracts/plugins.ts` (`CarnetBlueprint`), `/src/__tests__/architectureGuard.test.ts` (l. 550–585 et appels à `validateTemplateManifestJson`) et `/src/__tests__/queryUiBusAndCrashGuard.test.ts`.
+
+FICHIERS CIBLÉS (2 fichiers `src/kernel/` + 2 fichiers test/guard + `/ARCHITECTURE_MAP.md` + `package.json`)
+1. CRÉER `src/kernel/reminderScheduler.ts` (cible 220–330 lignes, `{ maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }`)
+2. MODIFIER `src/kernel/queryAndUiBus.ts` (cible <= 430 lignes, `VALID_FIELD_TYPES` `15 ➔ 19` + relais `PaginatedRecordsQuery` `I.3`)
+3. CRÉER `src/__tests__/architectureTemplateGuard.ts` (aligné sur `CarnetBlueprint` `F.1`) + MODIFIER `src/__tests__/architectureGuard.test.ts` (importe `validateTemplateManifestJson` depuis `./architectureTemplateGuard.ts`, repasse `< 1 440` l.)
+4. CRÉER `src/__tests__/reminderScheduler.test.ts` + MODIFIER `src/__tests__/queryUiBusAndCrashGuard.test.ts` + brancher `reminderScheduler.test.ts` dans `package.json` (`test` et `test:kernel`)
+5. MODIFIER `/ARCHITECTURE_MAP.md` (ajouter les nouveaux modules `4.1a` en restant strictement dans `35..180` lignes)
+
+SPÉCIFICATIONS DÉTAILLÉES
+▸ 1. `src/kernel/reminderScheduler.ts` (`I.8`, zéro DOM direct, zéro `setInterval`, zéro `window.alert`) :
+   • `createReminderScheduler(options)` avec injections testables (`loadCandidateRecords`, `commandBus`, `uiActionBus`, `getDeviceKv`, `setDeviceKv`, `onNotify: (alert: ReminderAlertItem) => void`, `sendWebNotification?: (payload: { title: string; body: string; tag: string }) => void`, `isWebNotificationsOptIn?: () => boolean`, `now?: () => number`, `scheduleTimeout?`, `clearScheduledTimeout?`).
+   • **Unique `setTimeout` sans polling :**
+     - `refresh()` évalue les candidats via `collectDueAndUpcomingReminders` (`src/compute/reminderMath.ts`), filtre les clés déjà émises dans la session ou enregistrées dans `local_device_kv['reminder_virtual_ack_v1']` (purge automatique des entrées `> 90` jours = `7_776_000_000 ms`), émet les rappels échus via `onNotify`, puis arme **au maximum un seul `setTimeout`** pour `nextTriggerAtMs - now()` (borné à `MAX_TIMEOUT_CHUNK_MS = 2_147_483_647` / `3_600_000` ms si très lointain afin d'éviter l'overflow 32-bit de `setTimeout` !).
+     - S'abonne optionnellement à `commandBus.subscribe(...)` pour recalculer dès qu'un élément change.
+   • **3 actions exposées sur chaque `ReminderAlertItem` :**
+     - `open()` : dispatch `uiActionBus.dispatchUiAction({ kind: 'open_record', recordId, carnetId })` ;
+     - `snooze(snoozeUntilMs: number)` : sur élément réel, dispatch `record.update` avec `snoozedUntilMs` mis à jour sur la règle concernée et **`preserveUpdatedAtMs: true`** (ne fausse pas « Modifié le ») ; sur occurrence virtuelle, stocke le report dans `local_device_kv['reminder_virtual_ack_v1']` ;
+     - `dismiss()` : sur élément réel, dispatch `record.update` avec `dismissedAtMs: now()` et **`preserveUpdatedAtMs: true`** ; sur occurrence virtuelle, enregistre l'acquittement dans `local_device_kv['reminder_virtual_ack_v1']` (purgé après `90` j).
+   • **Étanchéité `vault_scope` sur Web `Notification` :**
+     - Si `isWebNotificationsOptIn?.() === true` et `sendWebNotification` fourni :
+       • si `record.vaultScope !== null` (élément coffré), **NE JAMAIS inclure `record.title` ni aucun champ métier** — utiliser uniquement des clés/libellés neutres génériques (`title: 'Rappel protégé'`, `body: 'Un rappel chiffré est arrivé à échéance.'` ou libellés injectés via `i18n` neutre) ;
+       • sinon, transmettre le titre de l'élément.
+   • `dispose()` : annule immédiatement le `setTimeout` actif, se désabonne de `commandBus`, vide l'état mémoire et rend tout appel ultérieur `refresh()` no-op (idempotent).
+
+▸ 2. `src/kernel/queryAndUiBus.ts` :
+   • Compléter `VALID_FIELD_TYPES` (`15 ➔ 19`) en ajoutant `'url'`, `'email'`, `'phone'`, `'address'`.
+   • Dans `buildSanitizedPaginatedQuery(req)` : relayer proprement tous les nouveaux champs optionnels de `PaginatedRecordsQuery` (`carnetIds`, `tableId`, `excludeStatuses`, `priorityFilter`, `categoryIds`, `dateRange`, `hasReminders`, `onlyRecurring`, `onlyVaultScope`, `vaultLocked`, `sortBy`, `sortDirection`) en copiant les tableaux sans mutation.
+
+▸ 3. `src/__tests__/architectureTemplateGuard.ts` & `src/__tests__/architectureGuard.test.ts` (`F.1`) :
+   • Extraire `validateTemplateManifestJson` dans `src/__tests__/architectureTemplateGuard.ts` (ré-exporté par `architectureGuard.test.ts` pour rétrocompatibilité des tests existants).
+   • Aligner la validation strictement sur le schéma unique `CarnetBlueprint` (`F.1`, zéro doublon d'alias legacy inventé) :
+     - Obligatoires : `id` (string non vide), `titleKey` (string non vide), `descriptionKey` (string non vide), `publicGroup` (`'particuliers' | 'professionnels' | 'associations'`), `iconId` (string non vide), `defaultToneId` (string non vide), `defaultTimeMode` (`TimeMode`), `defaultViewId` (string non vide), `allowedViewIds` (tableau non vide de strings), `defaultModules` (tableau de strings), `schemaVersion` (entier `>= 1`) ;
+     - Optionnels `F.1` validés par type s'ils sont présents : `defaultCategoryId` (`string | null`), `defaultVisibleFieldIds` (`string[]`), `defaultFields` (`array`), `defaultStatus` (`SystemStatusCode`), `defaultPriority` (`PriorityCode | null`), `hideCompletedByDefault` (`boolean`), `hideArchivableByDefault` (`boolean`), `hideRecurrencesByDefault` (`boolean`), `noticeHtmlId` (`string`), `requiredCapability` (`string`).
+   • Mettre à jour les auto-tests de `validateTemplateManifestJson` dans `architectureGuard.test.ts` pour correspondre au schéma officiel `CarnetBlueprint` `F.1`, et vérifier que `architectureGuard.test.ts` reste confortablement `< 1 450` lignes.
+
+▸ 4. `/ARCHITECTURE_MAP.md` :
+   • Recenser sobrement les nouveaux modules de `4.1a` (`workerQueries.ts`, `dateTimeMath.ts`, `reminderMath.ts`, `moduleKeyUtils.ts`, `searchQueryMatcher.ts`, `recurrenceEngine.ts`, `hlcFieldMerger.ts`, `recordsQueryEngine.ts`, `backupZipMergeHelpers.ts`, `dataWorkerHandlers.ts`, `commandBusBriquesAndTrash.ts`, `reminderScheduler.ts`) en maintenant `/ARCHITECTURE_MAP.md` strictement entre `35` et `180` lignes.
+
+RÈGLES DE QUALITÉ, TESTS NÉGATIFS OBLIGATOIRES & ANTI-GEL
+▸ `src/__tests__/reminderScheduler.test.ts` doit couvrir (avec horloge virtuelle + faux timers injectés, zéro vrai `setTimeout` long !) :
+  1. Déclenchement d'un rappel échu + armement d'un **unique** timer pour le prochain rappel futur (vérifier `scheduledCount === 1`, zéro polling) ;
+  2. Actions `open()` (`UiActionBus`), `snooze()` et `dismiss()` avec `preserveUpdatedAtMs: true` ;
+  3. Occurrences virtuelles : acquittement persisté dans `local_device_kv`, purge automatique des entrées `> 90` jours ;
+  4. **3 catégories de tests négatifs :**
+     - Élément `vault_scope !== null` avec Web `Notification` opt-in actif ➔ le titre secret N'APPARAÎT JAMAIS dans `sendWebNotification` ;
+     - Cycle `start -> refresh -> dispose -> refresh -> dispose` : timer annulé, désabonnement complet, 0 rappel émis après `dispose()` ;
+     - Délai > 24 jours (dépassement 32-bit `setTimeout`) borné proprement sans déclenchement immédiat erroné + erreur dans `onNotify` isolée sans casser les autres rappels.
+▸ `src/__tests__/queryUiBusAndCrashGuard.test.ts` : vérifier le relais des nouveaux filtres `PaginatedRecordsQuery` `I.3` et l'acceptation des 4 nouveaux `FieldType` (`url`, `email`, `phone`, `address`) dans `getSchemaSummary`.
+
+CHECKLIST D'ACCEPTATION & VÉRIFICATIONS (CLÔTURE DE SOUS-TRANCHE `4.1a`)
+▸ Exécuter dans cet ordre exact :
+  1. `timeout -k 3 40s npm run lint`
+  2. `timeout -k 3 130s npm test` (suite intégrale incluant `architectureGuard.test.ts` et tous les nouveaux tests `4.1a`)
+  3. `timeout -k 3 25s npm run check-version` (vérifier `v2.0.0.0`)
+  4. `timeout -k 3 60s npm run build` (build PWA `dist/` propre, vérifier ensuite `timeout -k 3 45s npm run test:guard` sur `dist/`)
+
+FIN DE PROMPT
+Afficher `Version : v2.0.0.0 (inchangée)`, résumer la clôture de la sous-tranche `4.1a`, les résultats complets (`lint`, `npm test`, `check-version`, `build`), et fournir le message de commit GitHub prêt à copier (`feat(4.1a): ...`).
+````
+
+---
+
+## Prompt 14 : Audit complet, Sauvegarde de l'état des lieux & Assainissement de la sous-tranche 4.1a [Neon]
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
-COMPARTIMENT DAG : src/kernel/ (aveugle aux renderer, views, briques et templates)
-VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
-
-OBJECTIF
-Construire le cœur transactionnel du Micro-Noyau : la pile `Undo / Redo` scopée par Carnet (`src/kernel/undoStack.ts`) et le bus central `CommandBus` (`src/kernel/commandBus.ts`) avec `CommandBatch` atomique + rollback compensatoire, verrou anti-double-soumission, verrou dur `READ_ONLY_CARNET`, routage Carnet combiné, protection `LAST_ADMIN_PROTECTED`, et rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` pour toute action Niveau 2 émise par l'IA (`actorKind: 'ai'`).
-
-LECTURES OBLIGATOIRES PRÉALABLES
-▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.1, §4.4, §6) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§12.2, §12.8).
-▸ Lire `/src/contracts/commands.ts`, `/src/contracts/store.ts`, `/src/kernel/userContext.ts`, `/src/kernel/entitlementGate.ts` et `/src/data-engine/dataWorkerClient.ts`.
-
-FICHIERS CIBLÉS (2 nouveaux fichiers source + 1 nouveau fichier test)
-1. CRÉER `src/kernel/undoStack.ts` (cible 180–260 lignes)
-2. CRÉER `src/kernel/commandBus.ts` (cible 380–540 lignes, plafond dur <= 600 l.)
-3. CRÉER `src/__tests__/commandBusAndUndo.test.ts` (cible 350–550 lignes)
-
-SPÉCIFICATIONS DÉTAILLÉES
-▸ 1. `src/kernel/undoStack.ts` :
-   • Constantes : `MAX_UNDO_PER_CARNET = 30`, `MAX_UNDO_GLOBAL_RAM = 60`.
-   • `push(tx: UndoableTransaction)` : empile dans `undoByCarnet[tx.carnetId]`, vide la pile `redoByCarnet[tx.carnetId]` du même Carnet, tronque la pile du Carnet à `30` max, puis applique le plafond global RAM `60` en évinçant les transactions les plus anciennes (selon `createdAtMs`) des Carnets les moins récents (en préservant le Carnet courant).
-   • `popUndo(carnetId)` / `pushRedo(tx)` / `popRedo(carnetId)` / `pushUndoAfterRedo(tx)` / `peekUndo(carnetId)` / `peekRedo(carnetId)`.
-   • `getSnapshot(carnetId): UndoHistorySnapshot`.
-   • `invalidateForRemoteEntities(entityIds: readonly UUIDv7[]): number` : supprime de toutes les piles `undo` et `redo` les transactions dont au moins un `expectedEntityHlcs[i].entityId` figure dans `entityIds`, et retourne le nombre total de transactions invalidées.
-   • `purgeForVaultScope(carnetId: UUIDv7): void` : vide intégralement les piles `undo` et `redo` du Carnet chiffré dès verrouillage.
-   • `getTotalStoredCount(): number` (pour tester le plafond global `60`).
-
-▸ 2. `src/kernel/commandBus.ts` :
-   • Interface d'adaptation `CommandBusDataPort` (satisfaite nativement par `DataWorkerClient` sans couplage fort au Web Worker navigateur) exposant `getRecord`, `upsertRecord`, `getSpace`, `listSpaces`, `upsertSpace`, `queryLinks`, `upsertLink`, `deleteTombstone`, `purgeBriqueFacet`, `deleteCarnetZeroTrace`, `queryRecords`.
-   • Implémente `CommandBusContract` (`dispatch`, `dispatchBatch`, `undo`, `redo`, `getUndoSnapshot`, `invalidateForRemoteEntities`, `purgeForVaultScope`) + abonnement `subscribe(listener)` (pour notifier `UniversalRenderer` après toute mutation / `Undo` / `Redo`).
-   • **Contrôles de garde exécutés AVANT toute écriture SQLite :**
-     1. *Anti-double-soumission :* si `idempotencyToken` est déjà en cours d'exécution ou récemment validé (cache borné LRU ex. 128 jetons), retourner le résultat idempotent / bloquer la ré-exécution concurrente.
-     2. *Sécurité IA Niveau 2 (9ᵉ Prise Jour 1 — Arbitrage n°29) :* si `actorKind === 'ai'`, rejeter **mécaniquement** avec `{ ok: false, code: 'AI_HUMAN_CONFIRMATION_REQUIRED', whyKey: 'notify.ai_confirm_required_why', howToUnblockKey: 'notify.ai_confirm_required_how' }` dès que la commande est `record.purge`, `space.delete`, `brique.purge_zero_trace`, ou `space.upsert` modifiant le `role` / `appLockConfig` / `pendingResetEnvelope` d'un `'user_profile'` — **même si `confirmedDoubleCheck: true` a été passé par l'appelant**.
-     3. *Verrou Lecture seule & Carnet combiné :* résoudre le Carnet cible réel (`targetCarnetId` ou `ownerCarnetId`). Si l'espace cible est `kind === 'meta_carnet'`, rejeter en `VALIDATION_ERROR` / `READ_ONLY_CARNET` tant qu'une cible `carnet` concrète n'est pas routée. Si `space.kind === 'carnet'`, vérifier `userContext.canWriteCarnet(access)` ET `!entitlementGate.isCarnetReadOnlyByEntitlement(templateId)`. Si bloqué ➔ `{ ok: false, code: 'READ_ONLY_CARNET', whyKey: 'notify.blocked_readonly_why', howToUnblockKey: 'notify.blocked_readonly_how' }`.
-     4. *Invariant anti-verrouillage dernier administrateur (`LAST_ADMIN_PROTECTED`) :* lors d'un `space.upsert` sur `kind === 'user_profile'` (rétrogradation `admin ➔ standard`) ou d'un `space.delete` sur un profil utilisateur, interroger `userContext.isLastActiveAdmin(userId)` ; si `true` ➔ `{ ok: false, code: 'LAST_ADMIN_PROTECTED', whyKey: 'notify.blocked_last_admin_why', howToUnblockKey: 'notify.blocked_last_admin_how' }`.
-     5. *Double confirmation obligatoire :* pour `record.purge`, `space.delete`, `brique.purge_zero_trace`, rejeter en `VALIDATION_ERROR` si `!confirmedDoubleCheck`.
-   • **Exécution & capture `UndoableTransaction` :**
-     - Supporter toutes les commandes `AppCommand` :
-       • `record.create`, `record.update`, `record.trash` (passe `statusCode = 'supprime'` + `deletedAt` ou statut corbeille selon `CanonicalRecord`, avec cascade optionnelle aux sous-éléments actifs), `record.restore`, `record.purge` (`deleteTombstone`, non empilé en `Undo` car définitif), `record.transfer_carnet` (copie ou déplacement atomique de branche WBS + mise à jour `scopeCarnetId` des liens), `record.propagate_wbs` (`dates_shift`, `status_close`, `status_intermediate`, `status_reopen_parent`, `attributes_apply`, `branch_move` en 1 transaction `Undo`), `record.complete_recurrence` / `record.detach_recurrence` (mise à jour idempotente portant `recurrenceOriginKey`), `space.upsert`, `space.delete` (`deleteCarnetZeroTrace` pour un Carnet ou `deleteTombstone` pour un autre espace), `brique.enable`, `brique.purge_zero_trace`, `link.upsert`, `link.delete`.
-     - Capturer l'état précédent exact avant mutation pour générer `doOps`, `undoOps` et `expectedEntityHlcs` (les HLC retournés par `DataWorker` après l'écriture `do`).
-   • **`dispatchBatch(batch: CommandBatch)` atomique :**
-     - Rejeter immédiatement si `batch.commands.length === 0` (`VALIDATION_ERROR`).
-     - Appliquer le verrou `idempotencyToken` et propager `batch.actorKind` / `batch.actorUserId` à chaque sous-commande (garantissant qu'une sous-commande Niveau 2 dans un lot IA est rejetée avant toute écriture).
-     - Exécuter séquentiellement ; en cas d'échec à l'étape `k`, exécuter un **rollback compensatoire inverse (`k-1 ➔ 0`)** rejouant les `undoOps` déjà appliqués afin que SQLite revienne à son état initial intact, sans rien pousser sur la pile `Undo`, et retourner l'erreur de la sous-commande fautive.
-     - En cas de succès complet, fusionner tous les `doOps`, `undoOps` (en ordre inverse) et `expectedEntityHlcs` en **1 seule `UndoableTransaction`** sur la pile du Carnet.
-   • **`undo(carnetId)` & `redo(carnetId)` :**
-     - Vérifier que chaque entité de `expectedEntityHlcs` possède toujours le HLC attendu dans `DataWorker` (sinon rejeter avec `{ ok: false, code: 'CONFLICT', whyKey: 'notify.undo_conflict_why', howToUnblockKey: 'notify.undo_conflict_how' }` et invalider la transaction).
-     - Rejouer les `undoOps` (ou `doOps` pour `redo`), mettre à jour les nouveaux `expectedEntityHlcs` pour la pile inverse (`redo` / `undo`), et retourner `{ ok: true, affectedIds, transactionId }`.
-   • Co-livrer dans `src/i18n/fr.json` les clés pédagogiques `4B` référencées (`notify.ai_confirm_required_why`, `notify.ai_confirm_required_how`, `notify.blocked_last_admin_why`, `notify.blocked_last_admin_how`, `notify.undo_conflict_why`, `notify.undo_conflict_how`, `notify.validation_error_why`, `notify.validation_error_how`).
-
-▸ 3. `src/__tests__/commandBusAndUndo.test.ts` (adossé à `NodeSqliteTestDriver` + `createDataWorkerController` + `DataWorkerClient`) :
-   • **Invariant `Action ➔ Undo ➔ Redo`** sur SQLite réel : créer un élément ➔ modifier titre/statut ➔ `undo` ➔ vérifier retour à l'octet près dans `records` & `FTS5` ➔ `redo` ➔ vérifier rétablissement exact.
-   • **Invariant `CommandBatch` atomique :**
-     - Lot de 3 créations/mises à jour ➔ `1` seul `undo()` défait les 3 ; `1` seul `redo()` rétablit les 3.
-     - Lot où la 3ᵉ commande échoue (ex. `READ_ONLY_CARNET` ou `VALIDATION_ERROR`) ➔ rollback compensatoire complet des 2 premières commandes vérifié en SQLite (`0` résidu).
-   • **Sécurité & Permissions :**
-     - Carnet en `readOnly` (ACL ou `EntitlementGate`) ➔ rejet `READ_ONLY_CARNET` + 0 ligne écrite en base.
-     - Rétrogradation/suppression du dernier `admin` ➔ rejet `LAST_ADMIN_PROTECTED`.
-     - Commande `record.purge` / `space.delete` / `brique.purge_zero_trace` avec `actorKind: 'ai'` et même `confirmedDoubleCheck: true` ➔ rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` + 0 modification en base.
-   • **Plafonds & Invalidation pile `Undo` :**
-     - 35 actions sur 1 Carnet ➔ plafond `30` respecté ; 3 Carnets × 25 actions ➔ plafond global RAM `60` respecté.
-     - `invalidateForRemoteEntities([recordId])` ➔ invalide la transaction ciblée ; `purgeForVaultScope(carnetId)` ➔ vide intégralement les piles du Carnet.
-     - Double-soumission concurrente avec même `idempotencyToken` ➔ 1 seule écriture réelle.
-
-VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npx tsx --test src/__tests__/commandBusAndUndo.test.ts`
-
-CHECKLIST D'ACCEPTATION
-- [ ] `undoStack.ts <= 280` l. et `commandBus.ts <= 600` l., zéro import de `renderer`/`views`/`briques`/`templates`.
-- [ ] `Action ➔ Undo ➔ Redo` vérifié bout-en-bout sur SQLite réel (`NodeSqliteTestDriver`).
-- [ ] `CommandBatch` produit 1 seule transaction `Undo` et réalise un rollback compensatoire intégral sur échec partiel.
-- [ ] Rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` prouvé pour `actorKind: 'ai'` même avec `confirmedDoubleCheck: true`.
-- [ ] `READ_ONLY_CARNET` et `LAST_ADMIN_PROTECTED` bloqués avant toute écriture SQLite.
-- [ ] `npm run lint`, `npm run test:guard` et `commandBusAndUndo.test.ts` passent à 100 %.
-- [ ] `APP_VERSION` reste à `v2.0.0.0`.
-````
-
----
-
-## Prompt 7 : Lot 3.3.7 — `QueryBus`, `UiActionBus` & Filet Anti-Crash Global `crashGuard.ts` (`src/kernel/`)
-
-````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire après Neon)
-COMPARTIMENT DAG : src/kernel/ (aveugle aux renderer, views, briques et templates)
-VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
-
-OBJECTIF
-Compléter le Micro-Noyau avec les bus déclaratifs de lecture/navigation (`src/kernel/queryAndUiBus.ts` : `QueryBus` anti-course `requestSeq` + filtrage `vault_scope` Cloud IA, et `UiActionBus` + `AppContextSnapshot`) et le filet anti-crash global (`src/kernel/crashGuard.ts` : interception erreurs/Workers, ring buffer de 20 erreurs anonymisées, 1 redémarrage auto max par Worker, et écran de secours minimal DOM pur avec révocation `URL.revokeObjectURL`).
-
-LECTURES OBLIGATOIRES PRÉALABLES
-▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.4, §6) et `/regles-evolutions/ANNEXE_2_ARCHITECTURE_TECHNIQUE.md` (§10, §12.7, §12.8).
-▸ Lire `/src/contracts/aiPilot.ts`, `/src/contracts/workers.ts`, `/src/i18n/dataDictionary.ts` et `/src/theme/base.css` (pour co-livrer toute classe `.cami-rescue-*` utilisée par `crashGuard.ts`).
-
-FICHIERS CIBLÉS (2 nouveaux fichiers source dans `src/kernel/` + co-livraison CSS/i18n + 1 nouveau fichier test)
-1. CRÉER `src/kernel/queryAndUiBus.ts` (cible 220–340 lignes)
-2. CRÉER `src/kernel/crashGuard.ts` (cible 220–300 lignes)
-3. MODIFIER `src/theme/base.css` & `src/i18n/fr.json` (uniquement les classes `.cami-rescue-*` et clés `rescue.*` utilisées par `crashGuard.ts` — zéro classe ni clé orpheline)
-4. CRÉER `src/__tests__/queryUiBusAndCrashGuard.test.ts` (cible 240–360 lignes)
-
-SPÉCIFICATIONS DÉTAILLÉES
-▸ 1. `src/kernel/queryAndUiBus.ts` :
-   • `createQueryBus({ dataPort, dataDictionary?, isCarnetVaultEncrypted? })` implémentant `QueryBusContract` :
-     - Gère un compteur monotone interne `nextRequestSeq()` et retourne `requestSeq` sur `queryRecords`, permettant aux vues de rejeter toute réponse obsolète (`res.requestSeq < latestSeq`).
-     - Applique le plafond de pagination `30..80` sur `queryRecords` (délégué à `DataWorker`).
-     - **Étanchéité `vault_scope` pour l'IA Cloud (`Arbitrage n°29`) :** lorsque `req.actorKind === 'ai'` et `req.cloudContext === true`, tout Carnet dont `vaultKeyRing` est non nul (ou identifié par `isCarnetVaultEncrypted(carnetId)`) et absent de `req.allowVaultOptInCarnetIds` est **strictement exclu** :
-       • `listSpaces` retire ces Carnets de la liste ;
-       • `getRecord` retourne `null` si le record appartient à un tel Carnet ;
-       • `queryRecords` retourne une page vide `{ items: [], totalCount: 0, hasMore: false, nextOffset: null }` avec `excludedVaultCount >= 1` si `ownerCarnetId` est chiffré sans opt-in, et filtre hors résultats tout élément issu d'un Carnet chiffré si `ownerCarnetId === null`.
-     - `getSchemaSummary(carnetId, tableId?)` agrège les champs du Carnet/table depuis `getSpace(carnetId)` et les entrées de `dataDictionary` (auto-découverte des champs sans couplage aux Briques/Templates).
-   • `createUiActionBus(initialSnapshot?)` implémentant `UiActionBusContract` :
-     - `registerHandler(kind, handler)` retourne une fonction de désabonnement.
-     - `dispatchUiAction(action)` exécute le(s) gestionnaire(s) enregistré(s) pour `action.kind` et retourne `true` si au moins un gestionnaire a traité l'action, sinon `false`.
-     - `getContextSnapshot()` retourne une copie superficielle immuable ; `updateContextSnapshot(patch)` fusionne et notifie les abonnés `subscribeContext(listener)`.
-
-▸ 2. `src/kernel/crashGuard.ts` :
-   • Constantes : `MAX_ANONYMIZED_ERROR_LOG = 20`, `MAX_AUTO_RESTARTS_PER_WORKER = 1`.
-   • `createCrashGuard(options)` acceptant `{ doc?, win?, i18n?, onRestartDataWorker?, onRestartComputeWorker?, onExportEmergencyZip?, onCopyDiagnostic?, onReload? }` :
-     - Maintient un ring buffer FIFO borné à **20 entrées `AnonymizedErrorLogEntry`** (`{ atMs, code, source }`) — **sanitisation stricte** : `code` est normalisé en code technique court majuscule `[A-Z0-9_]` (`<= 48` car.), garantissant que **zéro titre, nom, e-mail, extrait de texte ou chemin de fichier** ne peut jamais entrer dans le journal.
-     - `recordError(source, code)` ajoute au ring buffer ; `getRecentErrors()` retourne une copie immuable.
-     - `installGlobalHandlers()` branche `win.addEventListener('error', ...)` et `win.addEventListener('unhandledrejection', ...)`.
-     - `handleWorkerFailure(workerKind: 'data_worker' | 'compute_worker', code: string)` : enregistre l'erreur ; si le compteur de redémarrage de ce Worker est `< 1` et qu'un callback de redémarrage existe, tente **1 seul redémarrage automatique** (`return { restarted: true }`). Au 2ᵉ échec (ou si le redémarrage échoue), bascule vers `showRescueScreen(code)` et retourne `{ restarted: false, rescueShown: true }`.
-     - `showRescueScreen(reasonCode)` : monte un écran de secours minimal en **DOM pur** (`.cami-rescue-screen`, zéro `innerHTML`, zéro couleur en dur hors `src/theme/base.css`, `role="alertdialog"`, `aria-modal="true"`) proposant :
-       1. Bouton `[ Télécharger une sauvegarde de secours (.zip) ]` : appelle `onExportEmergencyZip()`, crée un `Blob` + `URL.createObjectURL(blob)`, déclenche un téléchargement sur un `<a>` temporaire, puis **révoque systématiquement `URL.revokeObjectURL(url)`** (dans un `finally` / microtask).
-       2. Bouton `[ Copier le diagnostic anonymisé ]` : appelle `onCopyDiagnostic?.()` ou copie le JSON anonymisé.
-       3. Bouton `[ Recharger l'application ]` : appelle `onReload?.()` ou `win.location.reload()`.
-     - `dispose()` : détache tous les écouteurs globaux `window`, démonte l'écran de secours si présent, et révoque toute `Blob URL` éventuellement en attente.
-
-▸ 3. `src/__tests__/queryUiBusAndCrashGuard.test.ts` :
-   • Tester `QueryBus` : incrément monotone `requestSeq`, détection d'une réponse périmée sur appels concurrents désordonnés, exclusion stricte des Carnets `vault_scope` sur `actorKind: 'ai'` + `cloudContext: true`, autorisation explicite sur `allowVaultOptInCarnetIds`, `getSchemaSummary`.
-   • Tester `UiActionBus` : `registerHandler` / `dispatchUiAction` / désabonnement, `updateContextSnapshot` + `subscribeContext`.
-   • Tester `crashGuard.ts` :
-     - Injection de 25 erreurs ➔ ring buffer borné à 20, aucune chaîne personnelle brute (ex. `'secret@mail.com'`) ne subsiste dans `getRecentErrors()`.
-     - 1ᵉʳ crash `data_worker` ➔ redémarrage auto (`restarted: true`, pas d'écran de secours) ; 2ᵉ crash ➔ affichage écran de secours (`rescueShown: true`).
-     - Clic sur export de secours ➔ vérifie l'appel `URL.createObjectURL` suivi obligatoirement de `URL.revokeObjectURL`.
-     - 3 catégories négatives : absence de gestionnaire `UiActionBus` (`false`), échec de `onExportEmergencyZip` géré sans planter l'écran de secours, cycle complet `installGlobalHandlers` ➔ `showRescueScreen` ➔ `dispose()` (0 écouteur résiduel, DOM nettoyé).
-
-VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npx tsx --test src/__tests__/queryUiBusAndCrashGuard.test.ts`
-
-CHECKLIST D'ACCEPTATION
-- [ ] `src/kernel/queryAndUiBus.ts` et `src/kernel/crashGuard.ts` respectent le DAG strict et les plafonds (`<= 350` l. chacun).
-- [ ] Aucune classe `.cami-rescue-*` orpheline ni clé `rescue.*` orpheline (`architectureGuard.test.ts` vert).
-- [ ] `QueryBus` bloque par défaut tout Carnet `vault_scope` pour `actorKind: 'ai'` + `cloudContext: true`.
-- [ ] `crashGuard.ts` limite le journal à 20 codes anonymisés, tente 1 redémarrage max par Worker et révoque chaque `Blob URL`.
-- [ ] `npm run lint`, `npm run test:guard` et `queryUiBusAndCrashGuard.test.ts` passent à 100 %.
-- [ ] `APP_VERSION` reste à `v2.0.0.0`.
-````
-
----
-
-## Prompt 8 : Lot 3.3.8 — Micro-Retouche Modale 1 : Libellé `.ics` & Mention de Confidentialité Locale (`src/i18n/` + `src/theme/` + `src/ui-kit/`)
-
-````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge obligatoire — changement de compartiment DAG)
-COMPARTIMENT DAG : src/i18n/ + src/theme/ + src/ui-kit/ (co-livraison stricte anti-silo CSS/i18n/UI)
-VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
-
-OBJECTIF
-Appliquer la micro-retouche validée en Arbitrage n°29 (`REGLES_UI.md §6.2`) dans la Modale 1 (`openGlobalSettingsModal`) : clarifier le libellé, l'exemple (placeholder) et l'aide du champ d'adresse e-mail de calendrier `.ics`, et afficher la mention rassurante de confidentialité locale juste sous les champs *Nom affiché* et *Adresse e-mail principale*.
-
-LECTURES OBLIGATOIRES PRÉALABLES
-▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_UI.md` (§5.3 et §6.2).
-▸ Lire `/src/ui-kit/modalsGlobalAndDevice.ts` (lignes 85–140), `/src/ui-kit/field.ts` (pour vérifier les props `placeholder` et `helpText`), `/src/i18n/fr.json` (lignes 95–116) et `/src/__tests__/scopeModals.test.ts`.
-
-FICHIERS CIBLÉS (3 fichiers source + 1 fichier test)
-1. MODIFIER `src/i18n/fr.json`
-2. MODIFIER `src/theme/base.css`
-3. MODIFIER `src/ui-kit/modalsGlobalAndDevice.ts` (plafond <= 600 l. — actuellement 433 l.)
-4. MODIFIER `src/__tests__/scopeModals.test.ts`
-
-SPÉCIFICATIONS DÉTAILLÉES
-▸ 1. Clés exactes dans `src/i18n/fr.json` :
-   • Modifier la clé existante :
-     - `"modal1.ics_target": "Adresse e-mail de votre calendrier (.ics)"`
-   • Ajouter les 3 nouvelles clés exactes :
-     - `"modal1.ics_target_placeholder": "ex. prenom.nom@gmail.com (identique à l'e-mail principal si vide)"`
-     - `"modal1.ics_target_help": "Adresse e-mail associée à votre agenda (Google Calendar, Outlook, Apple…) pour y recevoir vos invitations .ics, uniquement si elle diffère de votre e-mail principal."`
-     - `"profile.local_privacy_notice": "Ces informations restent strictement dans votre application pour son fonctionnement interne (profil local, invitations .ics). Elles ne sont ni envoyées, ni collectées, ni utilisées nulle part ailleurs."`
-
-▸ 2. Style natif co-livré dans `src/theme/base.css` (zéro couleur codée en dur) :
-   • Ajouter `.cami-profile-privacy-notice` utilisant uniquement des variables CSS de `tokens.css` (`--cami-surface-alt`, `--cami-border`, `--cami-ink-muted`, `--cami-font-xs`, `--cami-radius-sm`, `--cami-space-2`, `--cami-scale-ui`), sobre, lisible (contraste WCAG AA sur les 4 thèmes) et bien espacé.
-
-▸ 3. Rendu dans `src/ui-kit/modalsGlobalAndDevice.ts` (section 1 « Mon profil utilisateur ») :
-   • Ordre visuel exact dans `profileSec` :
-     1. Champ `display_name` (*Nom affiché*) ;
-     2. Champ `email` (*Adresse e-mail principale*) ;
-     3. Paragraphe `<p class="cami-profile-privacy-notice" data-privacy-notice="profile-local">` contenant `t.t('profile.local_privacy_notice')` (placé **juste en dessous** des champs Nom affiché & Adresse e-mail principale) ;
-     4. Champ `ics_target` construit avec `label: t.t('modal1.ics_target')`, `placeholder: t.t('modal1.ics_target_placeholder')` et `helpText: t.t('modal1.ics_target_help')` (en conservant intacte la synchronisation auto `email ➔ ics_target` tant que `icsTouched === false`) ;
-     5. Interrupteur `ics_prefer_local`.
-   • Vérifier que tous les boutons/champs continuent d'être démontés proprement dans `onClose`.
-
-▸ 4. Tests dans `src/__tests__/scopeModals.test.ts` :
-   • Vérifier que Modale 1 affiche exactement :
-     - le libellé `"Adresse e-mail de votre calendrier (.ics)"`,
-     - l'attribut `placeholder` contenant `identique à l'e-mail principal si vide`,
-     - le texte d'aide `.cami-field-help` expliquant Google Calendar / Outlook / Apple,
-     - la mention `.cami-profile-privacy-notice` (`data-privacy-notice="profile-local"`) placée immédiatement après le champ `email` et avant le champ `ics_target`.
-   • Vérifier les 3 catégories négatives :
-     1. Modification d'`email`/`ics_target` puis clic sur *Annuler* ➔ rollback sans appel `onSave` ;
-     2. Champ `ics_target` laissé vide lorsque `email` est vide ➔ sauvegarde autorisée sans blocage ;
-     3. Cycle complet ouvrir Modale 1 ➔ fermer ➔ rouvrir ➔ présence unique de la mention (zéro doublon DOM).
-
-VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npm run test:ui`
-
-CHECKLIST D'ACCEPTATION
-- [ ] Les libellés exacts validés en Arbitrage n°29 figurent dans `src/i18n/fr.json` (zéro texte UI en dur dans `modalsGlobalAndDevice.ts`).
-- [ ] `.cami-profile-privacy-notice` est stylé via variables CSS uniquement et n'est pas orphelin.
-- [ ] La mention de confidentialité apparaît juste sous Nom affiché et Adresse e-mail principale dans Modale 1.
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 %.
-- [ ] `APP_VERSION` reste à `v2.0.0.0`.
-````
-
----
-
-## Prompt 9 : Lot 3.3.9 — Écran d'Accueil `Option 1` : Profil Local Rapide Facultatif & Bouton Restaurer / Synchroniser (`src/i18n/` + `src/theme/` + `src/ui-kit/`)
-
-````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge recommandé)
-COMPARTIMENT DAG : src/i18n/ + src/theme/ + src/ui-kit/ (co-livraison stricte anti-silo CSS/i18n/UI)
-VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
-
-OBJECTIF
-Faire évoluer l'Écran d'Accueil (`src/ui-kit/firstRunScreen.ts`) vers l'**Option 1 validée en Arbitrage n°29 (`REGLES_UI.md §5.3`)** : proposer un encart de profil local rapide 100 % facultatif (*Nom affiché* + *Adresse e-mail principale* + mention rassurante de confidentialité locale, **zéro mot de passe ni PIN imposé au 1ᵉʳ démarrage**), un bouton explicite **`[ J'ai déjà mes données (Restaurer / Synchroniser) ]`**, et préserver le masquage strict du conseil d'installation en mode `standalone`.
-
-LECTURES OBLIGATOIRES PRÉALABLES
-▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_UI.md` (§5.3).
-▸ Lire `/src/ui-kit/firstRunScreen.ts`, `/src/ui-kit/field.ts`, `/src/i18n/fr.json` (lignes 220–240) et `/src/__tests__/navigationShell.test.ts`.
-
-FICHIERS CIBLÉS (3 fichiers source + 1 fichier test)
-1. MODIFIER `src/i18n/fr.json`
-2. MODIFIER `src/theme/base.css`
-3. MODIFIER `src/ui-kit/firstRunScreen.ts` (cible <= 270 lignes, plafond <= 600 l.)
-4. MODIFIER `src/__tests__/navigationShell.test.ts`
-
-SPÉCIFICATIONS DÉTAILLÉES
-▸ 1. Clés exactes dans `src/i18n/fr.json` :
-   • Ajouter les 4 clés :
-     - `"firstRun.quick_profile_title": "Votre profil local (facultatif)"`
-     - `"firstRun.display_name_placeholder": "ex. Marie, Jean…"`
-     - `"firstRun.email_placeholder": "ex. prenom.nom@exemple.fr"`
-     - `"firstRun.restore_or_sync": "J'ai déjà mes données (Restaurer / Synchroniser)"`
-   • Réutiliser les clés déjà existantes `"modal1.display_name"`, `"modal1.email"` et `"profile.local_privacy_notice"` (zéro duplication).
-   • Conserver `"firstRun.import_backup"` si encore référencé par un test ou l'enlever uniquement s'il n'est plus utilisé nulle part (`grep` préalable pour éviter toute clé orpheline ! Si le bouton secondaire porte désormais `"firstRun.restore_or_sync"`, vérifier si `"firstRun.import_backup"` est utilisé ailleurs ; s'il ne l'est plus, le retirer proprement de `fr.json` ou l'utiliser comme libellé dans la modale d'import afin qu'il n'y ait **zéro clé orpheline** dans `architectureGuard.test.ts`).
-
-▸ 2. Styles natifs co-livrés dans `src/theme/base.css` :
-   • Ajouter les classes `.cami-first-run-profile`, `.cami-first-run-profile-title`, `.cami-first-run-profile-grid`, `.cami-first-run-restore-btn` (100 % variables CSS `tokens.css`, grille 2 colonnes sur desktop basculant en 1 colonne sur `@media (max-width: 640px)`, aucun débordement horizontal, zéro couleur en dur).
-
-▸ 3. Évolution de `src/ui-kit/firstRunScreen.ts` :
-   • Exporter `export interface FirstRunProfileDraft { readonly displayName: string; readonly email: string; }`.
-   • Étendre `FirstRunScreenProps` de façon 100 % rétrocompatible :
-     - `readonly initialProfile?: Partial<FirstRunProfileDraft>;`
-     - `readonly onProfileChange?: (draft: FirstRunProfileDraft) => void;`
-     - `readonly onCreateFirstCarnet: (profileDraft?: FirstRunProfileDraft) => void;`
-     - `readonly onRestoreOrSync?: () => void;` (si omis, repli automatique sur `props.onImportBackup` afin de ne casser aucun appelant existant)
-     - `readonly onImportBackup: () => void;`
-   • Étendre `FirstRunScreenController` avec `getProfileDraft(): FirstRunProfileDraft`.
-   • Structure DOM dans `render()` :
-     1. Logo `.cami-first-run-logo`, badge version `v<appVersion>`, titre `h1`, sous-titre, promesse 100 % hors-ligne.
-     2. Encart `<section class="cami-first-run-profile" data-first-run-profile="true">` :
-        - Titre `<h2 class="cami-first-run-profile-title">` (`firstRun.quick_profile_title`) ;
-        - Grille `.cami-first-run-profile-grid` contenant 2 champs `createField` (`first_run_display_name` type `text` avec `placeholder: t.t('firstRun.display_name_placeholder')`, et `first_run_email` type `email` avec `placeholder: t.t('firstRun.email_placeholder')`) ;
-        - **Strictement aucun champ mot de passe ni code PIN** (`type="password"` interdit) ;
-        - Mention `<p class="cami-profile-privacy-notice" data-privacy-notice="profile-local">` contenant `t.t('profile.local_privacy_notice')` **juste en dessous des deux champs**.
-     3. Zone `.cami-first-run-actions` avec 2 boutons majeurs :
-        - `[ + Créer mon premier Carnet ]` (`variant: 'primary'`, `data-first-run-action="create-carnet"`), transmettant `{ displayName: draft.displayName.trim(), email: draft.email.trim() }` à `onCreateFirstCarnet` — **fonctionne immédiatement même si les deux champs sont laissés vides** !
-        - `[ J'ai déjà mes données (Restaurer / Synchroniser) ]` (`variant: 'neutral'`, `className: 'cami-first-run-restore-btn'`, `data-first-run-action="restore-sync"`), appelant `props.onRestoreOrSync ? props.onRestoreOrSync() : props.onImportBackup()`.
-     4. Lien Guide `<a href="./docs/mode-d-emploi.html" target="_blank" rel="noopener noreferrer">` + conseil d'installation navigateur masqué strictement quand `isStandaloneMode(...) === true`.
-   • **Préservation de la saisie lors de `setInstallPrompt(...)` :** ne pas perdre les valeurs tapées dans `draft.displayName` et `draft.email` si `setInstallPrompt(...)` déclenche un `render()` !
-   • Démonter proprement tous les `FieldController` ET `ButtonController` dans `unmount()` et avant chaque `render()`.
-
-▸ 4. Tests dans `src/__tests__/navigationShell.test.ts` :
-   • Mettre à jour et enrichir les assertions `First-Run` :
-     - Présence des 2 champs facultatifs (Nom affiché + Adresse e-mail) et de la mention de confidentialité `.cami-profile-privacy-notice` ;
-     - Absence stricte de tout `<input type="password">` ;
-     - Clic sur `[ + Créer mon premier Carnet ]` champs vides ➔ accepté sans erreur, passe `{ displayName: '', email: '' }` ;
-     - Saisie `Marie` + `marie@exemple.fr`, appel `setInstallPrompt(...)` ➔ saisie préservée, puis clic créer ➔ passe `{ displayName: 'Marie', email: 'marie@exemple.fr' }` ;
-     - Clic sur `[ J'ai déjà mes données (Restaurer / Synchroniser) ]` ➔ déclenche `onRestoreOrSync` (ou `onImportBackup` par repli) ;
-     - Masquage strict de l'encart d'installation en `isStandalone: true` ;
-     - Cycle complet `mount` ➔ saisie ➔ `unmount` ➔ `mount` propre sans fuite DOM.
-   • **Garde-fou anti-gel (`REGLES_CONCEPTION_DEV.md §6`) :** vérifier d'abord les APIs réellement exposées par `domTestHarness.ts` (aucune référence à une propriété absente), comparer les nœuds DOM via scalaires ou `assert.ok(a === b)` (jamais `assert.equal` sur nœuds/harnais) et encadrer chaque test par `try { ... } finally { harness.cleanup(); }`.
-
-VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npm run test:ui`
-
-CHECKLIST D'ACCEPTATION
-- [ ] Écran d'Accueil conforme Option 1 (profil local rapide facultatif + mention confidentialité + zéro mot de passe imposé + bouton `[ J'ai déjà mes données (Restaurer / Synchroniser) ]`).
-- [ ] `setInstallPrompt(...)` préserve la saisie en cours dans les champs profil.
-- [ ] Zéro classe `.cami-*` orpheline et zéro clé `i18n` orpheline (`architectureGuard.test.ts` vert).
-- [ ] `npm run lint`, `npm run test:guard` et `npm run test:ui` passent à 100 %.
-- [ ] `APP_VERSION` reste à `v2.0.0.0`.
-````
-
----
-
-## Prompt 10 : Lot 3.3.10 — `UniversalRenderer` Déclaratif & Pont Réel des 4 Modales (`src/renderer/`)
-
-````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire — changement de compartiment DAG)
-COMPARTIMENT DAG : src/renderer/ (autorisé : contracts, data-engine, compute, kernel, theme, ui-kit, i18n, renderer — INTERDIT : briques, templates, views en import statique)
-VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
-
-OBJECTIF
-Construire le moteur de rendu déclaratif `UniversalRenderer` (`src/renderer/universalRenderer.ts`) piloté par `spaces` + `FieldRegistry` + `DataDictionary` + Micro-Noyau (`CommandBus`, `QueryBus`, `UiActionBus`, `ProgressBus`, `UserContext`, `EntitlementGate`), ainsi que le pont réel des 4 Modales de portée et des actions shell (`src/renderer/shellModalsBridge.ts`) remplaçant les états simulés par les vraies écritures SQLite/Worker.
-
-LECTURES OBLIGATOIRES PRÉALABLES
-▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §4.1, §4.4, §6) et `/regles-evolutions/REGLES_UI.md` (§1.3, §3.4, §5.1–§5.4, §6).
-▸ Lire `/src/contracts/plugins.ts`, `/src/contracts/aiPilot.ts`, `/src/kernel/commandBus.ts`, `/src/kernel/queryAndUiBus.ts`, `/src/ui-kit/headerOptionM1.ts`, `/src/ui-kit/firstRunScreen.ts`, `/src/ui-kit/modalsGlobalAndDevice.ts`, `/src/ui-kit/modalsCarnetAndShared.ts` et `/src/ui-kit/actionBar.ts`.
-
-FICHIERS CIBLÉS (2 nouveaux fichiers source dans `src/renderer/` + co-livraison CSS/i18n + 1 nouveau fichier test)
-1. CRÉER `src/renderer/shellModalsBridge.ts` (cible 240–340 lignes, plafond <= 600 l.)
-2. CRÉER `src/renderer/universalRenderer.ts` (cible 320–450 lignes, plafond <= 600 l.)
-3. MODIFIER `src/theme/base.css` & `src/i18n/fr.json` (uniquement les classes `.cami-workspace*` et clés `workspace.*` effectivement utilisées — zéro orpheline)
-4. CRÉER `src/__tests__/universalRenderer.test.ts` (cible 300–480 lignes)
-
-SPÉCIFICATIONS DÉTAILLÉES
-▸ 1. `src/renderer/shellModalsBridge.ts` :
-   • Orchestre les 4 Modales de portée et la sauvegarde ZIP sur le vrai Micro-Noyau :
-     - **Modale 1 (Préférences générales & Profil)** : lit le profil actif + `app_global_preferences` via `QueryBus`, sauvegarde via `CommandBus` (`space.upsert`), met à jour le thème/micro-cache anti-flash et `UserContext`.
-     - **Modale 2 (Réglages appareil & Diagnostic)** : lit/sauve `LocalDeviceSettings` dans `local_device_kv` (`DataWorker`), construit le diagnostic réel via `DataWorker.getDiagnosticReport()` enrichi des erreurs anonymisées de `crashGuard.getRecentErrors()` (plus aucun `SAMPLE_DIAG` figé !), pilote le Mode Développeur local + simulateur d'étages (`entitlementGate.setDevSimulatedTier`), export `.zip` et restauration pré-migration OPFS.
-     - **Modale 3 (Réglages du Carnet actif)** : lit le `CanonicalSpace` actif, sauvegarde via `CommandBus` (`space.upsert`), suppression de Carnet avec double confirmation via `CommandBus` (`space.delete`, `confirmedDoubleCheck: true`).
-     - **Modale 4 (Référentiels partagés)** : lit et crée les `person_physical`, `person_legal` (`records` avec `ownerCarnetId: null`) et catalogues partagés (`spaces` `kind: 'shared_catalog'`) via `CommandBus` / `QueryBus`.
-     - **Export / Import `.zip` (avec `ProgressBus` & révocation `Blob URL`) :** déclenche `exportBackupZip` / `importBackupZip` en reliant la progression au `ProgressBus`, révoque systématiquement `URL.revokeObjectURL` après téléchargement, et recharge la vue active après restauration.
-     - **Création rapide d'un Carnet vierge (`createQuickCarnet`) :** ouvre une courte modale (ou crée directement le 1ᵉʳ Carnet par défaut nommé via `i18n` lors du 1ᵉʳ lancement) en passant par `CommandBus` (`space.upsert` avec `kind: 'carnet'`, `visibility: 'private'` par défaut, `enabledModules: []`), puis ouvre immédiatement le Carnet via `UiActionBus`.
-
-▸ 2. `src/renderer/universalRenderer.ts` :
-   • **Zéro import statique de `src/views/`, `src/briques/` ou `src/templates/`.**
-   • Registre paresseux de vues injectable : `registerViewPlugin(viewId: string, loader: () => Promise<ViewPlugin<HTMLElement>>)` permettant aux futures vues de l'Étape 4–5 de se brancher par `import()` sans modifier le noyau.
-   • **Flux complet First-Run Option 1 ⇄ Espace de travail Carnet :**
-     - Au `mount(container)`, charge les Carnets via `QueryBus.listSpaces('carnet')`.
-     - Si `0` Carnet (ou navigation `open_home`), affiche `createFirstRunScreen` (`Option 1`). Si l'utilisateur saisit un `Nom affiché` / `E-mail` puis clique `[ + Créer mon premier Carnet ]`, persiste d'abord ce profil dans `spaces (kind: 'user_profile')` via `CommandBus`, crée le 1ᵉʳ Carnet (ou ouvre le flux de création) et bascule vers l'espace de travail du Carnet actif.
-     - Si l'utilisateur clique `[ J'ai déjà mes données (Restaurer / Synchroniser) ]`, déclenche le pont d'import/restauration (`shellModalsBridge`).
-   • **Rendu déclaratif du Carnet actif (vue par défaut socle tant qu'aucun `ViewPlugin` externe n'est enregistré pour `viewId`) :**
-     - Affiche l'en-tête de Carnet, la barre d'action unique fixe (`createActionBar`), un champ de recherche filtrée (`requestSeq` anti-course sur `QueryBus.queryRecords`), la liste paginée (`30–80` l.) des éléments rendus via `createCard` + `FieldRegistry` + `DataDictionary`, et l'état vide (`createEmptyState`) quand 0 élément.
-     - **Strict verrouillage Lecture seule (`readOnly`) :** calcule `readOnly = !userContext.canWriteCarnet(access) || entitlementGate.isCarnetReadOnlyByEntitlement(templateId)`. Lorsque `readOnly === true`, **aucun** bouton `[ + Nouvel élément ]`, édition, changement de statut ni mise à la corbeille n'est créé ni inséré dans le DOM (ni même `hidden` ou `disabled`).
-     - Lorsque `readOnly === false`, permet la création rapide d'un élément (`record.create`), le basculement de statut (`record.update`) et la mise à la corbeille (`record.trash`) via `CommandBus` (avec toast `undo` cliquable et affichage `4B` persistant en cas de rejet `CommandBus`).
-   • **Raccourcis clavier & `UiActionBus` / `AppContextSnapshot` :**
-     - Écoute `Ctrl+Z` / `Cmd+Z` (`commandBus.undo(activeCarnetId)`) et `Ctrl+Y` / `Cmd+Shift+Z` (`commandBus.redo(activeCarnetId)`) hors champs de saisie actifs.
-     - Enregistre sur `UiActionBus` les gestionnaires `open_carnet`, `open_home`, `switch_view`, `apply_filters`, `reset_filters`, `open_modal`, `notify`, et maintient `AppContextSnapshot` synchronisé à chaque changement d'état (prêt Jour 1 pour « Parler à Cami » sans charger 1 seul octet d'IA).
-   • **`unmount()` propre :** démonte la vue/First-Run active, les cartes, la barre d'action, les écouteurs clavier, `commandBus` et `uiActionBus` (zéro fuite mémoire sur bascules répétées).
-
-▸ 3. `src/__tests__/universalRenderer.test.ts` (sur `NodeSqliteTestDriver` + `domTestHarness`) :
-   • Parcours complet : démarrage vierge ➔ Écran d'Accueil `Option 1` ➔ saisie profil `Claire` + clic `[ + Créer mon premier Carnet ]` ➔ profil persisté dans SQLite (`user_profile`) + 1ᵉʳ Carnet créé et affiché ➔ ajout d'un élément via UI ➔ `Ctrl+Z` (`Undo`) retire l'élément ➔ `Ctrl+Y` (`Redo`) le rétablit.
-   • **Test d'étanchéité `readOnly` :** ouvrir un Carnet `public` avec un utilisateur `standard` (`defaultPublicCarnetAccess: 'read'`) ou via `EntitlementGate` ➔ vérifier que **0** bouton de création/modification/suppression n'existe dans le DOM et que le badge Lecture seule est affiché.
-   • **Test `UiActionBus` & `AppContextSnapshot` :** `dispatchUiAction({ kind: 'open_carnet', ... })` et `{ kind: 'apply_filters', searchQuery: '...' }` mettent à jour le DOM et `getContextSnapshot()`.
-   • **Test injection `ViewPlugin` paresseux :** enregistrer un `ViewPlugin` factice ➔ vérifier son `mount()` puis son `unmount()` à la bascule de Carnet.
-   • **3 catégories négatives + non-fuite :**
-     1. Rejet `CommandBus` (`READ_ONLY_CARNET`) ➔ notification persistante `4B` (`blocked`) affichée dans `NotificationStack` ;
-     2. Saisie de titre vide lors de la création d'élément ➔ refusée proprement sans écriture SQLite ;
-     3. Bascule répétée `10` fois entre 2 Carnets + `unmount()` ➔ DOM nettoyé et aucune accumulation d'écouteurs clavier/bus (1 seul `Undo` par `Ctrl+Z`, jamais 10).
-   • **Garde-fous anti-gel & anti-réentrance (`REGLES_CONCEPTION_DEV.md §2 & §6`) :** protéger les gestionnaires de bus (`CommandBus`/`QueryBus`/`UiActionBus`) et observateurs contre toute réentrance infinie ; dans les tests, vérifier au préalable les APIs réelles de `domTestHarness.ts`/`NodeSqliteTestDriver`, proscrire `assert.equal`/`deepEqual` sur objets DOM/pilotes (comparer des scalaires ou `===`), et libérer systématiquement `renderer.unmount()`, `driver.close()` et `harness.cleanup()` dans `try ... finally`.
-
-VÉRIFICATION OBLIGATOIRE (DANS CET ORDRE EXACT)
-1. `npm run lint`
-2. `npm run test:guard`
-3. `npx tsx --test src/__tests__/universalRenderer.test.ts`
-   • *(En exécution directe via `npx tsx --test`, toujours passer `--test-timeout=15000` ; zéro réessai aveugle en cas de timeout, isoler `--test-name-pattern`.)*
-
-CHECKLIST D'ACCEPTATION
-- [ ] `src/renderer/universalRenderer.ts` et `src/renderer/shellModalsBridge.ts` respectent le DAG strict (zéro import de `views`, `briques`, `templates`) et `<= 600` l. chacun.
-- [ ] Parcours First-Run Option 1 ➔ création Carnet ➔ CRUD élément ➔ `Ctrl+Z`/`Ctrl+Y` fonctionne bout-en-bout sur SQLite.
-- [ ] En mode `readOnly`, zéro contrôle d'écriture n'est présent dans le DOM.
-- [ ] Zéro classe `.cami-*` orpheline et zéro clé `i18n` orpheline.
-- [ ] `npm run lint`, `npm run test:guard` et `universalRenderer.test.ts` passent à 100 %.
-- [ ] `APP_VERSION` reste à `v2.0.0.0`.
-````
-
----
-
-## Prompt 11 : Lot 3.3.11 — Coordination PWA / OPFS Multi-Onglets, Assemblage Final `src/appEntry.ts` & Clôture Technique Tranche 3.3
-
-````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
-COMPARTIMENT DAG : src/kernel/pwaAndTabsController.ts + src/appEntry.ts (point d'entrée final) + tests/scripts/doc carte
-VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
-
-OBJECTIF
-Finaliser l'assemblage réel de la Mère Déclarative en clôturant techniquement la Tranche `3.3` : créer le contrôleur PWA & multi-onglets OPFS (`src/kernel/pwaAndTabsController.ts`), raccorder `src/appEntry.ts` (mince `<= 160` l., testable par injection) au vrai Micro-Noyau (`crashGuard`, `opfsGuards`, `DataWorkerClient`, `ComputeWorkerClient` paresseux `0 Mo` au boot, `ProgressBus`, `CommandBus`, `QueryBus`, `UiActionBus`, `UniversalRenderer`), enregistrer tous les nouveaux tests dans `package.json`, mettre à jour `/ARCHITECTURE_MAP.md` et vérifier le build réel `dist/` + recette navigateur (desktop & mobile).
-
-LECTURES OBLIGATOIRES PRÉALABLES
-▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Lire `/regles-evolutions/REGLES_CONCEPTION_DEV.md` (§2, §3, §5, §6).
-▸ Lire `/src/appEntry.ts`, `/src/data-engine/opfsGuards.ts`, `/src/ui-kit/bannersAndOpfsScreens.ts`, `/src/theme/visualBootCache.ts`, `/src/i18n/dataDictionary.ts`, `/src/__tests__/appShell.test.ts` et `/package.json`.
-
-FICHIERS CIBLÉS
-1. CRÉER `src/kernel/pwaAndTabsController.ts` (cible 200–300 lignes)
-2. MODIFIER `src/appEntry.ts` (plafond <= 160 lignes — mince et lisible)
-3. MODIFIER `package.json` (scripts `test`, `test:domain`, `test:storage`, `test:ui`, et ajout optionnel `test:kernel` — ZERO nouvelle dépendance !)
-4. MODIFIER `src/__tests__/appShell.test.ts` (couvrir le démarrage réel, les 3 écrans OPFS bloqués, multi-onglets standby, resync micro-cache anti-flash et `ComputeWorker` dormant)
-5. MODIFIER `/ARCHITECTURE_MAP.md` (refléter l'état actif de `src/kernel/`, `src/renderer/`, `src/compute/` et des nouveaux tests — respecter strictement la plage 35–180 lignes)
-
-SPÉCIFICATIONS DÉTAILLÉES
-▸ 1. `src/kernel/pwaAndTabsController.ts` :
-   • Orchestre les 4 responsabilités transversales de cycle de vie navigateur/PWA :
-     1. **Garde-fou OPFS & Multi-onglets (`createOpfsTabCoordinator`) :**
-        - Démarre la détection OPFS réelle ; si `'blocked'` (`insecure_context`, `unsupported_browser`, `storage_refused`), monte immédiatement `createOpfsBlockedScreen` dans le conteneur dédié (**zéro mode dégradé silencieux en RAM !**) avec bouton `[ Réessayer après réglage ]` relançant la détection.
-        - Si `'standby_other_tab'`, active le bandeau permanent `multi_tab_standby` avec action `[ Basculer l'édition sur cet onglet ]` appelant `coordinator.requestTakeover()`.
-        - Lorsqu'un autre onglet réclame le verrou (`onStandbyRequested`), exécute `await dataWorkerClient.shutdownForHandoff()` avant de céder le leadership.
-        - Lorsqu'il devient leader (`onBecameLeader`), exécute `await dataWorkerClient.init(dbName, appVersion)` et déclenche le callback `onDatabaseReady()`.
-     2. **Service Worker PWA (`./sw.js`, chemins relatifs uniquement) :**
-        - Enregistre défensivement `navigator.serviceWorker.register('./sw.js', { scope: './' })` (uniquement si `'serviceWorker' in navigator` et `isSecureContext` et non désactivé en tests).
-        - Détecte une nouvelle version `waiting` (`registration.waiting` ou `updatefound ➔ installed`), active le bandeau permanent `pwa_update_ready` (respectant `deferredWhileModalOpen` tant qu'une modale de formulaire est ouverte), et sur clic `[ Actualiser ]` poste `{ type: 'SKIP_WAITING' }` puis recharge proprement sur `controllerchange`.
-        - Expose `getSwState(): 'active' | 'waiting' | 'unsupported' | 'unregistered'` pour le rapport de diagnostic réel.
-     3. **Resynchronisation micro-cache anti-flash (`<= 3` clés) :**
-        - Dès `onDatabaseReady()`, lit `app_global_preferences` (`spaces`) et `local_device_kv`, resynchronise `saveVisualBootCache(...)`, applique le thème/densité/zoom réels, et appelle `dataWorkerClient.syncDictionaryLabels(dataDictionary.exportLabelMap())` (préservant l'étanchéité `DataWorker` vis-à-vis de `src/i18n/`).
-     4. **`dispose()` propre :** libère `coordinator.dispose()`, écouteurs `serviceWorker` et écran OPFS bloqué.
-
-▸ 2. `src/appEntry.ts` (`<= 160` lignes) :
-   • Conserver `export const APP_VERSION = '2.0.0.0';` et `export const APP_NAME = 'Cami le Carmalin';` intacts en tête de fichier.
-   • `export function mountShell(targetDoc?: Document, options?: MountShellOptions): { unmount(): void; ready: Promise<void> }` :
-     - Compatibilité 100 % rétrocompatible avec `mountShell(doc)` sans 2ᵉ argument !
-     - En mode navigateur réel : instancie `DataWorkerClient`, `ComputeWorkerClient` (paresseux, `0 Mo` au repos), `ProgressBus` (ponté aux 2 Workers), `EntitlementGate`, `UserContext`, `CommandBus`, `QueryBus`, `UiActionBus`, `crashGuard`, `pwaAndTabsController`, `UniversalRenderer` & `shellModalsBridge`.
-     - En mode test Node (`options?.dataWorkerClient` / `options?.opfsProbe` / `options?.skipSwRegistration`, ou repli automatique en l'absence de `Worker` global dans le harnais Node) : permet d'injecter un `DataWorkerClient` adossé à `NodeSqliteTestDriver` ou une sonde OPFS simulée afin de tester tous les états réels (`ready`, `standby_other_tab`, 3 causes `blocked`) sans dépendance navigateur.
-     - Vérifier qu'au boot normal, `computeWorkerClient.isRunning() === false` et qu'**aucun octet de code IA** n'est importé.
-     - `unmount()` nettoie proprement toute l'arborescence (`crashGuard.dispose()`, `pwaController.dispose()`, `renderer.unmount()`, `progressBus.dispose()`, `computeWorkerClient.dispose()`, `dataWorkerClient.terminate()`, `root.replaceChildren()`).
-
-▸ 3. `package.json` :
-   • Ajouter les 5 nouveaux fichiers de test de la Tranche 3.3 dans `scripts.test` :
-     - `src/__tests__/computeWorker.test.ts`
-     - `src/__tests__/kernelFoundation.test.ts`
-     - `src/__tests__/commandBusAndUndo.test.ts`
-     - `src/__tests__/queryUiBusAndCrashGuard.test.ts`
-     - `src/__tests__/universalRenderer.test.ts`
-   • Ajouter `computeWorker.test.ts` à `test:domain`, ajouter `kernelFoundation.test.ts`, `commandBusAndUndo.test.ts`, `queryUiBusAndCrashGuard.test.ts` à un nouveau script `"test:kernel"` (et `universalRenderer.test.ts` à `test:ui`).
-   • **NE MODIFIER AUCUNE DÉPENDANCE (`dependencies` / `devDependencies`) ni `"version"`.**
-
-▸ 4. `src/__tests__/appShell.test.ts` :
-   • Préserver tous les tests existants (`APP_NAME`, `APP_VERSION`, `Guide de démarrage v2`, montage coquille, Modales 1/2/4, 5 clics Dev Mode) et les enrichir :
-     - Vérifier `opfsBlocked` (`insecure_context`, `unsupported_browser`, `storage_refused`) ➔ affiche l'écran pédagogique OPFS bloqué, zéro mode dégradé RAM, zéro écriture Carnet ;
-     - Vérifier `standby_other_tab` ➔ affiche le bandeau permanent multi-onglets ;
-     - Vérifier que `ComputeWorkerClient` n'est pas instancié au boot (`0 Mo` au repos) ;
-     - Vérifier le démontage complet `unmount()` (`root.childNodes.length === 0`, `0` fuite).
-   • **Garde-fous anti-gel, verrous & anti-boucle (`REGLES_CONCEPTION_DEV.md §2, §3 & §6`) :** dans `pwaAndTabsController.ts`, garantir qu'aucun rechargement `controllerchange` ne boucle sans clic explicite sur `[ Actualiser ]` et que la bascule de leadership OPFS n'acquiert aucun verrou réentrant ; dans `appShell.test.ts`, proscrire `assert.*Equal` sur DOM/contrôleurs et exécuter `unmount()` + `cleanup()` + `close()` dans `try ... finally`.
-
-▸ 5. Vérifications complètes de fin de lot + Recette navigateur réelle :
-   • Exécuter dans cet ordre exact :
-     1. `npm run lint`
-     2. `npm test` (toute la suite + `architectureGuard.test.ts`)
-     3. `npm run check-version`
-     4. `npm run build`
-   • Inspecter la taille des chunks générés dans `dist/assets/` (vérifier que le noyau de boot reste léger `< 15 %` / raisonnable, zéro code IA dans `dist/`, `dist/sw.js` précachant chunks + `.wasm` + `docs/mode-d-emploi.html`).
-   • Exécuter une **recette en navigateur réel** (Chromium headless / Playwright sur l'application lancée, desktop `1440×900` + mobile `390×844`) : vérifier l'affichage propre de l'Écran d'Accueil Option 1 (profil facultatif, mention confidentialité, bouton Restaurer/Synchroniser), la création d'un Carnet, l'ajout/annulation d'un élément, l'ouverture de Modale 1 (nouveau libellé `.ics` + mention confidentialité) et **`0` erreur console**.
-
-CHECKLIST D'ACCEPTATION
-- [ ] `src/kernel/pwaAndTabsController.ts <= 300` l. et `src/appEntry.ts <= 160` l.
-- [ ] Les 3 écrans OPFS bloqués et le bandeau multi-onglets fonctionnent sans mode dégradé RAM.
-- [ ] `ComputeWorker` reste à `0 Mo` au repos au boot et `0` octet de code IA n'est embarqué au boot.
-- [ ] `package.json` exécute l'intégralité des tests (Tranches 3.1 + 3.2 + 3.3) via `npm test`.
-- [ ] `/ARCHITECTURE_MAP.md` est à jour et respecte la plage `35–180` lignes.
-- [ ] `npm run lint`, `npm test`, `npm run check-version`, `npm run build` et la recette navigateur (desktop + mobile, `0` erreur console) passent à 100 %.
-- [ ] `APP_VERSION` reste à `v2.0.0.0`.
-````
-
----
-
-## Prompt 12 : Audit complet, Sauvegarde de l'État des Lieux & Assainissement de la Tranche 3.3 (`Prompt N+1`)
-
-````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
-COMPARTIMENT DAG : Audit transverse de toute la série Tranche 3.3 (Prompts 1 à 11)
+COMPARTIMENT DAG : Audit transverse de toute la série Sous-tranche 4.1a (Prompts 1 à 13)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION sauf demande explicite (conserver v2.0.0.0)
 
 OBJECTIF
-Nous venons de terminer la série Tranche 3.3 (Prompts 1 à 11 : 9ᵉ Prise Jour 1 « Parler à Cami », 5 RPC DataWorker + Option Z1 `nativeZipCodec`, `ComputeWorker` paresseux, Micro-Noyau `ProgressBus`/`EntitlementGate`/`UserContext`/`Undo-Redo`/`CommandBus`/`CommandBatch`/`QueryBus`/`UiActionBus`/`crashGuard`/`pwaAndTabsController`, micro-retouche `.ics` + mention confidentialité Modale 1, Écran d'Accueil Option 1, `UniversalRenderer` et assemblage `src/appEntry.ts`). Réalise un audit complet, rigoureux et sans complaisance de toute son implémentation, sauvegarde l'état des lieux de façon réutilisable dans un futur chat vierge, soumets tes propositions de corrections et d'améliorations à mon arbitrage, attends mon accord explicite, puis implémente directement le code correctif et amélioratif validé.
+Nous venons de terminer la série Sous-tranche 4.1a (Prompts 1 à 13 : Contrats `4.1a.1a–1c`, Moteurs Purs & Récurrences `4.1a.2a–3`, SQLite v2 & CRDT Niveau 2 `4.1a.4–5`, Dépôts, ZIP & DataWorker `4.1a.6a–7`, EntitlementGate, CommandBus & ReminderScheduler `4.1a.8–9`). Réalise un audit complet, rigoureux et sans complaisance de toute son implémentation, sauvegarde l'état des lieux de façon réutilisable dans un futur chat vierge, soumets tes propositions de corrections et d'améliorations à mon arbitrage, attends mon accord explicite, puis implémente directement le code correctif et amélioratif validé (ou prépare la délégation `Option D`).
 
 LECTURES OBLIGATOIRES PRÉALABLES
 ▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`.
-▸ Consulter `/Nouveaux_Prompts.md` (périmètre et checklists des Prompts 1 à 11) ainsi que les sections de spécifications/règles concernées (`REGLES_CONCEPTION_DEV.md §2, §3, §4.1, §4.4, §5.2, §6`, `REGLES_UI.md §5.3, §5.4, §6.2`, `ANNEXE_2_ARCHITECTURE_TECHNIQUE.md §10, §11, §12.2, §12.4, §12.7, §12.8` et `Arbitrage n°29`).
-▸ Inspecter l'ensemble des fichiers créés ou modifiés durant la Tranche 3.3 :
-   • `src/contracts/{aiPilot,commands,entitlements,plugins,workers,index}.ts`
-   • `src/data-engine/{data.worker,dataWorkerClient}.ts`
-   • `src/compute/{compute.worker,computeWorkerClient}.ts`
-   • `src/kernel/{progressBus,entitlementGate,userContext,undoStack,commandBus,queryAndUiBus,crashGuard,pwaAndTabsController}.ts`
-   • `src/renderer/{universalRenderer,shellModalsBridge}.ts`
-   • `src/ui-kit/{modalsGlobalAndDevice,firstRunScreen}.ts`, `src/theme/base.css`, `src/i18n/fr.json`, `src/appEntry.ts`, `package.json`
-   • `src/__tests__/{contractsZeroRuntime,architectureGuard,opfsAndDrafts,computeWorker,kernelFoundation,commandBusAndUndo,queryUiBusAndCrashGuard,scopeModals,navigationShell,universalRenderer,appShell}.test.ts`
+▸ Consulter `/Nouveaux_Prompts.md` (périmètre et checklists des Prompts 1 à 13) ainsi que les sections de spécifications/règles concernées (`/regles-evolutions/Plan_Etape_4_DAG_Et_Tranches.md §2.1`, `/regles-evolutions/Suivi_Session_4_0_7_Angles_Morts.md §3 [I.1–I.8, I.12]`, `/regles-evolutions/Strategie_Reimplantation_FromScratch_Mere_Declarative.md [F.1, F.4]` et `/regles-evolutions/REGLES_CONCEPTION_DEV.md §2, §3, §4, §5.2, §6`).
+▸ Inspecter l'ensemble des fichiers créés ou modifiés durant la Sous-tranche 4.1a :
+  - `src/contracts/{core,store,extensibility,entitlements,plugins,commands,workers,workerQueries,index}.ts`
+  - `src/compute/{dateTimeMath,reminderMath,moduleKeyUtils,searchQueryMatcher,recurrenceEngine,compute.worker,computeWorkerClient}.ts`
+  - `src/data-engine/{schemaDdl,recordMappers,hlcFieldMerger,syncJournalWriter,spacesRepository,recordsQueryEngine,recordsRepository,backupZipMergeHelpers,backupZipImporter,backupZipExporter,dataWorkerHandlers,data.worker,dataWorkerClient}.ts`
+  - `src/kernel/{entitlementGate,commandBusBriquesAndTrash,commandBus,commandBusHelpers,reminderScheduler,queryAndUiBus}.ts`
+  - `src/renderer/workspaceViewBuilder.ts` (micro-garde nullabilité `priorityCode`)
+  - Tests & gardes : `contractsZeroRuntime.test.ts`, `computeTimeAndModules.test.ts`, `searchQueryMatcher.test.ts`, `recurrenceEngine.test.ts`, `computeWorker.test.ts`, `storageSchema.test.ts`, `crdtFieldMerger.test.ts`, `storageRepositories.test.ts`, `backupZip.test.ts`, `dataWorkerRpc.test.ts`, `kernelFoundation.test.ts`, `commandBusAndUndo.test.ts`, `reminderScheduler.test.ts`, `queryUiBusAndCrashGuard.test.ts`, `architectureTemplateGuard.ts`, `architectureCompactionGuard.ts`, `architectureGuard.test.ts`.
 
 DÉROULEMENT STRICT EN 5 ÉTAPES OBLIGATOIRES
 1. AUDIT COMPLET (LECTURE SEULE DU CODE APPLICATIF)
-   • Exécuter dans cet ordre exact : `npm run lint`, `npm test`, `npm run check-version`, `npm run build`.
-   • Vérifier l'implémentation intégrale de la Tranche 3.3 :
-     - bogues, coutures multi-modules (`DataWorker` ⇄ `CommandBus` ⇄ `QueryBus` ⇄ `UniversalRenderer` ⇄ `appEntry.ts`), contrats/DAG (`0` octet runtime `src/contracts/`, aucun import de `views`/`briques`/`templates` dans `kernel`/`renderer`), Option `Z1` (`nativeZipCodec` actif par défaut dans `DataWorker`) ;
-     - sécurité : XSS/`innerHTML`, `eval()`/`new Function()`, zéro `window.alert`/`confirm`/`open`, rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` sur `actorKind: 'ai'`, exclusion `vault_scope` sur `QueryBus` Cloud IA, zéro donnée personnelle dans le ring buffer `20` erreurs de `crashGuard.ts`, zéro clé API en clair ;
-     - hygiène UI/CSS/`i18n` : zéro classe `.cami-*` orpheline, clés `t()` + `{{var}}`, zéro texte UI français en dur hors `t()`, `{ passive: false }` sur `touchmove`, zéro `🗑️`/`scale()` hors `#brand-logo`, ARIA/clavier, vocabulaire générique (« élément / sous-élément », « Carnet », « Calendriers »), libellé `.ics` + mention de confidentialité locale exacts en Modale 1 et Écran d'Accueil Option 1, absence de champ mot de passe au 1ᵉʳ lancement ;
-     - tests négatifs obligatoires : annulation/rollback compensatoire `CommandBatch`, saisies vides/invalides, cycles ouvrir/fermer/rouvrir & bascules de Carnets + `unmount()` / `URL.revokeObjectURL` / `AbortSignal` ;
-     - invariants applicables de `REGLES_CONCEPTION_DEV.md §6` : `structuredClone()`, courses `requestSeq` & anti-double-soumission, `Action ➔ Undo ➔ Redo` + plafonds `30`/`60`, `ComputeWorker` dormant à `0 Mo` au boot, `0` octet IA au boot, étanchéité `readOnly` (retrait DOM + rejet `CommandBus`), `LAST_ADMIN_PROTECTED`, 3 écrans OPFS sans RAM volatil, multi-onglets `shutdown_for_handoff`, plafonds `<= 600` l. et dérives specs/doc ;
-     - anti-gel, anti-réentrance & timeouts (`REGLES_CONCEPTION_DEV.md §2, §3, §6` & `REGLES_EVOLUTIONS.md §2.10.1`) : présence `--test-timeout=15000` sur tous les scripts `test*` de `package.json`, `inspect.custom`/gardes `Proxy`/purge `cleanup()` dans `src/__tests__/helpers/`, zéro `assert.*Equal` sur objets DOM/circulaires, zéro boucle `controllerchange`/observateur/verrou imbriqué.
-   • **Contrôle supplémentaire par exception — Conformité règles & décisions documentaires :** via les Tables des matières (`REGLES_EVOLUTIONS.md §1.1`), vérifier le respect effectif dans la Tranche 3.3 des règles normatives (`REGLES_PROJET`, `REGLES_EVOLUTIONS`, `REGLES_CONCEPTION_DEV`, `REGLES_UI`) et des décisions/arbitrages applicables (`Arbitrage n°29`, `Strategie`, `ANNEXE_1`/`2`/`3`, `Inventaire` 26 paramètres, `Inventaire_Chronologique`) ; ne consigner dans `Audit_Etat_Situation_Tranche_3_3.md` et ne corriger (après accord) que les seuls écarts détectés (`P0`/`P1`/`D`), ou 1 ligne de périmètre `✅ 0 écart` si tout est conforme.
-   • Exécuter une **recette en navigateur réel** (desktop `1440×900` + mobile `390×844`, `0` erreur console) couvrant l'Écran d'Accueil Option 1, la création d'un Carnet, l'ajout/édition/`Undo`/`Redo` d'un élément, Modale 1 (`.ics` + mention confidentialité) et Modale 2 (diagnostic réel non figé).
+   • Exécuter dans cet ordre exact (chaque commande bornée `timeout -k 3 <N>s`) : `npm run lint`, `npm test`, `npm run check-version`, `npm run build` (puis `npm run test:guard` sur `dist/`).
+   • Vérifier l'implémentation intégrale de la Sous-tranche 4.1a : bogues, coutures multi-modules (contrats ➔ compute ➔ data-engine ➔ kernel), contrat `0` octet runtime de `src/contracts/`, respect strict du DAG (aucune fuite vers `reference_historique_v1`, aucun import interdit), sécurité (zéro `eval()`, zéro `new Function()`, zéro `new RegExp(userInput)`, zéro injection SQL/FTS5, zéro `window.alert`/`confirm`/`open`), tests négatifs obligatoires (rollback migration `1 ➔ 2`, saisies invalides, cycles `start/dispose` + `AbortSignal`/`terminate()`), invariants applicables de `REGLES_CONCEPTION_DEV.md §6` (règles préventives `A1–A4` & bornage `B1`, sérialisation `structuredClone` Worker / Unknown-Field Pass-Through, courses/idempotence, `Undo/Redo`, dates/DST/années bissextiles, mémoire `ComputeWorker` `Option A` `0 ms` / `3 000 ms` + `await import()` paresseux, hors-ligne `dist/`/`sw.js`, `readOnly`/`vault_scope`/Zéro Trace/Fail-Closed multi-instances, CRDT Niveau 2 différentiel `0` op no-op, validation `CarnetBlueprint` `F.1`, harnais & `--test-timeout`), plafonds `<= 600` l. / `<= 26 Ko` / anti-compaction et cohérence `/ARCHITECTURE_MAP.md`.
+   • Contrôle supplémentaire par exception (Règles & Décisions documentaires) : via les Tables des matières (`REGLES_EVOLUTIONS.md §1.1`) et les arbitrages/annexes applicables à `4.1a` (`Point 4.0` sessions `4.0.1`–`4.0.8`, notamment `I.1`–`I.8`, `I.12`, `D.4`, `E.1`–`E.2`, `F.1`, `F.4`, `Option A`, `Option M1`), vérifier qu'aucune règle normative ni décision documentaire actée n'a été omise ou contredite dans le code ; ne consigner dans l'audit et ne proposer en correction (`P0`/`P1`/`D`, après accord) que les seuls écarts détectés (ou 1 ligne de périmètre `✅ 0 écart` si tout est conforme).
+   • Note recette navigateur : `4.1a` ne modifie pas l'UI visible (hormis la micro-garde `if (record.priorityCode)` dans `workspaceViewBuilder.ts`) ; une recette navigateur complète n'est requise que si un doute sur le câblage boot ou `workspaceViewBuilder.ts` est relevé lors de l'audit.
    • INTERDICTION de modifier un fichier applicatif (`src/`, `index.html`, `public/`, tests, config) durant l'audit.
-
 2. SAUVEGARDE RÉUTILISABLE EN CHAT VIERGE & SYNTHÈSE
-   • Sauvegarder l'état des lieux complet dans `/regles-evolutions/Audit_Etat_Situation_Tranche_3_3.md` (en-tête daté + statut `EN ATTENTE D'ARBITRAGE`, `## Table des matières` enrichie obligatoire pour `architectureGuard.test.ts`, résultats des contrôles et bilan par prompt `1..11`, constats classés `P0.x`/`P1.x`/`P2.x`/`D.x` avec risque et piste corrective, protocole + bloc de message prêt à copier pour reprise en chat vierge).
+   • Sauvegarder l'état des lieux complet dans `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1a.md` (en-tête daté + statut `EN ATTENTE D'ARBITRAGE`, `## Table des matières` enrichie obligatoire pour `architectureGuard.test.ts`, résultats des contrôles et bilan par prompt `1..13`, constats classés `P0.x`/`P1.x`/`P2.x`/`D.x` avec risque et piste corrective, protocole + bloc de message prêt à copier pour reprise en chat vierge).
    • Afficher dans la réponse un résumé clair et structuré de cet état des lieux, plus un message de commit GitHub prêt à copier pour sécuriser le fichier d'audit.
-
 3. PROPOSITIONS DE CORRECTIONS ET D'AMÉLIORATIONS
-   • Lister par priorité (`P0`, `P1`, `P2`, `D`) les corrections/améliorations envisagées, regroupées en options claires :
-     - Option A (complète : `P0 + P1 + P2 + D`),
-     - Option B (critique : `P0` + tests majeurs),
-     - Option C (à la carte par IDs),
-     - Option D (différé en chat vierge).
-   • Signaler tout choix technique éventuel à arbitrer.
-
+   • Lister par priorité (`P0`, `P1`, `P2`, `D`) les corrections/améliorations envisagées, regroupées en options claires : Option A (complète), Option B (critique `P0` + tests majeurs), Option C (à la carte par IDs), Option D (différé en chat vierge). Signaler tout choix technique à arbitrer et indiquer brièvement si une délégation à `Helium` serait envisageable si l'Option D était choisie (sans détailler ni modifier le bloc Option D standard avant arbitrage).
 4. ARBITRAGE ET VALIDATION (PORTE D'ARRÊT OBLIGATOIRE)
    • Soumettre ces propositions à ma décision et STOPPER ICI : attendre mon accord explicite sur le périmètre retenu avant toute modification de code.
-
-5. IMPLÉMENTATION DIRECTE APRÈS VALIDATION
-   • Dès mon accord explicite (dans ce chat ou lors de la reprise en chat vierge), implémenter directement le code correctif et amélioratif validé (en passes chirurgicales courtes si `> 3` fichiers avec suivi `/REPRISE_TRAVAIL.md` si multi-passes, DAG et plafonds `<= 600` l. respectés) + tests unitaires `P0`/`P1`.
-   • Exécuter dans l'ordre : `npm run lint`, `npm test`, `npm run check-version`, `npm run build` (plus recette navigateur réelle desktop + mobile si UI/câblage touché).
-   • Passer `/regles-evolutions/Audit_Etat_Situation_Tranche_3_3.md` à `✅ APPLIQUÉ`, resynchroniser `/ARCHITECTURE_MAP.md` et `/REPRISE_TRAVAIL.md` (`INACTIF`), et livrer le compte-rendu normé (`/REGLES_PROJET.md §4`) + message de commit GitHub (sans incrémenter `APP_VERSION` sauf demande explicite).
-````
-
----
-
-## Prompt 13 : Audit Global Transversal, Sauvegarde de l'État des Lieux & Assainissement de Fin d'Étape 3 (`Prompt N+2`)
-
-````
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
-COMPARTIMENT DAG : Audit Global Transversal de toute l'Étape 3 (Tranches 3.1 + 3.2 + 3.3 — Mère Déclarative complète)
-VERSIONNAGE : Ne pas incrémenter APP_VERSION sauf demande explicite (conserver v2.0.0.0)
-
-OBJECTIF
-La Tranche 3.3 clôture l'intégralité de l'**Étape 3 — Construction de la Mère Déclarative** (`Tranche 3.1` Stockage & Contrats + `Tranche 3.2` Thème, `i18n` & UI-Kit + `Tranche 3.3` Micro-Noyau, `ComputeWorker`, `UniversalRenderer` & 9ᵉ Prise Jour 1). Avant d'ouvrir l'Étape 4 (`Carnet #1`, `DeltaSync`, Migration v1), réalise un **audit global transversal complet** sur l'ensemble du dépôt et du build réel `dist/`, sauvegarde l'état des lieux de façon réutilisable dans un futur chat vierge, soumets tes propositions d'assainissement à mon arbitrage, attends mon accord explicite, puis implémente directement les corrections validées et prépare la clôture documentaire complète de l'Étape 3.
-
-LECTURES OBLIGATOIRES PRÉALABLES
-▸ Lire intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/REGLES_EVOLUTIONS.md`, `/regles-evolutions/REGLES_CONCEPTION_DEV.md` et `/regles-evolutions/Strategie_Reimplantation_FromScratch_Mere_Declarative.md`.
-▸ Lire les résumés d'audit des tranches précédentes : `/regles-evolutions/Audit_Etat_Situation_Tranche_3_2.md` et `/regles-evolutions/Audit_Etat_Situation_Tranche_3_3.md`, ainsi que la tête du Fichier Maître (`/regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md` §1) et `/regles-evolutions/ANNEXE_3_FEUILLE_DE_ROUTE_JALONS.md`.
-▸ Inspecter transversalement l'ensemble des 6 compartiments actifs de `src/`, `public/`, `index.html`, `vite.config.ts`, `tsconfig.json`, `tsconfig.worker.json`, `package.json`, `.gitignore` et les artefacts compilés de `dist/` + `dist_pret_a_heberger/`.
-
-DÉROULEMENT STRICT EN 5 ÉTAPES OBLIGATOIRES
-1. AUDIT GLOBAL TRANSVERSAL (LECTURE SEULE DU CODE APPLICATIF)
-   • Exécuter dans cet ordre exact : `npm run lint`, `npm test`, `npm run check-version`, `npm run build`.
-   • Vérifier les coutures et parcours bout-en-bout **entre les 3 Tranches (`3.1 ⇄ 3.2 ⇄ 3.3`)** :
-     - Démarrage à froid ➔ micro-cache anti-flash ➔ sonde OPFS / leader multi-onglets ➔ `DataWorker` (`SQLite-Wasm + OPFS` + `PRAGMA quick_check`) ➔ resync `DataDictionary` & préférences ➔ Écran d'Accueil Option 1 ➔ sauvegarde profil ➔ création Carnet ➔ CRUD éléments + `Undo/Redo` + `CommandBatch` ➔ Modales 1–4 ➔ sauvegarde/restauration `.zip` double couche (`JSONL` + `CSV` humains + `Dictionnaire`) via `nativeZipCodec` ➔ diagnostic anonymisé.
-   • Auditer systématiquement les **8 familles d'invariants préventifs (`REGLES_CONCEPTION_DEV.md §6`)** sur toute la base de code :
-     1. Sérialisation réelle `structuredClone()` des Workers (`DataWorker` & `ComputeWorker`) et *Unknown-Field Pass-Through* ;
-     2. Courses asynchrones (`requestSeq`), anti-double-soumission `CommandBus` et idempotence ;
-     3. Intégrité `Action ➔ Undo ➔ Redo` sur `records`, `links`, `FTS5`, `sync_journal` et arbre WBS ;
-     4. Exactitude entière aux centimes `INTEGER` (`rollup_evaluate` `sum_cents`, `formatCurrencyCents`) et socle prêt pour les pièges DST / dates de l'Étape 4 ;
-     5. Charge, fuites mémoire (`unmount()`, `Blob URL` révoquées, `AbortSignal`) et **budget du bundle principal `dist/`** (poids du Micro-Noyau au boot, `ComputeWorker` dormant à `0 Mo` au repos, `0` octet de code IA au boot, zéro import horizontal, zéro dépendance superflue) ;
-     6. **Conformité production hors-ligne de `dist/` et `dist/sw.js`** : `base: './'`, zéro chemin absolu `/...`, zéro `COOP/COEP` / `SharedArrayBuffer`, précache complet de `dist/sw.js` (tous les chunks JS/CSS, `.wasm`, `docs/mode-d-emploi.html`, icônes manifeste), absence de `skipWaiting()` automatique dans `install` ;
-     7. Étanchéité permissions & secrets : verrou double `readOnly` (DOM + `CommandBus`), isolation `visibility: 'private'` même entre admins, `LAST_ADMIN_PROTECTED`, non-fuite `vault_scope` dans CSV/JSON/diagnostics/`target_label_snapshot`/`QueryBus` Cloud IA, rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` ;
-     8. Migrations SQLite incrémentales (copie pré-migration OPFS + `PRAGMA quick_check`), bascule multi-onglets `opfs-sahpool` (`shutdown_for_handoff`), et conformité `architectureGuard.test.ts` (plafonds `<= 600` l., XSS, CSS `.cami-*`, `i18n`, vocabulaire, `touchmove`, GitHub `< 10 Mo` & `.gitignore`) ;
-     9. Résilience anti-cycle, anti-deadlock & anti-gel transversal (`REGLES_CONCEPTION_DEV.md §2, §3 & §6`) : garde `visited` + plafond d'itérations sur tout parcours WBS/graphe, `timeoutMs` + `AbortSignal` sur RPC Workers, `ROLLBACK` transactionnel garanti, absence de réentrance `navigator.locks`/`controllerchange`/observateurs/écho onglets, isolation complète des tests (`try ... finally` + purge `rAF`/timers/globaux), `inspect.custom` sur helpers et `--test-timeout=15000` dans `package.json`.
-   • **RECETTE EN NAVIGATEUR RÉEL SUR `dist/` (OBLIGATOIRE POUR `Prompt N+2`) :**
-     - Servir le vrai build de production `dist/` (via `vite preview` / serveur statique local) et vérifier dans Chromium headless / Playwright (**`0` erreur console** et **`0` requête réseau externe**) les 4 configurations obligatoires :
-       1. **Desktop (`1440×900`)** : boot complet, First-Run Option 1, création Carnet, CRUD + `Ctrl+Z`/`Ctrl+Y`, Modales 1–4, export `.zip` ;
-       2. **Mobile (`390×844`)** : zéro débordement horizontal, en-tête Option M1, tiroir `☰`, First-Run Option 1, Modales 1–4 ;
-       3. **Mode hors-ligne simulé (`offline: true` après 1ʳᵉ visite et activation SW)** : rechargement complet 100 % fonctionnel depuis le cache `dist/sw.js` + ouverture `./docs/mode-d-emploi.html` hors-ligne ;
-       4. **Émulation `@media print` A4** : vérification du masquage propre de l'interface système (en-tête, tiroir, bandeaux, toasts) et lisibilité du contenu imprimable.
-   • Vérifier la cohérence globale de la documentation avant ouverture de l'Étape 4 (`/ARCHITECTURE_MAP.md`, `/REPRISE_TRAVAIL.md`, `/regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md` §1, `/regles-evolutions/Strategie_Reimplantation_FromScratch_Mere_Declarative.md`, `/regles-evolutions/Resume_Suivi_Global_Projet.md`, `/regles-evolutions/Inventaire_Chronologique_Points_A_Definir_Ou_Modifier.md`) ainsi que `/REGLE_SYSTEME_AI_STUDIO.md` (`REGLES_PROJET.md §2.0` — clôture de jalon complet : proposer uniquement si une mise à jour est nécessaire, sans éditer sans accord).
-   • **Contrôle supplémentaire par exception — Conformité intégrale règles & décisions de l'Étape 3 :** via les Tables des matières (`REGLES_EVOLUTIONS.md §1.1`) et le Bloc Exécutif `§1`, vérifier qu'aucune règle normative ni décision/arbitrage documentaire acté de l'Étape 3 (`Tranches 3.1 + 3.2 + 3.3`) n'est omis ou contredit dans le code ; n'inscrire dans `Audit_Etat_Situation_Etape_3.md` et ne corriger (après accord) que les seuls écarts constatés (`P0`/`P1`/`D`), ou 1 ligne de périmètre `✅ 0 écart` si tout est conforme.
-   • INTERDICTION de modifier un fichier applicatif (`src/`, `index.html`, `public/`, tests, config) ni un fichier de règles durant l'audit.
-
-2. SAUVEGARDE RÉUTILISABLE EN CHAT VIERGE & SYNTHÈSE
-   • Sauvegarder l'état des lieux global dans `/regles-evolutions/Audit_Etat_Situation_Etape_3.md` (en-tête daté + statut `EN ATTENTE D'ARBITRAGE`, `## Table des matières` enrichie obligatoire, synthèse des 3 Tranches `3.1 / 3.2 / 3.3`, matrice des 8 familles d'invariants §6, résultats de la recette `dist/` sur les 4 modes, constats classés `P0.x`/`P1.x`/`P2.x`/`D.x`, protocole + bloc de message prêt à copier pour reprise en chat vierge).
-   • Afficher dans la réponse un résumé clair et structuré de cet état des lieux global, plus un message de commit GitHub prêt à copier pour sécuriser le fichier d'audit.
-
-3. PROPOSITIONS DE CORRECTIONS, D'ASSAINISSEMENT & DE CLÔTURE D'ÉTAPE 3
-   • Lister par priorité (`P0`, `P1`, `P2`, `D`) les corrections/améliorations envisagées, regroupées en options claires :
-     - Option A (complète : `P0 + P1 + P2 + D` + mise à jour documentaire de clôture d'Étape 3),
-     - Option B (critique : `P0` + tests majeurs + clôture documentaire),
-     - Option C (à la carte par IDs),
-     - Option D (différé en chat vierge).
-   • Signaler tout choix technique à arbitrer ou toute proposition d'évolution de `/REGLE_SYSTEME_AI_STUDIO.md` si détectée.
-
-4. ARBITRAGE ET VALIDATION (PORTE D'ARRÊT OBLIGATOIRE)
-   • Soumettre ces propositions à ma décision et STOPPER ICI : attendre mon accord explicite sur le périmètre retenu avant toute modification de code ou de documentation de clôture.
-
-5. IMPLÉMENTATION DIRECTE APRÈS VALIDATION & CLÔTURE D'ÉTAPE 3
-   • Dès mon accord explicite (dans ce chat ou lors de la reprise en chat vierge), implémenter directement le code correctif et amélioratif validé (en passes chirurgicales courtes si `> 3` fichiers avec suivi `/REPRISE_TRAVAIL.md` si multi-passes, DAG et plafonds `<= 600` l. respectés) + tests unitaires `P0`/`P1`.
-   • Exécuter dans l'ordre : `npm run lint`, `npm test`, `npm run check-version`, `npm run build` et re-valider sur `dist/` (desktop + mobile + hors-ligne + `@media print` si UI/build/SW touché).
-   • Passer `/regles-evolutions/Audit_Etat_Situation_Etape_3.md` à `✅ APPLIQUÉ`, synchroniser les documents de suivi de clôture d'Étape 3 (`/ARCHITECTURE_MAP.md`, `/REPRISE_TRAVAIL.md` à `INACTIF`, Bloc Exécutif `§1`, `Strategie`, `Resume_Suivi_Global_Projet.md`, `Inventaire_Chronologique_Points_A_Definir_Ou_Modifier.md`), et livrer le compte-rendu normé (`/REGLES_PROJET.md §4`) + message de commit GitHub (sans incrémenter `APP_VERSION` sauf demande explicite).
+5. IMPLÉMENTATION DIRECTE OU DÉLÉGATION `OPTION D` APRÈS VALIDATION
+   • Si Option D est retenue après mon arbitrage : si tu penses que `Helium` est capable de mener à bien les corrections sans erreur ni mauvaise interprétation, ajuste le prompt de l'Option D dans le fichier d'audit avec tous les détails et précisions nécessaires et utiles (fichiers, lignes/symboles, modifications chirurgicales exactes, micro-passes `<= 5–6` fichiers en chat vierge si large, cas limites, tests, commandes bornées `timeout -k 3` / `runTestsSafe.mjs` et escalade vers `Neon` après `1` blocage) puis donne le message de commit GitHub ; s'il vaut vraiment mieux appliquer les corrections toi-même, ne change rien au plan `Option D` standard (reprise `Neon`) et précise-le.
+   • Sinon (Option A/B/C), implémenter directement le code correctif et amélioratif validé (en passes chirurgicales courtes si `> 3` fichiers avec suivi `/REPRISE_TRAVAIL.md` si multi-passes, DAG et plafonds `<= 600` l. respectés) + tests unitaires `P0`/`P1`.
+   • Exécuter dans l'ordre : `npm run lint`, `npm test`, `npm run check-version`, `npm run build` (et `npm run test:guard` sur `dist/`).
+   • Passer `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1a.md` à `✅ APPLIQUÉ`, resynchroniser `/ARCHITECTURE_MAP.md` et `/REPRISE_TRAVAIL.md` (`INACTIF`, prochaine action : `Phase 8` de la sous-tranche `4.1b`), et livrer le compte-rendu normé (`/REGLES_PROJET.md §4`) + message de commit GitHub (sans incrémenter `APP_VERSION` sauf demande explicite).
 ````

@@ -1,59 +1,65 @@
-# Planning d'Exécution Prudent Free Tier & Anti-Compaction — Étape 3 · Tranche 3.3 (Clôture Étape 3)
+# Planning d'Exécution Free Tier — Étape 4 · Sous-tranche 4.1a
 
-> **Référentiel appliqué :** [`/REGLES_PROJET.md §1.2 (points 5–7)`](../REGLES_PROJET.md) & [`/regles-evolutions/REGLES_EVOLUTIONS.md §1.6 & §3.1`](./REGLES_EVOLUTIONS.md) *(calibrage prudent validé : **`4 à 6` prompts/jour** les jours comportant `Neon`, une logique critique ou une recette UI visuelle ; **`6 à 8` prompts/jour** les jours standards `Flash`/`Hydrogen` ; micro-prompts courts `1–3` fichiers / `<= 400` l. ; discipline par défaut **« `1` prompt = `1` nouveau chat vierge »** ; **`1` bloc dédié** au `Prompt 12 (N+1)` Audit `[Neon]` de Tranche + arbitrage + assainissement, et **`1` bloc dédié supplémentaire** au `Prompt 13 (N+2)` Audit Global `[Neon]` clôturant toute l'Étape 3)*.
-> **Source des prompts :** [`/Nouveaux_Prompts.md`](../Nouveaux_Prompts.md) (`11` micro-prompts de code `3.3.1`–`3.3.11` avec **Option `Z1`** validée + `Prompt 12 (N+1)` Audit Tranche `3.3` + `Prompt 13 (N+2)` Audit Global Fin d'Étape `3`, `0` nouvelle dépendance npm).
-> **Hygiène permanente :** effectuer un **Push GitHub** après **chaque** prompt validé, ne jamais incrémenter `APP_VERSION` (`v2.0.0.0` conservée jusqu'à demande explicite), et ouvrir un **nouveau chat vierge** par défaut entre deux prompts.
-
----
+> **Source :** généré le `20/12/2026` à partir de `/Nouveaux_Prompts.md` (`13` micro-prompts de code `4.1a.1a` à `4.1a.9` + `Prompt 14` Audit `N+1` `[Neon]`).
+> **Versionnage :** `APP_VERSION` reste figée à **`v2.0.0.0`** pendant toute la série (aucun bump sans demande explicite).
+> **Discipline anti-compaction par défaut :** **« 1 prompt = 1 nouveau chat vierge »** après **Push GitHub** du prompt précédent. Nouveau chat vierge **100 % obligatoire** pour tout prompt `[Neon]`, tout changement de compartiment DAG et le `Prompt 14` d'audit.
 
 ## Table des matières
 
-- **1. Calendrier journalier prudent (`Jours 1 à 3` + 2 Blocs dédiés Audit `N+1` & Audit Global `N+2`)** — *Portée : séquence complète des 13 prompts avec modèle IA en tête de ligne, changements de compartiments DAG, recette navigateur et points de Push GitHub*
-- **2. Discipline anti-compaction, escalade & clôture de l'Étape 3** — *Portée : règle « 1 prompt = 1 nouveau chat vierge », escalade `Flash/Hydrogen ➔ Neon ➔ Flash` et ouverture propre de l'Étape 4*
+- **1. Synthèse de charge & répartition des modèles IA** — *Portée : volume exact des `14` prompts (`6×Neon`, `7×Helium` + `1×Neon` Audit `N+1`), durée prudente `4` jours Free Tier sans variante courte risquée*
+- **2. Calendrier prudent jour par jour (Sous-tranche `4.1a`)** — *Portée : découpage opérationnel `Jour 1` à `Jour 4` (bloc dédié `Prompt 14` Audit `N+1`), modèle IA en tête de ligne, compartiment DAG et routine Push GitHub*
+- **3. Protocole de transition entre prompts & prévention des blocages** — *Portée : vérifications obligatoires entre chaque chat vierge, bascule `Défaut ➔ Max` en cas d'incident et ouverture de la `Phase 8` de `4.1b`*
 
 ---
 
-## 1. Calendrier journalier prudent (`3` jours de code + `2` blocs dédiés d'Audits `[Neon]`)
+## 1. Synthèse de charge & répartition des modèles IA
 
-### Jour 1 — Contrats 9ᵉ Prise Jour 1, 5 RPC `DataWorker` (`Option Z1`), `ComputeWorker` Paresseux & Socle Micro-Noyau *(5 prompts standards : `4` Hydrogen + `1` Flash)*
-*Journée standard sans `Neon` ni recette visuelle lourde (`5` prompts, 4 compartiments DAG successifs `src/contracts/ ➔ src/data-engine/ ➔ src/compute/ ➔ src/kernel/`) : **nouveau chat vierge obligatoire** à chaque changement de compartiment.*
-
-- [ ] ⏳ [Hydrogen] **Prompt 1** (`Lot 3.3.1`) : Contrats purs 9ᵉ Prise Jour 1 « Parler à Cami » (`aiPilot.ts`), `CommandBatch` / `AI_HUMAN_CONFIRMATION_REQUIRED` (`commands.ts`), capacités IA (`entitlements.ts`) & `contractsZeroRuntime.test.ts` (9 fichiers, `0` o) ➔ **Push GitHub**.
-- [ ] ⏳ [Flash] **Prompt 2** (`Lot 3.3.2`) : Extension contrats plugins (`queryBus?`, `uiActionBus?`), définitions des 5 couples RPC `DataWorker` (`workers.ts`) & export barrel `aiPilot.ts` (`index.ts`) ➔ **Push GitHub**.
-- [ ] ⏳ [Hydrogen] **Prompt 3** (`Lot 3.3.3`) : 5 RPC `DataWorker` (`get_record`, `get_space`, `list_spaces`, `query_links`, `delete_carnet_zero_trace`), **Option `Z1`** (`nativeZipCodec` par défaut + liste blanche `architectureGuard.test.ts`), façade `DataWorkerClient` & tests `structuredClone()` ➔ **Push GitHub**.
-- [ ] ⏳ [Hydrogen] **Prompt 4** (`Lot 3.3.4`) : `ComputeWorker` paresseux (`0 Mo` RAM au repos, arrêt idle, `zip_create`/`zip_extract`, `rollup_evaluate` exact aux centimes `sum_cents`, watchdog `30 s`, `AbortSignal`) & `computeWorker.test.ts` ➔ **Push GitHub**.
-- [ ] ⏳ [Hydrogen] **Prompt 5** (`Lot 3.3.5`) : Socle Micro-Noyau (`progressBus.ts`, `entitlementGate.ts` neutre + simulateur Dev + Zéro prise d'otage, `userContext.ts` solo admin silencieux + isolation `private` + `isLastActiveAdmin`) & `kernelFoundation.test.ts` ➔ **Push GitHub**.
-
-### Jour 2 — Cœur Transactionnel `CommandBus`/`Undo-Redo` (`Neon`), Bus Lecture/UI, `crashGuard.ts` & Retouches UI Option 1 / Modale 1 *(4 prompts dont `1` critique `[Neon]`)*
-*Journée comportant le cœur critique `[Neon]` (`CommandBus` + `CommandBatch` + `Undo/Redo` + sécurité IA Niveau 2) et 2 lots UI co-livrés : plafond prudent tenu à **`4` prompts**, nouveau chat vierge **100 % obligatoire** avant et après le Prompt 6.*
-
-- [ ] ⏳ [Neon] **Prompt 6** (`Lot 3.3.6`) : Pile `Undo/Redo` scopée par Carnet (`30`/Carnet, plafond global `60`), `CommandBus` + `CommandBatch` atomique avec rollback compensatoire, verrou `READ_ONLY_CARNET`, `LAST_ADMIN_PROTECTED`, rejet mécanique `AI_HUMAN_CONFIRMATION_REQUIRED` & tests SQLite bout-en-bout (`commandBusAndUndo.test.ts`) ➔ **Push GitHub**.
-- [ ] ⏳ [Hydrogen] **Prompt 7** (`Lot 3.3.7`) : `QueryBus` anti-course `requestSeq` + filtrage `vault_scope` Cloud IA, `UiActionBus` / `AppContextSnapshot` (`queryAndUiBus.ts`) & filet anti-crash global (`crashGuard.ts` : ring buffer `20` erreurs anonymisées, `1` auto-restart max/Worker, écran de secours DOM pur + `URL.revokeObjectURL`) ➔ **Push GitHub**.
-- [ ] ⏳ [Flash] **Prompt 8** (`Lot 3.3.8`) : Micro-retouche Modale 1 (`modal1.ics_target` = *Adresse e-mail de votre calendrier (.ics)* + placeholder + aide + mention de confidentialité locale `.cami-profile-privacy-notice` sous Nom/E-mail, co-livraison `fr.json`/`base.css`/`modalsGlobalAndDevice.ts`) ➔ **Push GitHub**.
-- [ ] ⏳ [Hydrogen] **Prompt 9** (`Lot 3.3.9`) : Écran d'Accueil **`Option 1`** (profil local rapide facultatif Nom + E-mail, mention de confidentialité locale, zéro mot de passe imposé, bouton `[ J'ai déjà mes données (Restaurer / Synchroniser) ]`, masquage install en `standalone`, co-livraison `fr.json`/`base.css`/`firstRunScreen.ts`) ➔ **Push GitHub**.
-
-### Jour 3 — `UniversalRenderer`, Assemblage Final `src/appEntry.ts` (`Neon`) & Recette Navigateur *(2 prompts + Recette UI visuelle)*
-*Journée d'assemblage final comportant le rendu déclaratif complet, la coordination OPFS/multi-onglets/SW (`Neon`) et la recette navigateur desktop + mobile.*
-
-- [ ] ⏳ [Hydrogen] **Prompt 10** (`Lot 3.3.10`) : `UniversalRenderer` déclaratif (`spaces` + `FieldRegistry` + `DataDictionary`, First-Run Option 1 ⇄ Carnet actif, retrait DOM total en `readOnly`, `Ctrl+Z`/`Ctrl+Y`, `ViewPlugin` injectable, `UiActionBus` sync) & `shellModalsBridge.ts` (4 Modales réelles + ZIP) ➔ **Push GitHub**.
-- [ ] ⏳ [Neon] **Prompt 11** (`Lot 3.3.11`) : `pwaAndTabsController.ts` (3 écrans OPFS sans RAM volatil, multi-onglets `shutdown_for_handoff`, SW `./sw.js` différé si modale ouverte, resync micro-cache & `syncDictionaryLabels`), assemblage `src/appEntry.ts` (`<= 160` l.), `package.json`, `appShell.test.ts`, `/ARCHITECTURE_MAP.md`, build `dist/` & recette navigateur desktop + mobile (`0` erreur console) ➔ **Push GitHub**.
-
-### Bloc dédié 1 (Jour 4) — Audit Complet, Arbitrage & Assainissement de la Tranche `3.3` (`Prompt 12 · N+1`)
-*Nouveau chat vierge **100 % obligatoire** en `Neon` (Mode Max).*
-
-- [ ] ⏳ [Neon] **Prompt 12 (`N+1`)** : Audit complet en 5 étapes de la Tranche `3.3` (lecture seule du code + recette navigateur desktop/mobile ➔ sauvegarde `/regles-evolutions/Audit_Etat_Situation_Tranche_3_3.md` + Push GitHub ➔ propositions priorisées `P0`/`P1`/`P2`/`D` ➔ **porte d'arrêt arbitrage développeur** ➔ implémentation directe des corrections validées + `lint`, `test`, `check-version`, `build` + clôture `✅ APPLIQUÉ`) ➔ **Push GitHub**.
-
-### Bloc dédié 2 (Jour 5) — Audit Global Transversal & Clôture Complète de l'Étape 3 (`Prompt 13 · N+2`)
-*Nouveau chat vierge **100 % obligatoire** en `Neon` (Mode Max), exécuté uniquement après Push GitHub du `Prompt 12`.*
-
-- [ ] ⏳ [Neon] **Prompt 13 (`N+2`)** : Audit Global Transversal en 5 étapes clôturant toute l'**Étape 3 (`Tranches 3.1 + 3.2 + 3.3`)** (revue des 8 familles d'invariants `REGLES_CONCEPTION_DEV.md §6`, poids boot `dist/` & `0` octet IA, conformité `dist/sw.js`, **recette navigateur réelle sur `dist/` : desktop + mobile + hors-ligne simulé + `@media print` A4** ➔ sauvegarde `/regles-evolutions/Audit_Etat_Situation_Etape_3.md` + Push GitHub ➔ propositions `Option A/B/C/D` ➔ **porte d'arrêt arbitrage développeur** ➔ implémentation directe + clôture documentaire complète de l'Étape 3) ➔ **Push GitHub**.
+| Indicateur | Valeur retenue (`4.1a`) |
+| --- | --- |
+| **Micro-prompts de code** | **`13`** (`Prompts 1 à 13` : `4.1a.1a–1c`, `4.1a.2a–2b`, `4.1a.3`, `4.1a.4`, `4.1a.5`, `4.1a.6a–6b`, `4.1a.7`, `4.1a.8`, `4.1a.9`) |
+| **Audit de clôture** | **`1`** (`Prompt 14` — Audit `N+1` `[Neon]` Mode Max ; pas de `N+2` car `4.1a` ne clôt pas l'Étape 4 entière) |
+| **Répartition modèles** | **`6` prompts `[Neon]`** (`Prompts 4, 6, 7, 8, 9, 12`) + **`7` prompts `[Helium]`** (`Prompts 1, 2, 3, 5, 10, 11, 13`) + **`1` bloc `[Neon]` Audit `N+1`** (`Prompt 14`) |
+| **Cadence Free Tier retenue** | **`4` jours prudents** (`4–5` prompts/jour sur journées avec `Neon`/logique critique + `1` bloc dédié final pour l'audit & l'assainissement) |
+| **Règle d'hygiène contextuelle** | **`1` prompt = `1` nouveau chat vierge** après Push GitHub (`0` tolérance d'enchaînement sur `[Neon]`, changement de compartiment DAG ou Audit) |
 
 ---
 
-## 2. Discipline anti-compaction, escalade & clôture de l'Étape 3
+## 2. Calendrier prudent jour par jour (Sous-tranche `4.1a`)
 
-- **Discipline anti-compaction (`REGLES_PROJET.md §1.2`, point `5`) :** appliquer par défaut **« `1` prompt = `1` nouveau chat vierge »** après chaque **Push GitHub**.
-  - *Nouveau chat vierge **100 % obligatoire*** : avant et après chaque prompt `[Neon]` (`Prompts 6, 11, 12, 13`), à chaque changement de compartiment DAG (`3.3.2 ➔ 3.3.3 ➔ 3.3.4 ➔ 3.3.5`, `3.3.7 ➔ 3.3.8`, `3.3.9 ➔ 3.3.10`, `3.3.10 ➔ 3.3.11`), et avant chacun des deux audits (`Prompt 12` et `Prompt 13`).
-  - *Tolérance facultative uniquement* : retouche chirurgicale immédiate dans le chat en cours après une remarque rapide, ou poursuite dans le même chat entre l'Étape 4 (arbitrage) et l'Étape 5 (application) d'un même audit tant que le contexte reste léger.
-- **Escalade dynamique sur blocage (`REGLES_PROJET.md §2.2`) :** si un prompt prévu en `[Flash]` ou `[Hydrogen]` bloque après **`1` tentative infructueuse**, basculer sur **`Neon`** (dans le même chat si le contexte est encore léger, sinon en nouveau chat vierge) puis revenir au modèle standard dès que le blocage est résolu et vérifié.
-- **Clôture de l'Étape 3 & Ouverture de l'Étape 4 :** une fois le `Prompt 13 (N+2)` (et son assainissement éventuel) passé à `✅ APPLIQUÉ` et poussé sur GitHub (`/REPRISE_TRAVAIL.md` à `INACTIF`), l'Étape 3 (Mère Déclarative) sera officiellement clôturée et prête pour l'ouverture en nouveau chat vierge (`Neon`) des Phases `6–8` de l'**Étape 4 · Tranche `4.1`** (Template `#1`, `DeltaSync` Dossier local / Google Drive / Android SAF & Migration v1 `carnet1LegacyMigrator.ts`).
+### Jour 1 — Contrats purs (`src/contracts/`) & Premiers Moteurs Purs (`src/compute/`) (`5` prompts : `4×Helium`, `1×Neon`)
+
+- [Helium] **Prompt 1 (`4.1a.1a`)** : Contrats socle données, priorité nullable `'faible'` & `FieldType` `15 ➔ 19` (`src/contracts/{core,store,extensibility}.ts` + micro-garde `tsc`) — *Nouveau chat vierge ➔ `lint` + `test:guard` + `contractsZeroRuntime` ➔ Push GitHub*
+- [Helium] **Prompt 2 (`4.1a.1b`)** : Contrats capacités `E.2`, `BriquePlugin` (`Option M1`, `canArchiveRecords`), `CarnetBlueprint` (`F.1`) & `AppCommand` (`src/contracts/{entitlements,plugins,commands}.ts`) — *Nouveau chat vierge ➔ `lint` + `test:guard` + `contractsZeroRuntime` ➔ Push GitHub*
+- [Helium] **Prompt 3 (`4.1a.1c`)** : Scission `workers.ts ➔ workerQueries.ts`, `PaginatedRecordsQuery` (`I.3`), `ComputeIdlePolicy` (`Option A`) & `index.ts` (`src/contracts/`) — *Nouveau chat vierge ➔ `lint` + `test:guard` + `contractsZeroRuntime` ➔ Push GitHub*
+- [Neon] **Prompt 4 (`4.1a.2a`)** : Moteurs purs `dateTimeMath.ts` (`DST`), `reminderMath.ts` (`I.8`) & `moduleKeyUtils.ts` (`I.4`/`I.5`) (`src/compute/`) — *Nouveau chat vierge obligatoire ➔ `lint` + `test:guard` + `test:domain` ➔ Push GitHub*
+- [Helium] **Prompt 5 (`4.1a.2b`)** : Moteur pur de recherche booléenne `searchQueryMatcher.ts` (AST linéaire, zéro `eval()`, anti-ReDoS `I.3`) (`src/compute/`) — *Nouveau chat vierge ➔ `lint` + `test:guard` + `test:domain` ➔ Push GitHub*
+
+### Jour 2 — Récurrences, Migration SQLite v2, CRDT Niveau 2 & Moteur de Requêtes `I.3` (`4` prompts critiques : `4×Neon`)
+
+- [Neon] **Prompt 6 (`4.1a.3`)** : Moteur de récurrences `recurrenceEngine.ts` (3 limites `RecurrenceEndRule`) & `ComputeWorker` `Option A` (`0 ms` / `3 000 ms`, `await import()` paresseux) (`src/compute/`) — *Nouveau chat vierge obligatoire ➔ `lint` + `test:guard` + `test:domain` ➔ Push GitHub*
+- [Neon] **Prompt 7 (`4.1a.4`)** : Migration SQLite `user_version 1 ➔ 2` (`priority_code` nullable + `'faible'` + `records_v2` 34 cols + 9 index + FTS5 + `facets.core`) (`src/data-engine/{schemaDdl,recordMappers}.ts`) — *Nouveau chat vierge obligatoire ➔ `lint` + `test:guard` + `test:storage` ➔ Push GitHub*
+- [Neon] **Prompt 8 (`4.1a.5`)** : Scission `syncJournalWriter.ts ➔ hlcFieldMerger.ts` (CRDT Niveau 2 sur 4 maps `spaces.payload`) & patch différentiel strict `spacesRepository.ts` (`src/data-engine/`) — *Nouveau chat vierge obligatoire ➔ `lint` + `test:guard` + `test:storage` ➔ Push GitHub*
+- [Neon] **Prompt 9 (`4.1a.6a`)** : Scission `recordsRepository.ts ➔ recordsQueryEngine.ts` (3 voies `I.3`, `O(1)` récurrences `I.7`, différentiel `preserveUpdatedAtMs`, purge Fail-Closed `I.4`) (`src/data-engine/`) — *Nouveau chat vierge obligatoire ➔ `lint` + `test:guard` + `test:storage` ➔ Push GitHub*
+
+### Jour 3 — Backup `.zip`, Pont `DataWorker`, Micro-Noyau & Clôture `4.1a` (`4` prompts : `3×Helium`, `1×Neon`)
+
+- [Helium] **Prompt 10 (`4.1a.6b`)** : Scission `backupZipImporter.ts ➔ backupZipMergeHelpers.ts` & alignement `backupZipExporter.ts` (`I.1`, `I.2`, `facets.core`, abaissement cliquet anti-compaction) (`src/data-engine/`) — *Nouveau chat vierge ➔ `lint` + `test:guard` + `test:storage` ➔ Push GitHub*
+- [Helium] **Prompt 11 (`4.1a.7`)** : Scission `data.worker.ts ➔ dataWorkerHandlers.ts` & mise à jour `dataWorkerClient.ts` (nouveaux RPC `4.1a` + `structuredClone()`) (`src/data-engine/`) — *Nouveau chat vierge ➔ `lint` + `test:guard` + `test:storage` ➔ Push GitHub*
+- [Neon] **Prompt 12 (`4.1a.8`)** : `EntitlementGate` (`I.5`/`E.2` parité `#1` + `feature:no_ads`) & scission `commandBus.ts ➔ commandBusBriquesAndTrash.ts` + `commandBusHelpers.ts` (`I.4`, `I.6`, `I.7`) (`src/kernel/`) — *Nouveau chat vierge obligatoire ➔ `lint` + `test:guard` + `test:kernel` ➔ Push GitHub*
+- [Helium] **Prompt 13 (`4.1a.9`)** : `ReminderScheduler` (`I.8`, unique `setTimeout`), relais `QueryBus` (`15 ➔ 19` + `I.3`), extraction `architectureTemplateGuard.ts` (`F.1`), `/ARCHITECTURE_MAP.md` & clôture `4.1a` (`src/kernel/` + `src/__tests__/`) — *Nouveau chat vierge ➔ `lint` + `npm test` + `check-version` + `build` + `test:guard` ➔ Push GitHub*
+
+### Jour 4 — Bloc Dédié Final : Audit Complet `N+1`, Arbitrage & Assainissement de `4.1a` (`1` bloc dédié `[Neon]` Mode Max)
+
+- [Neon] **Prompt 14 (`N+1`)** : Audit complet (lecture seule), sauvegarde réutilisable dans `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1a.md`, porte d'arrêt arbitrage (`Option A/B/C/D`), puis assainissement validé (ou ajustement `Option D` calibré `Helium`/`Neon`) — *Nouveau chat vierge obligatoire (`Neon` Mode Max) ➔ Push GitHub après Étape 2 puis après Étape 5*
+
+---
+
+## 3. Protocole de transition entre prompts & prévention des blocages
+
+1. **Routine obligatoire après chaque prompt :**
+   - Vérifier que `Version : v2.0.0.0 (inchangée)` figure en tête du compte-rendu et que `npm run lint` + `npm run test:guard` + test ciblé sont verts.
+   - Copier le message de commit fourni dans le panneau GitHub d'AI Studio, puis cliquer **Push** (ou **Pull** préalable si besoin) avant d'ouvrir le chat vierge suivant.
+2. **Gestion d'incident sans acharnement :**
+   - Si un prompt `[Helium]` bloque sur une erreur non triviale (max `2` essais identiques ou `3` cycles correction-relance), interrompre, basculer sur **`Neon` (Mode Max)** si le diagnostic est complexe, puis revenir au modèle conseillé dès le prompt suivant.
+3. **Suite après clôture du `Prompt 14` (`4.1a` assainie et poussée) :**
+   - Ouvrir un **nouveau chat vierge (`Neon` ou `Helium`)** pour lancer la **`Phase 8` de la sous-tranche `4.1b`** (UI-Kit socle, `#1 Carnet d'échéances` manifeste + notice HTML, `7` briques natives `#1`, `3` vues `list` / `calendar-day` / `calendar-month`, `UniversalRenderer` & `i18n`).
