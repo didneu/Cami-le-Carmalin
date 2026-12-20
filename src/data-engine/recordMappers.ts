@@ -20,6 +20,7 @@ import type {
   CanonicalLink,
   CanonicalRecord,
   CanonicalSpace,
+  CoreRecordFacet,
   LinkMeta,
   MediaBlobMeta,
   RecordKind,
@@ -88,12 +89,48 @@ export const UPSERT_SPACE_SQL = buildUpsertSql('spaces', SPACE_COLS);
 export const UPSERT_LINK_SQL = buildUpsertSql('links', LINK_COLS);
 export const UPSERT_MEDIA_SQL = buildUpsertSql('media_blobs', MEDIA_COLS);
 
+/** Ensemble canonique des `6` niveaux de priorité reconnus en base (`I.1`). */
+export const VALID_PRIORITY_CODES: ReadonlySet<PriorityCode> = new Set([
+  'faible', 'normale', 'important', 'urgent', 'critique', 'super',
+]);
+
 export function asStrOrNull(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
 export function asNumOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Normalise défensivement `priority_code` (`null`, `''`, `'null'` ou inconnu -> `null`). */
+export function normalizePriorityCode(raw: unknown): PriorityCode | null {
+  const str = asStrOrNull(raw);
+  if (str === null) return null;
+  const normalized = str.trim().toLowerCase();
+  if (!normalized || normalized === 'null') return null;
+  return VALID_PRIORITY_CODES.has(normalized as PriorityCode) ? (normalized as PriorityCode) : null;
+}
+
+/** Lit `{ description?, notes? }` depuis `facets.core` (`I.2`) sans muter `facets`. */
+export function readCoreRecordFacet(facets: Record<string, JsonObject>): CoreRecordFacet {
+  const rawCore = facets.core;
+  if (!isPlainJsonObject(rawCore)) return {};
+  const result: { description?: string | null; notes?: string | null } = {};
+  if ('description' in rawCore) result.description = asStrOrNull(rawCore.description);
+  if ('notes' in rawCore) result.notes = asStrOrNull(rawCore.notes);
+  return result;
+}
+
+/** Fusionne `facets.core` en préservant les autres clés (`preTrashStatus`, autres facettes). */
+export function mergeCoreRecordFacet(
+  facets: Record<string, JsonObject>,
+  patch: CoreRecordFacet
+): Record<string, JsonObject> {
+  const existingCore = isPlainJsonObject(facets.core) ? facets.core : {};
+  const nextCore: JsonObject = { ...existingCore };
+  if (patch.description !== undefined) nextCore.description = patch.description;
+  if (patch.notes !== undefined) nextCore.notes = patch.notes;
+  return { ...facets, core: nextCore };
 }
 
 /** Convertit une ligne SQL `records` en `CanonicalRecord`. */
@@ -122,7 +159,7 @@ export function rowToCanonicalRecord(row: SqlRow): CanonicalRecord {
     dueUtcMs: asNumOrNull(row.due_utc_ms),
     reminders: Array.isArray(reminders) ? reminders : [],
     statusCode: String(row.status_code) as SystemStatusCode,
-    priorityCode: String(row.priority_code) as PriorityCode,
+    priorityCode: normalizePriorityCode(row.priority_code),
     facets: bag as Record<string, JsonObject>,
     fieldHlc: isPlainJsonObject(fieldHlc) ? (fieldHlc as Record<string, HlcTimestamp>) : {},
     vaultScope: asStrOrNull(row.vault_scope),
@@ -206,7 +243,7 @@ export function recordToUpsertParams(r: CanonicalRecord): SqlBindValue[] {
   return [
     r.id, r.ownerCarnetId, r.parentId, r.kind, r.rankKey, r.title, r.timeMode,
     r.startLocal, r.endLocal, r.startTz, r.endTz, r.startUtcMs, r.endUtcMs,
-    r.dueLocal, r.dueUtcMs, JSON.stringify(r.reminders), r.statusCode, r.priorityCode,
+    r.dueLocal, r.dueUtcMs, JSON.stringify(r.reminders), r.statusCode, r.priorityCode ?? null,
     packBagWithUnknown(r.facets, r.unknownFields), JSON.stringify(r.fieldHlc),
     r.vaultScope, r.encryptedPayload ? JSON.stringify(r.encryptedPayload) : null,
     r.schemaVersion, r.createdBy, r.updatedBy, r.createdAtMs, r.updatedAtMs,

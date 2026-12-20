@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { initializeCanonicalDatabase } from '../data-engine/schemaDdl.ts';
+import { CURRENT_DB_SCHEMA_VERSION, initializeCanonicalDatabase } from '../data-engine/schemaDdl.ts';
 import {
   buildAnonymizedDiagnosticReport,
   computeTrashThresholdWarning,
@@ -88,7 +88,7 @@ test('buildAnonymizedDiagnosticReport — 100 % anonymisé, zéro donnée person
 
   // 4. Vérification des compteurs et métadonnées techniques
   assert.equal(report.appVersion, '2.0.0.0');
-  assert.equal(report.dbSchemaVersion, 1);
+  assert.equal(report.dbSchemaVersion, CURRENT_DB_SCHEMA_VERSION);
   assert.equal(report.platformOs, 'Linux x86_64');
   assert.equal(report.browserEngine, 'Blink/Chrome');
   assert.equal(report.storageMode, 'opfs-sahpool');
@@ -316,7 +316,7 @@ test('DataWorker — prise en charge RPC de get_diagnostic_report avec runtimeIn
   assert.equal(diagRes.ok, true);
   if (diagRes.ok && diagRes.kind === 'get_diagnostic_report') {
     assert.equal(diagRes.report.appVersion, '2.0.0.0');
-    assert.equal(diagRes.report.dbSchemaVersion, 1);
+    assert.equal(diagRes.report.dbSchemaVersion, CURRENT_DB_SCHEMA_VERSION);
     assert.equal(diagRes.report.quickCheckStatus, 'ok');
     assert.equal(diagRes.report.platformOs, 'Android');
     assert.equal(diagRes.report.swState, 'active');

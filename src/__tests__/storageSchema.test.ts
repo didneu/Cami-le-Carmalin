@@ -12,8 +12,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SystemStatusCode } from '../contracts/core.ts';
-import type { SpaceKind } from '../contracts/store.ts';
-import type { SqlStorageDriver } from '../data-engine/sqlDriver.ts';
+import type { CanonicalRecord, SpaceKind } from '../contracts/store.ts';
+import type { SqlRow, SqlStorageDriver } from '../data-engine/sqlDriver.ts';
+import {
+  RECORD_COLS,
+  UPSERT_RECORD_SQL,
+  VALID_PRIORITY_CODES,
+  mergeCoreRecordFacet,
+  normalizePriorityCode,
+  readCoreRecordFacet,
+  recordToUpsertParams,
+  rowToCanonicalRecord,
+} from '../data-engine/recordMappers.ts';
 import {
   CURRENT_DB_SCHEMA_VERSION,
   LAST_MIGRATION_KV_KEY,
@@ -30,7 +40,7 @@ function insertMinimalRecord(
     title?: string;
     timeMode?: string;
     statusCode?: string;
-    priorityCode?: string;
+    priorityCode?: string | null;
     recurrenceOriginKey?: string | null;
     deletedAt?: string | null;
   }
@@ -48,7 +58,7 @@ function insertMinimalRecord(
       overrides.title ?? 'Élément test',
       overrides.timeMode ?? 'none',
       overrides.statusCode ?? 'active',
-      overrides.priorityCode ?? 'normale',
+      overrides.priorityCode === undefined ? null : overrides.priorityCode,
       now,
       now,
       '1765000000000-0000-dev1',
@@ -62,7 +72,7 @@ function insertMinimalRecord(
 // 1. STRUCTURES CANONIQUES, COLONNES, INDEX ET PRAGMAS
 // ---------------------------------------------------------------------------
 
-test('DDL canonique — crée strictement les 5 structures + local_device_kv, tous les 20 index et pose user_version = 1', () => {
+test('DDL canonique — crée strictement les 5 structures + local_device_kv, tous les 20 index et pose user_version = 2', () => {
   const driver = createNodeSqliteTestDriver();
   try {
     const fixedNow = 1_765_900_000_123;
@@ -74,7 +84,8 @@ test('DDL canonique — crée strictement les 5 structures + local_device_kv, to
       currentVersion: CURRENT_DB_SCHEMA_VERSION,
       migrated: true,
     });
-    assert.equal(driver.getUserVersion(), 1);
+    assert.equal(CURRENT_DB_SCHEMA_VERSION, 2);
+    assert.equal(driver.getUserVersion(), 2);
     assert.equal(driver.quickCheck(), 'ok');
 
     // PRAGMA foreign_keys = OFF exigé par ANNEXE_2 §12.1
@@ -219,11 +230,27 @@ test('CHECK SQLite — accepte les 8 status_code (dont archivable), les 7 spaces
       /CHECK constraint failed/i
     );
 
-    for (const prio of ['normale', 'important', 'urgent', 'critique', 'super']) {
-      insertMinimalRecord(driver, { id: `rec-pr-${prio}`, priorityCode: prio });
+    for (const prio of [null, 'faible', 'normale', 'important', 'urgent', 'critique', 'super']) {
+      insertMinimalRecord(driver, { id: `rec-pr-${String(prio)}`, priorityCode: prio });
     }
+    // Vérifie la valeur par défaut NULL lorsque priority_code est omis à l'INSERT
+    driver.exec(
+      `INSERT INTO records (id, owner_carnet_id, title, created_at_ms, updated_at_ms, hlc_updated)
+       VALUES (?, ?, ?, ?, ?, ?);`,
+      ['rec-pr-default', 'carnet-1', 'Sans priorité explicite', 1_765_000_000_000, 1_765_000_000_000, '1765000000000-0000-dev1']
+    );
+    const defaultRow = driver.queryOne<{ priority_code: string | null }>(
+      'SELECT priority_code FROM records WHERE id = ?;',
+      ['rec-pr-default']
+    );
+    assert.equal(defaultRow?.priority_code, null);
+
     assert.throws(
-      () => insertMinimalRecord(driver, { id: 'rec-pr-bad', priorityCode: 'basse' }),
+      () => insertMinimalRecord(driver, { id: 'rec-pr-bad', priorityCode: 'invalide' }),
+      /CHECK constraint failed/i
+    );
+    assert.throws(
+      () => insertMinimalRecord(driver, { id: 'rec-pr-bad-2', priorityCode: 'critique_invalide' }),
       /CHECK constraint failed/i
     );
 
@@ -430,8 +457,8 @@ test('initializeCanonicalDatabase — idempotence au 2e appel, onBeforeMigration
     });
     assert.deepEqual(second, {
       quickCheckStatus: 'ok',
-      previousVersion: 1,
-      currentVersion: 1,
+      previousVersion: 2,
+      currentVersion: 2,
       migrated: false,
     });
     assert.equal(beforeMigrationCalled, false);
@@ -446,7 +473,7 @@ test('initializeCanonicalDatabase — idempotence au 2e appel, onBeforeMigration
     driverIdempotent.close();
   }
 
-  // 5b. Base simulée à user_version = 0 avec table existante -> appelle onBeforeMigration(0, 1)
+  // 5b. Base simulée à user_version = 0 avec table existante -> appelle onBeforeMigration(0, 2)
   const driverLegacy = createNodeSqliteTestDriver();
   try {
     driverLegacy.exec('CREATE TABLE legacy_preexisting (id TEXT PRIMARY KEY);');
@@ -461,9 +488,9 @@ test('initializeCanonicalDatabase — idempotence au 2e appel, onBeforeMigration
     assert.deepEqual(hookCalls, [{ from: 0, to: CURRENT_DB_SCHEMA_VERSION }]);
     assert.equal(res.quickCheckStatus, 'ok');
     assert.equal(res.previousVersion, 0);
-    assert.equal(res.currentVersion, 1);
+    assert.equal(res.currentVersion, 2);
     assert.equal(res.migrated, true);
-    assert.equal(driverLegacy.getUserVersion(), 1);
+    assert.equal(driverLegacy.getUserVersion(), 2);
   } finally {
     driverLegacy.close();
   }
@@ -573,5 +600,488 @@ test('NodeSqliteTestDriver.transaction — rollback garanti sur QuotaExceededErr
     assert.deepEqual(rows, [{ id: 'tx-outer-ok' }]);
   } finally {
     driver.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 7. MIGRATION RÉELLE user_version 1 -> 2 SUR BASE V1 PEUPLÉE & MAPPERS
+// ---------------------------------------------------------------------------
+
+/** Crée manuellement une base SQLite exactement au schéma historique v1 (NOT NULL sans 'faible'). */
+function createPopulatedV1Database(driver: SqlStorageDriver): void {
+  driver.exec('PRAGMA foreign_keys = OFF;');
+  driver.exec(`CREATE TABLE records (
+    id                    TEXT PRIMARY KEY,
+    owner_carnet_id       TEXT,
+    parent_id             TEXT,
+    kind                  TEXT NOT NULL DEFAULT 'element',
+    rank_key              TEXT NOT NULL DEFAULT 'a0',
+    title                 TEXT NOT NULL DEFAULT '',
+    time_mode             TEXT NOT NULL DEFAULT 'none'
+                          CHECK (time_mode IN ('none','date_only','floating','zoned')),
+    start_local           TEXT,
+    end_local             TEXT,
+    start_tz              TEXT,
+    end_tz                TEXT,
+    start_utc_ms          INTEGER,
+    end_utc_ms            INTEGER,
+    due_local             TEXT,
+    due_utc_ms            INTEGER,
+    reminders_json        TEXT NOT NULL DEFAULT '[]',
+    status_code           TEXT NOT NULL DEFAULT 'active'
+                          CHECK (status_code IN ('active','nouveau','en_attente','bloque','reporte','termine','archivable','supprime')),
+    priority_code         TEXT NOT NULL DEFAULT 'normale'
+                          CHECK (priority_code IN ('normale','important','urgent','critique','super')),
+    facets_json           TEXT NOT NULL DEFAULT '{}',
+    field_hlc_json        TEXT NOT NULL DEFAULT '{}',
+    vault_scope           TEXT,
+    encrypted_payload     TEXT,
+    schema_version        INTEGER NOT NULL DEFAULT 1,
+    created_by            TEXT,
+    updated_by            TEXT,
+    created_at_ms         INTEGER NOT NULL,
+    updated_at_ms         INTEGER NOT NULL,
+    hlc_updated           TEXT NOT NULL,
+    archived_at_ms        INTEGER,
+    archive_pack_id       TEXT,
+    sealed_hash           TEXT,
+    recurrence_origin_key TEXT,
+    trashed_at_ms         INTEGER,
+    deleted_at            TEXT
+  );`);
+  driver.exec(`CREATE INDEX idx_records_carnet_kind ON records(owner_carnet_id, kind, deleted_at);`);
+  driver.exec(`CREATE TABLE spaces (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('carnet','meta_carnet','user_profile','user_blueprint','user_module','shared_catalog','app_global_preferences')),
+    name TEXT NOT NULL,
+    template_id TEXT,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    field_hlc_json TEXT NOT NULL DEFAULT '{}',
+    schema_version INTEGER NOT NULL DEFAULT 1,
+    hlc_updated TEXT NOT NULL,
+    deleted_at TEXT
+  );`);
+  driver.exec(`CREATE TABLE links (
+    id TEXT PRIMARY KEY,
+    scope_carnet_id TEXT,
+    source_id TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    relation_type TEXT NOT NULL,
+    meta_json TEXT NOT NULL DEFAULT '{}',
+    schema_version INTEGER NOT NULL DEFAULT 1,
+    hlc_updated TEXT NOT NULL,
+    deleted_at TEXT
+  );`);
+  driver.exec(`CREATE TABLE local_device_kv (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+  );`);
+  driver.exec(`CREATE VIRTUAL TABLE derived_fts USING fts5(
+    record_id UNINDEXED,
+    owner_carnet_id UNINDEXED,
+    kind UNINDEXED,
+    title,
+    body_text,
+    tokenize = 'unicode61 remove_diacritics 2'
+  );`);
+  driver.exec(`CREATE TABLE sync_journal (
+    op_id TEXT PRIMARY KEY,
+    hlc TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    actor_user_id TEXT,
+    entity_table TEXT NOT NULL CHECK (entity_table IN ('records','links','spaces','media_blobs')),
+    entity_id TEXT NOT NULL,
+    op_kind TEXT NOT NULL CHECK (op_kind IN ('upsert_fields','delete_tombstone','purge_brique_facet')),
+    patch_json TEXT NOT NULL,
+    schema_version INTEGER NOT NULL DEFAULT 1,
+    pushed_mask INTEGER NOT NULL DEFAULT 0
+  );`);
+
+  driver.exec(
+    `INSERT INTO spaces (id, kind, name, template_id, payload_json, field_hlc_json, schema_version, hlc_updated, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    [
+      'carnet-v1',
+      'carnet',
+      'Carnet V1',
+      '01-carnet-echeances',
+      JSON.stringify({ enabledModules: ['priorites'] }),
+      '{}',
+      1,
+      '1765000000000-0001-dev1',
+      null,
+    ]
+  );
+
+  const fullFacets = {
+    core: {
+      description: 'Description détaillée v1',
+      notes: 'Note privée conservée intacte',
+      preTrashStatus: 'en_attente',
+    },
+    custom: { reference: 'REF-42' },
+    __unknown_fields__: { futureFlag: true },
+  };
+  const fullReminders = [{ id: 'rem-1', kind: 'relative', unit: 'day', value: 1, anchor: 'due' }];
+  const fullFieldHlc = { title: '1765000000000-0002-dev1', priorityCode: '1765000000000-0002-dev1' };
+
+  driver.exec(
+    `INSERT INTO records (${RECORD_COLS.join(', ')})
+     VALUES (${RECORD_COLS.map(() => '?').join(', ')});`,
+    [
+      'rec-v1-full',
+      'carnet-v1',
+      'rec-v1-parent',
+      'element',
+      'a1',
+      'Échéance fiscale migrée',
+      'zoned',
+      '2026-06-01T09:00:00',
+      '2026-06-01T10:30:00',
+      'Europe/Paris',
+      'Europe/Paris',
+      1_780_297_200_000,
+      1_780_302_600_000,
+      '2026-06-05T18:00:00',
+      1_780_675_200_000,
+      JSON.stringify(fullReminders),
+      'en_attente',
+      'important',
+      JSON.stringify(fullFacets),
+      JSON.stringify(fullFieldHlc),
+      null,
+      null,
+      1,
+      'user-alpha',
+      'user-beta',
+      1_765_000_000_001,
+      1_765_000_000_555,
+      '1765000000555-0001-dev1',
+      1_765_100_000_000,
+      'pack-2026',
+      'sha256-seal-demo',
+      'series-1|2026-06-01|0',
+      1_765_200_000_000,
+      null,
+    ]
+  );
+
+  for (const [idx, prio] of (['normale', 'urgent', 'critique', 'super'] as const).entries()) {
+    driver.exec(
+      `INSERT INTO records (id, owner_carnet_id, title, status_code, priority_code, created_at_ms, updated_at_ms, hlc_updated)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+      [
+        `rec-v1-prio-${idx}`,
+        'carnet-v1',
+        `Élément ${prio}`,
+        'active',
+        prio,
+        1_765_000_000_010 + idx,
+        1_765_000_000_010 + idx,
+        `176500000001${idx}-0000-dev1`,
+      ]
+    );
+  }
+
+  driver.exec(
+    `INSERT INTO links (id, scope_carnet_id, source_id, target_id, relation_type, meta_json, schema_version, hlc_updated, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    ['link-v1', 'carnet-v1', 'rec-v1-full', 'rec-v1-prio-0', 'depends_on', '{}', 1, '1765000000100-0000-dev1', null]
+  );
+  driver.exec(
+    `INSERT INTO sync_journal (op_id, hlc, device_id, actor_user_id, entity_table, entity_id, op_kind, patch_json, schema_version, pushed_mask)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    ['op-v1', '1765000000555-0001-dev1', 'dev1', 'user-alpha', 'records', 'rec-v1-full', 'upsert_fields', '{"title":"Échéance fiscale migrée"}', 1, 0]
+  );
+  driver.exec(
+    `INSERT INTO derived_fts (record_id, owner_carnet_id, kind, title, body_text)
+     VALUES (?, ?, ?, ?, ?);`,
+    ['rec-v1-full', 'carnet-v1', 'element', 'Échéance fiscale migrée', 'Description détaillée v1 Note privée conservée intacte']
+  );
+
+  driver.setUserVersion(1);
+}
+
+test('Migration réelle user_version 1 -> 2 — 0 perte sur les 34 colonnes, 9 index recréés, derived_fts opérationnel, NULL & faible', () => {
+  const driver = createNodeSqliteTestDriver();
+  try {
+    createPopulatedV1Database(driver);
+
+    // Preuve que la base v1 refuse bien NULL et 'faible' avant migration
+    assert.throws(
+      () => insertMinimalRecord(driver, { id: 'v1-reject-null', priorityCode: null }),
+      /NOT NULL constraint failed/i
+    );
+    assert.throws(
+      () => insertMinimalRecord(driver, { id: 'v1-reject-faible', priorityCode: 'faible' }),
+      /CHECK constraint failed/i
+    );
+
+    const hookCalls: Array<{ from: number; to: number; versionAtCall: number }> = [];
+    const fixedNow = 1_766_000_000_000;
+    const result = initializeCanonicalDatabase(driver, {
+      onBeforeMigration: (from, to) => {
+        hookCalls.push({ from, to, versionAtCall: driver.getUserVersion() });
+      },
+      now: () => fixedNow,
+    });
+
+    assert.deepEqual(hookCalls, [{ from: 1, to: 2, versionAtCall: 1 }]);
+    assert.deepEqual(result, {
+      quickCheckStatus: 'ok',
+      previousVersion: 1,
+      currentVersion: 2,
+      migrated: true,
+    });
+    assert.equal(driver.getUserVersion(), 2);
+
+    // Vérifier 0 perte de données sur l'ensemble des 34 colonnes
+    const migratedRow = driver.queryOne<SqlRow>('SELECT * FROM records WHERE id = ?;', ['rec-v1-full']);
+    assert.ok(migratedRow);
+    const rec = rowToCanonicalRecord(migratedRow);
+    assert.equal(rec.id, 'rec-v1-full');
+    assert.equal(rec.ownerCarnetId, 'carnet-v1');
+    assert.equal(rec.parentId, 'rec-v1-parent');
+    assert.equal(rec.kind, 'element');
+    assert.equal(rec.rankKey, 'a1');
+    assert.equal(rec.title, 'Échéance fiscale migrée');
+    assert.equal(rec.timeMode, 'zoned');
+    assert.equal(rec.startLocal, '2026-06-01T09:00:00');
+    assert.equal(rec.endLocal, '2026-06-01T10:30:00');
+    assert.equal(rec.startTz, 'Europe/Paris');
+    assert.equal(rec.endTz, 'Europe/Paris');
+    assert.equal(rec.startUtcMs, 1_780_297_200_000);
+    assert.equal(rec.endUtcMs, 1_780_302_600_000);
+    assert.equal(rec.dueLocal, '2026-06-05T18:00:00');
+    assert.equal(rec.dueUtcMs, 1_780_675_200_000);
+    assert.equal(rec.reminders.length, 1);
+    assert.equal(rec.statusCode, 'en_attente');
+    assert.equal(rec.priorityCode, 'important');
+    assert.deepEqual(readCoreRecordFacet(rec.facets), {
+      description: 'Description détaillée v1',
+      notes: 'Note privée conservée intacte',
+    });
+    assert.equal(rec.facets.core?.preTrashStatus, 'en_attente');
+    assert.deepEqual(rec.facets.custom, { reference: 'REF-42' });
+    assert.deepEqual(rec.unknownFields, { futureFlag: true });
+    assert.equal(rec.createdBy, 'user-alpha');
+    assert.equal(rec.updatedBy, 'user-beta');
+    assert.equal(rec.createdAtMs, 1_765_000_000_001);
+    assert.equal(rec.updatedAtMs, 1_765_000_000_555);
+    assert.equal(rec.archivedAtMs, 1_765_100_000_000);
+    assert.equal(rec.archivePackId, 'pack-2026');
+    assert.equal(rec.sealedHash, 'sha256-seal-demo');
+    assert.equal(rec.recurrenceOriginKey, 'series-1|2026-06-01|0');
+    assert.equal(rec.trashedAtMs, 1_765_200_000_000);
+    assert.equal(rec.deletedAt, null);
+
+    // Conservation intacte des priorités v1 + tables connexes intactes
+    const prioRows = driver.query<{ id: string; priority_code: string | null }>(
+      `SELECT id, priority_code FROM records WHERE id LIKE 'rec-v1-prio-%' ORDER BY id ASC;`
+    );
+    assert.deepEqual(
+      prioRows.map((r) => r.priority_code),
+      ['normale', 'urgent', 'critique', 'super']
+    );
+    assert.equal(driver.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM spaces;')?.cnt, 1);
+    assert.equal(driver.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM links;')?.cnt, 1);
+    assert.equal(driver.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM sync_journal;')?.cnt, 1);
+
+    // Présence des 9 index exacts sur records et absence de table records_v2 orpheline
+    const recordIndexes = driver
+      .query<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'records' AND name NOT LIKE 'sqlite_%' ORDER BY name ASC;`
+      )
+      .map((r) => r.name);
+    assert.equal(recordIndexes.length, 9);
+    assert.equal(
+      driver.queryOne("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'records_v2';"),
+      null
+    );
+
+    // Recherche FTS5 derived_fts opérationnelle après migration (insensible aux accents)
+    const ftsMatches = driver.query<{ record_id: string }>(
+      `SELECT record_id FROM derived_fts WHERE derived_fts MATCH ?;`,
+      ['echeance']
+    );
+    assert.deepEqual(ftsMatches, [{ record_id: 'rec-v1-full' }]);
+
+    // Insertion post-migration de priority_code = NULL et 'faible' via UPSERT_RECORD_SQL + recordToUpsertParams
+    const mergedFacets = mergeCoreRecordFacet(rec.facets, { description: 'Description MAJ' });
+    assert.equal(mergedFacets.core?.notes, 'Note privée conservée intacte');
+    assert.equal(mergedFacets.core?.preTrashStatus, 'en_attente');
+    assert.deepEqual(mergedFacets.custom, { reference: 'REF-42' });
+
+    const nullPrioRecord: CanonicalRecord = {
+      ...rec,
+      id: 'rec-v2-null-prio',
+      priorityCode: null,
+      recurrenceOriginKey: null,
+      facets: mergedFacets,
+    };
+    const faiblePrioRecord: CanonicalRecord = {
+      ...rec,
+      id: 'rec-v2-faible-prio',
+      priorityCode: 'faible',
+      recurrenceOriginKey: null,
+    };
+    driver.exec(UPSERT_RECORD_SQL, recordToUpsertParams(nullPrioRecord));
+    driver.exec(UPSERT_RECORD_SQL, recordToUpsertParams(faiblePrioRecord));
+
+    const nullRow = driver.queryOne<SqlRow>('SELECT * FROM records WHERE id = ?;', ['rec-v2-null-prio']);
+    const faibleRow = driver.queryOne<SqlRow>('SELECT * FROM records WHERE id = ?;', ['rec-v2-faible-prio']);
+    assert.ok(nullRow && faibleRow);
+
+    const mappedNull = rowToCanonicalRecord(nullRow);
+    const mappedFaible = rowToCanonicalRecord(faibleRow);
+    assert.equal(mappedNull.priorityCode, null);
+    assert.notEqual(mappedNull.priorityCode, 'null');
+    assert.equal(mappedFaible.priorityCode, 'faible');
+    assert.deepEqual(readCoreRecordFacet(mappedNull.facets), {
+      description: 'Description MAJ',
+      notes: 'Note privée conservée intacte',
+    });
+    assert.deepEqual(mappedNull.unknownFields, { futureFlag: true });
+
+    // Vérification unitaire de VALID_PRIORITY_CODES et normalizePriorityCode
+    assert.equal(VALID_PRIORITY_CODES.size, 6);
+    assert.equal(normalizePriorityCode(null), null);
+    assert.equal(normalizePriorityCode(undefined), null);
+    assert.equal(normalizePriorityCode(''), null);
+    assert.equal(normalizePriorityCode('null'), null);
+    assert.equal(normalizePriorityCode('NULL'), null);
+    assert.equal(normalizePriorityCode('invalide'), null);
+    assert.equal(normalizePriorityCode(42), null);
+    assert.equal(normalizePriorityCode('FAIBLE'), 'faible');
+    assert.equal(normalizePriorityCode('  super  '), 'super');
+  } finally {
+    driver.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 8. TESTS NÉGATIFS MIGRATION 1 -> 2 (CHECK, ROLLBACK TRANSACTIONNEL, CORRUPTION & IDEMPOTENCE)
+// ---------------------------------------------------------------------------
+
+test('Tests négatifs migration 1 -> 2 — rejet CHECK, rollback atomique sur erreur, idempotence v2 et blocage base v1 corrompue', () => {
+  // 8a. Rollback transactionnel si une erreur survient en cours de migration 1 -> 2
+  const baseRollback = createNodeSqliteTestDriver();
+  try {
+    createPopulatedV1Database(baseRollback);
+
+    const failingMigrationDriver: SqlStorageDriver = {
+      exec(sql, params) {
+        if (/CREATE INDEX IF NOT EXISTS idx_records_hlc/i.test(sql)) {
+          throw new Error('Erreur disque simulée pendant la migration 1 -> 2');
+        }
+        baseRollback.exec(sql, params);
+      },
+      query: (sql, params) => baseRollback.query(sql, params),
+      queryOne: (sql, params) => baseRollback.queryOne(sql, params),
+      transaction: (fn) => baseRollback.transaction(fn),
+      getUserVersion: () => baseRollback.getUserVersion(),
+      setUserVersion: (v) => baseRollback.setUserVersion(v),
+      quickCheck: () => baseRollback.quickCheck(),
+      close: () => baseRollback.close(),
+    };
+
+    assert.throws(
+      () => initializeCanonicalDatabase(failingMigrationDriver),
+      /Erreur disque simulée pendant la migration 1 -> 2/
+    );
+
+    // La base reste intacte en user_version = 1 sans table records_v2 orpheline
+    assert.equal(baseRollback.getUserVersion(), 1);
+    assert.equal(
+      baseRollback.queryOne("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'records_v2';"),
+      null
+    );
+    assert.equal(baseRollback.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM records;')?.cnt, 5);
+    assert.equal(baseRollback.quickCheck(), 'ok');
+
+    // Une 2e tentative saine après l'échec réussit intégralement
+    const recovered = initializeCanonicalDatabase(baseRollback);
+    assert.equal(recovered.migrated, true);
+    assert.equal(recovered.currentVersion, 2);
+    assert.equal(baseRollback.getUserVersion(), 2);
+
+    // Rejet CHECK après migration sur 'critique_invalide'
+    assert.throws(
+      () => insertMinimalRecord(baseRollback, { id: 'rec-post-mig-bad', priorityCode: 'critique_invalide' }),
+      /CHECK constraint failed/i
+    );
+
+    // 8b. Idempotence stricte : double appel sur base déjà en v2 (0 écriture DDL destructive)
+    let ddlWritesOnSecondCall = 0;
+    let secondBeforeHook = false;
+    const spyV2Driver: SqlStorageDriver = {
+      exec(sql, params) {
+        if (!/^PRAGMA\s+foreign_keys\s*=\s*OFF\s*;?$/i.test(sql.trim())) {
+          ddlWritesOnSecondCall += 1;
+        }
+        baseRollback.exec(sql, params);
+      },
+      query: (sql, params) => baseRollback.query(sql, params),
+      queryOne: (sql, params) => baseRollback.queryOne(sql, params),
+      transaction: (fn) => baseRollback.transaction(fn),
+      getUserVersion: () => baseRollback.getUserVersion(),
+      setUserVersion: (v) => baseRollback.setUserVersion(v),
+      quickCheck: () => baseRollback.quickCheck(),
+      close: () => baseRollback.close(),
+    };
+    const noopResult = initializeCanonicalDatabase(spyV2Driver, {
+      onBeforeMigration: () => {
+        secondBeforeHook = true;
+      },
+    });
+    assert.deepEqual(noopResult, {
+      quickCheckStatus: 'ok',
+      previousVersion: 2,
+      currentVersion: 2,
+      migrated: false,
+    });
+    assert.equal(secondBeforeHook, false);
+    assert.equal(ddlWritesOnSecondCall, 0);
+  } finally {
+    baseRollback.close();
+  }
+
+  // 8c. Base v1 corrompue détectée par PRAGMA quick_check avant migration
+  const corruptedV1Base = createNodeSqliteTestDriver();
+  try {
+    createPopulatedV1Database(corruptedV1Base);
+    let beforeHookCalled = false;
+    let txCount = 0;
+    const corruptedV1Driver: SqlStorageDriver = {
+      exec: (sql, params) => corruptedV1Base.exec(sql, params),
+      query: (sql, params) => corruptedV1Base.query(sql, params),
+      queryOne: (sql, params) => corruptedV1Base.queryOne(sql, params),
+      transaction(fn) {
+        txCount += 1;
+        return corruptedV1Base.transaction(fn);
+      },
+      getUserVersion: () => corruptedV1Base.getUserVersion(),
+      setUserVersion: (v) => corruptedV1Base.setUserVersion(v),
+      quickCheck: () => 'database disk image is malformed',
+      close: () => corruptedV1Base.close(),
+    };
+
+    const blocked = initializeCanonicalDatabase(corruptedV1Driver, {
+      onBeforeMigration: () => {
+        beforeHookCalled = true;
+      },
+    });
+    assert.deepEqual(blocked, {
+      quickCheckStatus: 'database disk image is malformed',
+      previousVersion: 1,
+      currentVersion: 1,
+      migrated: false,
+    });
+    assert.equal(beforeHookCalled, false);
+    assert.equal(txCount, 0);
+    assert.equal(corruptedV1Base.getUserVersion(), 1);
+  } finally {
+    corruptedV1Base.close();
   }
 });

@@ -6,22 +6,22 @@
  *   politique de migrations `PRAGMA user_version`.
  */
 
-import { hasExistingSchemaObjects } from './recordMappers.ts';
+import { RECORD_COLS, hasExistingSchemaObjects } from './recordMappers.ts';
 import type { SqlStorageDriver } from './sqlDriver.ts';
 
 /** Numéro courant du schéma SQLite canonique (`PRAGMA user_version`). */
-export const CURRENT_DB_SCHEMA_VERSION = 1;
+export const CURRENT_DB_SCHEMA_VERSION = 2;
 
 /** Clé `local_device_kv` journalisant l'horodatage de la dernière migration. */
 export const LAST_MIGRATION_KV_KEY = 'last_migration_at_ms';
 
 /**
- * Liste ordonnée et exhaustive des instructions DDL canoniques (`ANNEXE_2 §12.1`).
- * Zéro table par Carnet ni par Brique : strictement les 5 structures + `local_device_kv`.
+ * Construit le DDL v2 exact (`34` colonnes dans l'ordre canonique) pour `records`
+ * ou sa table temporaire de migration `records_v2`.
  */
-export const CANONICAL_DDL_STATEMENTS: readonly string[] = [
-  // Structure 1 : Entités métier, arborescence WBS et entités transversales (owner_carnet_id IS NULL)
-  `CREATE TABLE IF NOT EXISTS records (
+function buildRecordsTableV2Sql(tableName: 'records' | 'records_v2', ifNotExists: boolean): string {
+  const clause = ifNotExists ? 'CREATE TABLE IF NOT EXISTS' : 'CREATE TABLE';
+  return `${clause} ${tableName} (
   id                    TEXT PRIMARY KEY,
   owner_carnet_id       TEXT,
   parent_id             TEXT,
@@ -41,8 +41,8 @@ export const CANONICAL_DDL_STATEMENTS: readonly string[] = [
   reminders_json        TEXT NOT NULL DEFAULT '[]',
   status_code           TEXT NOT NULL DEFAULT 'active'
                         CHECK (status_code IN ('active','nouveau','en_attente','bloque','reporte','termine','archivable','supprime')),
-  priority_code         TEXT NOT NULL DEFAULT 'normale'
-                        CHECK (priority_code IN ('normale','important','urgent','critique','super')),
+  priority_code         TEXT DEFAULT NULL
+                        CHECK (priority_code IS NULL OR priority_code IN ('faible','normale','important','urgent','critique','super')),
   facets_json           TEXT NOT NULL DEFAULT '{}',
   field_hlc_json        TEXT NOT NULL DEFAULT '{}',
   vault_scope           TEXT,
@@ -59,7 +59,11 @@ export const CANONICAL_DDL_STATEMENTS: readonly string[] = [
   recurrence_origin_key TEXT,
   trashed_at_ms         INTEGER,
   deleted_at            TEXT
-);`,
+);`;
+}
+
+/** Les `9` index canoniques de la table `records` (`ANNEXE_2 §12.1`). */
+export const RECORD_INDEX_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_records_carnet_kind    ON records(owner_carnet_id, kind, deleted_at);`,
   `CREATE INDEX IF NOT EXISTS idx_records_carnet_start   ON records(owner_carnet_id, deleted_at, start_utc_ms);`,
   `CREATE INDEX IF NOT EXISTS idx_records_carnet_due     ON records(owner_carnet_id, deleted_at, due_utc_ms);`,
@@ -69,7 +73,10 @@ export const CANONICAL_DDL_STATEMENTS: readonly string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_records_recurrence_origin ON records(owner_carnet_id, recurrence_origin_key) WHERE recurrence_origin_key IS NOT NULL AND deleted_at IS NULL;`,
   `CREATE INDEX IF NOT EXISTS idx_records_global_start   ON records(start_utc_ms) WHERE deleted_at IS NULL;`,
   `CREATE INDEX IF NOT EXISTS idx_records_hlc            ON records(hlc_updated);`,
+];
 
+/** Structures canoniques 2 à 5 + `local_device_kv` (hors table `records` et ses 9 index). */
+const OTHER_CANONICAL_DDL_STATEMENTS: readonly string[] = [
   // Structure 2 : Graphe relationnel orienté (source_id -> target_id) + scope_carnet_id nullable
   `CREATE TABLE IF NOT EXISTS links (
   id              TEXT PRIMARY KEY,
@@ -167,7 +174,17 @@ export const CANONICAL_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_media_state ON media_blobs(storage_state, deleted_at);`,
 ];
 
-/** Script SQL complet consolidé du Magasin Canonique. */
+/**
+ * Liste ordonnée et exhaustive des instructions DDL canoniques v2 (`ANNEXE_2 §12.1`).
+ * Zéro table par Carnet ni par Brique : strictement les 5 structures + `local_device_kv`.
+ */
+export const CANONICAL_DDL_STATEMENTS: readonly string[] = [
+  buildRecordsTableV2Sql('records', true),
+  ...RECORD_INDEX_STATEMENTS,
+  ...OTHER_CANONICAL_DDL_STATEMENTS,
+];
+
+/** Script SQL complet consolidé du Magasin Canonique (v2). */
 export const CANONICAL_SCHEMA_SQL: string = CANONICAL_DDL_STATEMENTS.join('\n\n');
 
 /** Crochets optionnels lors de l'initialisation / migration de la base. */
@@ -191,6 +208,46 @@ export interface InitializeCanonicalDatabaseResult {
   readonly migrated: boolean;
 }
 
+function escapeSqlIdentifier(identifier: string): string {
+  return `"${identifier.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Migration incrémentale atomique `user_version 1 -> 2` (`I.1`, `I.2`) :
+ * recrée `records` avec `priority_code` nullable + `'faible'`, copie explicitement
+ * les `34` colonnes sans perte, recrée les `9` index, resynchronise `derived_fts`
+ * (en préservant l'exclusion `vault_scope`) et fixe `PRAGMA user_version = 2`.
+ */
+export function migrateSchemaV1ToV2(driver: SqlStorageDriver): void {
+  const explicitColumns = RECORD_COLS.join(', ');
+
+  driver.transaction(() => {
+    const dependentTriggers = driver.query<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'records';`
+    );
+    for (const trigger of dependentTriggers) {
+      driver.exec(`DROP TRIGGER IF EXISTS ${escapeSqlIdentifier(trigger.name)};`);
+    }
+
+    driver.exec(buildRecordsTableV2Sql('records_v2', false));
+    driver.exec(
+      `INSERT INTO records_v2 (${explicitColumns}) SELECT ${explicitColumns} FROM records;`
+    );
+    driver.exec('DROP TABLE records;');
+    driver.exec('ALTER TABLE records_v2 RENAME TO records;');
+
+    for (const statement of RECORD_INDEX_STATEMENTS) {
+      driver.exec(statement);
+    }
+    for (const statement of OTHER_CANONICAL_DDL_STATEMENTS) {
+      driver.exec(statement);
+    }
+
+    driver.exec(`INSERT INTO derived_fts(derived_fts) VALUES('rebuild');`);
+    driver.setUserVersion(2);
+  });
+}
+
 /**
  * Initialise ou migre de façon idempotente et sécurisée la base SQLite canonique :
  * 1. Désactive les clés étrangères (`PRAGMA foreign_keys = OFF`) pour tolérer
@@ -198,8 +255,8 @@ export interface InitializeCanonicalDatabaseResult {
  * 2. Si la base n'est pas vierge, exécute `driver.quickCheck()` en priorité absolue ;
  *    en cas d'échec (`!== 'ok'`), bloque immédiatement toute écriture/migration (`ANNEXE_2 §12.4`).
  * 3. Si une migration est requise sur une base existante, invoque `hooks?.onBeforeMigration`.
- * 4. Applique le DDL canonique dans une transaction unique, fixe `user_version = 1`
- *    et journalise `last_migration_at_ms` dans `local_device_kv`.
+ * 4. Applique le DDL v2 (base vierge/v0) ou la migration incrémentale `1 -> 2` dans une
+ *    transaction atomique, journalise `last_migration_at_ms` et valide `PRAGMA quick_check`.
  */
 export function initializeCanonicalDatabase(
   driver: SqlStorageDriver,
@@ -240,10 +297,15 @@ export function initializeCanonicalDatabase(
   const migratedAtMs = (hooks?.now ?? Date.now)();
 
   driver.transaction(() => {
-    for (const statement of CANONICAL_DDL_STATEMENTS) {
-      driver.exec(statement);
+    if (previousVersion === 1) {
+      migrateSchemaV1ToV2(driver);
+    } else {
+      for (const statement of CANONICAL_DDL_STATEMENTS) {
+        driver.exec(statement);
+      }
+      driver.setUserVersion(CURRENT_DB_SCHEMA_VERSION);
     }
-    driver.setUserVersion(CURRENT_DB_SCHEMA_VERSION);
+
     driver.exec(
       `INSERT INTO local_device_kv (key, value_json, updated_at_ms)
        VALUES (?, ?, ?)
@@ -254,8 +316,10 @@ export function initializeCanonicalDatabase(
     );
   });
 
+  const postQuickCheck = driver.quickCheck();
+
   return {
-    quickCheckStatus,
+    quickCheckStatus: postQuickCheck,
     previousVersion,
     currentVersion: CURRENT_DB_SCHEMA_VERSION,
     migrated: true,
