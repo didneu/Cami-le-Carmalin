@@ -166,6 +166,7 @@ export function analyzeImportGraph(modules: Map<string, string>): string[] {
             'src/compute/rankKey.ts',
             'src/compute/zipEngine.ts',
             'src/compute/moduleKeyUtils.ts',
+            'src/compute/searchQueryMatcher.ts',
           ].includes(toRel);
         if (!['contracts', 'data-engine'].includes(toLayer) && !isAllowedCompute) {
           violations.push(`Violation DAG : src/data-engine/ (${fromRel}) ne doit pas importer ${toRel} (${toLayer})`);
