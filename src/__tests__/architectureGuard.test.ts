@@ -21,6 +21,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkWorkspaceVersionConsistency } from '../../scripts/syncVersion.ts';
+import {
+  DEFAULT_MODULE_MAX_BYTES,
+  detectCodeCompaction,
+  LEGACY_STAGE3_COMPACTION_CAPS,
+} from './architectureCompactionGuard.ts';
 
 type V2Layer =
   | 'contracts'
@@ -843,11 +848,19 @@ test('Garde-fou v2 — Plafonds de volumétrie (index.html < 150, modules <= 600
   assert.equal(indexHtml.includes('./src/appEntry.ts'), true, 'index.html doit charger ./src/appEntry.ts');
   assert.equal(/<script\b(?![^>]*\bsrc=)/i.test(indexHtml), false, 'Aucun bloc <script> inline dans index.html');
 
+  const compactionViolations: string[] = [];
   for (const absFile of collectFilesRecursive(path.join(rootDir, 'src'), ['.ts'])) {
     const rel = toPosix(path.relative(rootDir, absFile));
-    const lines = fs.readFileSync(absFile, 'utf8').split('\n').length;
+    const content = fs.readFileSync(absFile, 'utf8');
+    const lines = content.split('\n').length;
     assert.equal(lines <= 600, true, `Module ${rel} dépasse le plafond dur de 600 lignes (${lines} l.)`);
+    compactionViolations.push(...detectCodeCompaction(rel, content, LEGACY_STAGE3_COMPACTION_CAPS));
   }
+  assert.deepEqual(
+    compactionViolations,
+    [],
+    `Compaction de code interdite détectée :\n${compactionViolations.join('\n')}`
+  );
 
   const testsDir = path.join(rootDir, 'src', '__tests__');
   if (fs.existsSync(testsDir)) {
@@ -1380,4 +1393,66 @@ test('Auto-test détecteurs anti-gel — harnais, superviseur runTestsSafe.mjs, 
   assert.equal(detectUnboundedRuntimeWhileTrue('src/renderer/view.ts', 'while(true){break;}').length, 1);
   assert.equal(detectUnboundedRuntimeWhileTrue('src/kernel/bus.ts', '// while (true)\nfor (let i = 0; i < 10; i++) {}').length, 0);
   assert.equal(detectUnboundedRuntimeWhileTrue('src/data-engine/worker.ts', 'while (true) {}').length, 0);
+});
+
+test('Auto-test détecteur anti-compaction — bloque compaction/lignes surchargées/volume et tolère le code aéré', () => {
+  const emptyCaps = {};
+
+  assert.equal(
+    detectCodeCompaction('src/compute/sample.ts', 'const a = 1; const b = 2;\n', emptyCaps).length,
+    1,
+    'Doit bloquer deux instructions séparées par ; sur une même ligne'
+  );
+  assert.equal(
+    detectCodeCompaction(
+      'src/contracts/sample.ts',
+      'export interface Demo {\n  readonly a: string; readonly b: number;\n}\n',
+      emptyCaps
+    ).length,
+    1,
+    'Doit bloquer plusieurs propriétés d’interface tassées sur une ligne'
+  );
+  assert.equal(
+    detectCodeCompaction('src/kernel/sample.ts', 'if (ok) { runA(); runB(); }\n', emptyCaps).length,
+    1,
+    'Doit bloquer un bloc if multi-instructions sur une seule ligne'
+  );
+  assert.equal(
+    detectCodeCompaction(
+      'src/renderer/sample.ts',
+      `const result = computeValue(${Array.from({ length: 30 }, (_, i) => `arg${i}`).join(', ')});\n`,
+      emptyCaps
+    ).length,
+    1,
+    'Doit bloquer une ligne de code > 180 caractères'
+  );
+  assert.equal(
+    detectCodeCompaction('src/renderer/huge.ts', `${'const x = 1;\n'.repeat(2200)}`, emptyCaps).length,
+    1,
+    `Doit bloquer un module dépassant ${DEFAULT_MODULE_MAX_BYTES} octets`
+  );
+
+  const cleanCode = [
+    "import { alpha, beta, gamma } from './very/long/path/that/is/allowed/for/imports/without/flagging/anything/moduleName.ts';",
+    'export function cleanDemo(items: readonly string[]): number {',
+    '  const mime = "text/csv; charset=utf-8; header=present";',
+    '  if (items.length === 0) return 0;',
+    '  const parsed = items as unknown as { readonly id: string; readonly count: number };',
+    '  let total = parsed.count;',
+    '  for (let i = 0; i < items.length; i += 1) {',
+    '    total += items[i].length + mime.length;',
+    '  }',
+    '  return total;',
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    detectCodeCompaction('src/compute/clean.ts', cleanCode, emptyCaps),
+    [],
+    'Doit tolérer les boucles for, early returns courts, types inline courts, ; dans chaînes et imports longs'
+  );
+  assert.deepEqual(
+    detectCodeCompaction('src/theme/icons.ts', 'const a = 1; const b = 2;\n', emptyCaps),
+    [],
+    'Doit exempter les fichiers de données SVG statiques src/theme/icons.ts'
+  );
 });
