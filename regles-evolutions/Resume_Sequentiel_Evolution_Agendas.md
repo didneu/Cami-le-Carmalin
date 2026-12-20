@@ -104,7 +104,7 @@
   - *`Étape 5` (Croissance libre « 1 Morceau à la Fois » = Palier `3C` + Extensions `Jalon E.7`, `Jalon E.8` & futur UI Multi-Utilisateurs) :* **moteur relationnel multitable `E.4`/`E.5`** (onglets de tables, Maître ➔ Détail, Lookups/Rollups `ComputeWorker`, intégrité suppressions `strongDependency`, exports `.xlsx` multi-onglets & `.zip` multi-CSV), **`10ᵉ` Vue Tableau (`TableViewPlugin`)** & **Vue Arbre relationnel (`E.5`)**, **« Carnet combiné » multi-carnets `meta_carnet` (`E.5`, volet `Sans date (N)`)**, **Brique transversale optionnelle `Ressources partagées` (`R1`/`S1`)**, **Exportation textuelle paramétrable `.txt`/copier** (`Titres + Dates` par défaut), **`5` autres langues `i18n` (`en, nl, de, es, it` + sélecteur Modale 1)**, **Verrouillage complet au démarrage `V1`/`U1`** (`V1(a)` + `V1(b)` Coffre Global `AES-GCM-256` RAM, récupération Administrateur sur place & à distance, pastille en-tête `H1`, **biométrie native optionnelle `E.6`**), nouvelles Briques du catalogue ouvert (`A`–`J`, Archivage Hybride et futures), Vues `E.5`, Templates (`#2`–`#58` dont `#57 Astronomie` & `#58 Catalogue/Coûts de Revient` prêts en Mode Simple), `Lot E.2.2`, Mode Simple, alarmes natives & emballages Multi-OS (`E.6`), **Mode Expert (`E.7`)** incluant Studio de conception multitable & aperçu *Schéma des relations*, **Distribution par Étages (`E.8`)** et **UI Multi-Utilisateurs** (incluant badge discret de partage).
 
 ### Ce qu'il manque pour finaliser cette étape
-**La feuille de route incrémentale adaptée (incluant les Arbitrages `n°20` à `n°28` et l'`Option 1` d'ordonnancement DAG `3.1 ⇄ 3.2` validée le `17/12/2026`) est intégralement stabilisée ; l'Étape 2, la Tranche `3.1` + Micro-lot `3.1.9` (`17/12/2026`) et la Tranche `3.2` + `Prompt 12` Audit (`Option A`) + Garde-Fous Préventifs (`18/12/2026`) sont officiellement clôturées et stabilisées. La `Tranche 3.3` (clôture complète de l'Étape 3) est prête pour ses Phases `6–8` avec audits `Prompt N+1` (Tranche `3.3`) et `Prompt N+2` (Audit Global Étape 3 complète).**
+**La feuille de route incrémentale complète est stabilisée : l'Étape 2 (`17/12/2026`), l'Étape 3 complète (`3.1`–`3.3` + Audit Global `N+2` `Option D`, `19/12/2026`, `25/25` suites / `176/176` tests, recette `dist/` 4 modes) et le `Point 4.0` préalable de l'Étape 4 (`8/8` micro-sessions `4.0.1`–`4.0.8`, `20/12/2026`) sont clôturés. L'Étape 4 est désormais prête à démarrer par la `Phase 8` de la sous-tranche `4.1a` ([`Plan_Etape_4_DAG_Et_Tranches.md`](./Plan_Etape_4_DAG_Et_Tranches.md)).**
 
 ---
 
@@ -115,7 +115,7 @@
 - Respect des règles de calibrage légères et de la **règle permanente `Option 10A` (`REGLES_EVOLUTIONS.md §3.1`)** : 1 seule couche DAG, `1` à `3` fichiers cibles et max `350–400` lignes modifiées par étape, découpés par tranche.
 
 ### Ce qu'il manque pour finaliser cette étape
-**`Étape 3 · Tranche 3.1` (`8` lots `3.1.1–3.1.8`) et `Étape 3 · Tranche 3.2` (`10` lots `3.2.1–3.2.10`) : `🔒 VERROUILLÉES` et exécutées. Le découpage `Phase 6` de la `Tranche 3.3` (clôture de l'Étape 3) est soumis à validation avant passage en `Phase 8`, suivi ensuite de l'`Étape 4` une tranche à la fois (`Option 10A`).**
+**`Étape 3` complète (`3.1`–`3.3`) : `🔒 VERROUILLÉE` et exécutée. `Étape 4` complète (`Point 4.0` Session `4.0.8`) : `🔒 VERROUILLÉE` le `20/12/2026` en `12` tranches/sous-tranches DAG (`4.1a`–`4.1d`, `4.2`, `4.3a`–`4.3b`, `4.4`, `4.5`, `4.6`, `4.7`, `4.8` — `98` micro-prompts + `12×N+1` + `1×N+2`, [`Plan_Etape_4_DAG_Et_Tranches.md`](./Plan_Etape_4_DAG_Et_Tranches.md)). Le découpage de l'Étape 5 s'effectuera ensuite 1 morceau à la fois (`Option 10A`).**
 
 ---
 
@@ -125,7 +125,7 @@
 - Identification et inventaire préalable de tous les prérequis externes pour le lot ou jalon actif : **passage de l'écran de consentement OAuth Google Cloud du mode *Test* (`7` jours) au mode *Production*** (stabilité Google Drive dès l'`Étape 4`), hébergement PHP/MySQL avec CORS autorisé (si synchro serveur ou service managé), keystore Android et SDK pour `.apk`/`.aab`, Mac/Xcode + compte Apple Developer pour `.ipa` iOS/iPadOS, chaîne Rust/`Tauri` pour exécutables Desktop Windows/macOS/Linux, prestataire de paiement (*Merchant of Record*) et clé privée `Ed25519` serveur pour `Jalon E.8`, ou acte formel d'absence de dépendance externe.
 
 ### Ce qu'il manque pour finaliser cette étape
-**`Tranche 3.1` (`Node v22 + node:sqlite`, `@sqlite.org/sqlite-wasm`) et `Tranche 3.2` (`100 %` interne, `0` nouvelle dépendance) : `🔒 VERROUILLÉES`. La `Tranche 3.3` est également `100 %` interne (`0` nouvelle dépendance ni ressource externe). Les ressources externes (`Étape 4` OAuth Google Cloud *Production*, `Étape 5` multi-OS/paiement) interviendront avant leur tranche respective.**
+**`Étape 3` complète et sous-tranches `4.1a`–`4.1c` (`Étape 4`) : `100 %` internes (`0` nouvelle dépendance ni ressource externe). Les ressources externes ciblées interviendront avant leur tranche respective : `4.1d` Google Drive PKCE sans secret (écran OAuth *Production* avant ouverture publique), `4.4` `xlsx`/`papaparse` confinés dans `ComputeWorker`, puis `Étape 5` multi-OS (`E.6`) et licences/paiement (`E.8`).**
 
 ---
 
@@ -137,9 +137,8 @@
 - **Plan prudent de répartition journalière & Audits finaux (`N+1` / `N+2`, `/REGLES_PROJET.md §1.2`, points `5–7`) :** calendrier prudent recalibré dans `/regles-evolutions/Planning_Execution_Prompts_FreeTier.md` (`4–6` prompts/j en `Neon`/critique/UI avec recette, `6–8` prompts/j en `Flash`/`Hydrogen` standard), discipline par défaut **« `1` prompt = `1` nouveau chat vierge »**, **`Prompt N+1`** d'audit en 5 étapes `[Neon]` en clôture de tranche, et **`Prompt N+2`** d'audit global transversal en clôture de toute grande Étape complète.
 
 ### Ce qu'il manque pour finaliser cette étape
-- **Tranche `3.1` (Option 1) :** `FAIT` (`13` micro-prompts exécutés + Audit `[Neon]` + Micro-lot `3.1.9`).
-- **Tranche `3.2` (Habillage UI, Primitives, 4 Modales & `i18n`) :** `FAIT` (`11` micro-prompts + `Prompt 12` Audit `N+1` `[Neon]` `Option A + 1A + 2A` + renforcement préventif des garde-fous).
-- **Tranche `3.3` (Micro-Noyau, `ComputeWorker`, `UniversalRenderer` & Écran d'Accueil) :** Rédaction de `Nouveaux_Prompts.md` (incluant `Prompt N+1` Tranche `3.3` et `Prompt N+2` Audit Global Étape 3 complète) dès verrouillage des Phases `6` et `7`.
+- **Étape 3 complète (`3.1`, `3.2`, `3.3` + `N+1` & `N+2`) :** `FAIT` (`17–19/12/2026`).
+- **Étape 4 — Sous-tranche `4.1a` (`4.1a.1`–`4.1a.9` + `Prompt 10` Audit `N+1`) :** **Prochaine étape immédiate** — rédaction de `Nouveaux_Prompts.md` et `Planning_Execution_Prompts_FreeTier.md` en nouveau chat vierge (`Neon` ou `Helium`), suivie ensuite d'une sous-tranche à la fois (`4.1b` ➔ `4.8` selon `Option 10A`).
 
 ---
 
@@ -149,9 +148,8 @@
 - Intégration chirurgicale du code d'une seule étape à la fois *(par défaut `1` prompt = `1` nouveau chat vierge)* dans le strict périmètre du prompt verrouillé, sans raccourci, en préservant l'autonomie PWA hors-ligne, les flux SAF/FSA et les plafonds modulaires.
 
 ### Ce qu'il manque pour finaliser cette étape
-- **Tranche `3.1` + Micro-lot `3.1.9` :** `FAIT` (Lots `3.1.1` à `3.1.8` + assainissement complet `P0`/`P1`/`P2`/`D`).
-- **Tranche `3.2` + `Prompt 12` Audit (`Option A`) :** `FAIT` (Lots `3.2.1` à `3.2.10` + assainissement complet + renforcement mécanique préventif).
-- **Tranche `3.3` :** Exécution technique étape par étape après validation de la Phase 8.
+- **Étape 3 complète (`3.1` + `3.1.9`, `3.2` + Audit `N+1`, `3.3` + Audit `N+1` + Audit Global `N+2` `Option D`) :** `FAIT` (`17–19/12/2026`, `68` modules, noyau `13,86 %`).
+- **Étape 4 (`4.1a`–`4.8`) :** Exécution chirurgicale sous-tranche par sous-tranche dès validation de la `Phase 8` de `4.1a`.
 
 ---
 
@@ -162,6 +160,5 @@
 - Recette humaine, mise à jour documentaire (`/ARCHITECTURE_MAP.md`, Bloc Exécutif du Fichier Maître, Résumé séquentiel), commit/push GitHub systématique et application des 3 boucles (d'étapes, de lots, de jalons).
 
 ### Ce qu'il manque pour finaliser cette étape
-- **Tranche `3.1` + Micro-lot `3.1.9` :** `FAIT (✅ Stabilisé le 17/12/2026)` — `10` suites de tests vertes, audit `[Neon]` appliqué (`Audit_Etat_Situation_Tranche_3_1.md`), PWA v2 validée, `APP_VERSION v2.0.0.0` inchangée.
-- **Tranche `3.2` + `Prompt 12` Audit (`Option A`) + Garde-Fous Préventifs :** `FAIT (✅ Stabilisé le 18/12/2026)` — `127/127` tests verts (`8/8` garde-fous incluant `dist/` hors-ligne), audit `[Neon]` appliqué (`Audit_Etat_Situation_Tranche_3_2.md`), recette Chromium validée, `APP_VERSION v2.0.0.0` inchangée.
-- **Tranche `3.3` & Clôture Étape 3 complète :** Recette, audit `Prompt N+1` (Tranche `3.3`), audit global `Prompt N+2` (Étape 3 complète = `3.1 + 3.2 + 3.3`) et stabilisation avant ouverture de l'Étape 4 (`Carnet #1`).
+- **Étape 3 complète (`3.1`, `3.2`, `3.3` + Audit Global `N+2` `Option D`) :** `FAIT (✅ CLÔTURÉE & STABILISÉE le 19/12/2026)` — `25/25` suites / `176/176` tests, recette Chromium `dist/` 4 modes `0` erreur console, `APP_VERSION v2.0.0.0` inchangée.
+- **Étape 4 (`4.1a`–`4.8`) :** Recette, audits `Prompt N+1` à chaque sous-tranche (`12×`), boucles d'utilisation réelle dès `4.1b` / `4.1d`, et **audit global `Prompt N+2` de fin d'Étape 4 (`4.8`)** avant ouverture de l'Étape 5.
