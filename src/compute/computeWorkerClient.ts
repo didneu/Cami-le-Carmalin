@@ -2,7 +2,7 @@
  * @file src/compute/computeWorkerClient.ts
  * @description Client RPC paresseux côté thread principal pour `ComputeWorker` (`ANNEXE_2 §5 & §12.8`) :
  *   - invariant strict `0 Mo` RAM au repos (zéro instanciation au constructeur, spawn au 1er appel) ;
- *   - arrêt automatique après inactivité (`DEFAULT_COMPUTE_IDLE_TERMINATE_MS = 60_000`) et respawn propre ;
+ *   - arrêt automatique après inactivité (`Option A` : `'immediate'` `0 ms` ou `'interactive'` `DEFAULT_COMPUTE_IDLE_TERMINATE_MS = 3_000`) et respawn propre ;
  *   - corrélation `UUIDv7`, watchdog (`30 000 ms` par défaut -> `COMPUTE_WORKER_TIMEOUT`),
  *     annulation `AbortSignal`, transfert zéro-copie `Transferable[]`, flux `ProgressEvent`,
  *     hook `onWorkerError` (`crashGuard.ts`), `terminate()` et `dispose()`.
@@ -12,6 +12,8 @@ import type { ProgressEvent } from '../contracts/commands.ts';
 import type { ZipInputEntry } from '../contracts/store.ts';
 import type {
   AnonymizedErrorSource,
+  ComputeIdlePolicy,
+  ComputeRecurrenceExpandInput,
   ComputeWorkerMessage,
   ComputeWorkerRequest,
   ComputeWorkerResponse,
@@ -20,7 +22,7 @@ import type {
 import { generateUuidV7 } from './uuidv7.ts';
 
 export const DEFAULT_COMPUTE_WORKER_TIMEOUT_MS = 30_000;
-export const DEFAULT_COMPUTE_IDLE_TERMINATE_MS = 60_000;
+export const DEFAULT_COMPUTE_IDLE_TERMINATE_MS = 3_000;
 export const COMPUTE_WORKER_TIMEOUT_CODE = 'COMPUTE_WORKER_TIMEOUT';
 export const COMPUTE_WORKER_ABORTED_CODE = 'COMPUTE_WORKER_ABORTED';
 export const COMPUTE_WORKER_TERMINATED_CODE = 'COMPUTE_WORKER_TERMINATED';
@@ -45,6 +47,7 @@ export interface ComputeWorkerCallOptions {
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly transfer?: Transferable[];
+  readonly idlePolicy?: ComputeIdlePolicy;
 }
 
 export interface ComputeWorkerErrorEvent {
@@ -130,6 +133,7 @@ export class ComputeWorkerClient {
 
   private worker: WorkerPortLike | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeCycleIdlePolicy: ComputeIdlePolicy = 'interactive';
   private spawnCount = 0;
   private disposed = false;
 
@@ -190,6 +194,13 @@ export class ComputeWorkerClient {
           ? err
           : new ComputeWorkerRpcError(err instanceof Error ? err.message : String(err), 'COMPUTE_WORKER_SPAWN_ERROR', requestId)
       );
+    }
+
+    const idlePolicy: ComputeIdlePolicy = options.idlePolicy ?? 'interactive';
+    if (this.pending.size === 0) {
+      this.activeCycleIdlePolicy = idlePolicy;
+    } else if (idlePolicy === 'interactive') {
+      this.activeCycleIdlePolicy = 'interactive';
     }
 
     const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs;
@@ -278,6 +289,14 @@ export class ComputeWorkerClient {
     options?: ComputeWorkerCallOptions
   ): Promise<ComputeWorkerResultFor<'rollup_evaluate'>> {
     return this.request({ kind: 'rollup_evaluate', ...params }, options);
+  }
+
+  /** Déplie en lot les occurrences virtuelles de séries récurrentes dans `ComputeWorker`. */
+  expandRecurrences(
+    input: ComputeRecurrenceExpandInput,
+    options?: ComputeWorkerCallOptions
+  ): Promise<ComputeWorkerResultFor<'expand_recurrences'>> {
+    return this.request({ kind: 'expand_recurrences', input }, options);
   }
 
   /** S'abonne au flux de `ProgressEvent` émis par `ComputeWorker` et retourne la fonction de désabonnement. */
@@ -372,6 +391,7 @@ export class ComputeWorkerClient {
 
   private teardownWorker(): void {
     const active = this.worker;
+    this.activeCycleIdlePolicy = 'interactive';
     if (!active) return;
     this.worker = null;
     active.onmessage = null;
@@ -389,13 +409,14 @@ export class ComputeWorkerClient {
 
   private scheduleIdleTerminate(): void {
     this.clearIdleTimer();
-    if (
-      this.disposed ||
-      this.worker === null ||
-      this.pending.size > 0 ||
-      !Number.isFinite(this.idleTerminateMs) ||
-      this.idleTerminateMs <= 0
-    ) {
+    if (this.disposed || this.worker === null || this.pending.size > 0) {
+      return;
+    }
+    if (this.activeCycleIdlePolicy === 'immediate') {
+      this.teardownWorker();
+      return;
+    }
+    if (!Number.isFinite(this.idleTerminateMs) || this.idleTerminateMs <= 0) {
       return;
     }
     this.idleTimer = setTimeout(() => {

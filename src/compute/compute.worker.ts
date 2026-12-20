@@ -322,6 +322,23 @@ export function createComputeWorkerController(
           return { requestId: request.requestId, kind: 'rollup_evaluate', ok: true, result };
         }
 
+        case 'expand_recurrences': {
+          if (!request.input || typeof request.input !== 'object') {
+            throw new ComputeWorkerCodedError(
+              'INVALID_RECURRENCE_INPUT',
+              'Paramètre input invalide pour expand_recurrences.'
+            );
+          }
+          const { expandRecurrenceWindow } = await import('./recurrenceEngine.ts');
+          const output = expandRecurrenceWindow(request.input);
+          return {
+            requestId: request.requestId,
+            kind: 'expand_recurrences',
+            ok: true,
+            output,
+          };
+        }
+
         case 'deduplicate_analyze':
         case 'vault_encrypt':
         case 'vault_decrypt':

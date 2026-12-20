@@ -11,7 +11,10 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { ProgressEvent } from '../contracts/commands.ts';
+import type { CanonicalRecord } from '../contracts/store.ts';
 import type { ComputeWorkerRequest } from '../contracts/workers.ts';
 import {
   createComputeWorkerController,
@@ -129,7 +132,7 @@ function createComputeStructuredCloneBridge(options: BridgeOptions = {}) {
 
 test('ComputeWorkerClient — invariant paresseux strict (0 Mo au boot, reuse, idle-terminate, respawn)', async () => {
   assert.equal(DEFAULT_COMPUTE_WORKER_TIMEOUT_MS, 30_000);
-  assert.equal(DEFAULT_COMPUTE_IDLE_TERMINATE_MS, 60_000);
+  assert.equal(DEFAULT_COMPUTE_IDLE_TERMINATE_MS, 3_000);
 
   const bridge = createComputeStructuredCloneBridge({
     clientOptions: { idleTerminateMs: 30 },
@@ -507,5 +510,115 @@ test('Audit D1/3 — P1.4 ComputeWorkerClient rejette immédiatement les RPC en 
   } finally {
     off();
     silentBridge.client.dispose();
+  }
+});
+
+test('ComputeWorker Option A — idlePolicy immediate vs interactive & expandRecurrences via structuredClone()', async () => {
+  // Vérifie le chargement paresseux strict (zéro import statique de recurrenceEngine.ts en tête de compute.worker.ts)
+  const workerSource = readFileSync(resolve(process.cwd(), 'src/compute/compute.worker.ts'), 'utf8');
+  assert.equal(
+    /^\s*import\s+.*recurrenceEngine/m.test(workerSource),
+    false,
+    'compute.worker.ts ne doit contenir aucun import statique de recurrenceEngine.ts'
+  );
+  assert.match(workerSource, /await\s+import\(\s*['"]\.\/recurrenceEngine\.ts['"]\s*\)/);
+
+  const bridge = createComputeStructuredCloneBridge({
+    clientOptions: { idleTerminateMs: 45 },
+    responseDelayMs: 10,
+  });
+
+  const sampleSeries: CanonicalRecord = {
+    id: '01950000-0000-7000-8000-000000000099',
+    ownerCarnetId: '01950000-0000-7000-8000-0000000000aa',
+    parentId: null,
+    kind: 'element',
+    rankKey: 'a0',
+    title: 'Réunion hebdo',
+    timeMode: 'floating',
+    startLocal: '2026-06-01T10:00',
+    endLocal: '2026-06-01T11:00',
+    startTz: 'Europe/Paris',
+    endTz: 'Europe/Paris',
+    startUtcMs: null,
+    endUtcMs: null,
+    dueLocal: null,
+    dueUtcMs: null,
+    reminders: [],
+    statusCode: 'active',
+    priorityCode: 'normale',
+    facets: {
+      recurrences: {
+        rule: { frequency: 'weekly', interval: 1, byWeekdays: [1, 4] },
+      },
+    },
+    fieldHlc: {},
+    vaultScope: null,
+    encryptedPayload: null,
+    schemaVersion: 1,
+    createdBy: null,
+    updatedBy: null,
+    createdAtMs: 1_780_272_000_000,
+    updatedAtMs: 1_780_272_000_000,
+    hlcUpdated: '1780272000000-0000-dev1',
+    archivedAtMs: null,
+    archivePackId: null,
+    sealedHash: null,
+    recurrenceOriginKey: null,
+    trashedAtMs: null,
+    deletedAt: null,
+  };
+
+  try {
+    // 1. Appel ponctuel `immediate` -> arrêt instantané (0 ms) dès réponse
+    const immResp = await bridge.client.expandRecurrences(
+      {
+        seriesRecords: [sampleSeries],
+        windowStartIso: '2026-06-01',
+        windowEndIso: '2026-06-14',
+      },
+      { idlePolicy: 'immediate' }
+    );
+    assert.equal(immResp.ok, true);
+    assert.deepEqual(
+      immResp.output.occurrences.map((o) => o.originDate),
+      ['2026-06-01', '2026-06-04', '2026-06-08', '2026-06-11']
+    );
+    assert.equal(bridge.client.isRunning(), false);
+    assert.equal(bridge.client.getSpawnCount(), 1);
+    assert.equal(bridge.getStats().terminatedPortCount, 1);
+
+    // 2. Rafale concurrente `immediate` -> reste actif tant qu'une requête est en vol, puis coupe immédiatement
+    const [b1, b2] = await Promise.all([
+      bridge.client.evaluateRollup(
+        { targetFieldId: 'f1', aggregation: 'count', values: [1, 2] },
+        { idlePolicy: 'immediate' }
+      ),
+      bridge.client.evaluateRollup(
+        { targetFieldId: 'f2', aggregation: 'sum_cents', values: [10, 15] },
+        { idlePolicy: 'immediate' }
+      ),
+    ]);
+    assert.equal(b1.result, 2);
+    assert.equal(b2.result, 25);
+    assert.equal(bridge.client.getSpawnCount(), 2);
+    assert.equal(bridge.client.isRunning(), false);
+    assert.equal(bridge.getStats().terminatedPortCount, 2);
+
+    // 3. Appel `interactive` (par défaut) -> reste chaud pendant idleTerminateMs, puis libère la RAM
+    const interResp = await bridge.client.expandRecurrences({
+      seriesRecords: [sampleSeries],
+      windowStartIso: '2026-06-01',
+      windowEndIso: '2026-06-07',
+    });
+    assert.equal(interResp.output.occurrences.length, 2);
+    assert.equal(bridge.client.getSpawnCount(), 3);
+    assert.equal(bridge.client.isRunning(), true);
+
+    await new Promise((r) => setTimeout(r, 75));
+    assert.equal(bridge.client.isRunning(), false);
+    assert.equal(bridge.getStats().terminatedPortCount, 3);
+  } finally {
+    bridge.client.dispose();
   }
 });

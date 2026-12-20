@@ -31,6 +31,8 @@ import type {
   DataDictionaryLabelMap,
   DataWorkerExtendedRequest,
   DataWorkerExtendedSuccessResponse,
+  ExpandRecurrencesComputeRequest,
+  ExpandRecurrencesComputeResponse,
   PaginatedRecordsPage,
   PaginatedRecordsQuery,
 } from './workerQueries.ts';
@@ -462,7 +464,8 @@ export type ComputeWorkerRequest =
       readonly kind: 'formula_evaluate';
       readonly ast: FormulaAstNode;
       readonly context: JsonObject;
-    };
+    }
+  | ExpandRecurrencesComputeRequest;
 
 /** Réponse de succès retournée par `ComputeWorker` au thread principal. */
 export type ComputeWorkerSuccessResponse =
@@ -521,7 +524,8 @@ export type ComputeWorkerSuccessResponse =
       readonly kind: 'formula_evaluate';
       readonly ok: true;
       readonly result: JsonValue;
-    };
+    }
+  | ExpandRecurrencesComputeResponse;
 
 /** Réponse d'erreur retournée par `ComputeWorker` au thread principal. */
 export interface ComputeWorkerErrorResponse {
