@@ -18,6 +18,8 @@ import process from 'node:process';
 const DEFAULT_TEST_TIMEOUT_MS = 10_000;
 const DEFAULT_FILE_TIMEOUT_MS = 20_000;
 const DEFAULT_TOTAL_TIMEOUT_MS = 120_000;
+const DEFAULT_IDLE_TIMEOUT_MS = 15_000;
+const DEFAULT_MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 const DEFAULT_KILL_GRACE_MS = 2_000;
 const MAX_RING_LINES = 20;
 
@@ -40,10 +42,21 @@ function parsePositiveInt(raw, fallback, flagName) {
   return n;
 }
 
+function parseNonNegativeInt(raw, fallback, flagName) {
+  const n = Number.parseInt(String(raw), 10);
+  if (!Number.isFinite(n) || n < 0) {
+    console.error(`[runTestsSafe] Valeur invalide pour ${flagName}: "${raw}" (repli: ${fallback})`);
+    return fallback;
+  }
+  return n;
+}
+
 function parseArgs(argv) {
   let testTimeoutMs = DEFAULT_TEST_TIMEOUT_MS;
   let fileTimeoutMs = DEFAULT_FILE_TIMEOUT_MS;
   let totalTimeoutMs = DEFAULT_TOTAL_TIMEOUT_MS;
+  let idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS;
+  let maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES;
   let killGraceMs = DEFAULT_KILL_GRACE_MS;
   let bailOnTimeout = true;
   let reporter = 'spec';
@@ -58,6 +71,10 @@ function parseArgs(argv) {
       fileTimeoutMs = parsePositiveInt(arg.slice('--file-timeout='.length), DEFAULT_FILE_TIMEOUT_MS, '--file-timeout');
     } else if (arg.startsWith('--total-timeout=')) {
       totalTimeoutMs = parsePositiveInt(arg.slice('--total-timeout='.length), DEFAULT_TOTAL_TIMEOUT_MS, '--total-timeout');
+    } else if (arg.startsWith('--idle-timeout=')) {
+      idleTimeoutMs = parseNonNegativeInt(arg.slice('--idle-timeout='.length), DEFAULT_IDLE_TIMEOUT_MS, '--idle-timeout');
+    } else if (arg.startsWith('--max-output-bytes=')) {
+      maxOutputBytes = parsePositiveInt(arg.slice('--max-output-bytes='.length), DEFAULT_MAX_OUTPUT_BYTES, '--max-output-bytes');
     } else if (arg.startsWith('--kill-grace=')) {
       killGraceMs = parsePositiveInt(arg.slice('--kill-grace='.length), DEFAULT_KILL_GRACE_MS, '--kill-grace');
     } else if (arg === '--no-bail') {
@@ -75,7 +92,18 @@ function parseArgs(argv) {
     }
   }
 
-  return { testTimeoutMs, fileTimeoutMs, totalTimeoutMs, killGraceMs, bailOnTimeout, reporter, forwardedArgs, files };
+  return {
+    testTimeoutMs,
+    fileTimeoutMs,
+    totalTimeoutMs,
+    idleTimeoutMs,
+    maxOutputBytes,
+    killGraceMs,
+    bailOnTimeout,
+    reporter,
+    forwardedArgs,
+    files,
+  };
 }
 
 function killProcessTree(child, signal) {
@@ -168,15 +196,57 @@ function runSingleFile(tsxCli, file, opts) {
     activeChild = child;
 
     let fullOutput = '';
+    let outputBytes = 0;
     const ringLines = [];
     let lastTestLine = '';
     let settled = false;
     let timedOut = false;
+    let floodKilled = false;
+    let idleTimedOut = false;
     let fileTimer = null;
+    let idleTimer = null;
     let killTimer = null;
 
+    const triggerGracefulKill = () => {
+      if (killTimer || settled) return;
+      killProcessTree(child, 'SIGTERM');
+      killTimer = setTimeout(() => {
+        killProcessTree(child, 'SIGKILL');
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish(124, 'SIGKILL');
+      }, opts.killGraceMs);
+    };
+
+    const resetIdleTimer = () => {
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+      if (settled || opts.idleTimeoutMs <= 0 || opts.idleTimeoutMs >= opts.fileTimeoutMs) return;
+      idleTimer = setTimeout(() => {
+        if (settled || timedOut) return;
+        idleTimedOut = true;
+        timedOut = true;
+        triggerGracefulKill();
+      }, opts.idleTimeoutMs);
+    };
+
     const pushChunk = (chunk) => {
-      const text = chunk.toString('utf8');
+      if (settled || floodKilled) return;
+      const chunkBytes = typeof chunk === 'string' ? Buffer.byteLength(chunk, 'utf8') : chunk.byteLength;
+      outputBytes += chunkBytes;
+      if (outputBytes > opts.maxOutputBytes) {
+        floodKilled = true;
+        timedOut = true;
+        killProcessTree(child, 'SIGKILL');
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish(124, 'SIGKILL');
+        return;
+      }
+      resetIdleTimer();
+      const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
       fullOutput += text;
       const lines = text.split(/\r?\n/);
       for (const raw of lines) {
@@ -197,6 +267,7 @@ function runSingleFile(tsxCli, file, opts) {
       if (settled) return;
       settled = true;
       if (fileTimer) { clearTimeout(fileTimer); fileTimer = null; }
+      if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
       if (killTimer) { clearTimeout(killTimer); killTimer = null; }
       if (activeChild === child) activeChild = null;
       const durationMs = Date.now() - startedAt;
@@ -205,6 +276,9 @@ function runSingleFile(tsxCli, file, opts) {
         code: timedOut ? 124 : (code ?? (signal ? 1 : 0)),
         signal: signal ?? null,
         timedOut,
+        floodKilled,
+        idleTimedOut,
+        outputBytes,
         durationMs,
         fullOutput,
         ringLines,
@@ -214,15 +288,11 @@ function runSingleFile(tsxCli, file, opts) {
     };
 
     fileTimer = setTimeout(() => {
+      if (settled || timedOut) return;
       timedOut = true;
-      killProcessTree(child, 'SIGTERM');
-      killTimer = setTimeout(() => {
-        killProcessTree(child, 'SIGKILL');
-        child.stdout?.destroy();
-        child.stderr?.destroy();
-        finish(124, 'SIGKILL');
-      }, opts.killGraceMs);
+      triggerGracefulKill();
     }, opts.fileTimeoutMs);
+    resetIdleTimer();
 
     child.once('error', (err) => {
       pushChunk(`\n[spawn error] ${err instanceof Error ? err.message : String(err)}\n`);
@@ -266,12 +336,17 @@ async function main() {
 
     if (res.timedOut) {
       timedOutFiles.push(file);
-      console.error(`\n[TIMEOUT ${opts.fileTimeoutMs}ms -> SIGKILL] ${file} (${res.durationMs} ms)`);
+      const reasonTag = res.floodKilled
+        ? `OUTPUT_FLOOD > ${opts.maxOutputBytes}o -> SIGKILL`
+        : res.idleTimedOut
+          ? `IDLE_TIMEOUT ${opts.idleTimeoutMs}ms -> SIGKILL`
+          : `TIMEOUT ${opts.fileTimeoutMs}ms -> SIGKILL`;
+      console.error(`\n[${reasonTag}] ${file} (${res.durationMs} ms)`);
       if (res.lastTestLine) {
         console.error(`  Dernier test repéré : ${res.lastTestLine}`);
       }
       if (res.ringLines.length > 0) {
-        console.error('  Dernières lignes avant gel :');
+        console.error('  Dernières lignes avant interruption :');
         for (const line of res.ringLines.slice(-10)) {
           console.error(`    | ${line}`);
         }

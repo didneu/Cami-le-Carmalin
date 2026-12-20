@@ -21,7 +21,7 @@ src/contracts/ (0 octet runtime)
 - **`src/appEntry.ts`** : point d'entrée unique et source canonique de `APP_VERSION` (`2.0.0.0`) et `APP_NAME` (`Cami le Carmalin`).
 - **`public/sw.js`** : Service Worker PWA v2 hors-ligne (`CACHE_PREFIX = 'cami-le-carmalin-v2-'`, `SW_PRECACHE_MANIFEST` injecté avec `.wasm` et chunks, zéro `skipWaiting` dans `install`, zéro `firebase`).
 - **`vite.config.ts`** : build PWA 100 % hors-ligne (`base: './'`, zéro `COOP/COEP`, estampillage `sw.js`, injection `SW_PRECACHE_MANIFEST`, génération `dist/` et `dist_pret_a_heberger/`, exclusion totale de `/reference_historique_v1/`).
-- **`scripts/syncVersion.ts` & `scripts/runTestsSafe.mjs`** : synchronisation/contrôle de `APP_VERSION` (`npm run bump-version` / `check-version`) et superviseur OS anti-gel des tests (isolation par fichier, `--test-timeout=10000 --file-timeout=20000`, détection timeout interne `code 124`, `--test-force-exit`, `SIGKILL` groupe de processus).
+- **`scripts/syncVersion.ts` & `scripts/runTestsSafe.mjs`** : synchronisation/contrôle de `APP_VERSION` (`npm run bump-version` / `check-version`) et superviseur OS anti-gel des tests (isolation par fichier, `--test-timeout=10000 --file-timeout=20000`, anti-flood sortie `2 Mo`, watchdog `idle-timeout`, détection timeout interne `code 124`, `--test-force-exit`, `SIGKILL` groupe de processus).
 - **`.github/workflows/deploy.yml` & `.gitignore`** : déploiement GitHub Pages (`./dist`, `--legacy-peer-deps`) et exclusions strictes (`dist*`, `*.pdf`, `public/icones_catalogue/`, `public/assets/`, `.aistudio/`, secrets).
 
 ---

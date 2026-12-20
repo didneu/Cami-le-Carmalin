@@ -677,6 +677,8 @@ export function validateSafeTestRunnerScript(content: string | null): string[] {
     { token: '--test-timeout=', reason: 'timeout interne Node par test' },
     { token: 'fileTimeoutMs', reason: 'plafond dur par fichier' },
     { token: 'totalTimeoutMs', reason: 'plafond dur global' },
+    { token: 'maxOutputBytes', reason: 'plafond anti-flood sortie mémoire' },
+    { token: 'idleTimeoutMs', reason: 'watchdog d’inactivité' },
   ];
   for (const { token, reason } of requiredTokens) {
     if (!content.includes(token)) {
@@ -699,7 +701,7 @@ export function detectUnboundedTestLoops(relPosix: string, content: string): str
 }
 
 export function detectUnboundedRuntimeWhileTrue(relPosix: string, content: string): string[] {
-  if (!relPosix.startsWith('src/kernel/') && !relPosix.startsWith('src/renderer/')) return [];
+  if (!relPosix.startsWith('src/') || relPosix.startsWith('src/__tests__/')) return [];
   const cleaned = stripComments(content, false);
   if (/\bwhile\s*\(\s*true\s*\)/.test(cleaned)) {
     return [`Boucle while (true) interdite dans ${relPosix} (utiliser une boucle bornée)`];
@@ -1092,11 +1094,9 @@ test('Garde-fou v2 — Anti-gel des tests (harnais inspect.custom & Proxy, runTe
   assert.deepEqual(loopIssues, [], loopIssues.join('\n'));
 
   const runtimeLoopIssues: string[] = [];
-  for (const subDir of ['kernel', 'renderer']) {
-    for (const absFile of collectFilesRecursive(path.join(rootDir, 'src', subDir), ['.ts'])) {
-      const rel = toPosix(path.relative(rootDir, absFile));
-      runtimeLoopIssues.push(...detectUnboundedRuntimeWhileTrue(rel, fs.readFileSync(absFile, 'utf8')));
-    }
+  for (const absFile of collectFilesRecursive(path.join(rootDir, 'src'), ['.ts'])) {
+    const rel = toPosix(path.relative(rootDir, absFile));
+    runtimeLoopIssues.push(...detectUnboundedRuntimeWhileTrue(rel, fs.readFileSync(absFile, 'utf8')));
   }
   assert.deepEqual(runtimeLoopIssues, [], runtimeLoopIssues.join('\n'));
 });
@@ -1358,7 +1358,7 @@ test('Auto-test détecteurs anti-gel — harnais, superviseur runTestsSafe.mjs, 
   assert.equal(helperBad.length, 4, 'Doit signaler absence inspect.custom, gardes Proxy symbol/then et purge _rafQueue');
 
   const runnerBad = validateSafeTestRunnerScript('spawn("node", ["--test"]);');
-  assert.equal(runnerBad.length, 6, 'Doit vérifier les 6 garanties du superviseur OS runTestsSafe.mjs');
+  assert.equal(runnerBad.length, 8, 'Doit vérifier les 8 garanties du superviseur OS runTestsSafe.mjs');
   assert.equal(validateSafeTestRunnerScript(null).length, 1, 'Doit signaler un superviseur manquant');
 
   const timeoutBad = validatePackageTestTimeouts({
@@ -1392,7 +1392,8 @@ test('Auto-test détecteurs anti-gel — harnais, superviseur runTestsSafe.mjs, 
   assert.equal(detectUnboundedRuntimeWhileTrue('src/kernel/bus.ts', 'while ( true ) { step(); }').length, 1);
   assert.equal(detectUnboundedRuntimeWhileTrue('src/renderer/view.ts', 'while(true){break;}').length, 1);
   assert.equal(detectUnboundedRuntimeWhileTrue('src/kernel/bus.ts', '// while (true)\nfor (let i = 0; i < 10; i++) {}').length, 0);
-  assert.equal(detectUnboundedRuntimeWhileTrue('src/data-engine/worker.ts', 'while (true) {}').length, 0);
+  assert.equal(detectUnboundedRuntimeWhileTrue('src/data-engine/worker.ts', 'while (true) {}').length, 1);
+  assert.equal(detectUnboundedRuntimeWhileTrue('src/compute/zip.ts', 'while (true) {}').length, 1);
 });
 
 test('Auto-test détecteur anti-compaction — bloque compaction/lignes surchargées/volume et tolère le code aéré', () => {

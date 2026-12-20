@@ -98,14 +98,20 @@ function msToDosDateTime(ms: number): { dosTime: number; dosDate: number } {
   };
 }
 
+const MAX_ZIP_STREAM_CHUNKS = 1_000_000;
+
 async function readStreamBytesBounded(stream: ReadableStream<Uint8Array>, maxBytes?: number): Promise<Uint8Array> {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let finished = false;
   try {
-    while (true) {
+    for (let chunkIdx = 0; chunkIdx < MAX_ZIP_STREAM_CHUNKS; chunkIdx += 1) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        finished = true;
+        break;
+      }
       if (value && value.byteLength > 0) {
         total += value.byteLength;
         if (maxBytes !== undefined && total > maxBytes) {
@@ -115,8 +121,16 @@ async function readStreamBytesBounded(stream: ReadableStream<Uint8Array>, maxByt
         chunks.push(value);
       }
     }
+    if (!finished) {
+      void reader.cancel().catch(() => {});
+      throw new Error('Archive ZIP rejetée : flux interrompu (nombre maximal de segments dépassé).');
+    }
   } finally {
-    try { reader.releaseLock(); } catch { /* Flux déjà libéré */ }
+    try {
+      reader.releaseLock();
+    } catch {
+      /* Flux déjà libéré */
+    }
   }
   const merged = new Uint8Array(total);
   let offset = 0;
