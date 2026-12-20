@@ -11,5 +11,6 @@ export type * from './extensibility.ts';
 export type * from './entitlements.ts';
 export type * from './plugins.ts';
 export type * from './commands.ts';
+export type * from './workerQueries.ts';
 export type * from './workers.ts';
 export type * from './aiPilot.ts';

@@ -37,7 +37,6 @@ export const LEGACY_STAGE3_COMPACTION_CAPS: Readonly<Record<string, CompactionCa
   'src/appEntry.ts': { maxMultiStmtLines: 19, maxOverlongLines: 12, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/compute/zipEngine.ts': { maxMultiStmtLines: 4, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/contracts/extensibility.ts': { maxMultiStmtLines: 2, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
-  'src/contracts/workers.ts': { maxMultiStmtLines: 12, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/data-engine/backupZipExporter.ts': { maxMultiStmtLines: 13, maxOverlongLines: 2, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/data-engine/backupZipImporter.ts': { maxMultiStmtLines: 29, maxOverlongLines: 4, maxBytes: 31_700 },
   'src/data-engine/opfsSahpoolDriver.ts': { maxMultiStmtLines: 1, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },

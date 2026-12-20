@@ -1,7 +1,7 @@
 /**
  * @file src/__tests__/contractsZeroRuntime.test.ts
  * @description Test automatisé garantissant l'invariant strict « src/contracts/ = 0 octet runtime » :
- *   1. Présence exhaustive des 9 fichiers canoniques du compartiment (`ANNEXE_2 §10 & §12.2`).
+ *   1. Présence exhaustive des 10 fichiers canoniques du compartiment (`ANNEXE_2 §10 & §12.2`).
  *   2. Contrôle statique : zéro enum, class, function, const, let, var, et zéro import sans type.
  *   3. Compilation esbuild de src/contracts/index.ts et aiPilot.ts produisant un bundle vide (0 instruction exécutable).
  */
@@ -21,6 +21,7 @@ const EXPECTED_CONTRACT_FILES = [
   'index.ts',
   'plugins.ts',
   'store.ts',
+  'workerQueries.ts',
   'workers.ts',
 ] as const;
 
@@ -37,7 +38,7 @@ function stripCommentsAndStrings(content: string): string {
   return cleaned;
 }
 
-test('src/contracts/ — Les 9 fichiers attendus existent et composent le compartiment', () => {
+test('src/contracts/ — Les 10 fichiers attendus existent et composent le compartiment', () => {
   const contractsDir = path.join(process.cwd(), 'src/contracts');
   assert.ok(fs.existsSync(contractsDir), 'Le dossier src/contracts doit exister');
 
@@ -49,7 +50,7 @@ test('src/contracts/ — Les 9 fichiers attendus existent et composent le compar
   assert.deepEqual(
     actualFiles,
     [...EXPECTED_CONTRACT_FILES].sort(),
-    `src/contracts/ doit contenir exactement les 9 fichiers prévus (trouvé : ${actualFiles.join(', ')})`
+    `src/contracts/ doit contenir exactement les 10 fichiers prévus (trouvé : ${actualFiles.join(', ')})`
   );
 });
 
