@@ -242,7 +242,7 @@ test('UI Primitives — Badge : 5 niveaux canoniques de priorité', () => {
   const harness = installDomHarness();
   try {
     const priorities: PriorityCode[] = ['normale', 'important', 'urgent', 'critique', 'super'];
-    const expectedLabels: Record<PriorityCode, string> = {
+    const expectedLabels: Partial<Record<PriorityCode, string>> = {
       normale: 'Normale',
       important: 'Importante',
       urgent: 'Urgente',

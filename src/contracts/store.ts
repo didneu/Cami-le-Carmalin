@@ -115,7 +115,7 @@ export interface CanonicalRecord {
   readonly dueUtcMs: number | null;
   readonly reminders: ReminderRule[];
   readonly statusCode: SystemStatusCode;
-  readonly priorityCode: PriorityCode;
+  readonly priorityCode: PriorityCode | null;
   readonly facets: Record<string, JsonObject>;
   readonly fieldHlc: Record<string, HlcTimestamp>;
   readonly vaultScope: string | null;
@@ -292,6 +292,18 @@ export interface LocalDeviceSettings {
   readonly sensorConsents: Record<string, boolean>;
 }
 
+/** Profil d'appareil nommé (`Solution 2`, map `app_global_preferences.payload.device_profiles`). */
+export interface DeviceProfileEntry {
+  readonly deviceProfileId: UUIDv7;
+  readonly shortCode: string;
+  readonly deviceName: string;
+  readonly updatedAtMs: number;
+  readonly prefs: Record<string, JsonValue>;
+}
+
+/** Dictionnaire fusionnable Niveau 2 des profils d'appareil indexé par `deviceProfileId`. */
+export type DeviceProfileMap = Record<string, DeviceProfileEntry>;
+
 /** 3 catégories strictes du moteur de dédoublonnage (`deduplication`). */
 export type DuplicateClassification = 'exact' | 'valid_distinct' | 'suspect';
 
@@ -303,8 +315,14 @@ export interface DismissedDuplicatePair {
 }
 
 // ---------------------------------------------------------------------------
-// 4. FACETTES TRANSVERSALES (2 ANNUAIRES & RESSOURCES PARTAGÉES)
+// 4. FACETTES TRANSVERSALES (CŒUR, 2 ANNUAIRES & RESSOURCES PARTAGÉES)
 // ---------------------------------------------------------------------------
+
+/** Facette cœur protégée des champs texte socle (`records.facets.core`, `I.2`). */
+export interface CoreRecordFacet {
+  readonly description?: string | null;
+  readonly notes?: string | null;
+}
 
 /** Lien relationnel de l'utilisateur envers une fiche Annuaire (`user_relations[]`). */
 export interface UserRelationItem {

@@ -344,10 +344,13 @@ export function renderRecordsBody(ctx: RecordsBodyRenderContext): RenderedRecord
 
       const metaRow = mkEl(doc, 'div', 'cami-workspace-card-meta');
       const statusBadge = createBadge({ kind: 'status', status: record.statusCode, doc });
-      const prioBadge = createBadge({ kind: 'priority', priority: record.priorityCode, doc });
       statusBadge.mount(metaRow);
-      prioBadge.mount(metaRow);
-      badges.push(statusBadge, prioBadge);
+      badges.push(statusBadge);
+      if (record.priorityCode) {
+        const prioBadge = createBadge({ kind: 'priority', priority: record.priorityCode, doc });
+        prioBadge.mount(metaRow);
+        badges.push(prioBadge);
+      }
       card.body.appendChild(metaRow);
 
       if (visibleFields.length > 0) {

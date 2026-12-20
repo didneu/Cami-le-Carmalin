@@ -48,8 +48,8 @@ export type SystemStatusCode =
   | 'archivable'
   | 'supprime';
 
-/** 5 niveaux canoniques de priorité (`records.priority_code`). */
-export type PriorityCode = 'normale' | 'important' | 'urgent' | 'critique' | 'super';
+/** 6 niveaux canoniques de priorité (`records.priority_code`, nullable en magasin `I.1`). */
+export type PriorityCode = 'faible' | 'normale' | 'important' | 'urgent' | 'critique' | 'super';
 
 /** Unité de durée maximale d'une série récurrente. */
 export type RecurrenceDurationUnit = 'day' | 'week' | 'month' | 'year';
@@ -93,6 +93,8 @@ export interface ReminderRule {
   readonly anchor?: ReminderAnchor;
   readonly fixedAtLocal?: IsoLocalDateTime;
   readonly label?: string;
+  readonly dismissedAtMs?: number | null;
+  readonly snoozedUntilMs?: number | null;
 }
 
 // ---------------------------------------------------------------------------

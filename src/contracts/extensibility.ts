@@ -65,7 +65,7 @@ export interface RollupFieldConfig {
   readonly aggregation: RollupAggregation;
 }
 
-/** Palette déclarative des 15 types atomiques et relationnels de champs. */
+/** Palette déclarative des 19 types atomiques et relationnels de champs. */
 export type FieldType =
   | 'text'
   | 'long_text'
@@ -76,6 +76,10 @@ export type FieldType =
   | 'boolean'
   | 'select'
   | 'multi_select'
+  | 'url'
+  | 'email'
+  | 'phone'
+  | 'address'
   | 'media'
   | 'sensor_measure'
   | 'relation'
@@ -362,6 +366,7 @@ export interface UserProfile {
   readonly appLockConfig?: AppLockConfig;
   readonly pendingResetEnvelope?: PendingResetEnvelope | null;
   readonly dismissedDuplicatePairs?: DismissedDuplicatePair[];
+  readonly dismissedTemplateNotices?: readonly string[];
   readonly unknownFields?: UnknownFieldsBag;
 }
 

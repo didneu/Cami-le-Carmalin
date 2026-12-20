@@ -69,7 +69,7 @@ const STATUS_FR: Readonly<Record<SystemStatusCode, string>> = {
   reporte: 'Reporté', termine: 'Terminé', archivable: 'Archivable', supprime: 'Supprimé',
 };
 const PRIORITY_FR: Readonly<Record<PriorityCode, string>> = {
-  normale: 'Normale', important: 'Importante', urgent: 'Urgente', critique: 'Critique', super: 'Super',
+  faible: 'Faible', normale: 'Normale', important: 'Importante', urgent: 'Urgente', critique: 'Critique', super: 'Super',
 };
 const SPACE_KIND_FR: Readonly<Record<SpaceKind, string>> = {
   carnet: 'Carnet', meta_carnet: 'Carnet combiné', user_profile: 'Profil utilisateur',
@@ -332,7 +332,7 @@ export async function exportCanonicalBackupZip(
       { key: 'kind', lKeys: ['record.kind', 'kind'], fbLabel: 'Catégorie', fbDesc: 'Nature de l’élément.', val: ({ record }) => (record.kind === 'element' ? '' : (RECORD_KIND_FR[record.kind] ?? record.kind)) },
       { key: 'title', lKeys: ['record.title', 'title'], fbLabel: 'Titre', fbDesc: 'Intitulé principal de l’élément ou du sous-élément.', always: true, val: ({ title }) => title },
       { key: 'status_code', lKeys: ['record.status_code', 'statusCode'], fbLabel: 'Statut', fbDesc: 'Statut d’avancement de l’élément.', always: true, val: ({ record }) => STATUS_FR[record.statusCode] ?? record.statusCode },
-      { key: 'priority_code', lKeys: ['record.priority_code', 'priorityCode'], fbLabel: 'Priorité', fbDesc: 'Niveau de priorité de l’élément.', always: true, val: ({ record }) => PRIORITY_FR[record.priorityCode] ?? record.priorityCode },
+      { key: 'priority_code', lKeys: ['record.priority_code', 'priorityCode'], fbLabel: 'Priorité', fbDesc: 'Niveau de priorité de l’élément.', always: true, val: ({ record }) => (record.priorityCode ? (PRIORITY_FR[record.priorityCode] ?? record.priorityCode) : '') },
       { key: 'start_local', lKeys: ['record.start_local', 'startLocal'], fbLabel: 'Début', fbDesc: 'Date ou heure de début planifiée.', val: ({ record }) => record.startLocal ?? '' },
       { key: 'end_local', lKeys: ['record.end_local', 'endLocal'], fbLabel: 'Fin', fbDesc: 'Date ou heure de fin planifiée.', val: ({ record }) => record.endLocal ?? '' },
       { key: 'due_local', lKeys: ['record.due_local', 'dueLocal'], fbLabel: 'Échéance', fbDesc: 'Date limite attendue pour l’élément.', val: ({ record }) => record.dueLocal ?? '' },
