@@ -2055,3 +2055,100 @@ textarea.cami-field-control {
     opacity: 0.72;
   }
 }
+
+/* --------------------------------------------------------------------------
+ * 12. BRIQUES OPTIONNELLES : PRIORITÉS & DURÉES
+ * -------------------------------------------------------------------------- */
+.cami-brique-priority-root,
+.cami-brique-duration-root {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-brique-priority-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-brique-priority-select {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.cami-brique-priority-preview {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-brique-priority-badge {
+  flex-shrink: 0;
+}
+
+.cami-brique-priority-none {
+  background-color: var(--cami-surface-alt);
+  color: var(--cami-ink-muted);
+  border-color: var(--cami-border);
+}
+
+.cami-brique-priority-overdue-hint {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-prio-critique-fg);
+  font-weight: 600;
+}
+
+.cami-brique-priority-label,
+.cami-brique-priority-error {
+  margin: 0;
+}
+
+.cami-brique-priority-readonly .cami-brique-priority-row {
+  justify-content: flex-start;
+}
+
+.cami-brique-duration-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+}
+
+.cami-brique-duration-field {
+  margin-bottom: 0;
+}
+
+.cami-brique-duration-delta {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+  font-weight: 600;
+}
+
+.cami-brique-duration-readonly .cami-brique-duration-grid {
+  align-items: stretch;
+}
+
+.cami-brique-duration-readonly-row {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-1) * var(--cami-scale-ui));
+  padding: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  border: 1px solid var(--cami-border);
+  border-radius: var(--cami-radius-sm);
+  background-color: var(--cami-surface-alt);
+}
+
+.cami-brique-duration-readonly-label {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+  font-weight: 600;
+}
+
+.cami-brique-duration-readonly-value {
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-data));
+  color: var(--cami-ink);
+  font-weight: 700;
+}
+
