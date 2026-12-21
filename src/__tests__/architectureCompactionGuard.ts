@@ -38,8 +38,6 @@ export const LEGACY_STAGE3_COMPACTION_CAPS: Readonly<Record<string, CompactionCa
   'src/compute/zipEngine.ts': { maxMultiStmtLines: 4, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/contracts/extensibility.ts': { maxMultiStmtLines: 2, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/data-engine/opfsSahpoolDriver.ts': { maxMultiStmtLines: 1, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
-  'src/kernel/commandBus.ts': { maxMultiStmtLines: 22, maxOverlongLines: 7, maxBytes: DEFAULT_MODULE_MAX_BYTES },
-  'src/kernel/commandBusHelpers.ts': { maxMultiStmtLines: 1, maxOverlongLines: 1, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/kernel/crashGuard.ts': { maxMultiStmtLines: 1, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/kernel/pwaAndTabsController.ts': { maxMultiStmtLines: 17, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/kernel/queryAndUiBus.ts': { maxMultiStmtLines: 1, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },

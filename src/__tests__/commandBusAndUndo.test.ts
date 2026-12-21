@@ -15,6 +15,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { CanonicalLink, CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { DataWorkerRequest } from '../contracts/workers.ts';
+import { localIsoToUtcMs } from '../compute/dateTimeMath.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import {
   createDataWorkerController,
@@ -952,4 +953,379 @@ test('Audit D1/3 — P0.4 pagination non monotone (nextOffset <= offset) interro
     env.cleanup();
   }
 });
+
+test('Sous-tranche 4.1a.8 (I.6 & I.8) — corbeille preTrashStatus/orphelin, réouverture ancêtres, preserveUpdatedAtMs & WBS DST', async () => {
+  const env = await createTestEnv();
+  try {
+    const cid = generateUuidV7(env.nextNow());
+    await env.client.upsertSpace(makeSpace({ id: cid, kind: 'carnet', name: 'Carnet I.6' }));
+
+    const gpId = generateUuidV7(env.nextNow());
+    const pId = generateUuidV7(env.nextNow());
+    const cId = generateUuidV7(env.nextNow());
+    const fixedUpdatedAt = 1_700_000_123_456;
+
+    await env.bus.dispatch({
+      kind: 'record.create',
+      record: makeRecord({
+        id: gpId, ownerCarnetId: cid, title: 'Grand-Parent', statusCode: 'archivable',
+        timeMode: 'zoned', startLocal: '2026-03-28T09:00', startTz: 'Europe/Paris',
+        startUtcMs: localIsoToUtcMs('2026-03-28T09:00', 'Europe/Paris'),
+      }),
+    });
+    await env.bus.dispatch({
+      kind: 'record.create',
+      record: makeRecord({
+        id: pId, ownerCarnetId: cid, parentId: gpId, title: 'Parent', statusCode: 'en_attente',
+        priorityCode: 'urgent',
+        timeMode: 'zoned', startLocal: '2026-03-28T10:30', startTz: 'Europe/Paris',
+        startUtcMs: localIsoToUtcMs('2026-03-28T10:30', 'Europe/Paris'),
+      }),
+    });
+    await env.bus.dispatch({
+      kind: 'record.create',
+      record: makeRecord({
+        id: cId, ownerCarnetId: cid, parentId: pId, title: 'Enfant', statusCode: 'en_attente',
+        updatedAtMs: fixedUpdatedAt,
+      }),
+    });
+
+    // 1. Corbeille en cascade sauvegarde preTrashStatus='en_attente' ; restauration enfant seul -> détache orphelin
+    assert.equal((await env.bus.dispatch({ kind: 'record.trash', recordIds: [pId], cascadeActiveChildren: true })).ok, true);
+    const trashedChild = (await env.client.getRecord(cId)).record!;
+    assert.equal(trashedChild.statusCode, 'supprime');
+    assert.equal((trashedChild.facets.core as Record<string, unknown>)?.preTrashStatus, 'en_attente');
+
+    assert.equal((await env.bus.dispatch({ kind: 'record.restore', recordIds: [cId] })).ok, true);
+    const restoredOrphan = (await env.client.getRecord(cId)).record!;
+    assert.equal(restoredOrphan.statusCode, 'en_attente');
+    assert.equal(restoredOrphan.parentId, null);
+    assert.equal((restoredOrphan.facets.core as Record<string, unknown>)?.preTrashStatus, null);
+
+    // Undo de la restauration remet l'enfant en corbeille ; restauration groupée [child, parent] conserve parentId
+    assert.equal((await env.bus.undo(cid)).ok, true);
+    assert.equal((await env.client.getRecord(cId)).record?.statusCode, 'supprime');
+    assert.equal((await env.bus.dispatch({ kind: 'record.restore', recordIds: [cId, pId] })).ok, true);
+    assert.equal((await env.client.getRecord(pId)).record?.statusCode, 'en_attente');
+    assert.equal((await env.client.getRecord(cId)).record?.parentId, pId);
+
+    // 2. preserveUpdatedAtMs dans record.update
+    const beforePreserved = (await env.client.getRecord(cId)).record!.updatedAtMs;
+    await env.bus.dispatch({
+      kind: 'record.update',
+      recordId: cId,
+      patch: { title: 'Enfant Silencieux' },
+      preserveUpdatedAtMs: true,
+    });
+    assert.equal((await env.client.getRecord(cId)).record?.updatedAtMs, beforePreserved);
+
+    // 3. Réouverture auto d'ancêtres ('termine' & 'archivable') en 1 Undo + opt-out skipReopenAncestors
+    await env.bus.dispatch({ kind: 'record.update', recordId: pId, patch: { statusCode: 'termine' } });
+    await env.bus.dispatch({ kind: 'record.update', recordId: cId, patch: { statusCode: 'termine' } });
+    await env.bus.dispatch({
+      kind: 'record.update',
+      recordId: cId,
+      patch: { statusCode: 'active' },
+      skipReopenAncestors: true,
+    });
+    assert.equal((await env.client.getRecord(pId)).record?.statusCode, 'termine');
+    assert.equal((await env.client.getRecord(gpId)).record?.statusCode, 'archivable');
+
+    await env.bus.dispatch({ kind: 'record.update', recordId: cId, patch: { statusCode: 'termine' } });
+    await env.bus.dispatch({ kind: 'record.update', recordId: cId, patch: { statusCode: 'active' } });
+    assert.equal((await env.client.getRecord(pId)).record?.statusCode, 'active');
+    assert.equal((await env.client.getRecord(gpId)).record?.statusCode, 'active');
+
+    assert.equal((await env.bus.undo(cid)).ok, true);
+    assert.equal((await env.client.getRecord(cId)).record?.statusCode, 'termine');
+    assert.equal((await env.client.getRecord(pId)).record?.statusCode, 'termine');
+    assert.equal((await env.client.getRecord(gpId)).record?.statusCode, 'archivable');
+
+    // 4. record.propagate_wbs : status_reopen_parent couvre 'archivable', dates_shift DST-safe, priorityCode: null
+    assert.equal(
+      (await env.bus.dispatch({ kind: 'record.propagate_wbs', parentRecordId: gpId, scope: 'status_reopen_parent' })).ok,
+      true
+    );
+    assert.equal((await env.client.getRecord(gpId)).record?.statusCode, 'active');
+    await env.bus.dispatch({ kind: 'record.update', recordId: pId, patch: { statusCode: 'active' } });
+
+    const dstRes = await env.bus.dispatch({
+      kind: 'record.propagate_wbs',
+      parentRecordId: gpId,
+      scope: 'dates_shift',
+      deltaDays: 2,
+    });
+    assert.equal(dstRes.ok, true);
+    const shiftedGp = (await env.client.getRecord(gpId)).record!;
+    const shiftedP = (await env.client.getRecord(pId)).record!;
+    assert.equal(shiftedGp.startLocal, '2026-03-30T09:00');
+    assert.equal(shiftedGp.startUtcMs, localIsoToUtcMs('2026-03-30T09:00', 'Europe/Paris'));
+    assert.equal(shiftedP.startLocal, '2026-03-30T10:30');
+    assert.equal(shiftedP.startUtcMs, localIsoToUtcMs('2026-03-30T10:30', 'Europe/Paris'));
+
+    const clearPrio = await env.bus.dispatch({
+      kind: 'record.propagate_wbs',
+      parentRecordId: pId,
+      scope: 'attributes_apply',
+      attributesPatch: { priorityCode: null },
+    });
+    assert.equal(clearPrio.ok, true);
+    assert.equal((await env.client.getRecord(pId)).record?.priorityCode, null);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Sous-tranche 4.1a.8 (I.7) — récurrences O(1), retrait règle, statusBeforeComplete sans repli clos & cloneSubtree', async () => {
+  const env = await createTestEnv();
+  try {
+    const cid = generateUuidV7(env.nextNow());
+    await env.client.upsertSpace(makeSpace({ id: cid, kind: 'carnet', name: 'Carnet Récurrences' }));
+
+    let originLookupCalls = 0;
+    let queryRecordsCalls = 0;
+    const spyPort = {
+      getRecord: (id: string, inc?: boolean) => env.client.getRecord(id, inc),
+      getRecordByRecurrenceOriginKey: (ownerId: string | null, key: string, inc?: boolean) => {
+        originLookupCalls += 1;
+        return env.client.getRecordByRecurrenceOriginKey(ownerId, key, inc);
+      },
+      upsertRecord: (rec: CanonicalRecord, opts?: { readonly preserveUpdatedAtMs?: boolean }) =>
+        env.client.upsertRecord(rec, opts),
+      getSpace: (id: string, inc?: boolean) => env.client.getSpace(id, inc),
+      listSpaces: (kind?: CanonicalSpace['kind'], inc?: boolean) => env.client.listSpaces(kind, inc),
+      upsertSpace: (sp: CanonicalSpace) => env.client.upsertSpace(sp),
+      queryLinks: (params: Parameters<typeof env.client.queryLinks>[0]) => env.client.queryLinks(params),
+      upsertLink: (lk: CanonicalLink) => env.client.upsertLink(lk),
+      deleteTombstone: (t: Parameters<typeof env.client.deleteTombstone>[0], id: string, hlc?: string) =>
+        env.client.deleteTombstone(t, id, hlc),
+      purgeBriqueFacet: (carnetId: string, briqueId: string, opts?: { readonly instanceId?: string }) =>
+        env.client.purgeBriqueFacet(carnetId, briqueId, opts),
+      deleteCarnetZeroTrace: (carnetId: string) => env.client.deleteCarnetZeroTrace(carnetId),
+      queryRecords: (q: Parameters<typeof env.client.queryRecords>[0]) => {
+        queryRecordsCalls += 1;
+        return env.client.queryRecords(q);
+      },
+    };
+    const spyBus = createCommandBus({
+      dataPort: spyPort, userContext: env.userContext, entitlementGate: env.entitlementGate, now: env.nextNow,
+    });
+
+    const seriesId = generateUuidV7(env.nextNow());
+    const activeChildId = generateUuidV7(env.nextNow());
+    const closedChildId = generateUuidV7(env.nextNow());
+    await spyBus.dispatch({
+      kind: 'record.create',
+      record: makeRecord({
+        id: seriesId, ownerCarnetId: cid, title: 'Série Hebdo', statusCode: 'en_attente',
+        timeMode: 'date_only', startLocal: '2026-06-01', startUtcMs: Date.UTC(2026, 5, 1),
+        facets: { recurrences: { freq: 'weekly', interval: 1 } },
+      }),
+    });
+    await spyBus.dispatch({
+      kind: 'record.create',
+      record: makeRecord({
+        id: activeChildId, ownerCarnetId: cid, parentId: seriesId, title: 'Sous-tâche active',
+        timeMode: 'date_only', startLocal: '2026-06-02', startUtcMs: Date.UTC(2026, 5, 2),
+      }),
+    });
+    await spyBus.dispatch({
+      kind: 'record.create',
+      record: makeRecord({
+        id: closedChildId, ownerCarnetId: cid, parentId: seriesId, title: 'Sous-tâche close', statusCode: 'termine',
+      }),
+    });
+
+    // Complétion sans cloneSubtree : 1 appel O(1) et 0 scan queryRecords !
+    queryRecordsCalls = 0;
+    const occ1Res = await spyBus.dispatch({
+      kind: 'record.complete_recurrence',
+      seriesRecordId: seriesId,
+      idempotencyKey: { seriesId, originDate: '2026-06-08', occIdx: 1 },
+      completedAtMs: env.nextNow(),
+    });
+    assert.equal(occ1Res.ok, true);
+    assert.equal(originLookupCalls, 1);
+    assert.equal(queryRecordsCalls, 0);
+    if (occ1Res.ok) {
+      const occ1 = (await env.client.getRecord(occ1Res.affectedIds[0])).record!;
+      assert.equal(occ1.statusCode, 'termine');
+      assert.equal(occ1.facets.recurrences, undefined);
+      assert.equal((occ1.facets.core as Record<string, unknown>)?.statusBeforeComplete, 'en_attente');
+    }
+
+    // Complétion avec cloneSubtree: true -> clone la sous-tâche active décalée de +14j (ignore la close), 1 Undo efface tout
+    const occ2Res = await spyBus.dispatch({
+      kind: 'record.complete_recurrence',
+      seriesRecordId: seriesId,
+      idempotencyKey: { seriesId, originDate: '2026-06-15', occIdx: 2 },
+      completedAtMs: env.nextNow(),
+      cloneSubtree: true,
+    });
+    assert.equal(occ2Res.ok, true);
+    if (occ2Res.ok) {
+      assert.equal(occ2Res.affectedIds.length, 2);
+      const [occ2Id, clonedChildId] = occ2Res.affectedIds;
+      const clonedChild = (await env.client.getRecord(clonedChildId)).record!;
+      assert.equal(clonedChild.parentId, occ2Id);
+      assert.equal(clonedChild.startLocal, '2026-06-16');
+      assert.equal(clonedChild.recurrenceOriginKey, null);
+
+      assert.equal((await spyBus.undo(cid)).ok, true);
+      assert.equal((await env.client.getRecord(occ2Id)).record, null);
+      assert.equal((await env.client.getRecord(clonedChildId)).record, null);
+    }
+
+    // Série déjà close ('archivable') -> aucun statusBeforeComplete mensonger écrit
+    const closedSeriesId = generateUuidV7(env.nextNow());
+    await spyBus.dispatch({
+      kind: 'record.create',
+      record: makeRecord({ id: closedSeriesId, ownerCarnetId: cid, title: 'Série Close', statusCode: 'archivable' }),
+    });
+    const closedOcc = await spyBus.dispatch({
+      kind: 'record.complete_recurrence',
+      seriesRecordId: closedSeriesId,
+      idempotencyKey: { seriesId: closedSeriesId, originDate: '2026-06-22', occIdx: 1 },
+      completedAtMs: env.nextNow(),
+    });
+    assert.equal(closedOcc.ok, true);
+    if (closedOcc.ok) {
+      const occ = (await env.client.getRecord(closedOcc.affectedIds[0])).record!;
+      assert.equal((occ.facets.core as Record<string, unknown> | undefined)?.statusBeforeComplete, undefined);
+    }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Sous-tranche 4.1a.8 (I.4 & Négatifs) — Option M1, Fail-Closed (0 appel worker), IA Niv.2, Conflit HLC & anti-cycle WBS', async () => {
+  const env = await createTestEnv();
+  try {
+    const cid = generateUuidV7(env.nextNow());
+    await env.client.upsertSpace(makeSpace({ id: cid, kind: 'carnet', name: 'Carnet Briques M1' }));
+
+    let purgeFacetCalls = 0;
+    let lastUpsertedSpacePayload: Record<string, unknown> | null = null;
+    const guardedPort = {
+      ...env.client,
+      getRecord: (id: string, inc?: boolean) => env.client.getRecord(id, inc),
+      getRecordByRecurrenceOriginKey: (ownerId: string | null, key: string, inc?: boolean) =>
+        env.client.getRecordByRecurrenceOriginKey(ownerId, key, inc),
+      upsertRecord: (rec: CanonicalRecord, opts?: { readonly preserveUpdatedAtMs?: boolean }) =>
+        env.client.upsertRecord(rec, opts),
+      getSpace: (id: string, inc?: boolean) => env.client.getSpace(id, inc),
+      listSpaces: (kind?: CanonicalSpace['kind'], inc?: boolean) => env.client.listSpaces(kind, inc),
+      upsertSpace: (sp: CanonicalSpace) => {
+        lastUpsertedSpacePayload = { ...sp.payload };
+        return env.client.upsertSpace(sp);
+      },
+      queryLinks: (params: Parameters<typeof env.client.queryLinks>[0]) => env.client.queryLinks(params),
+      upsertLink: (lk: CanonicalLink) => env.client.upsertLink(lk),
+      deleteTombstone: (t: Parameters<typeof env.client.deleteTombstone>[0], id: string, hlc?: string) =>
+        env.client.deleteTombstone(t, id, hlc),
+      purgeBriqueFacet: (carnetId: string, briqueId: string, opts?: { readonly instanceId?: string }) => {
+        purgeFacetCalls += 1;
+        return env.client.purgeBriqueFacet(carnetId, briqueId, opts);
+      },
+      deleteCarnetZeroTrace: (carnetId: string) => env.client.deleteCarnetZeroTrace(carnetId),
+      queryRecords: (q: Parameters<typeof env.client.queryRecords>[0]) => env.client.queryRecords(q),
+    };
+    const bus = createCommandBus({
+      dataPort: guardedPort, userContext: env.userContext, entitlementGate: env.entitlementGate, now: env.nextNow,
+    });
+
+    const inst1 = `etats_personnalises:${generateUuidV7(env.nextNow())}`;
+    const inst2 = `etats_personnalises:${generateUuidV7(env.nextNow())}`;
+
+    // 1. brique.enable Option M1 (instanceId + instanceLabel + initialConfigPatch) réversible en 1 Undo
+    assert.equal(
+      (await bus.dispatch({
+        kind: 'brique.enable', carnetId: cid, briqueId: 'etats_personnalises',
+        instanceId: inst1, instanceLabel: 'Workflow', initialConfigPatch: { showBadge: true },
+      })).ok,
+      true
+    );
+    const spAfter1 = (await env.client.getSpace(cid)).space!;
+    assert.deepEqual(spAfter1.payload.enabledModules, [inst1]);
+    assert.deepEqual(spAfter1.payload[inst1], { showBadge: true, instanceLabel: 'Workflow' });
+
+    assert.equal((await bus.undo(cid)).ok, true);
+    assert.deepEqual((await env.client.getSpace(cid)).space?.payload.enabledModules, []);
+    assert.equal(lastUpsertedSpacePayload?.[inst1], undefined);
+    assert.equal((await bus.redo(cid)).ok, true);
+    assert.deepEqual((await env.client.getSpace(cid)).space?.payload.enabledModules, [inst1]);
+
+    assert.equal(
+      (await bus.dispatch({
+        kind: 'brique.enable', carnetId: cid, briqueId: 'etats_personnalises',
+        instanceId: inst2, instanceLabel: 'Qualification',
+      })).ok,
+      true
+    );
+
+    const recId = generateUuidV7(env.nextNow());
+    await bus.dispatch({
+      kind: 'record.create',
+      record: makeRecord({
+        id: recId, ownerCarnetId: cid, title: 'Élément Multi-Instances',
+        facets: { [inst1]: { state: 'draft' }, [inst2]: { state: 'gold' } },
+      }),
+    });
+
+    // 2. Test négatif #1 : Fail-Closed sur alwaysActive et multi-instance nue -> 0 appel purgeBriqueFacet
+    for (const forbidden of ['wbs', 'archivage', 'interactive-entities', 'etats_personnalises']) {
+      const blocked = await bus.dispatch({
+        kind: 'brique.purge_zero_trace', carnetId: cid, briqueId: forbidden, confirmedDoubleCheck: true,
+      });
+      assert.equal(blocked.ok, false, `La purge de '${forbidden}' doit être refusée`);
+      if (!blocked.ok) assert.equal(blocked.code, 'VALIDATION_ERROR');
+    }
+    assert.equal(purgeFacetCalls, 0);
+
+    // 3. Test négatif #2 : IA Niveau 2 refusée même avec instanceId valide et confirmedDoubleCheck: true
+    const aiBlocked = await bus.dispatch({
+      kind: 'brique.purge_zero_trace', carnetId: cid, briqueId: 'etats_personnalises',
+      instanceId: inst1, confirmedDoubleCheck: true, actorKind: 'ai',
+    });
+    assert.equal(aiBlocked.ok, false);
+    if (!aiBlocked.ok) assert.equal(aiBlocked.code, 'AI_HUMAN_CONFIRMATION_REQUIRED');
+    assert.equal(purgeFacetCalls, 0);
+
+    // Purge ciblée d'inst1 : inst2 reste 100 % intacte (facets + payload Carnet)
+    const purgeInst1 = await bus.dispatch({
+      kind: 'brique.purge_zero_trace', carnetId: cid, briqueId: 'etats_personnalises',
+      instanceId: inst1, confirmedDoubleCheck: true,
+    });
+    assert.equal(purgeInst1.ok, true);
+    assert.equal(purgeFacetCalls, 1);
+    const recAfterPurge = (await env.client.getRecord(recId)).record!;
+    assert.equal(recAfterPurge.facets[inst1], undefined);
+    assert.deepEqual(recAfterPurge.facets[inst2], { state: 'gold' });
+    const spAfterPurge = (await env.client.getSpace(cid)).space!;
+    assert.deepEqual(spAfterPurge.payload.enabledModules, [inst2]);
+    assert.equal(lastUpsertedSpacePayload?.[inst1], undefined);
+    assert.deepEqual(spAfterPurge.payload[inst2], { instanceLabel: 'Qualification' });
+
+    // 4. Test négatif #3 : cycle parent/enfant borné (A <-> B) + conflit HLC sur Undo d'auto-réouverture
+    const cycA = generateUuidV7(env.nextNow());
+    const cycB = generateUuidV7(env.nextNow());
+    await env.client.upsertRecord(makeRecord({ id: cycA, ownerCarnetId: cid, parentId: cycB, title: 'Cycle A', statusCode: 'termine' }));
+    await env.client.upsertRecord(makeRecord({ id: cycB, ownerCarnetId: cid, parentId: cycA, title: 'Cycle B', statusCode: 'archivable' }));
+
+    const reopenCycle = await bus.dispatch({ kind: 'record.update', recordId: cycA, patch: { statusCode: 'active' } });
+    assert.equal(reopenCycle.ok, true);
+    assert.equal((await env.client.getRecord(cycA)).record?.statusCode, 'active');
+    assert.equal((await env.client.getRecord(cycB)).record?.statusCode, 'active');
+
+    // Modification distante sur cycB avant Undo -> CONFLICT propre
+    const remoteB = (await env.client.getRecord(cycB)).record!;
+    await env.client.upsertRecord({ ...remoteB, title: 'Modif Distante Cycle B', hlcUpdated: '' });
+    const conflictUndo = await bus.undo(cid);
+    assert.equal(conflictUndo.ok, false);
+    if (!conflictUndo.ok) assert.equal(conflictUndo.code, 'CONFLICT');
+  } finally {
+    env.cleanup();
+  }
+});
+
 

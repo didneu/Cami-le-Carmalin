@@ -10,9 +10,10 @@ import assert from 'node:assert/strict';
 import type { ProgressEvent } from '../contracts/commands.ts';
 import type { LicensePayload } from '../contracts/entitlements.ts';
 import type { CarnetAccessRule, UserProfile } from '../contracts/extensibility.ts';
+import { ALWAYS_ACTIVE_BRIQUE_IDS } from '../compute/moduleKeyUtils.ts';
 import { isValidUuidV7 } from '../compute/uuidv7.ts';
 import { bridgeWorkerProgress, createProgressBus } from '../kernel/progressBus.ts';
-import { createEntitlementGate } from '../kernel/entitlementGate.ts';
+import { createEntitlementGate, normalizeTemplateCapability } from '../kernel/entitlementGate.ts';
 import {
   createDefaultSoloAdminProfile,
   createUserContext,
@@ -265,6 +266,94 @@ test('EntitlementGate — applyLicensePayload (actif, grâce, expiré) et downgr
   assert.equal(gate.getSnapshot().mode, 'dev_unrestricted');
   unsub();
   assert.equal(events.length >= 6, true);
+});
+
+test('EntitlementGate (I.5 & E.2) — résolution tolérante templates, parité #1, Option M1 et règle feature:no_ads', () => {
+  const gate = createEntitlementGate();
+  assert.equal(normalizeTemplateCapability('01-carnet-echeances'), 'template:01-carnet-echeances');
+  assert.equal(normalizeTemplateCapability('template:1'), 'template:1');
+  assert.equal(gate.can('feature:no_ads'), true);
+
+  // Étage Gratuit : Carnet #1 jamais verrouillé quel que soit le format d'ID
+  gate.setDevSimulatedTier('gratuit');
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('01-carnet-echeances'), false);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('template:01-carnet-echeances'), false);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('1'), false);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('template:1'), false);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('02-courses'), false);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('14-notes'), false);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('31-facturation'), true);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('template:31-facturation'), true);
+  assert.equal(gate.can('template:01-carnet-echeances'), true);
+
+  // Parité #1 : 12 alwaysActive + 6 pré-cochées + etats_personnalises + 8 vues anglaises canoniques
+  assert.equal(ALWAYS_ACTIVE_BRIQUE_IDS.length, 12);
+  for (const id of ALWAYS_ACTIVE_BRIQUE_IDS) {
+    assert.equal(gate.can(`brique:${id}`), true, `alwaysActive manquant en gratuit : ${id}`);
+  }
+  for (const id of ['priorites', 'categories', 'recurrences', 'durees', 'rappels', 'tags', 'etats_personnalises']) {
+    assert.equal(gate.can(`brique:${id}`), true, `brique #1 manquante en gratuit : ${id}`);
+  }
+  for (const viewId of [
+    'view:list', 'view:calendar-day', 'view:calendar-week', 'view:calendar-month',
+    'view:calendar-year', 'view:kanban', 'view:gallery', 'view:table',
+  ] as const) {
+    assert.equal(gate.can(viewId), true, `vue gratuite manquante : ${viewId}`);
+  }
+
+  // Option M1 : résolution parseBriqueModuleKey() sur instance multi-instance
+  const instanceUuid = '01950000-0000-7000-8000-000000000099';
+  assert.equal(gate.can(`brique:etats_personnalises:${instanceUuid}`), true);
+  assert.equal(gate.can(`brique:finance:${instanceUuid}`), false);
+
+  // E.2 : feature:no_ads strictement retirée en gratuit, trial et downgraded_readonly
+  assert.equal(gate.can('feature:no_ads'), false);
+  assert.equal(gate.getSnapshot().capabilities.includes('feature:no_ads'), false);
+
+  for (const paidTier of ['plus', 'complet', 'expert'] as const) {
+    gate.setDevSimulatedTier(paidTier);
+    assert.equal(gate.can('feature:no_ads'), true, `feature:no_ads attendue sur ${paidTier}`);
+    assert.equal(gate.getSnapshot().capabilities.includes('feature:no_ads'), true);
+  }
+  assert.equal(gate.can(`brique:finance:${instanceUuid}`), true);
+
+  // Mode trial : même sur un profil complet/licence avec feature:no_ads ou feature:*, feature:no_ads est retirée
+  gate.setDevSimulatedTier(null);
+  gate.setMode('trial');
+  assert.equal(gate.can('feature:no_ads'), false);
+  assert.equal(gate.getSnapshot().capabilities.includes('feature:no_ads'), false);
+
+  const paidWithNoAds: LicensePayload = {
+    licenseId: 'lic-e2', tier: 'complet',
+    capabilities: ['template:*', 'brique:*', 'view:*', 'feature:no_ads'],
+    quotas: { max_carnets: 50 },
+    issuedAtMs: 1_000, expiresAtMs: null, graceUntilMs: null,
+    signatureB64: 'sig', keyVersion: 1,
+  };
+  gate.applyLicensePayload(paidWithNoAds, 2_000);
+  assert.equal(gate.can('feature:no_ads'), true);
+  gate.setMode('trial');
+  assert.equal(gate.can('feature:no_ads'), false);
+  assert.equal(gate.getSnapshot().capabilities.includes('feature:no_ads'), false);
+
+  gate.setMode('downgraded_readonly');
+  assert.equal(gate.can('feature:no_ads'), false);
+  assert.equal(gate.getSnapshot().capabilities.includes('feature:no_ads'), false);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('01-carnet-echeances'), false);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('31-facturation'), true);
+
+  // Licence explicite « Sans publicité » sur gratuit (mode licensed) -> autorisée
+  const freePlusNoAds: LicensePayload = {
+    licenseId: 'lic-noads-opt', tier: 'gratuit',
+    capabilities: ['template:1', 'feature:no_ads'],
+    quotas: { max_carnets: 3 },
+    issuedAtMs: 1_000, expiresAtMs: null, graceUntilMs: null,
+    signatureB64: 'sig', keyVersion: 1,
+  };
+  gate.applyLicensePayload(freePlusNoAds, 2_000);
+  assert.equal(gate.getSnapshot().mode, 'licensed');
+  assert.equal(gate.can('feature:no_ads'), true);
+  assert.equal(gate.isCarnetReadOnlyByEntitlement('01-carnet-echeances'), false);
 });
 
 test('UserContext — solo admin silencieux, isolation stricte private (même vs 2e admin) et matrice ACL', () => {
