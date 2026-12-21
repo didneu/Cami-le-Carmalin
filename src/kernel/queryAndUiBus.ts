@@ -22,7 +22,8 @@ export const MAX_QUERY_PAGE_LIMIT = 80;
 
 const VALID_FIELD_TYPES: ReadonlySet<string> = new Set<FieldType>([
   'text', 'long_text', 'number', 'money_cents', 'date', 'datetime', 'boolean', 'select',
-  'multi_select', 'media', 'sensor_measure', 'relation', 'lookup', 'rollup', 'formula',
+  'multi_select', 'url', 'email', 'phone', 'address',
+  'media', 'sensor_measure', 'relation', 'lookup', 'rollup', 'formula',
 ]);
 
 /** Port d'accès données en lecture seule satisfait nativement par `DataWorkerClient`. */
@@ -119,6 +120,18 @@ function buildSanitizedPaginatedQuery(req: QueryRecordsRequest): PaginatedRecord
     ...(req.includeTrashed !== undefined ? { includeTrashed: req.includeTrashed } : {}),
     ...(req.searchQuery !== undefined ? { searchQuery: req.searchQuery } : {}),
     ...(req.statusFilter !== undefined ? { statusFilter: [...req.statusFilter] } : {}),
+    ...(req.carnetIds !== undefined ? { carnetIds: [...req.carnetIds] } : {}),
+    ...(req.tableId !== undefined ? { tableId: req.tableId } : {}),
+    ...(req.excludeStatuses !== undefined ? { excludeStatuses: [...req.excludeStatuses] } : {}),
+    ...(req.priorityFilter !== undefined ? { priorityFilter: [...req.priorityFilter] } : {}),
+    ...(req.categoryIds !== undefined ? { categoryIds: [...req.categoryIds] } : {}),
+    ...(req.dateRange !== undefined ? { dateRange: { ...req.dateRange } } : {}),
+    ...(req.hasReminders !== undefined ? { hasReminders: req.hasReminders } : {}),
+    ...(req.onlyRecurring !== undefined ? { onlyRecurring: req.onlyRecurring } : {}),
+    ...(req.onlyVaultScope !== undefined ? { onlyVaultScope: req.onlyVaultScope } : {}),
+    ...(req.vaultLocked !== undefined ? { vaultLocked: req.vaultLocked } : {}),
+    ...(req.sortBy !== undefined ? { sortBy: req.sortBy } : {}),
+    ...(req.sortDirection !== undefined ? { sortDirection: req.sortDirection } : {}),
     limit: clampQueryPageLimit(req.limit),
     offset,
   };

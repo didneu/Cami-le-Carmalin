@@ -184,6 +184,69 @@ test('QueryBus — étanchéité stricte vault_scope Cloud IA (Arbitrage n°29),
   assert.equal(summary.dictionary.some((d) => d.fieldId === 'budget_plafond'), true);
 });
 
+test('QueryBus — relais PaginatedRecordsQuery I.3 sans mutation et 4 nouveaux FieldType (url, email, phone, address)', async () => {
+  const carnetA = '01950000-0000-7000-8000-000000000501';
+  const carnetB = '01950000-0000-7000-8000-000000000502';
+  const tableId = '01950000-0000-7000-8000-000000000509';
+  const spaceWithNewTypes = makeSpace(carnetA, 'Contacts', {
+    customFields: [
+      { fieldId: 'site', type: 'url', order: 1 },
+      { fieldId: 'courriel', type: 'email', order: 2 },
+      { fieldId: 'tel', type: 'phone', order: 3 },
+      { fieldId: 'adr', type: 'address', order: 4 },
+    ],
+  });
+
+  const { port, capturedQueries } = createFakeDataPort({ spaces: [spaceWithNewTypes], records: [] });
+  const queryBus = createQueryBus({ dataPort: port });
+
+  const carnetIds = [carnetA, carnetB];
+  const mutableExclude: Array<'termine' | 'archivable' | 'supprime'> = ['termine', 'archivable'];
+  const mutablePriority: Array<'urgent' | 'none' | 'faible'> = ['urgent', 'none'];
+  const categoryIds = ['cat-1'];
+  const dateRange = { field: 'due' as const, fromIso: '2026-01-01', toIso: '2026-12-31' };
+
+  await queryBus.queryRecords({
+    ownerCarnetId: null,
+    carnetIds,
+    tableId,
+    excludeStatuses: mutableExclude,
+    priorityFilter: mutablePriority,
+    categoryIds,
+    dateRange,
+    hasReminders: true,
+    onlyRecurring: false,
+    onlyVaultScope: false,
+    vaultLocked: true,
+    sortBy: 'due_local',
+    sortDirection: 'desc',
+    limit: 50,
+    offset: 0,
+  });
+
+  carnetIds.push('mutated');
+  mutableExclude.push('supprime');
+  mutablePriority.push('faible');
+  categoryIds.push('cat-mutated');
+
+  const relayed = capturedQueries[0];
+  assert.deepEqual(relayed.carnetIds, [carnetA, carnetB]);
+  assert.equal(relayed.tableId, tableId);
+  assert.deepEqual(relayed.excludeStatuses, ['termine', 'archivable']);
+  assert.deepEqual(relayed.priorityFilter, ['urgent', 'none']);
+  assert.deepEqual(relayed.categoryIds, ['cat-1']);
+  assert.deepEqual(relayed.dateRange, dateRange);
+  assert.equal(relayed.hasReminders, true);
+  assert.equal(relayed.onlyRecurring, false);
+  assert.equal(relayed.onlyVaultScope, false);
+  assert.equal(relayed.vaultLocked, true);
+  assert.equal(relayed.sortBy, 'due_local');
+  assert.equal(relayed.sortDirection, 'desc');
+
+  const summary = await queryBus.getSchemaSummary(carnetA);
+  assert.deepEqual(summary.fields.map((f) => f.type), ['url', 'email', 'phone', 'address']);
+});
+
 test('UiActionBus — registerHandler, dispatchUiAction, désabonnement et AppContextSnapshot réactif', async () => {
   const uiBus = createUiActionBus({ locale: 'fr', activeViewId: 'kanban' });
   const receivedSnapshots: Array<string | null> = [];

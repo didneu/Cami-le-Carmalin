@@ -26,6 +26,9 @@ import {
   detectCodeCompaction,
   LEGACY_STAGE3_COMPACTION_CAPS,
 } from './architectureCompactionGuard.ts';
+import { validateTemplateManifestJson } from './architectureTemplateGuard.ts';
+
+export { validateTemplateManifestJson };
 
 type V2Layer =
   | 'contracts'
@@ -550,36 +553,6 @@ export function detectSwInstallSkipWaiting(swContent: string): string[] {
     return ['public/sw.js ne doit jamais appeler skipWaiting() automatiquement dans install (uniquement sur message SKIP_WAITING)'];
   }
   return [];
-}
-
-export function validateTemplateManifestJson(relPosix: string, rawJson: unknown): string[] {
-  const violations: string[] = [];
-  if (!rawJson || typeof rawJson !== 'object' || Array.isArray(rawJson)) {
-    return [`Manifeste template invalide (objet JSON requis) : ${relPosix}`];
-  }
-  const obj = rawJson as Record<string, unknown>;
-  if (typeof obj.id !== 'string' || obj.id.trim().length === 0) {
-    violations.push(`Manifeste template ${relPosix} : champ "id" chaîne non vide obligatoire`);
-  }
-  const hasName =
-    (typeof obj.name === 'string' && obj.name.trim().length > 0) ||
-    (typeof obj.nameKey === 'string' && obj.nameKey.trim().length > 0);
-  if (!hasName) {
-    violations.push(`Manifeste template ${relPosix} : champ "name" ou "nameKey" obligatoire`);
-  }
-  if (typeof obj.category !== 'string' || obj.category.trim().length === 0) {
-    violations.push(`Manifeste template ${relPosix} : champ "category" obligatoire`);
-  }
-  if (typeof obj.temporalRegime !== 'string' || obj.temporalRegime.trim().length === 0) {
-    violations.push(`Manifeste template ${relPosix} : champ "temporalRegime" obligatoire`);
-  }
-  if (obj.defaultModules !== undefined && !Array.isArray(obj.defaultModules)) {
-    violations.push(`Manifeste template ${relPosix} : "defaultModules" doit être un tableau`);
-  }
-  if (obj.fields !== undefined && !Array.isArray(obj.fields)) {
-    violations.push(`Manifeste template ${relPosix} : "fields" doit être un tableau`);
-  }
-  return violations;
 }
 
 export function validateDistOfflineBundle(distDirAbs: string): string[] {
@@ -1339,19 +1312,20 @@ test('Auto-test nouveaux garde-fous — CSS orphelines, i18n/parité/vocabulaire
     0
   );
 
-  // 7. Validation manifeste JSON template
-  assert.ok(validateTemplateManifestJson('src/templates/bad.json', { id: '' }).length >= 3);
-  assert.deepEqual(
-    validateTemplateManifestJson('src/templates/ok.json', {
-      id: 'carnet-1',
-      name: 'Carnet d’échéances',
-      category: 'particulier',
-      temporalRegime: 'deadline',
-      defaultModules: ['priorites'],
-      fields: [],
-    }),
-    []
-  );
+  // 7. Validation manifeste JSON template (schéma unique CarnetBlueprint F.1)
+  assert.ok(validateTemplateManifestJson('src/templates/bad.json', { templateId: '' }).length >= 10);
+  const validBlueprint = {
+    templateId: '01-carnet-echeances', publicGroup: 'particuliers', titleKey: 'template.01.title',
+    descriptionKey: 'template.01.description', noticeHtmlId: '01-carnet-echeances', iconId: '1B',
+    defaultToneId: '1', defaultTimeMode: 'date_only', defaultViewId: 'list',
+    allowedViewIds: ['list', 'calendar-month'], defaultEnabledModules: ['priorites', 'categories'],
+    defaultCategoryId: null, defaultVisibleFieldIds: ['title', 'status', 'priority', 'start_local', 'due_local'],
+    defaultFields: [], defaultStatus: 'active', defaultPriority: 'normale',
+    hideCompletedByDefault: true, hideArchivableByDefault: true, hideRecurrencesByDefault: false,
+    schemaVersion: 1,
+  };
+  assert.deepEqual(validateTemplateManifestJson('src/templates/ok.json', validBlueprint), []);
+  assert.equal(validateTemplateManifestJson('src/templates/bad-opt.json', { ...validBlueprint, publicGroup: 'inconnu', defaultPriority: 'invalid', hideCompletedByDefault: 'yes' }).length, 3);
 });
 
 test('Auto-test détecteurs anti-gel — harnais, superviseur runTestsSafe.mjs, scripts, assertions DOM et boucles non bornées', () => {
