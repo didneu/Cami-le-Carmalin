@@ -14,6 +14,7 @@ import { generateUuidV7 } from '../compute/uuidv7.ts';
 import { bytesToUtf8, nativeZipCodec, utf8ToBytes } from '../compute/zipEngine.ts';
 import {
   CSV_UTF8_BOM,
+  computeBackupDataSha256,
   escapeCsvCell,
   exportCanonicalBackupZip,
 } from '../data-engine/backupZipExporter.ts';
@@ -301,7 +302,7 @@ test('Backup ZIP — CSV UTF-8 BOM, anti-formule Excel (=SUM(A1)), libellés Dat
     assert.equal(elementsCsv.includes('Remarque budget'), true);
     assert.equal(elementsCsv.includes('Budget Maison'), true, 'Nom humain du Carnet résolu');
     assert.equal(elementsCsv.includes('Terminé'), true, 'Libellé humain du statut résolu');
-    assert.equal(elementsCsv.includes('Urgente'), true, 'Libellé humain de priorité résolu');
+    assert.equal(elementsCsv.includes('Urgent'), true, 'Libellé humain de priorité résolu');
     assert.equal(escapeCsvCell('-1+2'), "'-1+2");
     assert.equal(escapeCsvCell('@HYPERLINK("x")'), "'@HYPERLINK(\"\"x\"\")".length > 0 ? `"'@HYPERLINK(""x"")"` : '');
 
@@ -604,4 +605,245 @@ test('Backup ZIP P1.7 — export sélectif filtré par carnetIds (isole uniqueme
   }
 });
 
+test('Backup ZIP I.1/I.2 — round-trip priorityCode (null, faible, super, personnalisée) et colonnes CSV dédiées facets.core.{description,notes}', async () => {
+  const srcDb = createInitializedDb();
+  const dstDb = createInitializedDb();
+  try {
+    const devId = generateUuidV7(1_765_006_000_000);
+    const clock = createHlcClock(devId, () => 1_765_006_000_000);
+    const ctx = () => ({ deviceId: devId, hlc: clock.tick(), nowMs: 1_765_006_000_000 });
 
+    const carnet = upsertSpace(srcDb, {
+      kind: 'carnet',
+      name: 'Carnet Priorités',
+      payload: {
+        priorites: {
+          customPriorities: [{ id: 'prio-vip', label: 'VIP Direction' }],
+        },
+      },
+    }, ctx());
+
+    const rNull = upsertRecord(srcDb, {
+      ownerCarnetId: carnet.id,
+      title: 'Sans priorité',
+      priorityCode: null,
+      facets: { core: { description: 'Résumé court', notes: 'Note interne' } },
+    }, ctx());
+    const rFaible = upsertRecord(srcDb, {
+      ownerCarnetId: carnet.id,
+      title: 'Basse priorité',
+      priorityCode: 'faible',
+    }, ctx());
+    const rSuper = upsertRecord(srcDb, {
+      ownerCarnetId: carnet.id,
+      title: 'Alerte majeure',
+      priorityCode: 'super',
+    }, ctx());
+    const rCustom = upsertRecord(srcDb, {
+      ownerCarnetId: carnet.id,
+      title: 'Demande VIP',
+      priorityCode: null,
+      facets: { priorites: { customPriorityId: 'prio-vip' } },
+    }, ctx());
+
+    const exported = await exportCanonicalBackupZip(srcDb, nativeZipCodec, {
+      dictionaryLabels: {
+        'facets.core.description': { shortLabel: 'Résumé', description: 'Description principale de la fiche.' },
+      },
+    });
+    const files = new Map((await nativeZipCodec.extractZip(exported.zipBytes)).map((e) => [e.path, bytesToUtf8(e.data)]));
+    const elementsCsv = files.get('lecture_humaine/elements.csv') ?? '';
+    const dictCsv = files.get('lecture_humaine/Dictionnaire_donnees.csv') ?? '';
+
+    assert.equal(elementsCsv.includes('Faible'), true);
+    assert.equal(elementsCsv.includes('Super Critique'), true);
+    assert.equal(elementsCsv.includes('VIP Direction'), true);
+    assert.equal(elementsCsv.includes('Résumé'), true);
+    assert.equal(elementsCsv.includes('Notes'), true);
+    assert.equal(elementsCsv.includes('Résumé court'), true);
+    assert.equal(elementsCsv.includes('Note interne'), true);
+    assert.equal(elementsCsv.includes('core — description'), false);
+    assert.equal(elementsCsv.includes('core — notes'), false);
+    assert.equal(dictCsv.includes('facets.core.description'), true);
+    assert.equal(dictCsv.includes('facets.core.notes'), true);
+    assert.equal(dictCsv.includes('Description principale de la fiche.'), true);
+
+    const report = await inspectBackupZip(exported.zipBytes, nativeZipCodec);
+    assert.equal(report.valid, true);
+    assert.equal(report.counts.activeRecords, 4);
+
+    await importCanonicalBackupZip(dstDb, exported.zipBytes, nativeZipCodec);
+    assert.equal(getRecordById(dstDb, rNull.id)?.priorityCode, null);
+    assert.equal(
+      (getRecordById(dstDb, rNull.id)?.facets.core as Record<string, unknown> | undefined)?.description,
+      'Résumé court'
+    );
+    assert.equal(
+      (getRecordById(dstDb, rNull.id)?.facets.core as Record<string, unknown> | undefined)?.notes,
+      'Note interne'
+    );
+    assert.equal(getRecordById(dstDb, rFaible.id)?.priorityCode, 'faible');
+    assert.equal(getRecordById(dstDb, rSuper.id)?.priorityCode, 'super');
+    assert.equal(getRecordById(dstDb, rCustom.id)?.priorityCode, null);
+    assert.equal(
+      (getRecordById(dstDb, rCustom.id)?.facets.priorites as Record<string, unknown> | undefined)?.customPriorityId,
+      'prio-vip'
+    );
+  } finally {
+    srcDb.close();
+    dstDb.close();
+  }
+});
+
+test('Backup ZIP I.9 — smart_merge Niveau 2 sur spaces.payload (device_profiles et acl fusionnés sans perte croisée)', async () => {
+  const dbA = createInitializedDb();
+  const dbB = createInitializedDb();
+  try {
+    const devA = generateUuidV7(1_765_007_000_000);
+    const devB = generateUuidV7(1_765_007_001_000);
+    const clockA = createHlcClock(devA, () => 1_765_007_000_000);
+    const clockB = createHlcClock(devB, () => 1_765_007_002_000);
+    const hlcA = clockA.tick();
+    const hlcB = clockB.tick();
+    const prefId = generateUuidV7(1_765_007_000_500);
+
+    upsertSpace(dbA, {
+      id: prefId,
+      kind: 'app_global_preferences',
+      name: 'Préférences globales',
+      payload: {
+        device_profiles: { devA: { label: 'PC Bureau', theme: 'dark' } },
+        acl: { userA: { role: 'owner' } },
+      },
+    }, { deviceId: devA, hlc: hlcA, nowMs: 1_765_007_000_000 });
+
+    upsertSpace(dbB, {
+      id: prefId,
+      kind: 'app_global_preferences',
+      name: 'Préférences globales',
+      payload: {
+        device_profiles: { devB: { label: 'Téléphone', theme: 'light' } },
+        acl: { userB: { role: 'editor' } },
+      },
+    }, { deviceId: devB, hlc: hlcB, nowMs: 1_765_007_002_000 });
+
+    const zipFromA = await exportCanonicalBackupZip(dbA, nativeZipCodec);
+    await importCanonicalBackupZip(dbB, zipFromA.zipBytes, nativeZipCodec, {
+      mode: 'smart_merge',
+      deviceId: devB,
+      now: () => 1_765_007_010_000,
+    });
+
+    const merged = getSpaceById(dbB, prefId);
+    assert.ok(merged);
+    assert.deepEqual(merged.payload.device_profiles, {
+      devA: { label: 'PC Bureau', theme: 'dark' },
+      devB: { label: 'Téléphone', theme: 'light' },
+    });
+    assert.deepEqual(merged.payload.acl, {
+      userA: { role: 'owner' },
+      userB: { role: 'editor' },
+    });
+  } finally {
+    dbA.close();
+    dbB.close();
+  }
+});
+
+test('Backup ZIP négatifs — priorityCode invalide/null normalisé, rollback intact sur corruption/Abort et notes coffrées exclues des CSV', async () => {
+  const srcDb = createInitializedDb();
+  const dstDb = createInitializedDb();
+  try {
+    const devA = generateUuidV7(1_765_008_000_000);
+    const devB = generateUuidV7(1_765_008_001_000);
+    const clockA = createHlcClock(devA, () => 1_765_008_000_000);
+    const clockB = createHlcClock(devB, () => 1_765_008_010_000);
+    const ctxA = () => ({ deviceId: devA, hlc: clockA.tick(), nowMs: 1_765_008_000_000 });
+    const ctxB = () => ({ deviceId: devB, hlc: clockB.tick(), nowMs: 1_765_008_010_000 });
+
+    const pubCarnet = upsertSpace(srcDb, { kind: 'carnet', name: 'Public' }, ctxA());
+    const vaultCarnet = upsertSpace(srcDb, {
+      kind: 'carnet',
+      name: 'Coffre Privé',
+      payload: { vault_keys: { keyId: 'k-priv' } },
+    }, ctxA());
+
+    const recPrio = upsertRecord(srcDb, {
+      ownerCarnetId: pubCarnet.id,
+      title: 'Test priorité défensive',
+      priorityCode: 'important',
+    }, ctxA());
+    const recVault = upsertRecord(srcDb, {
+      ownerCarnetId: vaultCarnet.id,
+      title: '[CHIFFRÉ]',
+      vaultScope: vaultCarnet.id,
+      encryptedPayload: { alg: 'AES-GCM-256', iv: 'iv', ct: 'ct', keyId: 'k-priv' },
+      facets: { core: { notes: 'SECRET_NOTE_COFFREE' } },
+    }, ctxA());
+
+    // 1. Négatif : priorityCode invalide ("invalide_v99") normalisé en null sans crash SQLite
+    const baseZip = await exportCanonicalBackupZip(srcDb, nativeZipCodec);
+    const entries = await nativeZipCodec.extractZip(baseZip.zipBytes);
+    const byPath = new Map(entries.map((e) => [e.path, e.data]));
+    const recLines = bytesToUtf8(byPath.get('data/records.jsonl')!)
+      .trim()
+      .split('\n')
+      .map((line) => {
+        const obj = JSON.parse(line) as Record<string, unknown>;
+        if (obj.id === recPrio.id) obj.priorityCode = 'invalide_v99';
+        return JSON.stringify(obj);
+      });
+    const nextRecordsBytes = utf8ToBytes(`${recLines.join('\n')}\n`);
+    const manifestObj = JSON.parse(bytesToUtf8(byPath.get('data/manifest.json')!)) as Record<string, unknown>;
+    manifestObj.sha256_data = await computeBackupDataSha256({
+      'data/spaces.jsonl': byPath.get('data/spaces.jsonl')!,
+      'data/records.jsonl': nextRecordsBytes,
+      'data/links.jsonl': byPath.get('data/links.jsonl')!,
+      'data/media_blobs.jsonl': byPath.get('data/media_blobs.jsonl')!,
+    });
+    const invalidPrioZip = await nativeZipCodec.createZip([
+      { path: 'data/manifest.json', data: utf8ToBytes(JSON.stringify(manifestObj)) },
+      { path: 'data/spaces.jsonl', data: byPath.get('data/spaces.jsonl')! },
+      { path: 'data/records.jsonl', data: nextRecordsBytes },
+      { path: 'data/links.jsonl', data: byPath.get('data/links.jsonl')! },
+      { path: 'data/media_blobs.jsonl', data: byPath.get('data/media_blobs.jsonl')! },
+    ]);
+    await importCanonicalBackupZip(dstDb, invalidPrioZip, nativeZipCodec);
+    assert.equal(getRecordById(dstDb, recPrio.id)?.priorityCode, null);
+
+    // Vérifier aussi que priorityCode: null plus récent écrase 'important' en smart_merge
+    upsertRecord(dstDb, { id: recPrio.id, priorityCode: 'important' }, ctxA());
+    upsertRecord(srcDb, { id: recPrio.id, priorityCode: null }, ctxB());
+    const nullWinsZip = await exportCanonicalBackupZip(srcDb, nativeZipCodec);
+    await importCanonicalBackupZip(dstDb, nullWinsZip.zipBytes, nativeZipCodec, { mode: 'smart_merge' });
+    assert.equal(getRecordById(dstDb, recPrio.id)?.priorityCode, null);
+
+    // 2. Négatif : archive corrompue (CHECKSUM_MISMATCH) ou AbortSignal -> dstDb inchangée
+    const countBefore = dstDb.queryOne<{ c: number }>('SELECT COUNT(*) AS c FROM records;')?.c ?? -1;
+    const corruptZip = await nativeZipCodec.createZip(
+      entries.map((e) =>
+        e.path === 'data/records.jsonl' ? { path: e.path, data: utf8ToBytes('{"corrupt":true}\n') } : e
+      )
+    );
+    await assert.rejects(
+      () => importCanonicalBackupZip(dstDb, corruptZip, nativeZipCodec, { mode: 'full_replace' }),
+      (err: unknown) => err instanceof BackupIntegrityError && err.code === 'CHECKSUM_MISMATCH'
+    );
+    const ac = new AbortController();
+    ac.abort();
+    await assert.rejects(
+      () => importCanonicalBackupZip(dstDb, baseZip.zipBytes, nativeZipCodec, { signal: ac.signal }),
+      (err: unknown) => err instanceof Error && err.name === 'AbortError'
+    );
+    assert.equal(dstDb.queryOne<{ c: number }>('SELECT COUNT(*) AS c FROM records;')?.c, countBefore);
+
+    // 3. Négatif : élément coffré avec facets.core.notes jamais exposé dans elements.csv verrouillé
+    const elementsCsv = bytesToUtf8(byPath.get('lecture_humaine/elements.csv')!);
+    assert.equal(elementsCsv.includes(recVault.id), false);
+    assert.equal(elementsCsv.includes('SECRET_NOTE_COFFREE'), false);
+    assert.equal(elementsCsv.includes('Notes'), false);
+  } finally {
+    srcDb.close();
+    dstDb.close();
+  }
+});
