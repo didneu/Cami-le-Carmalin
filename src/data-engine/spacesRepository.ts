@@ -1,19 +1,29 @@
 /**
  * @file src/data-engine/spacesRepository.ts
- * @description Dépôt CRUD défensif sur `spaces` (`Unknown-Field Pass-Through`, `field_hlc_json`,
- *   journal `sync_journal`), suppression Zéro Trace d'un Carnet protégeant strictement les
- *   entités transversales (`owner_carnet_id IS NULL`), et helpers Portée 2 `local_device_kv`
- *   (strictement jamais écrits dans `sync_journal`).
+ * @description Dépôt CRUD défensif et strictement différentiel sur `spaces`
+ *   (`Unknown-Field Pass-Through`, `field_hlc_json` Niveau 2 sur `LEVEL2_MERGEABLE_SPACE_MAPS`,
+ *   journal `sync_journal` zéro bruit), suppression Zéro Trace d'un Carnet protégeant
+ *   strictement les entités transversales (`owner_carnet_id IS NULL`), et helpers Portée 2
+ *   `local_device_kv` (strictement jamais écrits dans `sync_journal`).
  */
 
 import type { HlcTimestamp, JsonObject, JsonValue, UUIDv7 } from '../contracts/core.ts';
-import type { CanonicalSpace, SpaceKind } from '../contracts/store.ts';
+import type { CanonicalSpace, SpaceKind, SyncOpKind } from '../contracts/store.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import { UPSERT_SPACE_SQL, rowToCanonicalSpace, spaceToUpsertParams } from './recordMappers.ts';
 import type { SqlRow, SqlStorageDriver } from './sqlDriver.ts';
 import {
-  UNKNOWN_FIELDS_STORAGE_KEY, appendSyncOp, cloneJsonValue, isPlainJsonObject,
-  mergeUnknownFieldsBag, safeParseJson,
+  LEVEL2_MERGEABLE_SPACE_MAPS,
+  UNKNOWN_FIELDS_STORAGE_KEY,
+  cloneJsonValue,
+  computeDifferentialPatch,
+  flattenSpacePayloadForHlc,
+  isPlainJsonObject,
+} from './hlcFieldMerger.ts';
+import {
+  appendSyncOp,
+  mergeUnknownFieldsBag,
+  safeParseJson,
   type SyncWriteContext,
 } from './syncJournalWriter.ts';
 
@@ -34,20 +44,83 @@ export interface DeleteCarnetZeroTraceResult {
   readonly deletedSpace: boolean;
 }
 
+interface SpaceFlatInput {
+  readonly kind: SpaceKind;
+  readonly name: string;
+  readonly templateId: string | null;
+  readonly payload: JsonObject;
+  readonly deletedAt: HlcTimestamp | null;
+  readonly unknownFields?: Record<string, JsonValue>;
+}
+
 function mergePayloadPassThrough(existing: JsonObject, incoming?: JsonObject): JsonObject {
   const merged = cloneJsonValue(existing);
-  if (!incoming) return merged;
+  if (!incoming || !isPlainJsonObject(incoming)) return merged;
   for (const [k, v] of Object.entries(incoming)) {
     if (k === UNKNOWN_FIELDS_STORAGE_KEY || v === undefined) continue;
+    if (LEVEL2_MERGEABLE_SPACE_MAPS.has(k)) {
+      if (!isPlainJsonObject(v)) continue;
+      const currentMap = isPlainJsonObject(merged[k])
+        ? cloneJsonValue(merged[k] as JsonObject)
+        : {};
+      for (const [entryKey, entryVal] of Object.entries(v)) {
+        if (!entryKey || entryVal === undefined) continue;
+        if (entryVal === null) {
+          delete currentMap[entryKey];
+        } else {
+          currentMap[entryKey] = cloneJsonValue(entryVal);
+        }
+      }
+      merged[k] = currentMap;
+      continue;
+    }
     if (v === null && merged[k] !== undefined && isPlainJsonObject(merged[k])) continue;
     merged[k] = cloneJsonValue(v);
   }
   return merged;
 }
 
+function buildSpaceFlatState(space: SpaceFlatInput): Record<string, JsonValue> {
+  const flat: Record<string, JsonValue> = {
+    kind: space.kind,
+    name: space.name,
+    templateId: space.templateId,
+    deletedAt: space.deletedAt,
+    ...flattenSpacePayloadForHlc(space.payload),
+  };
+  if (space.unknownFields && Object.keys(space.unknownFields).length > 0) {
+    flat.unknownFields = cloneJsonValue(space.unknownFields);
+  }
+  return flat;
+}
+
+function emitSpaceSyncOp(
+  driver: SqlStorageDriver,
+  entityId: UUIDv7 | 'app_global_preferences',
+  opKind: SyncOpKind,
+  patch: JsonObject,
+  schemaVersion: number,
+  ctx: SyncWriteContext,
+  nowMs?: number
+): void {
+  if (ctx.skipSyncJournal) return;
+  appendSyncOp(driver, {
+    hlc: ctx.hlc,
+    deviceId: ctx.deviceId,
+    actorUserId: ctx.actorUserId ?? null,
+    entityTable: 'spaces',
+    entityId,
+    opKind,
+    patch,
+    schemaVersion,
+    nowMs,
+  });
+}
+
 /**
  * Crée ou met à jour défensivement un espace dans `spaces` avec `Unknown-Field Pass-Through`,
- * horodatages `field_hlc_json` et écriture transactionnelle dans `sync_journal`.
+ * horodatages `field_hlc_json` Niveau 2 et patch strictement différentiel dans `sync_journal`
+ * (`0` écriture si aucun champ métier n'a changé).
  */
 export function upsertSpace(
   driver: SqlStorageDriver,
@@ -60,34 +133,52 @@ export function upsertSpace(
   const nowMs = Math.trunc(ctx.nowMs ?? Date.now());
 
   return driver.transaction(() => {
-    const existingRow = input.id ? driver.queryOne<SqlRow>('SELECT * FROM spaces WHERE id = ?;', [input.id]) : null;
+    const existingRow = input.id
+      ? driver.queryOne<SqlRow>('SELECT * FROM spaces WHERE id = ?;', [input.id])
+      : null;
     const ex = existingRow ? rowToCanonicalSpace(existingRow) : null;
 
-    const id = ex ? ex.id : (input.id?.trim() || generateUuidV7(nowMs));
+    const id = ex ? ex.id : input.id?.trim() || generateUuidV7(nowMs);
     const templateId = input.templateId !== undefined ? input.templateId : (ex?.templateId ?? null);
     const payload = mergePayloadPassThrough(ex?.payload ?? {}, input.payload);
     const unknownFields = mergeUnknownFieldsBag(ex?.unknownFields, input.unknownFields);
     const schemaVersion = input.schemaVersion ?? ex?.schemaVersion ?? 1;
     const deletedAt = input.deletedAt !== undefined ? input.deletedAt : (ex?.deletedAt ?? null);
 
-    const fieldHlc: Record<string, HlcTimestamp> = {
-      ...(ex?.fieldHlc ?? {}),
-      ...(input.fieldHlc ?? {}),
-    };
-    if (!ex || input.name !== ex.name) {
-      if (!(!ex && input.fieldHlc?.name)) fieldHlc.name = ctx.hlc;
-    }
-    if (!ex ? templateId !== null : templateId !== ex.templateId) {
-      if (!(!ex && input.fieldHlc?.templateId)) fieldHlc.templateId = ctx.hlc;
-    }
-    if (deletedAt !== (ex?.deletedAt ?? null)) {
-      fieldHlc.deletedAt = ctx.hlc;
-    }
-    for (const payloadKey of Object.keys(input.payload ?? {})) {
-      if (payloadKey === UNKNOWN_FIELDS_STORAGE_KEY) continue;
-      if (!ex || JSON.stringify(payload[payloadKey]) !== JSON.stringify(ex.payload[payloadKey])) {
-        fieldHlc[`payload.${payloadKey}`] = ctx.hlc;
+    if (ex) {
+      const beforeFlat = buildSpaceFlatState(ex);
+      const afterFlat = buildSpaceFlatState({
+        kind: input.kind, name: input.name, templateId, payload, deletedAt, unknownFields,
+      });
+      const diff = computeDifferentialPatch(beforeFlat, afterFlat);
+      if (!diff.changed) return ex;
+
+      const fieldHlc: Record<string, HlcTimestamp> = { ...ex.fieldHlc };
+      for (const changedKey of diff.changedKeys) {
+        if (changedKey !== 'kind') fieldHlc[changedKey] = ctx.hlc;
       }
+
+      const saved: CanonicalSpace = {
+        id, kind: input.kind, name: input.name, templateId, payload, fieldHlc,
+        schemaVersion, hlcUpdated: ctx.hlc, deletedAt,
+        ...(unknownFields ? { unknownFields } : {}),
+      };
+      driver.exec(UPSERT_SPACE_SQL, spaceToUpsertParams(saved));
+      const isNewTombstone = deletedAt !== null && ex.deletedAt === null;
+      emitSpaceSyncOp(
+        driver, id, isNewTombstone ? 'delete_tombstone' : 'upsert_fields',
+        diff.patch as JsonObject, schemaVersion, ctx, nowMs
+      );
+      return saved;
+    }
+
+    const initialPayloadFlat = flattenSpacePayloadForHlc(payload);
+    const fieldHlc: Record<string, HlcTimestamp> = { ...(input.fieldHlc ?? {}) };
+    if (!fieldHlc.name) fieldHlc.name = ctx.hlc;
+    if (templateId !== null && !fieldHlc.templateId) fieldHlc.templateId = ctx.hlc;
+    if (deletedAt !== null && !fieldHlc.deletedAt) fieldHlc.deletedAt = ctx.hlc;
+    for (const payloadKey of Object.keys(initialPayloadFlat)) {
+      if (!fieldHlc[payloadKey]) fieldHlc[payloadKey] = ctx.hlc;
     }
 
     const saved: CanonicalSpace = {
@@ -95,18 +186,17 @@ export function upsertSpace(
       schemaVersion, hlcUpdated: ctx.hlc, deletedAt,
       ...(unknownFields ? { unknownFields } : {}),
     };
-
     driver.exec(UPSERT_SPACE_SQL, spaceToUpsertParams(saved));
 
-    if (!ctx.skipSyncJournal) {
-      appendSyncOp(driver, {
-        hlc: ctx.hlc, deviceId: ctx.deviceId, actorUserId: ctx.actorUserId ?? null,
-        entityTable: 'spaces', entityId: id, opKind: deletedAt ? 'delete_tombstone' : 'upsert_fields',
-        patch: { kind: input.kind, name: input.name, templateId, payload, deletedAt, ...(unknownFields ? { unknownFields } : {}) },
-        schemaVersion, nowMs,
-      });
-    }
-
+    const initialPatch: JsonObject = {
+      kind: input.kind, name: input.name, templateId, deletedAt,
+      ...initialPayloadFlat,
+      ...(unknownFields ? { unknownFields } : {}),
+    };
+    emitSpaceSyncOp(
+      driver, id, deletedAt ? 'delete_tombstone' : 'upsert_fields',
+      initialPatch, schemaVersion, ctx, nowMs
+    );
     return saved;
   });
 }
@@ -143,24 +233,22 @@ export function deleteSpaceTombstone(
   ctx: SyncWriteContext
 ): boolean {
   return driver.transaction(() => {
-    if (!driver.queryOne<{ id: string }>('SELECT id FROM spaces WHERE id = ? AND deleted_at IS NULL;', [spaceId])) return false;
-    driver.exec('UPDATE spaces SET deleted_at = ?, hlc_updated = ? WHERE id = ?;', [ctx.hlc, ctx.hlc, spaceId]);
-    if (!ctx.skipSyncJournal) {
-      appendSyncOp(driver, {
-        hlc: ctx.hlc, deviceId: ctx.deviceId, actorUserId: ctx.actorUserId ?? null,
-        entityTable: 'spaces', entityId: spaceId, opKind: 'delete_tombstone',
-        patch: { deletedAt: ctx.hlc }, nowMs: ctx.nowMs,
-      });
-    }
+    const existing = driver.queryOne<{ id: string }>(
+      'SELECT id FROM spaces WHERE id = ? AND deleted_at IS NULL;',
+      [spaceId]
+    );
+    if (!existing) return false;
+    driver.exec('UPDATE spaces SET deleted_at = ?, hlc_updated = ? WHERE id = ?;', [
+      ctx.hlc, ctx.hlc, spaceId,
+    ]);
+    emitSpaceSyncOp(driver, spaceId, 'delete_tombstone', { deletedAt: ctx.hlc }, 1, ctx, ctx.nowMs);
     return true;
   });
 }
 
 /**
  * Supprime un Carnet (« Zéro Trace ») en protégeant strictement les entités transversales
- * (`records.owner_carnet_id IS NULL`) et les liens transversaux (`links.scope_carnet_id IS NULL`) :
- * purge uniquement les `records` du Carnet, ses `derived_fts` / `derived_field_values`,
- * ses `links` de `scope_carnet_id = carnetId` et son entrée `spaces (kind = 'carnet')`.
+ * (`records.owner_carnet_id IS NULL`) et les liens transversaux (`links.scope_carnet_id IS NULL`).
  */
 export function deleteCarnetZeroTrace(
   driver: SqlStorageDriver,
@@ -224,10 +312,7 @@ export function deleteCarnetZeroTrace(
 // ---------------------------------------------------------------------------
 
 /** Lit une valeur JSON locale d'appareil depuis `local_device_kv` (`undefined` si absente). */
-export function getDeviceKv<T = JsonValue>(
-  driver: SqlStorageDriver,
-  key: string
-): T | undefined {
+export function getDeviceKv<T = JsonValue>(driver: SqlStorageDriver, key: string): T | undefined {
   const row = driver.queryOne<{ value_json: string }>('SELECT value_json FROM local_device_kv WHERE key = ?;', [key]);
   return row ? safeParseJson<T | undefined>(row.value_json, undefined) : undefined;
 }
