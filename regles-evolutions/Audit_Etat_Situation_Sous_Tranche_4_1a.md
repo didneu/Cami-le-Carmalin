@@ -1,7 +1,7 @@
 # Audit Complet & État des Lieux — Sous-tranche 4.1a (Contrats, Moteurs Purs & Récurrences, SQLite v2 & CRDT Niveau 2, Dépôts/ZIP/`DataWorker`, `EntitlementGate`, `CommandBus` & `ReminderScheduler`)
 
 > **Date de l'audit :** `21/12/2026` · **Modèle d'exécution :** `Neon` (`Prompt 14` — Audit `N+1`) · **Version applicative :** `v2.0.0.0` *(inchangée)*
-> **Statut de l'audit :** **`EN ATTENTE D'ARBITRAGE`** *(Étapes 1 à 4 achevées en lecture seule du code applicatif ; aucune ligne de `src/`, `index.html`, `public/`, tests ou configuration modifiée avant validation explicite).*
+> **Statut de l'audit :** **`ARBITRÉ — OPTION D (REPRISE NEON : Option A + 1A + 2A + 3A + 4A)`** *(Étapes 1 à 4 achevées en lecture seule ; arbitrage validé pour reprise standard `Neon` en nouveau chat vierge ; aucune ligne de `src/`, `index.html`, `public/`, tests ou configuration modifiée).*
 > **Périmètre audité :** Prompts `1` à `13` (`Sous-tranche 4.1a.1a` à `4.1a.9`) — `src/contracts/{core,store,extensibility,entitlements,plugins,commands,workers,workerQueries,index}.ts`, `src/compute/{dateTimeMath,reminderMath,moduleKeyUtils,searchQueryMatcher,recurrenceMath,recurrenceEngine,compute.worker,computeWorkerClient}.ts`, `src/data-engine/{schemaDdl,recordMappers,hlcFieldMerger,syncJournalWriter,spacesRepository,recordsQueryEngine,recordsRepository,backupZipMergeHelpers,backupZipImporter,backupZipExporter,dataWorkerHandlers,data.worker,dataWorkerClient}.ts`, `src/kernel/{entitlementGate,commandBusBriquesAndTrash,commandBus,commandBusHelpers,reminderScheduler,queryAndUiBus}.ts`, `src/renderer/workspaceViewBuilder.ts` (micro-garde nullabilité `priorityCode`) et les `17` fichiers de tests/gardes associés.
 
 ---
@@ -230,7 +230,8 @@ Les anomalies **`P0.1`** (étanchéité Cloud IA multi-Carnets), **`P0.2`** (coe
 
 ### 6.4. Protocole & bloc standard de reprise en chat vierge (`Option D`)
 
-> Si vous retenez l'**Option D**, poussez d'abord ce fichier sur GitHub, ouvrez un **nouveau chat vierge (`Neon`, Mode Max)** et collez le bloc ci-dessous en renseignant `<VOTRE_CHOIX>` :
+> **Arbitrage validé :** **`Option D` (plan standard `Neon`, Mode Max)** · **`Option A` complète** (`P0.1–P0.3` + `P1.1–P1.8` + `P2.1–P2.2` + `D.1–D.2` + tests unitaires `P0`/`P1`) · **Arbitrages techniques recommandés `1A + 2A + 3A + 4A`**.
+> Poussez d'abord ce fichier sur GitHub, ouvrez un **nouveau chat vierge (`Neon`, Mode Max)** et collez directement le bloc prêt à l'emploi ci-dessous :
 
 ````
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge)
@@ -239,7 +240,7 @@ VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
 Exécute l'Étape 5 (Implémentation directe après validation) de l'audit sauvegardé dans `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1a.md` selon mon arbitrage validé ci-dessous :
-▸ Périmètre validé : <VOTRE_CHOIX> (ex. Option A + 1A + 2A + 3A + 4A)
+▸ Périmètre validé : Option A complète (`P0.1–P0.3` + `P1.1–P1.8` + `P2.1–P2.2` + `D.1–D.2` + tests unitaires `P0`/`P1`) + Arbitrages techniques recommandés `1A + 2A + 3A + 4A` (conserver `MULTI_INSTANCE_BRIQUE_IDS` en l'état pour `3A`)
 
 CONSIGNES IMPÉRATIVES
 1. Lis intégralement `/REGLES_PROJET.md`, `/REPRISE_TRAVAIL.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1a.md`.
