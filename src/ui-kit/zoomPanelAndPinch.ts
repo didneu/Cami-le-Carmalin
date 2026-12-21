@@ -1,8 +1,8 @@
 /**
  * @file src/ui-kit/zoomPanelAndPinch.ts
- * @description Panneau unifié d'agrandissement dissocié & pincement tactile P1 (`<= 280` lignes).
+ * @description Panneau unifié d'agrandissement dissocié & pincement tactile P1 (<= 280 lignes).
+ *   Intègre la garde I.13 ignorant le pincement tactile sur champ de saisie actif.
  */
-
 import type { DeviceZoomPrefs } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
@@ -48,9 +48,14 @@ function normalizePrefs(prefs: Partial<DeviceZoomPrefs>): DeviceZoomPrefs {
     pinchEnabled: prefs.pinchEnabled ?? true,
   };
 }
-
 function touchDistance(t0: TouchPointLike, t1: TouchPointLike): number {
   return Math.hypot(Number(t1.clientX ?? 0) - Number(t0.clientX ?? 0), Number(t1.clientY ?? 0) - Number(t0.clientY ?? 0));
+}
+function isEditableFocused(doc: Document): boolean {
+  const active = doc.activeElement as (HTMLElement & { isContentEditable?: boolean }) | null;
+  if (!active) return false;
+  const tag = active.tagName ? active.tagName.toUpperCase() : '';
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable === true;
 }
 
 /** Attache le raccourci clavier `Ctrl+0` / `Cmd+0` pour réinitialiser le zoom à 100 %. */
@@ -104,7 +109,6 @@ export function createZoomControlPanel(options: ZoomControlPanelOptions): ZoomCo
 
     const inputEl = doc.createElement('input') as HTMLInputElement;
     inputEl.type = 'number';
-    inputEl.setAttribute('type', 'number');
     inputEl.className = 'cami-field-control cami-zoom-input';
     inputEl.setAttribute('min', String(isData ? DATA_SCALE_MIN_PCT : UI_SCALE_MIN_PCT));
     inputEl.setAttribute('max', String(isData ? DATA_SCALE_MAX_PCT : UI_SCALE_MAX_PCT));
@@ -113,7 +117,10 @@ export function createZoomControlPanel(options: ZoomControlPanelOptions): ZoomCo
     inputEl.setAttribute('aria-label', t.t(isData ? 'zoom.aria_data_input' : 'zoom.aria_ui_input'));
     const validateInput = (): void => {
       const parsed = Number.parseFloat(String(inputEl.value).trim());
-      if (!Number.isFinite(parsed)) { syncUi(); return; }
+      if (!Number.isFinite(parsed)) {
+        syncUi();
+        return;
+      }
       const clamped = isData ? clampDataScalePct(parsed) : clampUiScalePct(parsed);
       commit(isData ? { dataScalePct: clamped } : { uiScalePct: clamped }, true);
     };
@@ -122,14 +129,11 @@ export function createZoomControlPanel(options: ZoomControlPanelOptions): ZoomCo
       if (typeof (ev as KeyboardEvent).preventDefault === 'function') (ev as KeyboardEvent).preventDefault();
       validateInput();
     };
-    inputEl.addEventListener('change', validateInput);
-    inputEl.addEventListener('blur', validateInput);
-    inputEl.addEventListener('keydown', onInputKey);
-    cleanups.push(() => {
-      inputEl.removeEventListener('change', validateInput);
-      inputEl.removeEventListener('blur', validateInput);
-      inputEl.removeEventListener('keydown', onInputKey);
-    });
+    for (const evt of ['change', 'blur', 'keydown'] as const) {
+      const fn = evt === 'keydown' ? onInputKey : validateInput;
+      inputEl.addEventListener(evt, fn);
+      cleanups.push(() => inputEl.removeEventListener(evt, fn));
+    }
     controls.appendChild(inputEl);
     const pctSuffix = doc.createElement('span');
     pctSuffix.className = 'cami-zoom-unit';
@@ -197,7 +201,7 @@ export function createZoomControlPanel(options: ZoomControlPanelOptions): ZoomCo
   };
 }
 
-/** Geste tactile 2 doigts (`touches.length === 2`, si `pinchEnabled`) sur `dataScalePct` uniquement. */
+/** Geste tactile 2 doigts (`touches.length === 2`, si `pinchEnabled`) sur `dataScalePct` uniquement (Garde I.13). */
 export function attachDataPinchZoom(options: DataPinchZoomOptions): DataPinchZoomHandle {
   const doc = resolveDoc(options.doc, 'attachDataPinchZoom');
   let active = false;
@@ -223,7 +227,7 @@ export function attachDataPinchZoom(options: DataPinchZoomOptions): DataPinchZoo
   const onTouchStart = (ev: Event): void => {
     const te = ev as TouchEventLike;
     const prefs = options.getPrefs();
-    if (!prefs.pinchEnabled || !te.touches || te.touches.length !== 2) return;
+    if (!prefs.pinchEnabled || !te.touches || te.touches.length !== 2 || isEditableFocused(doc)) return;
     const dist = touchDistance(te.touches[0], te.touches[1]);
     if (dist <= 0) return;
     active = true;
@@ -235,7 +239,11 @@ export function attachDataPinchZoom(options: DataPinchZoomOptions): DataPinchZoo
     const te = ev as TouchEventLike;
     if (!active) return;
     const prefs = options.getPrefs();
-    if (!prefs.pinchEnabled || !te.touches || te.touches.length !== 2) { active = false; hidePill(); return; }
+    if (!prefs.pinchEnabled || !te.touches || te.touches.length !== 2 || isEditableFocused(doc)) {
+      active = false;
+      hidePill();
+      return;
+    }
     if (te.cancelable && typeof te.preventDefault === 'function') te.preventDefault();
     const dist = touchDistance(te.touches[0], te.touches[1]);
     if (dist <= 0 || startDistance <= 0) return;
@@ -247,7 +255,10 @@ export function attachDataPinchZoom(options: DataPinchZoomOptions): DataPinchZoo
   };
   const onTouchEnd = (ev: Event): void => {
     const te = ev as TouchEventLike;
-    if (active && (!te.touches || te.touches.length < 2)) { active = false; hidePill(); }
+    if (active && (!te.touches || te.touches.length < 2)) {
+      active = false;
+      hidePill();
+    }
   };
 
   options.target.addEventListener('touchstart', onTouchStart, { passive: true });
@@ -258,10 +269,11 @@ export function attachDataPinchZoom(options: DataPinchZoomOptions): DataPinchZoo
     detach(): void {
       active = false;
       hidePill();
-      options.target.removeEventListener('touchstart', onTouchStart);
-      options.target.removeEventListener('touchmove', onTouchMove);
-      options.target.removeEventListener('touchend', onTouchEnd);
-      options.target.removeEventListener('touchcancel', onTouchEnd);
+      for (const evt of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) {
+        options.target.removeEventListener(evt, evt === 'touchstart' ? onTouchStart : evt === 'touchmove' ? onTouchMove : onTouchEnd);
+      }
     },
   };
 }
+
+export const attachPinchZoomToDataZone = attachDataPinchZoom;

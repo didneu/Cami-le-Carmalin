@@ -14,7 +14,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installDomHarness } from './helpers/domTestHarness.ts';
 import { createButton, type ButtonVariant } from '../ui-kit/button.ts';
-import { createBadge } from '../ui-kit/badge.ts';
+import { createBadge, createStatusBadge, createPriorityBadge } from '../ui-kit/badge.ts';
 import { createCard } from '../ui-kit/card.ts';
 import type { PriorityCode, SystemStatusCode } from '../contracts/core.ts';
 
@@ -238,11 +238,12 @@ test('UI Primitives — Badge : Les 8 statuts système permanents dont archivabl
   }
 });
 
-test('UI Primitives — Badge : 5 niveaux canoniques de priorité', () => {
+test('UI Primitives — Badge : 6 niveaux canoniques de priorité dont faible (Record<PriorityCode, string> strict)', () => {
   const harness = installDomHarness();
   try {
-    const priorities: PriorityCode[] = ['normale', 'important', 'urgent', 'critique', 'super'];
-    const expectedLabels: Partial<Record<PriorityCode, string>> = {
+    const priorities: PriorityCode[] = ['faible', 'normale', 'important', 'urgent', 'critique', 'super'];
+    const expectedLabels: Record<PriorityCode, string> = {
+      faible: 'Faible',
       normale: 'Normale',
       important: 'Importante',
       urgent: 'Urgente',
@@ -256,6 +257,58 @@ test('UI Primitives — Badge : 5 niveaux canoniques de priorité', () => {
       assert.equal(badge.element.getAttribute('data-priority'), pr);
       assert.equal(badge.element.textContent, expectedLabels[pr]);
     }
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('UI Primitives — Badge : createStatusBadge et createPriorityBadge avec customLabel et repli i18n défensif', () => {
+  const harness = installDomHarness();
+  try {
+    // 1. createStatusBadge avec customLabel non vide
+    const st1 = createStatusBadge('active', { customLabel: 'En cours de validation' });
+    assert.equal(st1.element.getAttribute('data-status'), 'active');
+    assert.equal(st1.element.textContent, 'En cours de validation');
+
+    // 2. createPriorityBadge avec customLabel non vide
+    const pr1 = createPriorityBadge('urgent', { customLabel: 'P0 - Bloquant' });
+    assert.equal(pr1.element.getAttribute('data-priority'), 'urgent');
+    assert.equal(pr1.element.textContent, 'P0 - Bloquant');
+
+    // 3. createPriorityBadge sur 'faible' sans customLabel
+    const prFaible = createPriorityBadge('faible');
+    assert.equal(prFaible.element.getAttribute('data-priority'), 'faible');
+    assert.equal(prFaible.element.textContent, 'Faible');
+
+    // 4. Tests NÉGATIFS : customLabel vide, avec espaces uniquement, ou null/undefined retombe sur i18n
+    const emptyStatus = createStatusBadge('termine', { customLabel: '' });
+    assert.equal(emptyStatus.element.getAttribute('data-status'), 'termine');
+    assert.equal(emptyStatus.element.textContent, 'Terminé');
+
+    const whitespaceStatus = createStatusBadge('bloque', { customLabel: '   \t  ' });
+    assert.equal(whitespaceStatus.element.getAttribute('data-status'), 'bloque');
+    assert.equal(whitespaceStatus.element.textContent, 'Bloqué');
+
+    const nullStatus = createStatusBadge('nouveau', { customLabel: null });
+    assert.equal(nullStatus.element.getAttribute('data-status'), 'nouveau');
+    assert.equal(nullStatus.element.textContent, 'Nouveau');
+
+    const emptyPrio = createPriorityBadge('important', { customLabel: '' });
+    assert.equal(emptyPrio.element.getAttribute('data-priority'), 'important');
+    assert.equal(emptyPrio.element.textContent, 'Importante');
+
+    const whitespacePrio = createPriorityBadge('super', { customLabel: '   ' });
+    assert.equal(whitespacePrio.element.getAttribute('data-priority'), 'super');
+    assert.equal(whitespacePrio.element.textContent, 'Super');
+
+    // 5. Test update() dynamique préservant data-status/data-priority
+    st1.update({ kind: 'status', status: 'termine', customLabel: 'Livré en prod' });
+    assert.equal(st1.element.getAttribute('data-status'), 'termine');
+    assert.equal(st1.element.textContent, 'Livré en prod');
+
+    st1.update({ kind: 'status', status: 'termine', customLabel: '   ' });
+    assert.equal(st1.element.getAttribute('data-status'), 'termine');
+    assert.equal(st1.element.textContent, 'Terminé');
   } finally {
     harness.cleanup();
   }

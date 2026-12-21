@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installDomHarness, MockEvent } from './helpers/domTestHarness.ts';
 import { createField, type FieldControlKind } from '../ui-kit/field.ts';
-import { ALL_FIELD_TYPES, createDefaultFieldRegistry } from '../ui-kit/fieldRegistry.ts';
+import { ALL_FIELD_TYPES, createDefaultFieldRegistry, renderRead, renderEdit } from '../ui-kit/fieldRegistry.ts';
 import { createFixedContextActionBar, createToolbarActionBar } from '../ui-kit/actionBar.ts';
 import { createI18nService } from '../i18n/i18n.ts';
 import type { FieldDefinition } from '../contracts/extensibility.ts';
@@ -133,14 +133,14 @@ test('Field — setError() pose aria-invalid="true" et aria-describedby, puis ne
   }
 });
 
-test('FieldRegistry — 15 FieldType enregistrés, remplacement sans doublon, formatage et lecture seule', () => {
+test('FieldRegistry — 19 FieldType enregistrés, remplacement sans doublon, formatage et lecture seule', () => {
   const harness = installDomHarness();
   try {
     const i18nSvc = createI18nService();
     const registry = createDefaultFieldRegistry(i18nSvc);
 
-    assert.equal(ALL_FIELD_TYPES.length, 15);
-    assert.equal(registry.listAll().length, 15);
+    assert.equal(ALL_FIELD_TYPES.length, 19);
+    assert.equal(registry.listAll().length, 19);
     for (const ft of ALL_FIELD_TYPES) {
       assert.equal(registry.has(ft), true, `Type manquant : ${ft}`);
       assert.ok(registry.get(ft), `Descripteur manquant : ${ft}`);
@@ -152,7 +152,7 @@ test('FieldRegistry — 15 FieldType enregistrés, remplacement sans doublon, fo
       ...origText,
       formatDisplayValue: (v) => `CUSTOM:${String(v ?? '')}`,
     });
-    assert.equal(registry.listAll().length, 15);
+    assert.equal(registry.listAll().length, 19);
     assert.equal(
       registry.get('text')!.formatDisplayValue('abc', { fieldId: 'f1', type: 'text', order: 1 }),
       'CUSTOM:abc'
@@ -216,6 +216,95 @@ test('FieldRegistry — 15 FieldType enregistrés, remplacement sans doublon, fo
       assert.ok(inputEl);
       assert.equal(inputEl.value, '');
     }
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('FieldRegistry — 4 nouveaux types (url, email, phone, address), renderRead sécurisé et renderEdit en DOM pur', () => {
+  const harness = installDomHarness();
+  try {
+    const i18nSvc = createI18nService();
+    const doc = harness.document;
+    const container = doc.createElement('div') as unknown as HTMLElement;
+
+    const urlField: FieldDefinition = { fieldId: 'url1', type: 'url', order: 1 };
+    const emailField: FieldDefinition = { fieldId: 'email1', type: 'email', order: 2 };
+    const phoneField: FieldDefinition = { fieldId: 'phone1', type: 'phone', order: 3 };
+    const addressField: FieldDefinition = { fieldId: 'addr1', type: 'address', order: 4 };
+
+    // 1. renderRead sur URL valide https:// -> génère <a> sécurisé
+    renderRead(container, urlField, 'https://example.org/path?q=1', i18nSvc);
+    const linkEl = container.querySelector('a');
+    assert.ok(linkEl, 'Un lien <a> doit être généré pour https://');
+    assert.equal(linkEl.getAttribute('href'), 'https://example.org/path?q=1');
+    assert.equal(linkEl.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(linkEl.getAttribute('target'), '_blank');
+    assert.equal(linkEl.textContent, 'https://example.org/path?q=1');
+
+    // renderRead sur URL valide http://
+    renderRead(container, urlField, 'http://example.org', i18nSvc);
+    const httpLink = container.querySelector('a');
+    assert.ok(httpLink, 'Un lien <a> doit être généré pour http://');
+    assert.equal(httpLink.getAttribute('href'), 'http://example.org');
+
+    // 2. renderRead sur valeur vide -> '—'
+    renderRead(container, urlField, null, i18nSvc);
+    assert.equal(container.textContent, '—');
+    assert.equal(container.querySelector('a'), null);
+
+    renderRead(container, urlField, '', i18nSvc);
+    assert.equal(container.textContent, '—');
+
+    // 3. Tests NÉGATIFS renderRead : protocoles malveillants -> 0 lien <a> cliquable
+    const dangerousUrls = [
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'file:///etc/passwd',
+      'vbscript:msgbox',
+      'ftp://ftp.example.org',
+    ];
+    for (const badUrl of dangerousUrls) {
+      renderRead(container, urlField, badUrl, i18nSvc);
+      assert.equal(container.querySelector('a'), null, `Aucun <a> ne doit être généré pour ${badUrl}`);
+      assert.equal(container.querySelector('script'), null);
+      assert.equal(container.textContent, badUrl, 'Le contenu doit être injecté comme simple texte');
+    }
+
+    // 4. renderEdit sur 'url' : <input type="url" inputmode="url"> et validation douce
+    const urlCtrl = renderEdit(container, urlField, 'https://valid.org', i18nSvc);
+    assert.equal(urlCtrl.control.getAttribute('type'), 'url');
+    assert.equal(urlCtrl.control.getAttribute('inputmode'), 'url');
+    assert.equal(urlCtrl.element.querySelector('.cami-field-error'), null);
+
+    // Test négatif renderEdit url : saisie javascript: rejetée
+    urlCtrl.setValue('javascript:alert(1)');
+    urlCtrl.control.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    assert.equal(urlCtrl.control.getAttribute('aria-invalid'), 'true');
+    assert.ok(urlCtrl.element.querySelector('.cami-field-error'));
+
+    // Saisie safe rétablit l'état valide
+    urlCtrl.setValue('https://re-safe.org');
+    urlCtrl.control.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    assert.equal(urlCtrl.control.hasAttribute('aria-invalid'), false);
+
+    // 5. renderEdit sur 'email' : <input type="email" inputmode="email">
+    const emailCtrl = renderEdit(container, emailField, 'user@test.org', i18nSvc);
+    assert.equal(emailCtrl.control.getAttribute('type'), 'email');
+    assert.equal(emailCtrl.control.getAttribute('inputmode'), 'email');
+    assert.equal(emailCtrl.getValue(), 'user@test.org');
+
+    // 6. renderEdit sur 'phone' : <input type="tel" inputmode="tel">
+    const phoneCtrl = renderEdit(container, phoneField, '+33 6 12 34 56 78', i18nSvc);
+    assert.equal(phoneCtrl.control.getAttribute('type'), 'tel');
+    assert.equal(phoneCtrl.control.getAttribute('inputmode'), 'tel');
+    assert.equal(phoneCtrl.getValue(), '+33 6 12 34 56 78');
+
+    // 7. renderEdit sur 'address' : <textarea rows="2">
+    const addrCtrl = renderEdit(container, addressField, '12 rue de la Paix\n75002 Paris', i18nSvc);
+    assert.equal(addrCtrl.control.tagName.toUpperCase(), 'TEXTAREA');
+    assert.equal(addrCtrl.control.getAttribute('rows'), '2');
+    assert.equal(addrCtrl.getValue(), '12 rue de la Paix\n75002 Paris');
   } finally {
     harness.cleanup();
   }

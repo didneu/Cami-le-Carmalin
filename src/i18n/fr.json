@@ -338,6 +338,7 @@
   "field.media_single": "Média",
   "field.linked_unit": "lié(s)",
   "field.required_error": "Ce champ est obligatoire.",
+  "field.invalid_url": "Protocole non autorisé.",
   "badge.recurrence_standard": "élément récurrent",
   "badge.recurrence_exception": "occurrence modifiée",
   "action.add_sub_item": "+ Sous-élément",

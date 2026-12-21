@@ -1,10 +1,7 @@
 /**
  * @file src/ui-kit/badge.ts
- * @description Primitive Badge DOM pur TypeScript (<= 220 lignes)
+ * @description Primitive Badge DOM pur TypeScript (<= 180 lignes, 0 multi-instructions)
  *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI.md §2.4, §2.6).
- *   - Déclinaisons : status (8 statuts), priority (5 niveaux), state (États personnalisés),
- *     recurrence (icône SVG standard/exception), counter, scope (4 portées) et tier (4 étages).
- *   - Cycle mount() / unmount() strict et idempotent, zéro couleur codée en dur.
  */
 
 import type {
@@ -19,13 +16,7 @@ import { i18n } from '../i18n/i18n.ts';
 import { resolveDoc } from './domUtils.ts';
 
 export type BadgeKind =
-  | 'status'
-  | 'priority'
-  | 'state'
-  | 'recurrence'
-  | 'counter'
-  | 'scope'
-  | 'tier';
+  | 'status' | 'priority' | 'state' | 'recurrence' | 'counter' | 'scope' | 'tier';
 
 interface BadgeCommonProps {
   readonly className?: string;
@@ -35,11 +26,13 @@ interface BadgeCommonProps {
 export interface StatusBadgeProps extends BadgeCommonProps {
   readonly kind: 'status';
   readonly status: SystemStatusCode;
+  readonly customLabel?: string | null;
 }
 
 export interface PriorityBadgeProps extends BadgeCommonProps {
   readonly kind: 'priority';
   readonly priority: PriorityCode;
+  readonly customLabel?: string | null;
 }
 
 export interface StateBadgeProps extends BadgeCommonProps {
@@ -73,13 +66,8 @@ export interface TierBadgeProps extends BadgeCommonProps {
 }
 
 export type BadgeProps =
-  | StatusBadgeProps
-  | PriorityBadgeProps
-  | StateBadgeProps
-  | RecurrenceBadgeProps
-  | CounterBadgeProps
-  | ScopeBadgeProps
-  | TierBadgeProps;
+  | StatusBadgeProps | PriorityBadgeProps | StateBadgeProps
+  | RecurrenceBadgeProps | CounterBadgeProps | ScopeBadgeProps | TierBadgeProps;
 
 export interface BadgeController {
   readonly element: HTMLSpanElement;
@@ -90,63 +78,45 @@ export interface BadgeController {
 
 export function createBadge(props: BadgeProps): BadgeController {
   const activeDoc = resolveDoc(props.doc, 'createBadge');
-
   const element = activeDoc.createElement('span') as HTMLSpanElement;
 
   function render(p: BadgeProps): void {
     element.className = 'cami-badge';
     element.classList.add(`cami-badge--${p.kind}`);
-
     if (p.className) {
-      const tokens = p.className.trim().split(/\s+/).filter(Boolean);
-      for (const token of tokens) {
-        element.classList.add(token);
-      }
+      for (const token of p.className.trim().split(/\s+/).filter(Boolean)) element.classList.add(token);
     }
 
-    element.removeAttribute('data-status');
-    element.removeAttribute('data-priority');
-    element.removeAttribute('data-carnet-tone');
-    element.removeAttribute('data-scope');
-    element.removeAttribute('data-tier');
-    element.removeAttribute('title');
-    element.removeAttribute('aria-label');
+    for (const attr of ['data-status', 'data-priority', 'data-carnet-tone', 'data-scope', 'data-tier', 'title', 'aria-label']) {
+      element.removeAttribute(attr);
+    }
     element.style.display = '';
     element.replaceChildren();
 
     switch (p.kind) {
       case 'status': {
         element.setAttribute('data-status', p.status);
-        element.textContent = i18n.t(`status.${p.status}`);
+        const custom = typeof p.customLabel === 'string' ? p.customLabel.trim() : '';
+        element.textContent = custom.length > 0 ? custom : i18n.t(`status.${p.status}`);
         break;
       }
-
       case 'priority': {
         element.setAttribute('data-priority', p.priority);
-        element.textContent = i18n.t(`priority.${p.priority}`);
+        const custom = typeof p.customLabel === 'string' ? p.customLabel.trim() : '';
+        element.textContent = custom.length > 0 ? custom : i18n.t(`priority.${p.priority}`);
         break;
       }
-
       case 'state': {
-        if (p.toneId) {
-          element.setAttribute('data-carnet-tone', p.toneId);
-        }
+        if (p.toneId) element.setAttribute('data-carnet-tone', p.toneId);
         element.textContent = p.label;
         break;
       }
-
       case 'recurrence': {
         const isEx = Boolean(p.isException);
         const tooltip = i18n.t(isEx ? 'badge.recurrence_exception' : 'badge.recurrence_standard');
         element.setAttribute('title', tooltip);
         element.setAttribute('aria-label', tooltip);
-        element.appendChild(
-          createRecurrenceIconSvg(isEx, {
-            title: tooltip,
-            ariaLabel: tooltip,
-            doc: activeDoc,
-          })
-        );
+        element.appendChild(createRecurrenceIconSvg(isEx, { title: tooltip, ariaLabel: tooltip, doc: activeDoc }));
         if (p.label) {
           const textSpan = activeDoc.createElement('span');
           textSpan.textContent = p.label;
@@ -154,31 +124,22 @@ export function createBadge(props: BadgeProps): BadgeController {
         }
         break;
       }
-
       case 'counter': {
-        if (p.hideWhenZero && p.count === 0) {
-          element.style.display = 'none';
-        }
-        const text = p.label ? `${p.count} ${p.label}` : String(p.count);
-        element.textContent = text;
+        if (p.hideWhenZero && p.count === 0) element.style.display = 'none';
+        element.textContent = p.label ? `${p.count} ${p.label}` : String(p.count);
         break;
       }
-
       case 'scope': {
         element.setAttribute('data-scope', p.scope);
-        if (p.scope === 'carnet') {
-          element.textContent = i18n.t('scope.carnet', { name: p.carnetName ?? '' });
-        } else {
-          element.textContent = i18n.t(`scope.${p.scope}`);
-        }
+        element.textContent = p.scope === 'carnet'
+          ? i18n.t('scope.carnet', { name: p.carnetName ?? '' })
+          : i18n.t(`scope.${p.scope}`);
         break;
       }
-
       case 'tier': {
         element.setAttribute('data-tier', p.tier);
-        const translated = i18n.t(`tier.${p.tier}`);
-        const fallback = p.tier.charAt(0).toUpperCase() + p.tier.slice(1);
-        element.textContent = translated && translated !== `tier.${p.tier}` ? translated : fallback;
+        const tr = i18n.t(`tier.${p.tier}`);
+        element.textContent = tr && tr !== `tier.${p.tier}` ? tr : p.tier.charAt(0).toUpperCase() + p.tier.slice(1);
         break;
       }
     }
@@ -194,12 +155,24 @@ export function createBadge(props: BadgeProps): BadgeController {
       container.appendChild(element);
     },
     unmount(): void {
-      if (element.parentNode) {
-        element.parentNode.removeChild(element);
-      }
+      if (element.parentNode) element.parentNode.removeChild(element);
     },
     update(nextProps: BadgeProps): void {
       render(nextProps);
     },
   };
+}
+
+export function createStatusBadge(
+  status: SystemStatusCode,
+  options?: { readonly customLabel?: string | null; readonly className?: string; readonly doc?: Document }
+): BadgeController {
+  return createBadge({ kind: 'status', status, customLabel: options?.customLabel, className: options?.className, doc: options?.doc });
+}
+
+export function createPriorityBadge(
+  priority: PriorityCode,
+  options?: { readonly customLabel?: string | null; readonly className?: string; readonly doc?: Document }
+): BadgeController {
+  return createBadge({ kind: 'priority', priority, customLabel: options?.customLabel, className: options?.className, doc: options?.doc });
 }

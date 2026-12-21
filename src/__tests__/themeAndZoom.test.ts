@@ -37,7 +37,8 @@ import {
   stepZoomPct,
   syncThemeFromCanonicalStores,
 } from '../theme/themeController.ts';
-import { installDomHarness } from './helpers/domTestHarness.ts';
+import { installDomHarness, MockEvent } from './helpers/domTestHarness.ts';
+import { attachDataPinchZoom, attachPinchZoomToDataZone } from '../ui-kit/zoomPanelAndPinch.ts';
 
 test('Theme & Zoom — Normalisation des identifiants et migration v1 transparente', () => {
   // Thèmes historiques v1
@@ -282,6 +283,122 @@ test('Theme & Zoom — Resynchronisation depuis les magasins canoniques (spaces 
     assert.equal(doc.documentElement.style.getPropertyValue('--cami-scale-ui'), '1.1');
     assert.equal(harness.window.localStorage.getItem('cami_v2_theme'), 'leger');
     assert.equal(harness.window.localStorage.getItem('cami_v2_density'), 'compact');
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('Theme & Zoom — Pincement tactile P1 sur zone de données et garde I.13 sur champ actif', () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document;
+    const dataZone = doc.createElement('div') as unknown as HTMLElement;
+    doc.body.appendChild(dataZone as unknown as any);
+
+    let currentPrefs = { dataScalePct: 100, uiScalePct: 100, pinchEnabled: true };
+    const pinchHandle = attachPinchZoomToDataZone({
+      target: dataZone,
+      getPrefs: () => currentPrefs,
+      onChange: (next) => {
+        currentPrefs = next;
+      },
+      doc: doc as unknown as Document,
+    });
+
+    // 1. Pincement 2 doigts valide : ajuste --cami-scale-data sans toucher --cami-scale-ui
+    dataZone.dispatchEvent(new MockEvent('touchstart', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 100, clientY: 0 }],
+    }) as unknown as Event);
+
+    const moveEv = new MockEvent('touchmove', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 140, clientY: 0 }],
+    });
+    dataZone.dispatchEvent(moveEv as unknown as Event);
+
+    assert.equal(moveEv.defaultPrevented, true);
+    assert.equal(currentPrefs.dataScalePct, 140);
+    assert.equal(currentPrefs.uiScalePct, 100, '--cami-scale-ui ne doit jamais être modifié par le pincement');
+    assert.equal(doc.documentElement.style.getPropertyValue('--cami-scale-data'), '1.4');
+    assert.equal(doc.documentElement.style.getPropertyValue('--cami-scale-ui'), '1');
+
+    dataZone.dispatchEvent(new MockEvent('touchend', { touches: [] }) as unknown as Event);
+
+    // 2. Test NÉGATIF (a) : lorsqu'un <input> a le focus, le pincement à 2 doigts est ignoré
+    const inputEl = doc.createElement('input') as unknown as HTMLElement;
+    doc.body.appendChild(inputEl as unknown as any);
+    (inputEl as any).focus();
+    assert.ok((doc.activeElement as unknown) === (inputEl as unknown), 'inputEl doit avoir le focus');
+
+    const moveWhileInputFocused = new MockEvent('touchmove', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 180, clientY: 0 }],
+    });
+    dataZone.dispatchEvent(new MockEvent('touchstart', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 100, clientY: 0 }],
+    }) as unknown as Event);
+    dataZone.dispatchEvent(moveWhileInputFocused as unknown as Event);
+
+    assert.equal(moveWhileInputFocused.defaultPrevented, false, 'preventDefault ne doit pas être appelé en saisie');
+    assert.equal(currentPrefs.dataScalePct, 140, 'dataScalePct ne doit pas bouger quand input a le focus');
+
+    // Idem avec <textarea>
+    const textareaEl = doc.createElement('textarea') as unknown as HTMLElement;
+    doc.body.appendChild(textareaEl as unknown as any);
+    (textareaEl as any).focus();
+    assert.ok((doc.activeElement as unknown) === (textareaEl as unknown), 'textareaEl doit avoir le focus');
+
+    dataZone.dispatchEvent(new MockEvent('touchstart', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 100, clientY: 0 }],
+    }) as unknown as Event);
+    dataZone.dispatchEvent(moveWhileInputFocused as unknown as Event);
+    assert.equal(currentPrefs.dataScalePct, 140);
+
+    // 3. Test NÉGATIF (b) : cycle attach -> pinch -> detach -> re-attach sans fuite d'écouteur
+    pinchHandle.detach();
+
+    // Après detach : aucun effet sur dataScalePct même hors focus
+    (inputEl as any).blur();
+    (textareaEl as any).blur();
+    assert.ok(doc.activeElement === null, 'activeElement doit être nul après blur');
+    dataZone.dispatchEvent(new MockEvent('touchstart', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 100, clientY: 0 }],
+    }) as unknown as Event);
+    const moveAfterDetach = new MockEvent('touchmove', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 200, clientY: 0 }],
+    });
+    dataZone.dispatchEvent(moveAfterDetach as unknown as Event);
+    assert.equal(moveAfterDetach.defaultPrevented, false);
+    assert.equal(currentPrefs.dataScalePct, 140, 'Aucun zoom après detach');
+
+    // Ré-attachement propre (re-attach)
+    const rePinchHandle = attachDataPinchZoom({
+      target: dataZone,
+      getPrefs: () => currentPrefs,
+      onChange: (next) => {
+        currentPrefs = next;
+      },
+      doc: doc as unknown as Document,
+    });
+
+    dataZone.dispatchEvent(new MockEvent('touchstart', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 100, clientY: 0 }],
+    }) as unknown as Event);
+    const moveReattach = new MockEvent('touchmove', {
+      cancelable: true,
+      touches: [{ clientX: 0, clientY: 0 }, { clientX: 80, clientY: 0 }],
+    });
+    dataZone.dispatchEvent(moveReattach as unknown as Event);
+    assert.equal(moveReattach.defaultPrevented, true);
+    assert.equal(currentPrefs.dataScalePct, 112); // 140 * 0.8 = 112
+
+    rePinchHandle.detach();
   } finally {
     harness.cleanup();
   }
