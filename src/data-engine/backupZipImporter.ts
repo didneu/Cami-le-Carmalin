@@ -10,7 +10,7 @@
  */
 
 import type { ProgressEvent } from '../contracts/commands.ts';
-import type { HlcTimestamp, JsonObject, JsonValue, MediaKind, MediaStorageState, PriorityCode, ReminderRule, SystemStatusCode, TimeMode, UUIDv7 } from '../contracts/core.ts';
+import type { HlcTimestamp, JsonObject, JsonValue, MediaKind, MediaStorageState, ReminderRule, SystemStatusCode, TimeMode, UUIDv7 } from '../contracts/core.ts';
 import type { CanonicalLink, CanonicalRecord, CanonicalSpace, LinkMeta, MediaBlobMeta, RecordKind, SpaceKind, VaultEnvelope, ZipCodecContract } from '../contracts/store.ts';
 import { compareHlc, createHlcClock, formatHlc, parseHlc, type HlcClock } from '../compute/hlc.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
@@ -25,6 +25,7 @@ import {
   extractFtsBodyText,
   linkToUpsertParams,
   mediaToUpsertParams,
+  normalizePriorityCode,
   recordToUpsertParams,
   rowToCanonicalRecord,
   rowToCanonicalSpace,
@@ -131,7 +132,7 @@ const parseRecord = (o: JsonObject): CanonicalRecord => {
     startTz: asStr(o.startTz), endTz: asStr(o.endTz), startUtcMs: asNum(o.startUtcMs), endUtcMs: asNum(o.endUtcMs),
     dueLocal: asStr(o.dueLocal), dueUtcMs: asNum(o.dueUtcMs),
     reminders: Array.isArray(o.reminders) ? (o.reminders as unknown as ReminderRule[]) : [],
-    statusCode: String(o.statusCode ?? 'active') as SystemStatusCode, priorityCode: String(o.priorityCode ?? 'normale') as PriorityCode,
+    statusCode: String(o.statusCode ?? 'active') as SystemStatusCode, priorityCode: normalizePriorityCode(o.priorityCode),
     facets: isPlainJsonObject(o.facets) ? (o.facets as Record<string, JsonObject>) : {},
     fieldHlc: isPlainJsonObject(o.fieldHlc) ? (o.fieldHlc as Record<string, HlcTimestamp>) : {},
     vaultScope: asStr(o.vaultScope),
@@ -340,7 +341,7 @@ function mergeActiveRecord(local: CanonicalRecord, incoming: CanonicalRecord): C
     kind: String(c.kind ?? local.kind) as RecordKind,
     rankKey: String(c.rankKey ?? local.rankKey),
     statusCode: String(c.statusCode ?? local.statusCode) as SystemStatusCode,
-    priorityCode: String(c.priorityCode ?? local.priorityCode) as PriorityCode,
+    priorityCode: normalizePriorityCode(c.priorityCode),
     fieldHlc,
     schemaVersion: Math.max(local.schemaVersion, incoming.schemaVersion),
     updatedBy: incomingNewer ? incoming.updatedBy : local.updatedBy,

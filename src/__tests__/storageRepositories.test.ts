@@ -26,6 +26,7 @@ import {
   deleteLinkTombstone,
   getLinksForRecord,
   getRecordById,
+  getRecordByRecurrenceOriginKey,
   purgeBriqueFacetZeroTrace,
   queryRecordsPage,
   upsertLink,
@@ -885,4 +886,324 @@ test('Micro-lot 3.1.9 — sync_journal complet & zéro fuite vault (P0.1), field
     driver.close();
   }
 });
+
+// ---------------------------------------------------------------------------
+// 9. MOTEUR 3 VOIES queryRecordsPage (I.3) & TRI PRIORITÉ MÉTIER
+// ---------------------------------------------------------------------------
+
+test('queryRecordsPage (4.1a.6a I.3) — 3 voies (FTS5, booléen RAM, vault déverrouillé), filtres riches, tri priorité & pagination', () => {
+  const driver = createNodeSqliteTestDriver();
+  try {
+    initializeCanonicalDatabase(driver);
+    const carnetA = generateUuidV7();
+    const carnetB = generateUuidV7();
+    const ctxGen = createTestContextFactory('dev-q3');
+
+    const rImpot = upsertRecord(driver, {
+      ownerCarnetId: carnetA, title: 'Déclaration impôt revenus', statusCode: 'active', priorityCode: 'urgent',
+      dueLocal: '2026-05-15', dueUtcMs: Date.parse('2026-05-15T12:00:00Z'),
+      reminders: [{ id: 'rem-imp', kind: 'relative', value: 2, unit: 'day', label: '2j' }],
+      facets: {
+        core: { description: 'Dossier fiscal annuel', notes: 'Préparer justificatifs' },
+        categories: { categoryId: 'cat-fiscal' },
+        recurrences: { rule: { frequency: 'yearly', interval: 1 } },
+      },
+    }, ctxGen.next());
+    const rUrssaf = upsertRecord(driver, {
+      ownerCarnetId: carnetA, title: 'Cotisation URSSAF trimestre', statusCode: 'en_attente', priorityCode: 'faible',
+      dueLocal: '2026-05-20', dueUtcMs: Date.parse('2026-05-20T12:00:00Z'),
+      facets: {
+        core: { description: 'À régler avant échéance', notes: 'Compte pro' },
+        categories: { categoryIds: ['cat-fiscal', 'cat-pro'] },
+      },
+    }, ctxGen.next());
+    const rImpotPaye = upsertRecord(driver, {
+      ownerCarnetId: carnetA, title: 'Impôt foncier déjà payé', statusCode: 'termine', priorityCode: 'normale',
+      dueLocal: '2026-05-10', facets: { core: { description: 'Quittance archivée' } },
+    }, ctxGen.next());
+    const rArchivable = upsertRecord(driver, {
+      ownerCarnetId: carnetA, title: 'Dossier clos archivable', statusCode: 'archivable', priorityCode: null, dueLocal: '2026-06-01',
+    }, ctxGen.next());
+    const rSuper = upsertRecord(driver, {
+      ownerCarnetId: carnetA, title: 'Audit critique urgentissime', statusCode: 'active', priorityCode: 'super', dueLocal: '2026-05-05',
+    }, ctxGen.next());
+    const rCritique = upsertRecord(driver, { ownerCarnetId: carnetA, title: 'Relance critique', statusCode: 'active', priorityCode: 'critique' }, ctxGen.next());
+    const rImportant = upsertRecord(driver, { ownerCarnetId: carnetA, title: 'Suivi important', statusCode: 'active', priorityCode: 'important' }, ctxGen.next());
+    const rNoPrio = upsertRecord(driver, { ownerCarnetId: carnetA, title: 'Note libre sans priorité', statusCode: 'nouveau' }, ctxGen.next());
+    assert.equal(rNoPrio.priorityCode, null, 'priorityCode par défaut doit être null (I.1)');
+
+    const rVault = upsertRecord(driver, {
+      ownerCarnetId: carnetA, title: 'Impôt coffre secret', vaultScope: 'vault-main', priorityCode: null,
+      facets: { core: { notes: 'Secret bancaire coffré' } },
+    }, ctxGen.next());
+    const rCarnetB = upsertRecord(driver, {
+      ownerCarnetId: carnetB, kind: 'tbl_factures', title: 'Facture Carnet B', priorityCode: 'faible',
+    }, ctxGen.next());
+
+    // Voie 1 : recherche simple FTS5 (insensible aux accents, exclut coffre par défaut)
+    const simpleFts = queryRecordsPage(driver, { ownerCarnetId: carnetA, searchQuery: 'declaration justificatifs', limit: 30, offset: 0 });
+    assert.deepEqual(simpleFts.items.map((r) => r.id), [rImpot.id]);
+
+    // Voie 2 : requête booléenne `(impot OR urssaf) -paye`
+    const boolPage = queryRecordsPage(driver, {
+      ownerCarnetId: carnetA, searchQuery: '(impot OR urssaf) -paye', sortBy: 'due_local', sortDirection: 'asc', limit: 30, offset: 0,
+    });
+    assert.equal(boolPage.totalCount, 2);
+    assert.deepEqual(boolPage.items.map((r) => r.id), [rImpot.id, rUrssaf.id]);
+
+    // Filtre excludeStatuses : masque termine et archivable
+    const activeOnly = queryRecordsPage(driver, { ownerCarnetId: carnetA, excludeStatuses: ['termine', 'archivable'], limit: 30, offset: 0 });
+    assert.equal(activeOnly.items.some((r) => r.id === rImpotPaye.id || r.id === rArchivable.id), false);
+
+    // Filtre priorityFilter: ['none', 'faible']
+    const prioFiltered = queryRecordsPage(driver, {
+      ownerCarnetId: carnetA, priorityFilter: ['none', 'faible'], excludeStatuses: ['archivable'], limit: 30, offset: 0,
+    });
+    const prioIds = new Set(prioFiltered.items.map((r) => r.id));
+    assert.equal(prioIds.has(rUrssaf.id) && prioIds.has(rNoPrio.id) && prioIds.has(rVault.id), true);
+    assert.equal(prioIds.has(rImpot.id), false);
+
+    // Filtre dateRange (due 2026-05-12 .. 2026-05-25)
+    const datedPage = queryRecordsPage(driver, {
+      ownerCarnetId: carnetA, dateRange: { field: 'due', fromIso: '2026-05-12', toIso: '2026-05-25' },
+      sortBy: 'due_local', sortDirection: 'asc', limit: 30, offset: 0,
+    });
+    assert.deepEqual(datedPage.items.map((r) => r.id), [rImpot.id, rUrssaf.id]);
+
+    // Tri métier priority : super > critique > urgent > important > normale > faible > NULL + pagination
+    const prioPage1 = queryRecordsPage(driver, { ownerCarnetId: carnetA, excludeStatuses: ['archivable'], sortBy: 'priority', limit: 4, offset: 0 });
+    assert.equal(prioPage1.totalCount, 8);
+    assert.equal(prioPage1.hasMore, true);
+    assert.equal(prioPage1.nextOffset, 4);
+    assert.deepEqual(prioPage1.items.map((r) => r.priorityCode), ['super', 'critique', 'urgent', 'important']);
+    assert.deepEqual(prioPage1.items.map((r) => r.id), [rSuper.id, rCritique.id, rImpot.id, rImportant.id]);
+
+    const prioPage2 = queryRecordsPage(driver, { ownerCarnetId: carnetA, excludeStatuses: ['archivable'], sortBy: 'priority', limit: 4, offset: 4 });
+    assert.equal(prioPage2.hasMore, false);
+    assert.equal(prioPage2.nextOffset, null);
+    assert.deepEqual(prioPage2.items.map((r) => r.priorityCode), ['normale', 'faible', null, null]);
+
+    // Filtres annexes : hasReminders, onlyRecurring, categoryIds, carnetIds ([] et multi), tableId
+    assert.deepEqual(queryRecordsPage(driver, { ownerCarnetId: carnetA, hasReminders: true, limit: 30, offset: 0 }).items.map((r) => r.id), [rImpot.id]);
+    assert.deepEqual(queryRecordsPage(driver, { ownerCarnetId: carnetA, onlyRecurring: true, limit: 30, offset: 0 }).items.map((r) => r.id), [rImpot.id]);
+    assert.equal(queryRecordsPage(driver, { ownerCarnetId: carnetA, categoryIds: ['cat-fiscal'], limit: 30, offset: 0 }).totalCount, 2);
+    assert.equal(queryRecordsPage(driver, { ownerCarnetId: null, carnetIds: [], limit: 30, offset: 0 }).totalCount, 0);
+    assert.deepEqual(
+      queryRecordsPage(driver, { ownerCarnetId: null, carnetIds: [carnetA, carnetB], tableId: 'factures', limit: 30, offset: 0 }).items.map((r) => r.id),
+      [rCarnetB.id]
+    );
+
+    // Voie 3 : coffre déverrouillé (`vaultLocked: false`) recherche en RAM sans écrire dans derived_fts
+    const unlockedVaultSearch = queryRecordsPage(driver, {
+      ownerCarnetId: carnetA, searchQuery: 'secret bancaire', vaultLocked: false, limit: 30, offset: 0,
+    });
+    assert.deepEqual(unlockedVaultSearch.items.map((r) => r.id), [rVault.id]);
+    assert.equal(driver.queryOne('SELECT record_id FROM derived_fts WHERE record_id = ?;', [rVault.id]), null);
+  } finally {
+    driver.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 10. LOOKUP O(1) getRecordByRecurrenceOriginKey (I.7)
+// ---------------------------------------------------------------------------
+
+test('getRecordByRecurrenceOriginKey (I.7) — lookup indexé O(1) et retour null hors correspondance', () => {
+  const driver = createNodeSqliteTestDriver();
+  try {
+    initializeCanonicalDatabase(driver);
+    const carnetId = generateUuidV7();
+    const otherCarnetId = generateUuidV7();
+    const ctxGen = createTestContextFactory('dev-rec');
+    const originKey = '01950000-0000-7000-8000-000000000010::2026-06-01';
+
+    const occ = upsertRecord(driver, { ownerCarnetId: carnetId, title: 'Loyer juin 2026', recurrenceOriginKey: originKey }, ctxGen.next());
+    const found = getRecordByRecurrenceOriginKey(driver, carnetId, originKey);
+    assert.ok(found);
+    assert.equal(found.id, occ.id);
+    assert.equal(found.recurrenceOriginKey, originKey);
+
+    const plan = driver.query<{ detail: string }>(
+      'EXPLAIN QUERY PLAN SELECT * FROM records WHERE owner_carnet_id = ? AND recurrence_origin_key = ? AND deleted_at IS NULL LIMIT 1;',
+      [carnetId, originKey]
+    );
+    assert.equal(plan.some((p) => String(p.detail).includes('idx_records_recurrence_origin')), true);
+
+    assert.equal(getRecordByRecurrenceOriginKey(driver, otherCarnetId, originKey), null);
+    assert.equal(getRecordByRecurrenceOriginKey(driver, carnetId, 'inexistante::2099-01-01'), null);
+    assert.equal(getRecordByRecurrenceOriginKey(driver, carnetId, '   '), null);
+  } finally {
+    driver.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 11. upsertRecord DIFFÉRENTIEL & preserveUpdatedAtMs (I.1, I.8, I.9)
+// ---------------------------------------------------------------------------
+
+test('upsertRecord différentiel — no-op 0 ligne sync_journal, patch strict et preserveUpdatedAtMs: true', () => {
+  const driver = createNodeSqliteTestDriver();
+  try {
+    initializeCanonicalDatabase(driver);
+    const carnetId = generateUuidV7();
+    const ctxGen = createTestContextFactory('dev-diff', 1_766_000_000_000);
+
+    const created = upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Vérifier chaudière',
+      reminders: [{ id: 'r1', kind: 'relative', value: 15, unit: 'minute', label: '15 min' }],
+      facets: { core: { description: 'Entretien annuel' } },
+    }, ctxGen.next());
+    assert.equal(created.priorityCode, null);
+
+    const countSync = (): number =>
+      Number(driver.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM sync_journal WHERE entity_id = ?;', [created.id])?.cnt ?? 0);
+    assert.equal(countSync(), 1);
+
+    ctxGen.advance(3_000);
+    const noOp = upsertRecord(driver, {
+      id: created.id, title: 'Vérifier chaudière',
+      reminders: [{ id: 'r1', kind: 'relative', value: 15, unit: 'minute', label: '15 min' }],
+      facets: { core: { description: 'Entretien annuel' } },
+    }, ctxGen.next());
+    assert.equal(countSync(), 1, 'Un upsert no-op ne doit ajouter aucune ligne dans sync_journal');
+    assert.equal(noOp.hlcUpdated, created.hlcUpdated);
+    assert.equal(noOp.updatedAtMs, created.updatedAtMs);
+
+    ctxGen.advance(10_000);
+    const acked = upsertRecord(driver, {
+      id: created.id,
+      reminders: [{ id: 'r1', kind: 'relative', value: 15, unit: 'minute', label: '15 min', dismissedAtMs: 1_766_000_013_000 }],
+    }, ctxGen.next(), { preserveUpdatedAtMs: true });
+    assert.equal(acked.updatedAtMs, created.updatedAtMs, 'preserveUpdatedAtMs doit préserver updatedAtMs intact');
+    assert.equal(countSync(), 2);
+
+    const latestOp = driver.queryOne<{ patch_json: string }>(
+      'SELECT patch_json FROM sync_journal WHERE entity_id = ? ORDER BY hlc DESC LIMIT 1;',
+      [created.id]
+    );
+    const diffPatch = JSON.parse(latestOp!.patch_json) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(diffPatch), ['reminders'], 'Le patch différentiel ne doit contenir que reminders');
+    assert.equal('title' in diffPatch, false);
+    assert.equal('updatedAtMs' in diffPatch, false);
+  } finally {
+    driver.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 12. purgeBriqueFacetZeroTrace : priorites & ISOLATION MULTI-INSTANCES (I.4)
+// ---------------------------------------------------------------------------
+
+test('purgeBriqueFacetZeroTrace (I.4) — purge priorites (priority_code=NULL + fieldHlc) et isolation stricte multi-instances', () => {
+  const driver = createNodeSqliteTestDriver();
+  try {
+    initializeCanonicalDatabase(driver);
+    const carnetId = generateUuidV7();
+    const ctxGen = createTestContextFactory('dev-i4');
+    const inst1 = 'etats_personnalises:01950000-0000-7000-8000-000000000001';
+    const inst2 = 'etats_personnalises:01950000-0000-7000-8000-000000000002';
+
+    const rec = upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Élément multi-briques', priorityCode: 'urgent',
+      facets: { priorites: { customPriorityId: 'p-custom-1' }, [inst1]: { stateId: 'st-a' }, [inst2]: { stateId: 'st-b' } },
+    }, ctxGen.next());
+    driver.exec(
+      `INSERT INTO derived_field_values (owner_carnet_id, field_key, record_id, val_text)
+       VALUES (?, ?, ?, 'st-a'), (?, ?, ?, 'st-b');`,
+      [carnetId, `${inst1}.stateId`, rec.id, carnetId, `${inst2}.stateId`, rec.id]
+    );
+
+    const purgeInst1 = purgeBriqueFacetZeroTrace(driver, carnetId, inst1, ctxGen.next());
+    assert.equal(purgeInst1.purgedRecordsCount, 1);
+    assert.equal(purgeInst1.purgedDerivedCount, 1);
+
+    const afterInst1 = getRecordById(driver, rec.id)!;
+    assert.equal(inst1 in afterInst1.facets, false);
+    assert.deepEqual(afterInst1.facets[inst2], { stateId: 'st-b' });
+    assert.equal(`facets.${inst1}.stateId` in afterInst1.fieldHlc, false);
+    assert.ok(afterInst1.fieldHlc[`facets.${inst2}.stateId`]);
+
+    const dfvAfterInst1 = driver.query<{ field_key: string }>('SELECT field_key FROM derived_field_values WHERE record_id = ?;', [rec.id]);
+    assert.deepEqual(dfvAfterInst1.map((r) => r.field_key), [`${inst2}.stateId`]);
+
+    const prioCtx = ctxGen.next();
+    const purgePrio = purgeBriqueFacetZeroTrace(driver, carnetId, 'priorites', prioCtx);
+    assert.equal(purgePrio.purgedRecordsCount, 1);
+
+    const afterPrio = getRecordById(driver, rec.id)!;
+    assert.equal(afterPrio.priorityCode, null);
+    assert.equal('priorites' in afterPrio.facets, false);
+    assert.equal(afterPrio.fieldHlc.priorityCode, prioCtx.hlc);
+
+    const prioSync = driver.queryOne<{ patch_json: string }>(
+      "SELECT patch_json FROM sync_journal WHERE entity_table = 'records' AND entity_id = ? AND hlc = ?;",
+      [rec.id, prioCtx.hlc]
+    );
+    assert.deepEqual(JSON.parse(prioSync!.patch_json), { priorityCode: null });
+  } finally {
+    driver.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 13. 3 CATÉGORIES DE TESTS NÉGATIFS OBLIGATOIRES (I.3 & I.4)
+// ---------------------------------------------------------------------------
+
+test('Tests négatifs (4.1a.6a) — rejets Fail-Closed, étanchéité vault_scope verrouillé et saisies searchQuery hostiles', () => {
+  const driver = createNodeSqliteTestDriver();
+  try {
+    initializeCanonicalDatabase(driver);
+    const carnetId = generateUuidV7();
+    const ctxGen = createTestContextFactory('dev-neg');
+    const instKey = 'etats_personnalises:01950000-0000-7000-8000-000000000099';
+
+    const clearRec = upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Élément public standard',
+      facets: { core: { description: 'Texte protégé' }, [instKey]: { stateId: 'actif' } },
+    }, ctxGen.next());
+    upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Dossier secret confidentiel', vaultScope: 'vault-locked-1',
+      facets: { core: { notes: 'Mot de passe secret' } },
+    }, ctxGen.next());
+
+    const syncCountBefore = Number(driver.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM sync_journal;')?.cnt ?? 0);
+
+    // Catégorie 1 : Rejets Fail-Closed sans aucune altération SQLite ni sync_journal
+    const forbiddenTargets = [
+      'wbs', 'statuts', 'core', 'archivage',
+      'tableur-impression-html', 'interactive-entities', 'etats_personnalises',
+    ];
+    for (const target of forbiddenTargets) {
+      assert.throws(
+        () => purgeBriqueFacetZeroTrace(driver, carnetId, target, ctxGen.next()),
+        /VALIDATION_ERROR/,
+        `La purge de "${target}" doit être rejetée Fail-Closed`
+      );
+    }
+    const syncCountAfter = Number(driver.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM sync_journal;')?.cnt ?? 0);
+    assert.equal(syncCountAfter, syncCountBefore, 'Aucune ligne sync_journal ne doit être ajoutée sur rejet Fail-Closed');
+    const intactRec = getRecordById(driver, clearRec.id)!;
+    assert.deepEqual(intactRec.facets.core, { description: 'Texte protégé' });
+    assert.deepEqual(intactRec.facets[instKey], { stateId: 'actif' });
+
+    // Catégorie 2 : Étanchéité vault_scope verrouillé (zéro fuite sur titre ou notes)
+    const lockedRes = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId, searchQuery: 'secret', vaultLocked: true, limit: 30, offset: 0,
+    });
+    assert.equal(lockedRes.totalCount, 0);
+    assert.deepEqual(lockedRes.items, []);
+    assert.equal(lockedRes.vaultLocked, true);
+
+    // Catégorie 3 : Saisies invalides / injections SQL & FTS5 sur searchQuery -> 0 erreur SQLite
+    for (const badQuery of ['(((" OR AND * ^', 'test" OR 1=1 --', '((( OR AND )))', "'; DROP TABLE records; --"]) {
+      const res = queryRecordsPage(driver, { ownerCarnetId: carnetId, searchQuery: badQuery, limit: 30, offset: 0 });
+      assert.equal(Array.isArray(res.items), true);
+      assert.equal(res.totalCount >= 0, true);
+    }
+    assert.ok(getRecordById(driver, clearRec.id), 'La table records doit rester 100 % intacte après saisies hostiles');
+  } finally {
+    driver.close();
+  }
+});
+
 
