@@ -2152,3 +2152,160 @@ textarea.cami-field-control {
   font-weight: 700;
 }
 
+/* ============================================================================
+ * 13. BRIQUES OPTIONNELLES : CATÉGORIES (OPTION M1) & RÉCURRENCES
+ * ============================================================================ */
+
+.cami-brique-category-root {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-brique-category-label {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  font-weight: 600;
+  color: var(--cami-ink-muted);
+}
+
+.cami-brique-category-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  align-items: center;
+}
+
+.cami-brique-category-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: calc(var(--cami-space-1) * var(--cami-scale-ui)) calc(var(--cami-space-3) * var(--cami-scale-ui));
+  border-radius: var(--cami-radius-sm);
+  border: 1px solid var(--cami-border);
+  border-left: 4px solid var(--cami-carnet-tone, var(--cami-accent));
+  background-color: var(--cami-surface-alt);
+  color: var(--cami-ink);
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-data));
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.cami-brique-category-toggle {
+  cursor: pointer;
+  min-height: 32px;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.cami-brique-category-toggle:focus-visible {
+  outline: 2px solid var(--cami-focus-ring);
+  outline-offset: 2px;
+}
+
+.cami-brique-category-toggle[aria-pressed="true"],
+.cami-brique-category-readonly .cami-brique-category-pill[data-selected="true"] {
+  background-color: var(--cami-surface-active);
+  border-color: var(--cami-carnet-tone, var(--cami-accent));
+  box-shadow: inset 0 0 0 1px var(--cami-carnet-tone, var(--cami-accent));
+}
+
+.cami-brique-category-empty {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+}
+
+.cami-brique-category-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  align-items: center;
+}
+
+.cami-brique-category-input {
+  flex: 1 1 160px;
+  min-width: 140px;
+}
+
+.cami-brique-category-tone-select {
+  flex: 0 1 130px;
+}
+
+.cami-brique-category-add-btn {
+  flex: 0 0 auto;
+}
+
+.cami-brique-category-error {
+  margin: 0;
+}
+
+.cami-brique-recurrence-root {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+}
+
+.cami-brique-recurrence-readonly .cami-brique-recurrence-header {
+  justify-content: flex-start;
+}
+
+.cami-brique-recurrence-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-brique-recurrence-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cami-brique-recurrence-summary {
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-data));
+  color: var(--cami-ink);
+  font-weight: 600;
+}
+
+.cami-brique-recurrence-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-brique-recurrence-field {
+  margin-bottom: 0;
+}
+
+.cami-brique-recurrence-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--cami-space-1) * var(--cami-scale-ui));
+}
+
+.cami-brique-recurrence-day-btn {
+  min-width: 44px;
+  justify-content: center;
+}
+
+.cami-brique-recurrence-day-btn[aria-pressed="true"] {
+  background-color: var(--cami-accent);
+  border-color: var(--cami-accent);
+  color: var(--cami-on-accent);
+}
+
+.cami-brique-recurrence-monthly,
+.cami-brique-recurrence-end-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-brique-recurrence-error {
+  margin: 0;
+}
+
+.cami-brique-recurrence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  align-items: center;
+}

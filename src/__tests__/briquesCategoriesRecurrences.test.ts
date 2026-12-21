@@ -1,0 +1,645 @@
+/**
+ * @file src/__tests__/briquesCategoriesRecurrences.test.ts
+ * @description Tests unitaires, de couture réelle SQLite/CommandBus/recurrenceEngine
+ *   et les 3 catégories de tests négatifs obligatoires pour :
+ *   - `src/briques/categories/index.ts` (`Option M1`, multi-instances)
+ *   - `src/briques/recurrences/index.ts` (`3` limites `RecurrenceEndRule` & pont `CommandBus`)
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { JsonObject, RecurrenceIdempotencyKey, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
+import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
+import type { DataWorkerRequest } from '../contracts/workers.ts';
+import { computeNextOccurrenceAfter, expandRecurrenceWindow } from '../compute/recurrenceEngine.ts';
+import { generateUuidV7 } from '../compute/uuidv7.ts';
+import { createDataWorkerController, type DataWorkerDriverLike } from '../data-engine/data.worker.ts';
+import { createDataWorkerClient, type WorkerPortLike } from '../data-engine/dataWorkerClient.ts';
+import { createDataDictionary } from '../i18n/dataDictionary.ts';
+import { i18n } from '../i18n/i18n.ts';
+import { createCommandBus } from '../kernel/commandBus.ts';
+import { createEntitlementGate } from '../kernel/entitlementGate.ts';
+import { createUndoStack } from '../kernel/undoStack.ts';
+import { createUserContext } from '../kernel/userContext.ts';
+import categoriesDefault, {
+  categoriesBriquePlugin,
+  getCategoriesDictionaryEntries,
+  readCategoriesCatalogFromSpace,
+  readSelectedCategoryIds,
+  resolveCategoriesFacetKey,
+  validateNewCategoryLabel,
+  type CategoriesCatalogChange,
+  type CategoriesFacetChange,
+  type CategoryItemDef,
+} from '../briques/categories/index.ts';
+import recurrencesDefault, {
+  createRecurrenceBadgeElement,
+  getRecurrencesDictionaryEntries,
+  readRecurrenceEditorRule,
+  recurrencesBriquePlugin,
+  toCanonicalRecurrenceFacet,
+  triggerCompleteRecurrence,
+  triggerDetachRecurrence,
+  validateRecurrenceRuleDraft,
+  type RecurrenceEditorRule,
+  type RecurrenceFacetChange,
+} from '../briques/recurrences/index.ts';
+import { installDomHarness, MockEvent } from './helpers/domTestHarness.ts';
+import { createNodeSqliteTestDriver, type NodeSqliteTestDriver } from './helpers/nodeSqliteTestDriver.ts';
+
+function toWorkerDriver(baseDriver: NodeSqliteTestDriver): DataWorkerDriverLike {
+  return {
+    exec: (sql, params) => baseDriver.exec(sql, params),
+    query: (sql, params) => baseDriver.query(sql, params),
+    queryOne: (sql, params) => baseDriver.queryOne(sql, params),
+    transaction: (fn) => baseDriver.transaction(fn),
+    getUserVersion: () => baseDriver.getUserVersion(),
+    setUserVersion: (v) => baseDriver.setUserVersion(v),
+    quickCheck: () => baseDriver.quickCheck(),
+    close: () => {},
+    writePreMigrationSnapshot: async () => 'cami_pre_migration_v0.sqlite',
+    restorePreMigrationSnapshot: async () => true,
+  };
+}
+
+async function createRealIntegrationEnv() {
+  const baseDriver = createNodeSqliteTestDriver();
+  let clock = 1_766_100_000_000;
+  const nextNow = (): number => {
+    clock += 10;
+    return clock;
+  };
+  let portRef: WorkerPortLike | null = null;
+  let terminated = false;
+
+  const controller = createDataWorkerController({
+    openDriver: async () => toWorkerDriver(baseDriver),
+    postMessage: (msg) => {
+      if (terminated) return;
+      const cloned = structuredClone(msg);
+      queueMicrotask(() => {
+        if (!terminated) portRef?.onmessage?.({ data: cloned });
+      });
+    },
+    now: nextNow,
+  });
+
+  const client = createDataWorkerClient({
+    timeoutMs: 5_000,
+    workerFactory: () => {
+      portRef = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(rawReq) {
+          if (terminated) return;
+          const clonedReq = structuredClone(rawReq) as DataWorkerRequest;
+          queueMicrotask(() => {
+            void (async () => {
+              if (terminated) return;
+              const rawResp = await controller.handleRequest(clonedReq);
+              if (terminated) return;
+              portRef?.onmessage?.({ data: structuredClone(rawResp) });
+            })();
+          });
+        },
+        terminate() {
+          terminated = true;
+        },
+      };
+      return portRef;
+    },
+  });
+
+  await client.init();
+  const userContext = createUserContext();
+  const entitlementGate = createEntitlementGate();
+  const undoStack = createUndoStack();
+  const bus = createCommandBus({
+    dataPort: client,
+    userContext,
+    entitlementGate,
+    undoStack,
+    now: nextNow,
+  });
+
+  const cleanup = (): void => {
+    client.terminate();
+    baseDriver.close();
+  };
+
+  return { client, bus, baseDriver, cleanup, nextNow };
+}
+
+function toCatalogSlot(items: readonly CategoryItemDef[]): JsonObject {
+  return {
+    items: items.map((item) => ({ id: item.id, label: item.label, toneId: item.toneId })),
+  };
+}
+
+function makeSpace(
+  overrides: Partial<CanonicalSpace> & Pick<CanonicalSpace, 'id' | 'kind' | 'name'>
+): CanonicalSpace {
+  return {
+    templateId: '1',
+    payload: {},
+    fieldHlc: {},
+    schemaVersion: 1,
+    hlcUpdated: '',
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+function makeRecord(
+  overrides: Partial<CanonicalRecord> & Pick<CanonicalRecord, 'id' | 'title'>
+): CanonicalRecord {
+  return {
+    ownerCarnetId: 'carnet-default',
+    parentId: null,
+    kind: 'element',
+    rankKey: 'a0',
+    timeMode: 'none',
+    startLocal: null,
+    endLocal: null,
+    startTz: null,
+    endTz: null,
+    startUtcMs: null,
+    endUtcMs: null,
+    dueLocal: null,
+    dueUtcMs: null,
+    reminders: [],
+    statusCode: 'active' as SystemStatusCode,
+    priorityCode: 'normale',
+    facets: {},
+    fieldHlc: {},
+    vaultScope: null,
+    encryptedPayload: null,
+    schemaVersion: 1,
+    createdBy: null,
+    updatedBy: null,
+    createdAtMs: 1_766_100_000_000,
+    updatedAtMs: 1_766_100_000_000,
+    hlcUpdated: '',
+    archivedAtMs: null,
+    archivePackId: null,
+    sealedHash: null,
+    recurrenceOriginKey: null,
+    trashedAtMs: null,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+function makeRule(overrides: Partial<RecurrenceEditorRule> = {}): RecurrenceEditorRule {
+  return {
+    frequency: 'weekly',
+    interval: 1,
+    byWeekdays: [1],
+    monthlyMode: 'month_day',
+    byMonthDay: 15,
+    nthOrdinal: 1,
+    nthWeekday: 1,
+    anchor: 'due',
+    businessDaysOnly: false,
+    endMode: 'never',
+    untilDate: '',
+    maxCount: 10,
+    ...overrides,
+  };
+}
+
+function makeOccKey(seriesId: UUIDv7, originDate: string, occIdx: number): RecurrenceIdempotencyKey {
+  return {
+    seriesId,
+    originDate,
+    occIdx,
+    serialized: `${seriesId}|${originDate}|${occIdx}`,
+  };
+}
+
+function countOf(items: ArrayLike<unknown>): number {
+  return items.length;
+}
+
+test('Contrats BriquePlugin, Option M1 et DataDictionary pour categories et recurrences', () => {
+  assert.equal(categoriesDefault, categoriesBriquePlugin);
+  assert.equal(recurrencesDefault, recurrencesBriquePlugin);
+
+  assert.equal(categoriesBriquePlugin.briqueId, 'categories');
+  assert.equal(categoriesBriquePlugin.labelKey, 'brique.categories.label');
+  assert.equal(categoriesBriquePlugin.alwaysActive, false);
+  assert.equal(categoriesBriquePlugin.allowMultipleInstances, true);
+  assert.equal(categoriesBriquePlugin.requiredCapability, 'brique:categories');
+
+  assert.equal(recurrencesBriquePlugin.briqueId, 'recurrences');
+  assert.equal(recurrencesBriquePlugin.labelKey, 'brique.recurrences.label');
+  assert.equal(recurrencesBriquePlugin.alwaysActive, false);
+  assert.equal(recurrencesBriquePlugin.allowMultipleInstances, false);
+  assert.equal(recurrencesBriquePlugin.requiredCapability, 'brique:recurrences');
+
+  const instUuid = generateUuidV7();
+  const instKey = `categories:${instUuid}`;
+  assert.equal(resolveCategoriesFacetKey(), 'categories');
+  assert.equal(resolveCategoriesFacetKey(instKey), instKey);
+  assert.throws(() => resolveCategoriesFacetKey(`priorites:${instUuid}`), /invalide/i);
+  assert.throws(() => resolveCategoriesFacetKey('categories:../bad'), /invalide/i);
+  assert.throws(() => resolveCategoriesFacetKey('categories:'), /invalide/i);
+
+  const dict = createDataDictionary(i18n);
+  dict.registerEntries(getCategoriesDictionaryEntries('c-1', instKey));
+  dict.registerEntries(getRecurrencesDictionaryEntries('c-1'));
+  const entries = dict.listEntries({ carnetId: 'c-1', enabledBriqueIds: ['categories', 'recurrences'] });
+  assert.ok(entries.some((e) => e.fieldId === `${instKey}.category_ids`));
+  assert.ok(entries.some((e) => e.fieldId === 'recurrences.rule'));
+});
+
+test('Couture réelle sans mock : categories Option M1, recurrences max_count:2, CommandBus et purge_zero_trace', async () => {
+  const harness = installDomHarness();
+  const env = await createRealIntegrationEnv();
+  try {
+    const carnetId = generateUuidV7();
+    const catInstanceId = `categories:${generateUuidV7()}`;
+    const catA: CategoryItemDef = { id: generateUuidV7(), label: 'Travail', toneId: '2' };
+    const catB: CategoryItemDef = { id: generateUuidV7(), label: 'Prioritaire', toneId: '5' };
+
+    const carnetSpace = makeSpace({
+      id: carnetId,
+      kind: 'carnet',
+      name: 'Carnet Couture',
+      payload: {
+        enabledModules: [catInstanceId, 'recurrences'],
+        [catInstanceId]: toCatalogSlot([catA, catB]),
+      },
+    });
+    const spRes = await env.bus.dispatch({ kind: 'space.upsert', space: carnetSpace });
+    assert.equal(spRes.ok, true);
+
+    const readCatalog = readCategoriesCatalogFromSpace(carnetSpace, catInstanceId);
+    assert.equal(readCatalog.length, 2);
+
+    const seriesId = generateUuidV7();
+    const recRule = makeRule({
+      frequency: 'daily',
+      interval: 1,
+      endMode: 'max_count',
+      maxCount: 2,
+    });
+    const recFacet = toCanonicalRecurrenceFacet(recRule);
+    const seriesRecord = makeRecord({
+      id: seriesId,
+      ownerCarnetId: carnetId,
+      title: 'Point quotidien',
+      statusCode: 'en_attente',
+      startLocal: '2026-06-01',
+      dueLocal: '2026-06-01',
+      facets: {
+        [catInstanceId]: { categoryIds: [catA.id, catB.id] },
+        recurrences: recFacet,
+      },
+    });
+    const createRes = await env.bus.dispatch({
+      kind: 'record.create',
+      record: seriesRecord,
+      targetCarnetId: carnetId,
+    });
+    assert.equal(createRes.ok, true);
+
+    // Vérification du moteur recurrenceEngine : exactement 2 occurrences autorisées
+    const expanded = expandRecurrenceWindow({
+      seriesRecords: [seriesRecord],
+      windowStartIso: '2026-06-01',
+      windowEndIso: '2026-06-10',
+    });
+    assert.equal(expanded.occurrences.length, 2);
+    assert.equal(expanded.occurrences[0].startLocal, '2026-06-01');
+    assert.equal(expanded.occurrences[1].startLocal, '2026-06-02');
+    assert.equal(computeNextOccurrenceAfter(seriesRecord, '2026-06-01', 0)?.startLocal, '2026-06-02');
+    assert.equal(computeNextOccurrenceAfter(seriesRecord, '2026-06-02', 1), null);
+
+    // Déclenchement réel record.complete_recurrence via le pont de la brique
+    const occ1Key = makeOccKey(seriesId, '2026-06-01', 0);
+    const completeRes = await triggerCompleteRecurrence(env.bus, {
+      seriesRecordId: seriesId,
+      idempotencyKey: occ1Key,
+      completedAtMs: env.nextNow(),
+      targetCarnetId: carnetId,
+    });
+    assert.equal(completeRes.ok, true);
+
+    const occ2Key = makeOccKey(seriesId, '2026-06-02', 1);
+    const afterComplete = await env.client.getRecord(seriesId);
+    assert.ok(afterComplete.record !== null);
+    assert.equal(readSelectedCategoryIds(afterComplete.record!, catInstanceId).length, 2);
+
+    const occRows = await env.client.queryRecords({
+      ownerCarnetId: carnetId,
+      includeArchived: true,
+      includeTrashed: false,
+      limit: 50,
+      offset: 0,
+    });
+    const materializedOcc = occRows.page.items.find((r) => r.recurrenceOriginKey === occ1Key.serialized);
+    assert.ok(materializedOcc !== undefined, 'Occurrence matérialisée O(1) présente dans SQLite');
+    assert.equal(materializedOcc!.statusCode, 'termine');
+    assert.equal(
+      (materializedOcc!.facets.core as Record<string, unknown> | undefined)?.statusBeforeComplete,
+      'en_attente'
+    );
+
+    // Badge vectoriel série active : #cami-ico-recurrence
+    const seriesBadge = createRecurrenceBadgeElement(afterComplete.record!, {
+      doc: harness.document as unknown as Document,
+    });
+    assert.ok(seriesBadge !== null);
+    assert.equal(seriesBadge!.getAttribute('data-recurrence-state'), 'series');
+    const seriesUse = seriesBadge!.querySelector('use');
+    assert.ok(seriesUse !== null);
+    assert.equal(seriesUse!.getAttribute('href'), '#cami-ico-recurrence');
+
+    // Déclenchement réel record.detach_recurrence -> #cami-ico-recurrence-exception
+    const detachRes = await triggerDetachRecurrence(env.bus, {
+      seriesRecordId: seriesId,
+      idempotencyKey: occ2Key,
+      targetCarnetId: carnetId,
+      overridePatch: { title: 'Point exceptionnel' },
+    });
+    assert.equal(detachRes.ok, true);
+
+    const afterDetachRows = await env.client.queryRecords({
+      ownerCarnetId: carnetId,
+      includeArchived: true,
+      includeTrashed: false,
+      limit: 50,
+      offset: 0,
+    });
+    const detachedOcc = afterDetachRows.page.items.find((r) => r.recurrenceOriginKey === occ2Key.serialized);
+    assert.ok(detachedOcc !== undefined, 'Occurrence détachée matérialisée dans SQLite');
+    assert.equal(detachedOcc!.title, 'Point exceptionnel');
+    assert.equal((detachedOcc!.facets.recurrences as Record<string, unknown>).isException, true);
+
+    const excBadge = createRecurrenceBadgeElement(detachedOcc!, {
+      doc: harness.document as unknown as Document,
+    });
+    assert.ok(excBadge !== null);
+    assert.equal(excBadge!.getAttribute('data-recurrence-state'), 'exception');
+    const excUse = excBadge!.querySelector('use');
+    assert.ok(excUse !== null);
+    assert.equal(excUse!.getAttribute('href'), '#cami-ico-recurrence-exception');
+
+    // Purge Zéro Trace ciblée sur categories:<uuidv7> sans toucher recurrences
+    const purgeRes = await env.bus.dispatch({
+      kind: 'brique.purge_zero_trace',
+      carnetId,
+      briqueId: 'categories',
+      instanceId: catInstanceId,
+      confirmedDoubleCheck: true,
+    });
+    assert.equal(purgeRes.ok, true);
+
+    const postPurgeRecord = await env.client.getRecord(seriesId);
+    assert.ok(postPurgeRecord.record !== null);
+    assert.equal(postPurgeRecord.record!.facets[catInstanceId], undefined);
+    assert.ok(postPurgeRecord.record!.facets.recurrences !== undefined);
+
+    const postPurgeSpace = await env.client.getSpace(carnetId);
+    const enabledAfter = (postPurgeSpace.space?.payload?.enabledModules ?? []) as string[];
+    assert.equal(enabledAfter.includes(catInstanceId), false);
+    assert.equal(enabledAfter.includes('recurrences'), true);
+    assert.equal(postPurgeSpace.space?.payload?.[catInstanceId], undefined);
+  } finally {
+    recurrencesBriquePlugin.unmount();
+    categoriesBriquePlugin.unmount();
+    env.cleanup();
+    harness.cleanup();
+  }
+});
+
+test('Test négatif (1) : annulation / réinitialisation d une édition de récurrence conserve la règle persistée', async () => {
+  const harness = installDomHarness();
+  try {
+    const container = harness.document.createElement('div');
+    const initialRule = makeRule({ frequency: 'weekly', interval: 2, byWeekdays: [1, 3], endMode: 'max_count', maxCount: 5 });
+    const record = makeRecord({
+      id: generateUuidV7(),
+      title: 'Réunion',
+      startLocal: '2026-07-01',
+      facets: { recurrences: toCanonicalRecurrenceFacet(initialRule) },
+    });
+    const space = makeSpace({ id: 'c-cancel', kind: 'carnet', name: 'Cancel Test' });
+    const saves: RecurrenceFacetChange[] = [];
+
+    recurrencesBriquePlugin.mount({
+      container: container as unknown as HTMLElement,
+      carnetId: 'c-cancel',
+      space,
+      enabledModules: ['recurrences'],
+      readOnly: false,
+      doc: harness.document as unknown as Document,
+      record,
+      onFacetChange: (change) => {
+        saves.push(change);
+      },
+    });
+
+    const summaryEl = container.querySelector('.cami-brique-recurrence-summary');
+    const initialSummary = summaryEl?.textContent ?? '';
+    const intInput = container.querySelector('input[name="interval"]');
+    const cancelBtn = container.querySelector('button.cami-btn--ghost');
+    const saveBtn = container.querySelector('button.cami-btn--primary');
+    assert.ok(intInput && cancelBtn && saveBtn);
+
+    // Saisit une valeur invalide puis clique Enregistrer -> erreur affichée
+    intInput!.value = '0';
+    intInput!.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    saveBtn!.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(saves.length, 0);
+
+    const errEl = container.querySelector('.cami-brique-recurrence-error');
+    assert.ok(errEl && errEl.getAttribute('hidden') === null);
+
+    // Annule -> restaure interval=2, efface l'erreur et préserve la règle persistée
+    cancelBtn!.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    assert.equal(intInput!.value, '2');
+    assert.equal(summaryEl?.textContent, initialSummary);
+    assert.ok(errEl!.getAttribute('hidden') !== null);
+    assert.deepEqual(readRecurrenceEditorRule(record).interval, 2);
+  } finally {
+    recurrencesBriquePlugin.unmount();
+    harness.cleanup();
+  }
+});
+
+test('Test négatif (2) : entrées invalides et doublons rejetés sur categories et recurrences', async () => {
+  const harness = installDomHarness();
+  try {
+    const existing: CategoryItemDef[] = [{ id: 'cat-1', label: 'Travail', toneId: '1' }];
+    assert.equal(validateNewCategoryLabel('', existing, i18n).ok, false);
+    assert.equal(validateNewCategoryLabel('   ', existing, i18n).ok, false);
+    const dupCheck = validateNewCategoryLabel(' travail ', existing, i18n);
+    assert.equal(dupCheck.ok, false);
+    if (!dupCheck.ok) assert.ok(dupCheck.errorMessage.length > 0);
+    assert.equal(validateNewCategoryLabel('Maison', existing, i18n).ok, true);
+
+    // Validation pure sur recurrences
+    assert.equal(validateRecurrenceRuleDraft(makeRule({ interval: 0 }), '2026-07-10', i18n).ok, false);
+    assert.equal(validateRecurrenceRuleDraft(makeRule({ interval: -2 }), '2026-07-10', i18n).ok, false);
+    assert.equal(validateRecurrenceRuleDraft(makeRule({ endMode: 'max_count', maxCount: 0 }), '2026-07-10', i18n).ok, false);
+    assert.equal(
+      validateRecurrenceRuleDraft(makeRule({ endMode: 'until_date', untilDate: '2026-07-01' }), '2026-07-10', i18n).ok,
+      false
+    );
+    assert.equal(
+      validateRecurrenceRuleDraft(makeRule({ endMode: 'until_date', untilDate: '2026-07-20' }), '2026-07-10', i18n).ok,
+      true
+    );
+
+    // Vérification DOM réelle du rejet de doublon sur categories
+    const catContainer = harness.document.createElement('div');
+    const catalogChanges: CategoriesCatalogChange[] = [];
+    categoriesBriquePlugin.mount({
+      container: catContainer as unknown as HTMLElement,
+      carnetId: 'c-neg',
+      space: makeSpace({
+        id: 'c-neg',
+        kind: 'carnet',
+        name: 'Neg',
+        payload: { categories: toCatalogSlot(existing) },
+      }),
+      enabledModules: ['categories'],
+      readOnly: false,
+      doc: harness.document as unknown as Document,
+      record: makeRecord({ id: 'r-neg', title: 'R' }),
+      onCatalogChange: (ch) => {
+        catalogChanges.push(ch);
+      },
+    });
+    const input = catContainer.querySelector('input.cami-brique-category-input');
+    const addBtn = catContainer.querySelector('button.cami-brique-category-add-btn');
+    const errEl = catContainer.querySelector('.cami-brique-category-error');
+    assert.ok(input && addBtn && errEl);
+
+    input!.value = ' travail ';
+    addBtn!.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(catalogChanges.length, 0);
+    assert.equal(errEl!.getAttribute('hidden'), null);
+    assert.ok((errEl!.textContent ?? '').length > 0);
+  } finally {
+    categoriesBriquePlugin.unmount();
+    harness.cleanup();
+  }
+});
+
+test('Test négatif (3) : cycle mount -> interaction -> unmount -> remount -> unmount et readOnly sans écriture', async () => {
+  const harness = installDomHarness();
+  try {
+    const instKey = `categories:${generateUuidV7()}`;
+    const catA: CategoryItemDef = { id: 'c-a', label: 'Perso', toneId: '3' };
+    const catB: CategoryItemDef = { id: 'c-b', label: 'Admin', toneId: '8' };
+    const space = makeSpace({
+      id: 'c-life',
+      kind: 'carnet',
+      name: 'Life',
+      payload: {
+        enabledModules: [instKey, 'recurrences'],
+        [instKey]: toCatalogSlot([catA, catB]),
+      },
+    });
+    const catCalls: CategoriesFacetChange[] = [];
+    const catContainer = harness.document.createElement('div');
+    const mountCats = (readOnly: boolean) => {
+      categoriesBriquePlugin.mount({
+        container: catContainer as unknown as HTMLElement,
+        carnetId: 'c-life',
+        instanceId: instKey,
+        space,
+        enabledModules: [instKey],
+        readOnly,
+        doc: harness.document as unknown as Document,
+        record: makeRecord({ id: 'r-life', title: 'R', facets: { [instKey]: { categoryIds: ['c-a'] } } }),
+        onFacetChange: (ch) => {
+          catCalls.push(ch);
+        },
+      });
+    };
+
+    mountCats(false);
+    const pills = catContainer.querySelectorAll('button.cami-brique-category-toggle');
+    assert.equal(countOf(pills), 2);
+    assert.equal(pills[0].getAttribute('data-carnet-tone'), '3');
+    assert.equal(pills[0].getAttribute('aria-pressed'), 'true');
+    assert.equal(pills[1].getAttribute('aria-pressed'), 'false');
+
+    const secondPill = pills[1];
+    secondPill.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(catCalls.length, 1);
+    assert.deepEqual(catCalls[0].categoryIds, ['c-a', 'c-b']);
+
+    categoriesBriquePlugin.unmount(instKey);
+    assert.equal(countOf(catContainer.children), 0);
+    secondPill.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(catCalls.length, 1, 'Aucun écouteur actif après unmount categories');
+
+    // Re-mount puis readOnly -> zéro contrôle d'écriture
+    mountCats(true);
+    assert.equal(countOf(catContainer.querySelectorAll('button')), 0);
+    assert.equal(countOf(catContainer.querySelectorAll('input')), 0);
+    assert.equal(countOf(catContainer.querySelectorAll('select')), 0);
+    const roPills = catContainer.querySelectorAll('.cami-brique-category-pill');
+    assert.equal(countOf(roPills), 1);
+    assert.equal(roPills[0].getAttribute('data-carnet-tone'), '3');
+    categoriesBriquePlugin.unmount(instKey);
+    assert.equal(countOf(catContainer.children), 0);
+
+    // Cycle complet sur recurrences
+    const recCalls: RecurrenceFacetChange[] = [];
+    const recContainer = harness.document.createElement('div');
+    const mountRec = (readOnly: boolean) => {
+      recurrencesBriquePlugin.mount({
+        container: recContainer as unknown as HTMLElement,
+        carnetId: 'c-life',
+        space,
+        enabledModules: ['recurrences'],
+        readOnly,
+        doc: harness.document as unknown as Document,
+        record: makeRecord({
+          id: 'r-rec-life',
+          title: 'R',
+          startLocal: '2026-08-01',
+          facets: { recurrences: toCanonicalRecurrenceFacet(makeRule({ frequency: 'daily', interval: 1 })) },
+        }),
+        onFacetChange: (ch) => {
+          recCalls.push(ch);
+        },
+      });
+    };
+
+    mountRec(false);
+    const saveBtn = recContainer.querySelector('button.cami-btn--primary');
+    assert.ok(saveBtn !== null);
+    saveBtn!.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(recCalls.length, 1);
+
+    recurrencesBriquePlugin.unmount();
+    assert.equal(countOf(recContainer.children), 0);
+    saveBtn!.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(recCalls.length, 1, 'Aucun écouteur actif après unmount recurrences');
+
+    mountRec(true);
+    assert.equal(countOf(recContainer.querySelectorAll('button')), 0);
+    assert.equal(countOf(recContainer.querySelectorAll('input')), 0);
+    assert.equal(countOf(recContainer.querySelectorAll('select')), 0);
+    recurrencesBriquePlugin.unmount();
+    assert.equal(countOf(recContainer.children), 0);
+  } finally {
+    categoriesBriquePlugin.unmount();
+    recurrencesBriquePlugin.unmount();
+    harness.cleanup();
+  }
+});
