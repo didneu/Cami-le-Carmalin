@@ -9,6 +9,8 @@
 ## Prompt 1 : Sous-tranche 4.1b.1A — Socle `i18n` (`E.2`/`F.3`/`G.3`), `DataDictionary` & Jetons CSS `Faible` / Échelles (`src/i18n/` + `src/theme/`)
 
 ````
+Prompt 1 : Sous-tranche 4.1b.1A — Socle `i18n` (`E.2`/`F.3`/`G.3`), `DataDictionary` & Jetons CSS `Faible` / Échelles (`src/i18n/` + `src/theme/`)
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/i18n/ + src/theme/ (couche transversale socle — zéro import vers ui-kit/renderer/views/briques)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -102,6 +104,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer les ajouts `i18n`/`DataDict
 ## Prompt 2 : Sous-tranche 4.1b.1B — `FieldRegistry` (`15 ➔ 19` Types), Badges Personnalisés & Garde Pincement sur Champ Actif `I.13` (`src/ui-kit/`)
 
 ````
+Prompt 2 : Sous-tranche 4.1b.1B — `FieldRegistry` (`15 ➔ 19` Types), Badges Personnalisés & Garde Pincement sur Champ Actif `I.13` (`src/ui-kit/`)
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/ui-kit/ (autorisé uniquement : contracts, theme, ui-kit, i18n — ZÉRO import compute/kernel)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -167,6 +171,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer les évolutions `FieldRegis
 ## Prompt 3 : Sous-tranche 4.1b.2 — Manifeste JSON `#1`, Notice HTML Autonome, Registre Blueprint (`src/renderer/templateRegistry.ts`) & Parité `EntitlementGate`
 
 ````
+Prompt 3 : Sous-tranche 4.1b.2 — Manifeste JSON `#1`, Notice HTML Autonome, Registre Blueprint (`src/renderer/templateRegistry.ts`) & Parité `EntitlementGate`
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/templates/ (JSON pur uniquement!) + public/docs/notices/ + src/renderer/templateRegistry.ts (+ 2 lignes d'alignement dans src/kernel/entitlementGate.ts)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -269,6 +275,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer la création du manifeste `
 ## Prompt 4 : Sous-tranche 4.1b.3 — Briques Optionnelles `#1` : `priorites` & `durees` (`src/briques/`)
 
 ````
+Prompt 4 : Sous-tranche 4.1b.3 — Briques Optionnelles `#1` : `priorites` & `durees` (`src/briques/`)
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/briques/ (zéro import croisé entre briques ! Chaque brique dans son propre dossier `src/briques/<id>/`)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -341,6 +349,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer l'implémentation des briqu
 ## Prompt 5 : Sous-tranche 4.1b.4 — Briques Optionnelles `#1` : `categories` (`Option M1`) & `recurrences` (`3` Limites `RecurrenceEndRule`) (`src/briques/`)
 
 ````
+Prompt 5 : Sous-tranche 4.1b.4 — Briques Optionnelles `#1` : `categories` (`Option M1`) & `recurrences` (`3` Limites `RecurrenceEndRule`) (`src/briques/`)
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/briques/ (strictement isolées l'une de l'autre — 1 dossier par brique)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -414,6 +424,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer les briques `categories` (`
 ## Prompt 6 : Sous-tranche 4.1b.5 — Brique Optionnelle `#1` (Brique A) : `planification-capacite` (`src/briques/planification-capacite/`)
 
 ````
+Prompt 6 : Sous-tranche 4.1b.5 — Brique Optionnelle `#1` (Brique A) : `planification-capacite` (`src/briques/planification-capacite/`)
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/briques/planification-capacite/ (autorisé : contracts, compute, kernel, theme, ui-kit, i18n — ZÉRO import croisé vers une autre brique ou vue)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -491,6 +503,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer l'implémentation de la Bri
 ## Prompt 7 : Sous-tranche 4.1b.6 — Modale d'Édition d'Élément Responsive **`6` Gabarits** (`src/ui-kit/` + `src/theme/`)
 
 ````
+Prompt 7 : Sous-tranche 4.1b.6 — Modale d'Édition d'Élément Responsive **`6` Gabarits** (`src/ui-kit/` + `src/theme/`)
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/ui-kit/ + src/theme/ + src/i18n/ (STRICT : src/ui-kit/ ne doit JAMAIS importer src/compute/, src/kernel/, src/briques/ ni src/renderer/)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -574,6 +588,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer la modale d'édition `6` ga
 ## Prompt 8 : Sous-tranche 4.1b.7 — Panneau **`Affichage & Filtres`** (`G.4` / `I.13`) & Reclassement Personnel Catégories de Carnets (`src/ui-kit/`)
 
 ````
+Prompt 8 : Sous-tranche 4.1b.7 — Panneau **`Affichage & Filtres`** (`G.4` / `I.13`) & Reclassement Personnel Catégories de Carnets (`src/ui-kit/`)
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/ui-kit/ + src/theme/ + src/i18n/ (STRICT : zéro import compute/kernel depuis ui-kit)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -647,6 +663,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer le panneau `Affichage & Fil
 ## Prompt 9 : Sous-tranche 4.1b.8 — Vue Liste Autonome `ViewPlugin` WBS, `5` États Vides `G.3` & Corbeille (`src/views/list/`)
 
 ````
+Prompt 9 : Sous-tranche 4.1b.8 — Vue Liste Autonome `ViewPlugin` WBS, `5` États Vides `G.3` & Corbeille (`src/views/list/`)
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/views/list/ (sous-dossier DÉDIÉ obligatoire pour l'isolation horizontale DAG des vues !) + src/theme/ + src/i18n/
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -729,6 +747,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer la Vue Liste `src/views/lis
 ## Prompt 10 : Sous-tranche 4.1b.9 — Scission Préventive Modale 3 (`modalsCarnetAndShared.ts ➔ modalCarnetConfigTabs.ts`), Statuts/Priorités Personnalisés, Brique A & `12` Briques `alwaysActive` (`src/ui-kit/`)
 
 ````
+Prompt 10 : Sous-tranche 4.1b.9 — Scission Préventive Modale 3 (`modalsCarnetAndShared.ts ➔ modalCarnetConfigTabs.ts`), Statuts/Priorités Personnalisés, Brique A & `12` Briques `alwaysActive` (`src/ui-kit/`)
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Hydrogen (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/ui-kit/ (+ abaissement cliquet dans src/__tests__/architectureCompactionGuard.ts)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -794,6 +814,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer la scission `modalsCarnetAn
 ## Prompt 11 : Sous-tranche 4.1b.10A — Scission Préventive `UniversalRenderer ➔ carnetViewHost.ts` & Allègement `workspaceViewBuilder.ts` (`src/renderer/`)
 
 ````
+Prompt 11 : Sous-tranche 4.1b.10A — Scission Préventive `UniversalRenderer ➔ carnetViewHost.ts` & Allègement `workspaceViewBuilder.ts` (`src/renderer/`)
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/renderer/ (STRICT : ZÉRO import de src/views/, src/briques/ ou src/templates/ — tout passe par registres paresseux !)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -860,6 +882,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer la scission `universalRende
 ## Prompt 12 : Sous-tranche 4.1b.10B — Câblage `src/appEntry.ts` (Chargement Paresseux `#1` + `ReminderScheduler`) & Scission/Alignement `shellModalsBridge.ts` (`G.4` Zoom)
 
 ````
+Prompt 12 : Sous-tranche 4.1b.10B — Câblage `src/appEntry.ts` (Chargement Paresseux `#1` + `ReminderScheduler`) & Scission/Alignement `shellModalsBridge.ts` (`G.4` Zoom)
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/renderer/ + src/appEntry.ts (couche `entry` autorisée à importer paresseusement `views/`, `briques/`, `templates/` via `() => import(...)`)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -931,6 +955,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer la scission `shellModalsBri
 ## Prompt 13 : Sous-tranche 4.1b.11 — Intégration Bout-en-Bout Carnet `#1` Sans Mock, Synchronisation `/ARCHITECTURE_MAP.md` & Recette Navigateur Réel Playwright
 
 ````
+Prompt 13 : Sous-tranche 4.1b.11 — Intégration Bout-en-Bout Carnet `#1` Sans Mock, Synchronisation `/ARCHITECTURE_MAP.md` & Recette Navigateur Réel Playwright
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : src/__tests__/ + /ARCHITECTURE_MAP.md + Recette Navigateur Réel (Playwright Chromium sur dist/ / localhost:3000)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
@@ -990,6 +1016,8 @@ Afficher `Version : v2.0.0.0 (inchangée)`, résumer les résultats de `carnet1C
 ## Prompt 14 : Audit complet, Sauvegarde de l'état des lieux & Assainissement de la sous-tranche `4.1b` [Neon]
 
 ````
+Prompt 14 : Audit complet, Sauvegarde de l'état des lieux & Assainissement de la sous-tranche `4.1b` [Neon]
+
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
 COMPARTIMENT DAG : Audit transverse de toute la série Sous-tranche 4.1b (Prompts 1 à 13)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION sauf demande explicite (conserver v2.0.0.0)
