@@ -263,11 +263,30 @@ export class DataWorkerClient {
     );
   }
 
+  getRecordByRecurrenceOriginKey(
+    ownerCarnetId: UUIDv7 | null,
+    originKey: string,
+    includeDeleted?: boolean,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'get_record_by_recurrence_origin_key'>> {
+    return this.request(
+      includeDeleted !== undefined
+        ? { kind: 'get_record_by_recurrence_origin_key', ownerCarnetId, originKey, includeDeleted }
+        : { kind: 'get_record_by_recurrence_origin_key', ownerCarnetId, originKey },
+      options
+    );
+  }
+
   upsertRecord(
     record: CanonicalRecord,
-    options?: DataWorkerCallOptions
+    options?: DataWorkerCallOptions & { readonly preserveUpdatedAtMs?: boolean }
   ): Promise<DataWorkerResultFor<'upsert_record'>> {
-    return this.request({ kind: 'upsert_record', record }, options);
+    return this.request(
+      options?.preserveUpdatedAtMs !== undefined
+        ? { kind: 'upsert_record', record, preserveUpdatedAtMs: options.preserveUpdatedAtMs }
+        : { kind: 'upsert_record', record },
+      options
+    );
   }
 
   getSpace(
@@ -320,9 +339,14 @@ export class DataWorkerClient {
   purgeBriqueFacet(
     carnetId: UUIDv7,
     briqueId: string,
-    options?: DataWorkerCallOptions
+    options?: DataWorkerCallOptions & { readonly instanceId?: string }
   ): Promise<DataWorkerResultFor<'purge_brique_facet'>> {
-    return this.request({ kind: 'purge_brique_facet', carnetId, briqueId }, options);
+    return this.request(
+      options?.instanceId !== undefined
+        ? { kind: 'purge_brique_facet', carnetId, briqueId, instanceId: options.instanceId }
+        : { kind: 'purge_brique_facet', carnetId, briqueId },
+      options
+    );
   }
 
   deleteCarnetZeroTrace(

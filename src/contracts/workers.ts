@@ -185,6 +185,13 @@ export type DataWorkerRequest =
     }
   | {
       readonly requestId: string;
+      readonly kind: 'get_record_by_recurrence_origin_key';
+      readonly ownerCarnetId: UUIDv7 | null;
+      readonly originKey: string;
+      readonly includeDeleted?: boolean;
+    }
+  | {
+      readonly requestId: string;
       readonly kind: 'upsert_space';
       readonly space: CanonicalSpace;
     }
@@ -288,6 +295,12 @@ export type DataWorkerSuccessResponse =
       readonly ok: true;
       readonly recordId: UUIDv7;
       readonly hlc: HlcTimestamp;
+    }
+  | {
+      readonly requestId: string;
+      readonly kind: 'get_record_by_recurrence_origin_key';
+      readonly ok: true;
+      readonly record: CanonicalRecord | null;
     }
   | {
       readonly requestId: string;

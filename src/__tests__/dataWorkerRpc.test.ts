@@ -556,3 +556,245 @@ test('Audit D1/3 — P1.4 DataWorkerClient rejette immédiatement les RPC en vol
     client.terminate();
   }
 });
+
+test('4.1a.7 — nouveaux RPC via structuredClone() (queryRecords I.3, getRecordByRecurrenceOriginKey, preserveUpdatedAtMs, purge instanceId)', async () => {
+  const baseDriver = createNodeSqliteTestDriver();
+  let currentNow = 1_765_400_000_000;
+  const bridge = createStructuredCloneBridge({
+    baseDriver,
+    controllerOptions: { now: () => currentNow },
+  });
+  try {
+    await bridge.client.init();
+
+    const carnetId = generateUuidV7(1_765_400_000_001);
+    const otherCarnetId = generateUuidV7(1_765_400_000_002);
+    await bridge.client.upsertSpace(makeSpace({ id: carnetId, kind: 'carnet', name: 'Carnet 4.1a.7' }));
+    await bridge.client.upsertSpace(makeSpace({ id: otherCarnetId, kind: 'carnet', name: 'Autre Carnet' }));
+
+    const inst1 = `etats_personnalises:${generateUuidV7(1_765_400_000_010)}`;
+    const inst2 = `etats_personnalises:${generateUuidV7(1_765_400_000_011)}`;
+    const originKey = 'series-abc::2026-12-21::0';
+
+    const recActiveId = generateUuidV7(1_765_400_000_020);
+    const recDoneId = generateUuidV7(1_765_400_000_021);
+    const recVaultId = generateUuidV7(1_765_400_000_022);
+    const recOccId = generateUuidV7(1_765_400_000_023);
+
+    await bridge.client.upsertRecord(
+      makeRecord({
+        id: recActiveId,
+        ownerCarnetId: carnetId,
+        title: 'Zeta Urgent',
+        statusCode: 'active',
+        priorityCode: 'urgent',
+        dueLocal: '2026-12-22T10:00',
+        dueUtcMs: 1_766_397_600_000,
+        facets: { [inst1]: { state: 'a' }, [inst2]: { state: 'b' } },
+      })
+    );
+    await bridge.client.upsertRecord(
+      makeRecord({
+        id: recDoneId,
+        ownerCarnetId: carnetId,
+        title: 'Alpha Terminé',
+        statusCode: 'termine',
+        priorityCode: 'urgent',
+        dueLocal: '2026-12-21T10:00',
+        dueUtcMs: 1_766_311_200_000,
+      })
+    );
+    await bridge.client.upsertRecord(
+      makeRecord({
+        id: recVaultId,
+        ownerCarnetId: carnetId,
+        title: 'Secret Coffre Urgent',
+        statusCode: 'active',
+        priorityCode: 'urgent',
+        vaultScope: 'vault_1',
+        dueLocal: '2026-12-23T10:00',
+        dueUtcMs: 1_766_484_000_000,
+      })
+    );
+    await bridge.client.upsertRecord(
+      makeRecord({
+        id: recOccId,
+        ownerCarnetId: carnetId,
+        title: 'Occurrence Récurrente',
+        statusCode: 'active',
+        priorityCode: 'faible',
+        recurrenceOriginKey: originKey,
+        dueLocal: '2026-12-25T09:00',
+        dueUtcMs: 1_766_653_200_000,
+      })
+    );
+
+    // 1. queryRecords avec filtres I.3 (excludeStatuses, priorityFilter, dateRange, sortBy, vaultLocked)
+    const lockedRes = await bridge.client.queryRecords({
+      ownerCarnetId: carnetId,
+      excludeStatuses: ['termine', 'archivable'],
+      priorityFilter: ['urgent'],
+      dateRange: {
+        field: 'due',
+        fromUtcMs: 1_766_300_000_000,
+        toUtcMs: 1_766_500_000_000,
+        includeUndated: false,
+      },
+      sortBy: 'title',
+      sortDirection: 'asc',
+      searchQuery: 'Urgent',
+      vaultLocked: true,
+      limit: 30,
+      offset: 0,
+    });
+    assert.equal(lockedRes.page.vaultLocked, true);
+    assert.deepEqual(
+      lockedRes.page.items.map((r) => r.id),
+      [recActiveId]
+    );
+
+    const unlockedRes = await bridge.client.queryRecords({
+      ownerCarnetId: carnetId,
+      excludeStatuses: ['termine'],
+      priorityFilter: ['urgent'],
+      sortBy: 'due_local',
+      sortDirection: 'desc',
+      searchQuery: 'Urgent',
+      vaultLocked: false,
+      limit: 30,
+      offset: 0,
+    });
+    assert.equal(unlockedRes.page.vaultLocked, undefined);
+    assert.deepEqual(
+      unlockedRes.page.items.map((r) => r.id),
+      [recVaultId, recActiveId]
+    );
+
+    // 2. getRecordByRecurrenceOriginKey (trouvé, null et includeDeleted)
+    const foundOcc = await bridge.client.getRecordByRecurrenceOriginKey(carnetId, originKey);
+    assert.equal(foundOcc.record?.id, recOccId);
+    assert.equal((await bridge.client.getRecordByRecurrenceOriginKey(carnetId, 'absent::0')).record, null);
+    assert.equal((await bridge.client.getRecordByRecurrenceOriginKey(otherCarnetId, originKey)).record, null);
+
+    await bridge.client.deleteTombstone('records', recOccId);
+    assert.equal((await bridge.client.getRecordByRecurrenceOriginKey(carnetId, originKey)).record, null);
+    assert.equal(
+      (await bridge.client.getRecordByRecurrenceOriginKey(carnetId, originKey, true)).record?.id,
+      recOccId
+    );
+
+    // 3. upsertRecord avec preserveUpdatedAtMs: true (updatedAtMs strictement préservé)
+    const initialRec = (await bridge.client.getRecord(recActiveId)).record;
+    assert.ok(initialRec);
+    const initialUpdatedAt = initialRec.updatedAtMs;
+    currentNow = initialUpdatedAt + 60_000;
+    const remId = generateUuidV7(1_765_400_000_099);
+    await bridge.client.upsertRecord(
+      {
+        ...initialRec,
+        reminders: [
+          {
+            id: remId,
+            kind: 'relative',
+            unit: 'minute',
+            value: -15,
+            anchor: 'due',
+            dismissedAtMs: currentNow,
+          },
+        ],
+      },
+      { preserveUpdatedAtMs: true }
+    );
+    const preservedRec = (await bridge.client.getRecord(recActiveId)).record;
+    assert.equal(preservedRec?.updatedAtMs, initialUpdatedAt);
+    assert.equal(preservedRec?.reminders.length, 1);
+
+    // Sans preserveUpdatedAtMs, updatedAtMs avance normalement
+    currentNow = initialUpdatedAt + 120_000;
+    await bridge.client.upsertRecord({ ...preservedRec!, title: 'Zeta Urgent Maj' });
+    const updatedRec = (await bridge.client.getRecord(recActiveId)).record;
+    assert.equal(updatedRec?.updatedAtMs, currentNow);
+
+    // 4. purgeBriqueFacet avec instanceId ciblé (isole strictement la 2e instance)
+    const purgeInst1 = await bridge.client.purgeBriqueFacet(carnetId, 'etats_personnalises', {
+      instanceId: inst1,
+    });
+    assert.equal(purgeInst1.purgedCount, 1);
+    const afterPurge = (await bridge.client.getRecord(recActiveId)).record;
+    assert.equal(afterPurge?.facets[inst1], undefined);
+    assert.deepEqual(afterPurge?.facets[inst2], { state: 'b' });
+
+    const stats = bridge.getStats();
+    assert.ok(stats.clonedRequestCount >= 12);
+    assert.equal(stats.clonedResponseCount, stats.clonedRequestCount);
+  } finally {
+    bridge.client.terminate();
+    baseDriver.close();
+  }
+});
+
+test('4.1a.7 — 3 catégories de tests négatifs RPC (VALIDATION_ERROR sans crash, pré-init, AbortSignal/terminate)', async () => {
+  const baseDriver = createNodeSqliteTestDriver();
+  const bridge = createStructuredCloneBridge({ baseDriver, responseDelayMs: 25 });
+  try {
+    // Catégorie 2 : appel getRecordByRecurrenceOriginKey avant init -> DB_NOT_INITIALIZED
+    await assert.rejects(
+      () => bridge.client.getRecordByRecurrenceOriginKey(generateUuidV7(), 'series-x::2026-01-01::0'),
+      (err: unknown) => err instanceof DataWorkerRpcError && err.code === 'DB_NOT_INITIALIZED'
+    );
+
+    await bridge.client.init();
+    const carnetId = generateUuidV7(1_765_410_000_001);
+    await bridge.client.upsertSpace(makeSpace({ id: carnetId, kind: 'carnet', name: 'Carnet Négatif' }));
+
+    // Catégorie 1 : purgeBriqueFacet sur alwaysActive ('wbs') et briqueId nu multi-instance -> VALIDATION_ERROR
+    await assert.rejects(
+      () => bridge.client.purgeBriqueFacet(carnetId, 'wbs'),
+      (err: unknown) => err instanceof DataWorkerRpcError && err.code === 'VALIDATION_ERROR'
+    );
+    await assert.rejects(
+      () => bridge.client.purgeBriqueFacet(carnetId, 'etats_personnalises'),
+      (err: unknown) => err instanceof DataWorkerRpcError && err.code === 'VALIDATION_ERROR'
+    );
+
+    // Vérifier que le Worker reste pleinement opérationnel après ces rejets VALIDATION_ERROR
+    const checkAfterError = await bridge.client.quickCheck();
+    assert.equal(checkAfterError.status, 'ok');
+    assert.equal((await bridge.client.getSpace(carnetId)).space?.name, 'Carnet Négatif');
+
+    // Catégorie 3 : AbortSignal en vol et terminate() en vol -> pending.size === 0
+    const abortController = new AbortController();
+    const abortedCall = bridge.client.getRecordByRecurrenceOriginKey(
+      carnetId,
+      'series-abort::2026-01-01::0',
+      false,
+      { signal: abortController.signal }
+    );
+    assert.equal(bridge.client.getPendingCount(), 1);
+    abortController.abort();
+    await assert.rejects(
+      () => abortedCall,
+      (err: unknown) => err instanceof DataWorkerRpcError && err.code === DATA_WORKER_ABORTED_CODE
+    );
+    assert.equal(bridge.client.getPendingCount(), 0);
+
+    const inFlight1 = bridge.client.getRecordByRecurrenceOriginKey(carnetId, 'series-term::1');
+    const inFlight2 = bridge.client.quickCheck();
+    assert.equal(bridge.client.getPendingCount(), 2);
+
+    bridge.client.terminate();
+    assert.equal(bridge.client.getPendingCount(), 0);
+    await assert.rejects(
+      () => inFlight1,
+      (err: unknown) => err instanceof DataWorkerRpcError && err.code === DATA_WORKER_TERMINATED_CODE
+    );
+    await assert.rejects(
+      () => inFlight2,
+      (err: unknown) => err instanceof DataWorkerRpcError && err.code === DATA_WORKER_TERMINATED_CODE
+    );
+  } finally {
+    bridge.client.terminate();
+    baseDriver.close();
+  }
+});
+
