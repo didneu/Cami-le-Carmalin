@@ -27,6 +27,12 @@ import {
   LEGACY_STAGE3_COMPACTION_CAPS,
 } from './architectureCompactionGuard.ts';
 import { validateTemplateManifestJson } from './architectureTemplateGuard.ts';
+import {
+  collectPreventiveSizeWarnings,
+  runCanonicalGuardSelfTests,
+  validateCanonicalBriqueIds,
+  validateWorkerRpcContracts,
+} from './architectureCanonicalGuard.ts';
 
 export { validateTemplateManifestJson };
 
@@ -1433,4 +1439,43 @@ test('Auto-test détecteur anti-compaction — bloque compaction/lignes surcharg
     [],
     'Doit exempter les fichiers de données SVG statiques src/theme/icons.ts'
   );
+});
+
+test('Garde-fou v2 — Cohérence canonique briqueId (G5), intégrité contrats RPC (G1) & veille préventive > 450 l. / > 22 Ko (G9)', (t) => {
+  const rootDir = process.cwd();
+  const srcDir = path.join(rootDir, 'src');
+  const entitlementPath = path.join(srcDir, 'kernel', 'entitlementGate.ts');
+  const templatesDir = path.join(srcDir, 'templates');
+  const templates: { readonly relPath: string; readonly defaultEnabledModules: readonly string[] }[] = [];
+  if (fs.existsSync(templatesDir)) {
+    for (const jsonFile of collectFilesRecursive(templatesDir, ['.json'])) {
+      const parsed = JSON.parse(fs.readFileSync(jsonFile, 'utf8')) as { defaultEnabledModules?: unknown };
+      if (Array.isArray(parsed.defaultEnabledModules)) {
+        templates.push({
+          relPath: toPosix(path.relative(rootDir, jsonFile)),
+          defaultEnabledModules: parsed.defaultEnabledModules.filter((v): v is string => typeof v === 'string'),
+        });
+      }
+    }
+  }
+  const briqueIssues = validateCanonicalBriqueIds(fs.readFileSync(entitlementPath, 'utf8'), templates);
+  assert.deepEqual(briqueIssues, [], `Dérive d'identifiants briqueId :\n${briqueIssues.join('\n')}`);
+
+  const rpcIssues = validateWorkerRpcContracts(
+    fs.readFileSync(path.join(srcDir, 'contracts', 'workers.ts'), 'utf8'),
+    fs.readFileSync(path.join(srcDir, 'contracts', 'computeWorkers.ts'), 'utf8'),
+    fs.readFileSync(path.join(srcDir, 'contracts', 'workerQueries.ts'), 'utf8')
+  );
+  assert.deepEqual(rpcIssues, [], `Dérive contrats RPC Worker :\n${rpcIssues.join('\n')}`);
+
+  const runtimeModules = collectFilesRecursive(srcDir, ['.ts']).map((abs) => ({
+    relPath: toPosix(path.relative(rootDir, abs)),
+    content: fs.readFileSync(abs, 'utf8'),
+  }));
+  const warnings = collectPreventiveSizeWarnings(runtimeModules);
+  if (warnings.length > 0) {
+    const summary = warnings.map((w) => `${w.relPath} (${w.lines} l. / ${(w.bytes / 1024).toFixed(1)} Ko)`).join(', ');
+    t.diagnostic(`Veille préventive (> 450 l. ou > 22 Ko) : ${summary}`);
+  }
+  runCanonicalGuardSelfTests();
 });
