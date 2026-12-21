@@ -190,7 +190,11 @@
   --cami-status-supprime-fg: #cbd5e1;
   --cami-status-supprime-border: #64748b;
 
-  /* 5 Priorités (polarité sombre) */
+  /* 6 Priorités (polarité sombre) */
+  --cami-prio-faible-bg: #0c2b33;
+  --cami-prio-faible-fg: #67e8f9;
+  --cami-prio-faible-border: #0891b2;
+
   --cami-prio-normale-bg: #1e293b;
   --cami-prio-normale-fg: #cbd5e1;
   --cami-prio-normale-border: #64748b;
@@ -347,7 +351,11 @@
   --cami-status-supprime-fg: #cbd5e1;
   --cami-status-supprime-border: #64748b;
 
-  /* 5 Priorités (polarité sombre) */
+  /* 6 Priorités (polarité sombre) */
+  --cami-prio-faible-bg: #0c2b27;
+  --cami-prio-faible-fg: #5eead4;
+  --cami-prio-faible-border: #14b8a6;
+
   --cami-prio-normale-bg: #1c332b;
   --cami-prio-normale-fg: #c6ddd3;
   --cami-prio-normale-border: #5b8273;
@@ -504,7 +512,11 @@
   --cami-status-supprime-fg: #334155;
   --cami-status-supprime-border: #64748b;
 
-  /* 5 Priorités (polarité claire) */
+  /* 6 Priorités (polarité claire) */
+  --cami-prio-faible-bg: #ecfeff;
+  --cami-prio-faible-fg: #155e75;
+  --cami-prio-faible-border: #0891b2;
+
   --cami-prio-normale-bg: #f1f5f9;
   --cami-prio-normale-fg: #334155;
   --cami-prio-normale-border: #64748b;
@@ -661,7 +673,11 @@
   --cami-status-supprime-fg: #334155;
   --cami-status-supprime-border: #64748b;
 
-  /* 5 Priorités (polarité claire) */
+  /* 6 Priorités (polarité claire) */
+  --cami-prio-faible-bg: #e0f2fe;
+  --cami-prio-faible-fg: #164e63;
+  --cami-prio-faible-border: #0891b2;
+
   --cami-prio-normale-bg: #e2e8f0;
   --cami-prio-normale-fg: #1e293b;
   --cami-prio-normale-border: #64748b;

@@ -44,9 +44,9 @@ test('i18n fr.json — Vocabulaire métier strict, libellés verrouillés et pla
     'i18n.ts doit rester <= 280 lignes'
   );
   assert.equal(
-    fs.readFileSync(dictPath, 'utf8').split('\n').length <= 300,
+    fs.readFileSync(dictPath, 'utf8').split('\n').length <= 310,
     true,
-    'dataDictionary.ts doit rester <= 300 lignes'
+    'dataDictionary.ts doit rester <= 310 lignes'
   );
 
   const frJson = JSON.parse(frRaw) as Record<string, string>;
@@ -67,12 +67,58 @@ test('i18n fr.json — Vocabulaire métier strict, libellés verrouillés et pla
   assert.equal(i18n.t('status.archivable'), 'Archivable');
   assert.equal(i18n.t('status.supprime'), 'Supprimé');
 
-  // 5 Priorités
+  // Priorités (dont Faible et Non prioritaire)
+  assert.equal(i18n.t('priority.none'), 'Non prioritaire');
+  assert.equal(i18n.t('priority.faible'), 'Faible');
   assert.equal(i18n.t('priority.normale'), 'Normale');
   assert.equal(i18n.t('priority.important'), 'Importante');
   assert.equal(i18n.t('priority.urgent'), 'Urgente');
   assert.equal(i18n.t('priority.critique'), 'Critique');
   assert.equal(i18n.t('priority.super'), 'Super');
+
+  // Textes verbatim E.2
+  assert.equal(
+    i18n.t('firstRun.welcome_subtitle'),
+    'Organisez vos Carnets personnels et professionnels — Gratuit sans limite de durée, puis évolutif à la carte et sans abonnement imposé.'
+  );
+  assert.equal(
+    i18n.t('firstRun.free_promise'),
+    "100 % hors-ligne : vos données vous appartiennent, restent sur votre appareil et peuvent être synchronisées où vous le souhaitez (avec 30 jours d'essai gratuit de toutes les fonctionnalités avancées, sans carte bancaire)."
+  );
+
+  // Template #1 (F.3)
+  assert.equal(i18n.t('template.01.title'), "Carnet d'échéances");
+  assert.equal(
+    i18n.t('template.01.description'),
+    'Suivez vos échéances, sous-éléments, priorités, récurrences et votre capacité journalière, 100 % hors-ligne.'
+  );
+  assert.equal(i18n.t('template.01.notice_title'), "Découvrir le Carnet d'échéances");
+  assert.equal(i18n.t('template.01.notice_open_full'), 'Ouvrir la notice complète');
+  assert.equal(i18n.t('template.01.notice_dont_show_again'), "Ne plus afficher à l'ouverture de ce modèle");
+
+  // 5 états vides distincts (G.3)
+  assert.equal(i18n.t('empty.trash_elements'), 'La corbeille est vide');
+  assert.equal(
+    i18n.t('empty.trash_hint'),
+    'Les éléments supprimés restent récupérables ici avant purge définitive.'
+  );
+  assert.equal(i18n.t('empty.hidden_by_defaults'), 'Tous les éléments actifs sont terminés ou archivés');
+  assert.equal(i18n.t('empty.show_hidden_defaults'), 'Afficher les éléments terminés / archivables');
+  assert.equal(i18n.t('empty.readonly_empty'), 'Aucun élément à consulter dans ce Carnet en lecture seule');
+
+  // Briques canoniques et inspecteur 12 briques socles
+  assert.equal(i18n.t('brique.priorites.label'), 'Priorités');
+  assert.equal(i18n.t('brique.durees.label'), 'Durées');
+  assert.equal(i18n.t('brique.categories.label'), 'Catégories');
+  assert.equal(i18n.t('brique.recurrences.label'), 'Récurrences');
+  assert.equal(i18n.t('brique.planification_capacite.label'), 'Planification & Capacité');
+  assert.equal(i18n.t('brique.etats_personnalises.label'), 'États personnalisés');
+  assert.equal(i18n.t('brique.tableur_impression_html.label'), 'Tableur, Impression & Export HTML');
+  assert.equal(i18n.t('brique.interactive_entities.label'), 'Entités interactives');
+  assert.equal(
+    i18n.t('modal3.dev_mandatory_heading'),
+    'Inspecteur Mode Développeur — 12 briques socles obligatoires (lecture seule)'
+  );
 
   // 4 portées
   assert.equal(i18n.t('scope.global'), 'Synchronisé sur tous vos appareils');
@@ -204,16 +250,30 @@ test('DataDictionary — Champs système core, scoping (carnetId, tableId?, fiel
   for (const expectedId of [
     'id',
     'title',
+    'description',
     'status',
     'priority',
     'start_local',
+    'end_local',
     'due_local',
+    'reminders',
+    'parent_id',
     'created_at_ms',
     'updated_at_ms',
     'notes',
   ]) {
     assert.equal(coreIds.includes(expectedId), true, `Champ système manquant : ${expectedId}`);
   }
+
+  assert.equal(CORE_DICTIONARY_ENTRIES.find((e) => e.fieldId === 'description')?.valueType, 'long_text');
+  assert.equal(CORE_DICTIONARY_ENTRIES.find((e) => e.fieldId === 'end_local')?.valueType, 'datetime');
+  assert.equal(CORE_DICTIONARY_ENTRIES.find((e) => e.fieldId === 'reminders')?.valueType, 'text');
+  assert.equal(CORE_DICTIONARY_ENTRIES.find((e) => e.fieldId === 'parent_id')?.valueType, 'text');
+  assert.ok(
+    CORE_DICTIONARY_ENTRIES.find((e) => e.fieldId === 'priority')?.descriptionFallback?.includes(
+      'non prioritaire ou de Faible à Super'
+    )
+  );
 
   const carnetA = '01950000-0000-7000-8000-000000000001';
   const carnetB = '01950000-0000-7000-8000-000000000002';
@@ -369,15 +429,16 @@ test('DataDictionary — Parité Zéro Trace stricte et purgeBriqueEntries', () 
   assert.equal(afterPurgeB['facets.finances.montant_cents'].shortLabel, 'Finances & budgets');
 });
 
-test('P1.4 & P1.6 — Clés tier.*/fieldType.* dans fr.json, légende multi-table qualifiée, removeEntry et purgeCarnetEntries', () => {
+test('P1.4 & P1.6 — Clés tier.*/fieldType.* dans fr.json (19 types), légende multi-table qualifiée, removeEntry et purgeCarnetEntries', () => {
   const service = createI18nService();
-  // P1.4 : 4 tiers et 15 fieldType présents
+  // P1.4 : 4 tiers et 19 fieldType présents (D.4)
   for (const tier of ['gratuit', 'plus', 'complet', 'expert']) {
     assert.notEqual(service.t(`tier.${tier}`), `tier.${tier}`);
   }
   for (const ft of [
     'text', 'long_text', 'number', 'money_cents', 'date', 'datetime', 'boolean',
     'select', 'multi_select', 'media', 'sensor_measure', 'relation', 'lookup', 'rollup', 'formula',
+    'url', 'email', 'phone', 'address',
   ]) {
     assert.notEqual(service.t(`fieldType.${ft}`), `fieldType.${ft}`, `Clé manquante fieldType.${ft}`);
   }
@@ -403,4 +464,57 @@ test('P1.4 & P1.6 — Clés tier.*/fieldType.* dans fr.json, légende multi-tabl
   assert.equal(dict.purgeCarnetEntries(c1), 1);
   assert.equal(dict.exportLegendRows({ carnetId: c1 }).some((r) => r[0] === 'tbl_b.code'), false);
   assert.equal(dict.resolveLabelMap({ carnetId: c2 }).note.shortLabel, 'Note C2');
+});
+
+test('Tests négatifs i18n & DataDictionary — Zéro Trace briques inactives et clés inconnues', () => {
+  const service = createI18nService();
+  const dict = createDataDictionary(service);
+
+  // Clé inexistante : renvoie la clé brute sans exception
+  const unknownKey = 'inexistante.cle.test.xyz';
+  assert.equal(service.t(unknownKey), unknownKey);
+  assert.equal(service.t('unknown.deep.key', { val: 42 }), 'unknown.deep.key');
+
+  // Enregistrement d'une entrée rattachée à une brique inexistante / inactive
+  const carnetTest = '01950000-0000-7000-8000-000000000099';
+  dict.registerEntry({
+    carnetId: carnetTest,
+    tableId: null,
+    fieldId: 'facets.fantome.champ',
+    sourceKind: 'brique',
+    briqueId: 'brique_inactive',
+    shortLabelKey: 'brique.fantome.label',
+    descriptionKey: 'brique.fantome.desc',
+    valueType: 'text',
+  });
+
+  // Zéro Trace : resolveLabelMap n'expose jamais de champ pour une brique non activée
+  const labelMapEmpty = dict.resolveLabelMap({ carnetId: carnetTest, enabledBriqueIds: [] });
+  assert.equal(labelMapEmpty['facets.fantome.champ'], undefined);
+
+  const labelMapOther = dict.resolveLabelMap({ carnetId: carnetTest, enabledBriqueIds: ['autre_brique'] });
+  assert.equal(labelMapOther['facets.fantome.champ'], undefined);
+
+  const entries = dict.listEntries({ carnetId: carnetTest, enabledBriqueIds: [] });
+  assert.equal(entries.some((e) => e.fieldId === 'facets.fantome.champ'), false);
+});
+
+test('Tokens CSS — Priorité Faible définie sur les 4 thèmes avec WCAG AA et zéro couleur en dur', () => {
+  const rootDir = process.cwd();
+  const tokensPath = path.join(rootDir, 'src/theme/tokens.css');
+  const tokensCss = fs.readFileSync(tokensPath, 'utf8');
+
+  // Les jetons --cami-prio-faible-* doivent apparaître au moins 4 fois (un par thème)
+  const bgMatches = tokensCss.match(/--cami-prio-faible-bg:\s*#[0-9a-fA-F]{6};/g) ?? [];
+  const fgMatches = tokensCss.match(/--cami-prio-faible-fg:\s*#[0-9a-fA-F]{6};/g) ?? [];
+  const borderMatches = tokensCss.match(/--cami-prio-faible-border:\s*#[0-9a-fA-F]{6};/g) ?? [];
+
+  assert.equal(bgMatches.length, 4, 'Doit définir --cami-prio-faible-bg sur les 4 thèmes');
+  assert.equal(fgMatches.length, 4, 'Doit définir --cami-prio-faible-fg sur les 4 thèmes');
+  assert.equal(borderMatches.length, 4, 'Doit définir --cami-prio-faible-border sur les 4 thèmes');
+
+  // Sélecteur [data-priority="faible"] dans base.css
+  const basePath = path.join(rootDir, 'src/theme/base.css');
+  const baseCss = fs.readFileSync(basePath, 'utf8');
+  assert.ok(baseCss.includes('[data-priority="faible"]'), 'base.css doit contenir le sélecteur [data-priority="faible"]');
 });

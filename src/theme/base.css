@@ -310,6 +310,7 @@ body {
 .cami-badge--status[data-status="archivable"] { background-color: var(--cami-status-archivable-bg); color: var(--cami-status-archivable-fg); border-color: var(--cami-status-archivable-border); }
 .cami-badge--status[data-status="supprime"]   { background-color: var(--cami-status-supprime-bg); color: var(--cami-status-supprime-fg); border-color: var(--cami-status-supprime-border); }
 
+.cami-badge--priority[data-priority="faible"]    { background-color: var(--cami-prio-faible-bg); color: var(--cami-prio-faible-fg); border-color: var(--cami-prio-faible-border); }
 .cami-badge--priority[data-priority="normale"]   { background-color: var(--cami-prio-normale-bg); color: var(--cami-prio-normale-fg); border-color: var(--cami-prio-normale-border); }
 .cami-badge--priority[data-priority="important"] { background-color: var(--cami-prio-important-bg); color: var(--cami-prio-important-fg); border-color: var(--cami-prio-important-border); }
 .cami-badge--priority[data-priority="urgent"]    { background-color: var(--cami-prio-urgent-bg); color: var(--cami-prio-urgent-fg); border-color: var(--cami-prio-urgent-border); }
