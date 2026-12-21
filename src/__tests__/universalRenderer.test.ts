@@ -984,11 +984,13 @@ test('4.1b.10A négatifs — annulation modale 6 gabarits, réponses obsolètes 
     assert.equal(env.root.querySelector('.cami-app-shell'), null);
 
     await renderer.mount(env.root);
-    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c1.id });
     assert.equal(vpMounts, 3);
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c1.id });
+    assert.equal(vpMounts, 4);
+    assert.equal(vpUnmounts, 3);
     assert.equal(bpMounts, 2);
     renderer.unmount();
-    assert.equal(vpUnmounts, 3);
+    assert.equal(vpUnmounts, 4);
     assert.equal(bpUnmounts, 2);
     assert.equal(env.root.querySelector('.cami-app-shell'), null);
   } finally {
