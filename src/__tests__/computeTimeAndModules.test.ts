@@ -291,6 +291,8 @@ test('moduleKeyUtils — 12 alwaysActive gelées, parseBriqueModuleKey, buildBri
   assert.equal(Object.isFrozen(ALWAYS_ACTIVE_BRIQUE_IDS), true);
   assert.equal(PROTECTED_NON_PURGEABLE_FACET_KEYS.has('core'), true);
   assert.equal(RESERVED_NATIVE_FACET_KEYS.has('priorites'), true);
+  assert.equal(RESERVED_NATIVE_FACET_KEYS.has('planification-capacite'), true);
+  assert.equal(RESERVED_NATIVE_FACET_KEYS.has('acteurs'), true);
   assert.equal(MULTI_INSTANCE_BRIQUE_IDS.has('etats_personnalises'), true);
 
   const single = parseBriqueModuleKey('priorites');

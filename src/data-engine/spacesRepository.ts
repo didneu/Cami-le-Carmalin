@@ -36,6 +36,11 @@ const ALLOWED_SPACE_KINDS: ReadonlySet<SpaceKind> = new Set([
 export type UpsertSpaceInput = Pick<CanonicalSpace, 'kind' | 'name'> &
   Partial<Omit<CanonicalSpace, 'kind' | 'name' | 'hlcUpdated'>>;
 
+/** Options explicites d'écriture d'un espace (retrait ciblé Zéro Trace hors Pass-Through). */
+export interface UpsertSpaceOptions {
+  readonly removePayloadKeys?: readonly string[];
+}
+
 /** Compte-rendu de la suppression Zéro Trace d'un Carnet (`deleteCarnetZeroTrace`). */
 export interface DeleteCarnetZeroTraceResult {
   readonly carnetId: UUIDv7;
@@ -125,7 +130,8 @@ function emitSpaceSyncOp(
 export function upsertSpace(
   driver: SqlStorageDriver,
   input: UpsertSpaceInput,
-  ctx: SyncWriteContext
+  ctx: SyncWriteContext,
+  options?: UpsertSpaceOptions
 ): CanonicalSpace {
   if (!ALLOWED_SPACE_KINDS.has(input.kind)) {
     throw new Error(`Catégorie spaces.kind invalide : "${String(input.kind)}"`);
@@ -141,6 +147,17 @@ export function upsertSpace(
     const id = ex ? ex.id : input.id?.trim() || generateUuidV7(nowMs);
     const templateId = input.templateId !== undefined ? input.templateId : (ex?.templateId ?? null);
     const payload = mergePayloadPassThrough(ex?.payload ?? {}, input.payload);
+    const removedPayloadKeys = new Set<string>();
+    if (options?.removePayloadKeys && options.removePayloadKeys.length > 0) {
+      for (const rawKey of options.removePayloadKeys) {
+        const safeKey = typeof rawKey === 'string' ? rawKey.trim() : '';
+        if (!safeKey || safeKey === UNKNOWN_FIELDS_STORAGE_KEY) continue;
+        if (safeKey in payload) {
+          delete payload[safeKey];
+          removedPayloadKeys.add(safeKey);
+        }
+      }
+    }
     const unknownFields = mergeUnknownFieldsBag(ex?.unknownFields, input.unknownFields);
     const schemaVersion = input.schemaVersion ?? ex?.schemaVersion ?? 1;
     const deletedAt = input.deletedAt !== undefined ? input.deletedAt : (ex?.deletedAt ?? null);
@@ -156,6 +173,12 @@ export function upsertSpace(
       const fieldHlc: Record<string, HlcTimestamp> = { ...ex.fieldHlc };
       for (const changedKey of diff.changedKeys) {
         if (changedKey !== 'kind') fieldHlc[changedKey] = ctx.hlc;
+      }
+      for (const remKey of removedPayloadKeys) {
+        delete fieldHlc[`payload.${remKey}`];
+        for (const hlcKey of Object.keys(fieldHlc)) {
+          if (hlcKey.startsWith(`payload.${remKey}.`)) delete fieldHlc[hlcKey];
+        }
       }
 
       const saved: CanonicalSpace = {

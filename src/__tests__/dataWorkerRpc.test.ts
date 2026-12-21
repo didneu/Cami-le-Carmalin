@@ -798,3 +798,52 @@ test('4.1a.7 — 3 catégories de tests négatifs RPC (VALIDATION_ERROR sans cra
   }
 });
 
+test('Audit 4.1a — P2.2 rejet incohérence briqueId/instanceId et P0.2 removePayloadKeys via RPC', async () => {
+  const baseDriver = createNodeSqliteTestDriver();
+  const bridge = createStructuredCloneBridge({ baseDriver });
+  try {
+    await bridge.client.init();
+    const carnetId = generateUuidV7(1_765_420_000_001);
+    const foreignInstId = `etats_personnalises:${generateUuidV7(1_765_420_000_002)}`;
+    await bridge.client.upsertSpace(
+      makeSpace({
+        id: carnetId,
+        kind: 'carnet',
+        name: 'Carnet RPC P0.2/P2.2',
+        payload: {
+          activeModules: ['budget'],
+          budget: { currency: 'EUR' },
+          keepNeighbor: true,
+        },
+        unknownFields: { futureV3Meta: 'intact' },
+      })
+    );
+
+    // P2.2 : instanceId d'une autre brique que briqueId -> VALIDATION_ERROR
+    await assert.rejects(
+      () => bridge.client.purgeBriqueFacet(carnetId, 'categories', { instanceId: foreignInstId }),
+      (err: unknown) => err instanceof DataWorkerRpcError && err.code === 'VALIDATION_ERROR'
+    );
+
+    // P0.2 : suppression explicite d'une clé de spaces.payload via removePayloadKeys sans altérer les clés voisines/unknown
+    const loaded = (await bridge.client.getSpace(carnetId)).space;
+    assert.ok(loaded);
+    await bridge.client.upsertSpace(
+      {
+        ...loaded,
+        payload: { activeModules: [], keepNeighbor: true },
+      },
+      { removePayloadKeys: ['budget'] }
+    );
+    const updated = (await bridge.client.getSpace(carnetId)).space;
+    assert.ok(updated);
+    assert.equal('budget' in updated.payload, false);
+    assert.equal(updated.payload.keepNeighbor, true);
+    assert.deepEqual(updated.unknownFields, { futureV3Meta: 'intact' });
+  } finally {
+    bridge.client.terminate();
+    baseDriver.close();
+  }
+});
+
+

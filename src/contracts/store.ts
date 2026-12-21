@@ -318,10 +318,15 @@ export interface DismissedDuplicatePair {
 // 4. FACETTES TRANSVERSALES (CŒUR, 2 ANNUAIRES & RESSOURCES PARTAGÉES)
 // ---------------------------------------------------------------------------
 
-/** Facette cœur protégée des champs texte socle (`records.facets.core`, `I.2`). */
+/** Facette cœur protégée des champs texte et métadonnées socle (`records.facets.core`, `I.2`). */
 export interface CoreRecordFacet {
   readonly description?: string | null;
   readonly notes?: string | null;
+  readonly preTrashStatus?: SystemStatusCode | null;
+  readonly previousParentId?: UUIDv7 | null;
+  readonly statusBeforeComplete?: SystemStatusCode | null;
+  readonly v1SourceId?: string | null;
+  readonly icsUid?: string | null;
 }
 
 /** Lien relationnel de l'utilisateur envers une fiche Annuaire (`user_relations[]`). */

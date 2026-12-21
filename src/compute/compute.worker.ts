@@ -342,7 +342,6 @@ export function createComputeWorkerController(
         case 'deduplicate_analyze':
         case 'vault_encrypt':
         case 'vault_decrypt':
-        case 'recurrence_expand':
         case 'license_verify_ed25519':
         case 'formula_evaluate':
           return {

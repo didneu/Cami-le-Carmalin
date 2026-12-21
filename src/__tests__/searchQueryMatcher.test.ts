@@ -21,6 +21,11 @@ import {
   normalizeSearchText,
   type SearchAstNode,
 } from '../compute/searchQueryMatcher.ts';
+import {
+  compileSafeRegexQuery,
+  matchesSafeRegexQuery,
+  validateSafeRegexPattern,
+} from '../compute/searchRegexMatcher.ts';
 
 function computeAstDepth(node: SearchAstNode | null): number {
   if (node === null) return 0;
@@ -133,10 +138,14 @@ test('searchQueryMatcher — parenthèses, priorité NOT > AND > OR et mots comp
   assert.equal(matchesCompiledSearch(hyphenated, 'Rendez-vous Jean-Luc'), true);
 });
 
-test('searchQueryMatcher — extractFts5SafeTerms filtre opérateurs, négations et branches OR non sûres', () => {
+test('searchQueryMatcher — extractFts5SafeTerms filtre opérateurs, négations et branches OR (P1.7)', () => {
   assert.deepEqual(
     extractFts5SafeTerms(compileSearchQuery('(impot OR urssaf) -paye')),
-    ['impot', 'urssaf']
+    []
+  );
+  assert.deepEqual(
+    extractFts5SafeTerms(compileSearchQuery('facture (impot OR urssaf) -paye')),
+    ['facture']
   );
   assert.deepEqual(
     extractFts5SafeTerms(compileSearchQuery('échéance "devis client" -annulé')),
@@ -285,4 +294,33 @@ test('searchQueryMatcher (négatif 3) — tableaux null/undefined/vides et immut
 
   // Réutilisation répétée : aucun effet de bord ni mutation de l'objet compilé
   assert.equal(JSON.stringify(compiled), snapshotBefore);
+});
+
+test('searchQueryMatcher & searchRegexMatcher (P1.2 / 1A) — caseSensitive et regex bornée anti-ReDoS', () => {
+  const cs = compileSearchQuery('EDF', { caseSensitive: true });
+  assert.equal(cs.caseSensitive, true);
+  assert.equal(cs.isSimpleFtsCompatible, false);
+  assert.equal(matchesCompiledSearch(cs, 'Facture EDF mai'), true);
+  assert.equal(matchesCompiledSearch(cs, 'Facture edf mai'), false);
+
+  const okRegex = compileSafeRegexQuery('^FAC-2026-[0-9]{3}$', { caseSensitive: true });
+  assert.equal(okRegex.ok, true);
+  assert.equal(matchesSafeRegexQuery(okRegex, 'FAC-2026-042'), true);
+  assert.equal(matchesSafeRegexQuery(okRegex, 'fac-2026-042'), false);
+
+  const ciRegex = compileSafeRegexQuery('^fac-2026-[0-9]{3}$', { caseSensitive: false });
+  assert.equal(ciRegex.ok, true);
+  assert.equal(matchesSafeRegexQuery(ciRegex, 'FAC-2026-042'), true);
+
+  // Rejets Fail-Closed anti-ReDoS : quantificateurs imbriqués, alternance répétée, backreferences, lookarounds, longueur
+  assert.equal(validateSafeRegexPattern('(a+)+$').errorCode, 'REGEX_UNSAFE_NESTED_QUANTIFIER');
+  assert.equal(validateSafeRegexPattern('(a|aa)+').errorCode, 'REGEX_UNSAFE_NESTED_QUANTIFIER');
+  assert.equal(validateSafeRegexPattern('a{1,200}').errorCode, 'REGEX_UNSAFE_REPEAT_BOUND');
+  assert.equal(validateSafeRegexPattern('(foo)\\1').errorCode, 'REGEX_UNSAFE_BACKREFERENCE');
+  assert.equal(validateSafeRegexPattern('(?=abc)def').errorCode, 'REGEX_UNSAFE_LOOKAROUND');
+  assert.equal(validateSafeRegexPattern('a'.repeat(201)).errorCode, 'REGEX_TOO_LONG');
+
+  const rejected = compileSafeRegexQuery('(a+)+$');
+  assert.equal(rejected.ok, false);
+  assert.equal(matchesSafeRegexQuery(rejected, 'aaaaaaaaaaaaaaaaaaaa!'), false);
 });

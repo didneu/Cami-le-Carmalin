@@ -317,9 +317,14 @@ export class DataWorkerClient {
 
   upsertSpace(
     space: CanonicalSpace,
-    options?: DataWorkerCallOptions
+    options?: DataWorkerCallOptions & { readonly removePayloadKeys?: readonly string[] }
   ): Promise<DataWorkerResultFor<'upsert_space'>> {
-    return this.request({ kind: 'upsert_space', space }, options);
+    return this.request(
+      options?.removePayloadKeys !== undefined
+        ? { kind: 'upsert_space', space, removePayloadKeys: options.removePayloadKeys }
+        : { kind: 'upsert_space', space },
+      options
+    );
   }
 
   queryLinks(

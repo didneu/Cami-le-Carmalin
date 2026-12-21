@@ -1,7 +1,6 @@
 # Point de Reprise Automatique (Anti-Interruption)
 
 - **STATUT :** `INACTIF`
-- **DERNIÈRE CLÔTURE (`20/12/2026`, `v2.0.0.0` inchangée, `100 %` doc / `0` modif `src/`) :** **Session `4.0.8` (`J` découpage DAG `4.1a–4.1d` + `K` plan `4.2–4.8` + `Prompt N+2`) & `Point 4.0` (`4.0.1`–`4.0.8`) `🔒 CLÔTURÉ`**.
-- **DOCUMENT DE RÉFÉRENCE ÉTAPE 4 :** `/regles-evolutions/Plan_Etape_4_DAG_Et_Tranches.md` (`12` tranches/sous-tranches, `98` micro-prompts + `12×N+1` + `1×N+2` ; synchronisé dans les `6` documents de suivi ; `test:guard` `11/11` OK).
-- **BILAN `Point 4.0` (`8/8` SESSIONS CLÔTURÉES) :** `[x] 4.0.1` · `[x] 4.0.2` · `[x] 4.0.3` · `[x] 4.0.4` · `[x] 4.0.5` · `[x] 4.0.6` · `[x] 4.0.7` · `[x] 4.0.8`.
-- **PROCHAINE ACTION :** **Push GitHub** de cette clôture `Point 4.0`, puis ouvrir un **nouveau chat vierge (`Neon` ou `Helium`)** pour lancer la **`Phase 8` de la sous-tranche `4.1a`** (génération de `/Nouveaux_Prompts.md` + `/regles-evolutions/Planning_Execution_Prompts_FreeTier.md` pour `4.1a.1`–`4.1a.9` + `Prompt 10` Audit `N+1`).
+- **DERNIÈRE CLÔTURE (`21/12/2026`, `v2.0.0.0` inchangée) :** Sous-tranche **`4.1a`** intégralement clôturée et assainie (Prompts `1–13` + Étape 5 de l'audit `Prompt 14` `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1a.md` — **`✅ APPLIQUÉ`**, Option A complète `P0.1–P0.3` + `P1.1–P1.8` + `P2.1–P2.2` + `D.1–D.2` + arbitrages `1A + 2A + 3A + 4A`).
+- **CONTRÔLES VALIDÉS :** `npm run lint` (`0` erreur) · `npm test` (`30/30` suites, `237/237` tests) · `npm run check-version` (`v2.0.0.0`) · `npm run build` (`51` modules, chunk `recurrenceEngine` `13,07 Ko`) · `npm run test:guard` sur `dist/` (`11/11` gardes).
+- **PROCHAINE ACTION :** **`Phase 8` de la sous-tranche `4.1b`** (génération des prompts / implémentation `Carnet #1` UI, Vues, Briques & Templates, dans un nouveau chat vierge).

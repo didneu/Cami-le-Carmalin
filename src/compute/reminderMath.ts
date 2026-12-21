@@ -47,7 +47,9 @@ export type ReminderRecordInput = Pick<
   | 'deletedAt'
   | 'trashedAtMs'
   | 'archivedAtMs'
->;
+> & {
+  readonly originDate?: IsoDateOnly | null;
+};
 
 /** Options d'évaluation pure des rappels. */
 export interface ReminderComputeOptions {
@@ -58,6 +60,8 @@ export interface ReminderComputeOptions {
 /** Candidat de rappel échu prêt à être notifié par `reminderScheduler.ts`. */
 export interface ReminderTriggerCandidate {
   readonly recordId: UUIDv7;
+  readonly occurrenceKey: string;
+  readonly originDate?: IsoDateOnly | null;
   readonly ownerCarnetId: UUIDv7 | null;
   readonly ruleId: UUIDv7;
   readonly triggerAtMs: number;
@@ -65,6 +69,14 @@ export interface ReminderTriggerCandidate {
   readonly title: string;
   readonly label?: string;
   readonly isSnoozed: boolean;
+}
+
+/** Construit la clé composite d'instance distinguant les occurrences virtuelles d'une même série (`P1.1`). */
+export function buildReminderOccurrenceKey(
+  record: Pick<ReminderRecordInput, 'id' | 'originDate' | 'startLocal' | 'dueLocal'>
+): string {
+  const discriminator = record.originDate ?? record.startLocal ?? record.dueLocal ?? '';
+  return `${record.id}|${discriminator}`;
 }
 
 /** Résultat déterministe de collecte des rappels échus et du prochain réveil unique. */
@@ -218,6 +230,9 @@ function compareTriggerCandidates(
   if (left.recordId !== right.recordId) {
     return left.recordId < right.recordId ? -1 : 1;
   }
+  if (left.occurrenceKey !== right.occurrenceKey) {
+    return left.occurrenceKey < right.occurrenceKey ? -1 : 1;
+  }
   if (left.ruleId !== right.ruleId) {
     return left.ruleId < right.ruleId ? -1 : 1;
   }
@@ -258,6 +273,8 @@ export function collectDueAndUpcomingReminders(
         const anchorIso = resolveReminderAnchorIso(record, rule);
         dueNow.push({
           recordId: record.id,
+          occurrenceKey: buildReminderOccurrenceKey(record),
+          ...(record.originDate !== undefined ? { originDate: record.originDate } : {}),
           ownerCarnetId: record.ownerCarnetId,
           ruleId: rule.id,
           triggerAtMs,

@@ -7,7 +7,7 @@
  *   - Voie 3 : Étanchéité stricte `vault_scope` (exclusion si verrouillé / RAM uniquement si `vaultLocked === false`).
  */
 
-import type { JsonObject, JsonValue, UUIDv7 } from '../contracts/core.ts';
+import type { UUIDv7 } from '../contracts/core.ts';
 import type { CanonicalRecord } from '../contracts/store.ts';
 import type {
   PaginatedDateRangeFilter,
@@ -16,13 +16,21 @@ import type {
   PaginatedSortField,
 } from '../contracts/workerQueries.ts';
 import {
+  compileSafeRegexQuery,
   compileSearchQuery,
   extractFts5SafeTerms,
   matchesCompiledSearch,
+  matchesSafeRegexQuery,
   type SearchAstNode,
 } from '../compute/searchQueryMatcher.ts';
-import { deepJsonEqual, isPlainJsonObject } from './hlcFieldMerger.ts';
-import { VALID_PRIORITY_CODES, extractFtsBodyText, rowToCanonicalRecord } from './recordMappers.ts';
+import { VALID_PRIORITY_CODES, rowToCanonicalRecord } from './recordMappers.ts';
+import {
+  buildRecordSearchHaystack,
+  compareRecordsByFacet,
+  isRecordRecurring,
+  matchesCategoryIds,
+  matchesFacetFilters,
+} from './recordsQueryRamHelpers.ts';
 import type { SqlBindValue, SqlRow, SqlStorageDriver } from './sqlDriver.ts';
 
 export const MIN_PAGE_LIMIT = 30;
@@ -188,48 +196,6 @@ function buildOrderBySql(query: PaginatedRecordsQuery): string {
   }
 }
 
-function isRecordRecurring(record: CanonicalRecord): boolean {
-  const facet = record.facets.recurrences;
-  if (!isPlainJsonObject(facet)) return false;
-  return isPlainJsonObject(facet.rule) || (typeof facet.frequency === 'string' && facet.frequency.trim().length > 0);
-}
-
-function matchesCategoryIds(record: CanonicalRecord, wantedSet: ReadonlySet<string>): boolean {
-  for (const [key, value] of Object.entries(record.facets)) {
-    if (!isPlainJsonObject(value) || (key !== 'categories' && !key.startsWith('categories:'))) continue;
-    const facet = value as JsonObject;
-    if (typeof facet.categoryId === 'string' && wantedSet.has(facet.categoryId)) return true;
-    if (typeof facet.value === 'string' && wantedSet.has(facet.value)) return true;
-    for (const arr of [facet.categoryIds, facet.ids, facet.values]) {
-      if (Array.isArray(arr) && arr.some((item) => typeof item === 'string' && wantedSet.has(item))) return true;
-    }
-  }
-  return false;
-}
-
-function matchesFacetFilters(
-  record: CanonicalRecord,
-  facetFilters: Readonly<Record<string, JsonValue>>
-): boolean {
-  for (const [path, expected] of Object.entries(facetFilters)) {
-    const dotIdx = path.indexOf('.');
-    if (dotIdx > 0) {
-      const facetObj = record.facets[path.slice(0, dotIdx)];
-      if (!isPlainJsonObject(facetObj) || !deepJsonEqual(facetObj[path.slice(dotIdx + 1)], expected)) return false;
-    } else if (!deepJsonEqual(record.facets[path], expected)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function buildRecordSearchHaystack(record: CanonicalRecord): readonly (string | null)[] {
-  const core = isPlainJsonObject(record.facets.core) ? record.facets.core : null;
-  const desc = core && typeof core.description === 'string' ? core.description : null;
-  const notes = core && typeof core.notes === 'string' ? core.notes : null;
-  return [record.title, desc, notes, extractFtsBodyText(record.facets)];
-}
-
 function buildBaseWhereClauses(
   query: PaginatedRecordsQuery
 ): { readonly where: string[]; readonly params: SqlBindValue[] } {
@@ -367,17 +333,35 @@ export function queryRecordsPage(
     return makePage([], 0, offset, vaultLockedFlag);
   }
 
-  const compiled = hasSearch ? compileSearchQuery(rawSearch) : null;
-  if (hasSearch && (!compiled || compiled.isEmpty)) {
+  const isRegexSearch = hasSearch && query.searchMode === 'regex';
+  const caseSensitive = query.searchCaseSensitive === true;
+  const compiledRegex = isRegexSearch
+    ? compileSafeRegexQuery(rawSearch, { caseSensitive })
+    : null;
+  if (isRegexSearch && (!compiledRegex || !compiledRegex.ok || compiledRegex.isEmpty)) {
+    return makePage([], 0, offset, vaultLockedFlag);
+  }
+
+  const compiled =
+    hasSearch && !isRegexSearch
+      ? compileSearchQuery(rawSearch, { caseSensitive })
+      : null;
+  if (hasSearch && !isRegexSearch && (!compiled || compiled.isEmpty)) {
     return makePage([], 0, offset, vaultLockedFlag);
   }
 
   const { where, params } = buildBaseWhereClauses(query);
   if (hasSearch && !allowVaultSearch) where.push('r.vault_scope IS NULL');
 
-  const wantedCategories = query.categoryIds && query.categoryIds.length > 0 ? new Set(query.categoryIds) : null;
-  const hasFacetFilters = query.facetFilters !== undefined && Object.keys(query.facetFilters).length > 0;
-  const needsRamFilter = wantedCategories !== null || query.onlyRecurring === true || hasFacetFilters;
+  const wantedCategories =
+    query.categoryIds && query.categoryIds.length > 0 ? new Set(query.categoryIds) : null;
+  const hasFacetFilters =
+    query.facetFilters !== undefined && Object.keys(query.facetFilters).length > 0;
+  const sortFacetKey =
+    typeof query.sortFacetKey === 'string' ? query.sortFacetKey.trim() : '';
+  const needsFacetSort = query.sortBy === 'facet' && sortFacetKey.length > 0;
+  const needsRamFilter =
+    wantedCategories !== null || query.onlyRecurring === true || hasFacetFilters || needsFacetSort;
   const orderBySql = buildOrderBySql(query);
 
   if (!hasSearch && !needsRamFilter) {
@@ -386,12 +370,13 @@ export function queryRecordsPage(
 
   const canUseDirectFts =
     hasSearch &&
+    !isRegexSearch &&
+    !caseSensitive &&
     compiled !== null &&
     compiled.isSimpleFtsCompatible &&
     !allowVaultSearch &&
     !needsRamFilter &&
-    query.searchMode !== 'boolean' &&
-    query.searchMode !== 'regex';
+    query.searchMode !== 'boolean';
 
   if (canUseDirectFts && compiled) {
     const ftsExpr = buildFts5MatchFromTerms(extractFts5SafeTerms(compiled));
@@ -410,7 +395,7 @@ export function queryRecordsPage(
   }
 
   let joinSql = '';
-  if (hasSearch && compiled && !allowVaultSearch) {
+  if (hasSearch && !isRegexSearch && compiled && !allowVaultSearch) {
     const conjunctiveTerms = new Set<string>();
     collectConjunctiveFtsTerms(compiled.ast, new Set(extractFts5SafeTerms(compiled)), conjunctiveTerms);
     const preFilterExpr = buildFts5MatchFromTerms(Array.from(conjunctiveTerms));
@@ -429,12 +414,22 @@ export function queryRecordsPage(
     if (query.onlyRecurring === true && !isRecordRecurring(record)) return false;
     if (wantedCategories && !matchesCategoryIds(record, wantedCategories)) return false;
     if (hasFacetFilters && query.facetFilters && !matchesFacetFilters(record, query.facetFilters)) return false;
-    if (hasSearch && compiled) {
+    if (hasSearch) {
       if (!allowVaultSearch && record.vaultScope !== null) return false;
-      if (!matchesCompiledSearch(compiled, buildRecordSearchHaystack(record))) return false;
+      const haystack = buildRecordSearchHaystack(record);
+      if (isRegexSearch && compiledRegex) {
+        if (!matchesSafeRegexQuery(compiledRegex, haystack)) return false;
+      } else if (compiled) {
+        if (!matchesCompiledSearch(compiled, haystack)) return false;
+      }
     }
     return true;
   });
+
+  if (needsFacetSort) {
+    const sortDir = query.sortDirection === 'desc' ? 'desc' : 'asc';
+    filtered.sort((a, b) => compareRecordsByFacet(a, b, sortFacetKey, sortDir));
+  }
 
   return makePage(filtered.slice(offset, offset + limit), filtered.length, offset, vaultLockedFlag);
 }

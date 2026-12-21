@@ -118,7 +118,10 @@ function buildSanitizedPaginatedQuery(req: QueryRecordsRequest): PaginatedRecord
     ...(req.parentId !== undefined ? { parentId: req.parentId } : {}),
     ...(req.includeArchived !== undefined ? { includeArchived: req.includeArchived } : {}),
     ...(req.includeTrashed !== undefined ? { includeTrashed: req.includeTrashed } : {}),
+    ...(req.onlyTrashed !== undefined ? { onlyTrashed: req.onlyTrashed } : {}),
     ...(req.searchQuery !== undefined ? { searchQuery: req.searchQuery } : {}),
+    ...(req.searchMode !== undefined ? { searchMode: req.searchMode } : {}),
+    ...(req.searchCaseSensitive !== undefined ? { searchCaseSensitive: req.searchCaseSensitive } : {}),
     ...(req.statusFilter !== undefined ? { statusFilter: [...req.statusFilter] } : {}),
     ...(req.carnetIds !== undefined ? { carnetIds: [...req.carnetIds] } : {}),
     ...(req.tableId !== undefined ? { tableId: req.tableId } : {}),
@@ -126,11 +129,14 @@ function buildSanitizedPaginatedQuery(req: QueryRecordsRequest): PaginatedRecord
     ...(req.priorityFilter !== undefined ? { priorityFilter: [...req.priorityFilter] } : {}),
     ...(req.categoryIds !== undefined ? { categoryIds: [...req.categoryIds] } : {}),
     ...(req.dateRange !== undefined ? { dateRange: { ...req.dateRange } } : {}),
+    ...(req.nowUtcMs !== undefined ? { nowUtcMs: req.nowUtcMs } : {}),
     ...(req.hasReminders !== undefined ? { hasReminders: req.hasReminders } : {}),
     ...(req.onlyRecurring !== undefined ? { onlyRecurring: req.onlyRecurring } : {}),
     ...(req.onlyVaultScope !== undefined ? { onlyVaultScope: req.onlyVaultScope } : {}),
     ...(req.vaultLocked !== undefined ? { vaultLocked: req.vaultLocked } : {}),
+    ...(req.facetFilters !== undefined ? { facetFilters: structuredClone(req.facetFilters) } : {}),
     ...(req.sortBy !== undefined ? { sortBy: req.sortBy } : {}),
+    ...(req.sortFacetKey !== undefined ? { sortFacetKey: req.sortFacetKey } : {}),
     ...(req.sortDirection !== undefined ? { sortDirection: req.sortDirection } : {}),
     limit: clampQueryPageLimit(req.limit),
     offset,
@@ -221,6 +227,49 @@ export function createQueryBus(options: QueryBusOptions): QueryBus {
     const cleanQuery = buildSanitizedPaginatedQuery(req);
     const cloudAi = isCloudAiRequest(req);
     const optInIds = new Set(req.allowVaultOptInCarnetIds ?? []);
+
+    if (cloudAi && cleanQuery.carnetIds && cleanQuery.carnetIds.length > 0) {
+      const allowedIds: UUIDv7[] = [];
+      let blockedCount = 0;
+      for (const cid of new Set(cleanQuery.carnetIds)) {
+        if (await isCarnetBlockedForCloudAi(cid, optInIds)) {
+          blockedCount += 1;
+        } else {
+          allowedIds.push(cid);
+        }
+      }
+      if (allowedIds.length === 0) {
+        return {
+          page: { items: [], totalCount: 0, hasMore: false, nextOffset: null },
+          requestSeq,
+          excludedVaultCount: blockedCount,
+        };
+      }
+      const allowedSet = new Set<UUIDv7>(allowedIds);
+      const safeOwner =
+        cleanQuery.ownerCarnetId !== null && allowedSet.has(cleanQuery.ownerCarnetId)
+          ? cleanQuery.ownerCarnetId
+          : null;
+      const scopedQuery: PaginatedRecordsQuery = {
+        ...cleanQuery,
+        ownerCarnetId: safeOwner,
+        carnetIds: allowedIds,
+      };
+      const { page } = await dataPort.queryRecords(scopedQuery);
+      const safeItems = page.items.filter((item) => {
+        if (item.ownerCarnetId !== null) {
+          if (optInIds.has(item.ownerCarnetId)) return allowedSet.has(item.ownerCarnetId);
+          if (!allowedSet.has(item.ownerCarnetId)) return false;
+        }
+        return item.vaultScope === null;
+      });
+      const res = sliceFilteredPage(page, scopedQuery.offset, safeItems);
+      return {
+        page: { items: res.items, totalCount: res.totalCount, hasMore: res.hasMore, nextOffset: res.nextOffset },
+        requestSeq,
+        excludedVaultCount: blockedCount + res.excludedVaultCount,
+      };
+    }
 
     if (cloudAi && cleanQuery.ownerCarnetId !== null) {
       if (await isCarnetBlockedForCloudAi(cleanQuery.ownerCarnetId, optInIds)) {

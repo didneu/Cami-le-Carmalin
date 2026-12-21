@@ -16,6 +16,7 @@ import type { UiActionBusContract } from '../contracts/aiPilot.ts';
 import {
   type ReminderComputeOptions,
   type ReminderRecordInput,
+  buildReminderOccurrenceKey,
   collectDueAndUpcomingReminders,
 } from '../compute/reminderMath.ts';
 
@@ -377,10 +378,10 @@ export function createReminderScheduler(options: ReminderSchedulerOptions): Remi
     const rawRecords = await loadCandidateRecords();
     if (disposed) return;
 
-    const recordsById = new Map<UUIDv7, ReminderSchedulerRecord>();
+    const recordsByOccurrenceKey = new Map<string, ReminderSchedulerRecord>();
     const evaluatedRecords: ReminderSchedulerRecord[] = [];
     for (const record of rawRecords) {
-      recordsById.set(record.id, record);
+      recordsByOccurrenceKey.set(buildReminderOccurrenceKey(record), record);
       evaluatedRecords.push(applyVirtualAcksToRecord(record, ackStore));
     }
 
@@ -392,9 +393,9 @@ export function createReminderScheduler(options: ReminderSchedulerOptions): Remi
 
     for (const candidate of dueNow) {
       if (disposed) return;
-      const alertKey = `${candidate.recordId}|${candidate.ruleId}|${candidate.triggerAtMs}`;
+      const alertKey = `${candidate.occurrenceKey}|${candidate.ruleId}|${candidate.triggerAtMs}`;
       if (emittedKeys.has(alertKey)) continue;
-      const sourceRecord = recordsById.get(candidate.recordId);
+      const sourceRecord = recordsByOccurrenceKey.get(candidate.occurrenceKey);
       if (!sourceRecord) continue;
       emittedKeys.add(alertKey);
       const alert = buildAlertItem(sourceRecord, candidate, alertKey);

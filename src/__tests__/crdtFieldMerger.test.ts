@@ -649,3 +649,52 @@ test('Test négatif #3 — map Niveau 2 malformée (chaîne, tableau, nombre) ->
     driver.close();
   }
 });
+
+test('Audit 4.1a — P0.3 effacements null sur facettes connues (core + briques) acceptés en CRDT sans casser Pass-Through', () => {
+  const hlc1 = '1766001100000-0001-devA';
+  const hlc2 = '1766001200000-0001-devB';
+  const instCat = 'categories:01950000-0000-7000-8000-000000000044';
+
+  const res = mergeFieldMapsWithHlc(
+    {
+      facets: {
+        core: {
+          preTrashStatus: 'active',
+          previousParentId: '01950000-0000-7000-8000-000000000001',
+          statusBeforeComplete: 'en_attente',
+        },
+        finance: { budget: 15000, nestedObj: { a: 1 } },
+        [instCat]: { categoryId: 'cat-1' },
+        future_v5_brique: { keepMe: 'yes' },
+      },
+    },
+    {
+      'facets.core.preTrashStatus': hlc1,
+      'facets.core.previousParentId': hlc1,
+      'facets.core.statusBeforeComplete': hlc1,
+      'facets.finance.budget': hlc1,
+      'facets.finance.nestedObj': hlc1,
+      [`facets.${instCat}.categoryId`]: hlc1,
+      'facets.future_v5_brique.keepMe': hlc1,
+    },
+    {
+      'facets.core.preTrashStatus': null,
+      'facets.core.previousParentId': null,
+      'facets.core.statusBeforeComplete': null,
+      'facets.finance.budget': null,
+      'facets.finance.nestedObj': null,
+      [`facets.${instCat}.categoryId`]: null,
+      'facets.future_v5_brique.keepMe': null,
+    },
+    hlc2
+  );
+
+  const facets = res.merged.facets as Record<string, JsonObject>;
+  assert.equal(facets.core.preTrashStatus, null);
+  assert.equal(facets.core.previousParentId, null);
+  assert.equal(facets.core.statusBeforeComplete, null);
+  assert.equal(facets.finance.budget, null);
+  assert.deepEqual(facets.finance.nestedObj, { a: 1 }, 'Un objet imbriqué ne doit pas être écrasé par null');
+  assert.equal(facets[instCat].categoryId, null);
+  assert.equal(facets.future_v5_brique.keepMe, 'yes', 'Une brique future inconnue reste protégée Pass-Through');
+});

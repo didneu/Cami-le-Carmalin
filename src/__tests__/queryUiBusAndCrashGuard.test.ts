@@ -247,6 +247,96 @@ test('QueryBus — relais PaginatedRecordsQuery I.3 sans mutation et 4 nouveaux 
   assert.deepEqual(summary.fields.map((f) => f.type), ['url', 'email', 'phone', 'address']);
 });
 
+test('Audit 4.1a (P0.1) — QueryBus relaie les 6 filtres I.3 et verrouille carnetIds contre vault_scope Cloud IA', async () => {
+  const carnetPublic = '01950000-0000-7000-8000-000000000501';
+  const carnetVault = '01950000-0000-7000-8000-000000000502';
+  const carnetOptIn = '01950000-0000-7000-8000-000000000503';
+
+  const spaces = [
+    makeSpace(carnetPublic, 'Public'),
+    makeSpace(carnetVault, 'Coffre', { vault_keys: { k: 1 } }),
+    makeSpace(carnetOptIn, 'Coffre Opt-In', { vault_keys: { k: 2 } }),
+  ];
+  const records = [
+    makeRecord('01950000-0000-7000-8000-000000000601', carnetPublic, 'Note publique'),
+    makeRecord('01950000-0000-7000-8000-000000000602', carnetPublic, 'Note coffrée', 'v1'),
+    makeRecord('01950000-0000-7000-8000-000000000603', carnetVault, 'Secret bloqué', 'v2'),
+    makeRecord('01950000-0000-7000-8000-000000000604', carnetOptIn, 'Secret autorisé', 'v3'),
+  ];
+
+  const { port, capturedQueries } = createFakeDataPort({
+    spaces,
+    records,
+    onQueryRecords: async (q) => {
+      const matched = records.filter((r) => {
+        if (q.carnetIds && q.carnetIds.length > 0) {
+          return r.ownerCarnetId !== null && q.carnetIds.includes(r.ownerCarnetId);
+        }
+        return q.ownerCarnetId === null ? true : r.ownerCarnetId === q.ownerCarnetId;
+      });
+      return { items: matched, totalCount: matched.length, hasMore: false, nextOffset: null };
+    },
+  });
+  const queryBus = createQueryBus({ dataPort: port });
+
+  // 1. Relais fidèle des 6 filtres I.3 avec clonage défensif de facetFilters
+  const mutableFacetFilters: Record<string, string | number | boolean> = { 'finance.amount': 100 };
+  await queryBus.queryRecords({
+    ownerCarnetId: carnetPublic,
+    onlyTrashed: true,
+    searchMode: 'regex',
+    searchCaseSensitive: true,
+    nowUtcMs: 1_766_000_000_000,
+    facetFilters: mutableFacetFilters,
+    sortBy: 'facet',
+    sortFacetKey: 'finance.amount',
+    limit: 30,
+    offset: 0,
+  });
+  mutableFacetFilters['other.x'] = 1;
+  const relayed = capturedQueries[0];
+  assert.equal(relayed.onlyTrashed, true);
+  assert.equal(relayed.searchMode, 'regex');
+  assert.equal(relayed.searchCaseSensitive, true);
+  assert.equal(relayed.nowUtcMs, 1_766_000_000_000);
+  assert.deepEqual(relayed.facetFilters, { 'finance.amount': 100 });
+  assert.equal(relayed.sortBy, 'facet');
+  assert.equal(relayed.sortFacetKey, 'finance.amount');
+
+  // 2. Cloud IA avec ownerCarnetId opt-in mais carnetIds mixant opt-in + public + coffre non opt-in
+  const countBeforeMixed = capturedQueries.length;
+  const mixedRes = await queryBus.queryRecords({
+    ownerCarnetId: carnetOptIn,
+    carnetIds: [carnetOptIn, carnetPublic, carnetVault],
+    actorKind: 'ai',
+    cloudContext: true,
+    allowVaultOptInCarnetIds: [carnetOptIn],
+    limit: 50,
+    offset: 0,
+  });
+  assert.equal(capturedQueries.length, countBeforeMixed + 1);
+  assert.deepEqual(capturedQueries.at(-1)?.carnetIds, [carnetOptIn, carnetPublic]);
+  assert.deepEqual(
+    mixedRes.page.items.map((r) => r.id).sort(),
+    ['01950000-0000-7000-8000-000000000601', '01950000-0000-7000-8000-000000000604']
+  );
+  assert.ok(mixedRes.excludedVaultCount >= 2);
+
+  // 3. Cloud IA avec tous les carnetIds coffrés sans opt-in -> 0 appel dataPort.queryRecords
+  const countBeforeBlocked = capturedQueries.length;
+  const allBlocked = await queryBus.queryRecords({
+    ownerCarnetId: carnetPublic,
+    carnetIds: [carnetVault],
+    actorKind: 'ai',
+    cloudContext: true,
+    limit: 50,
+    offset: 0,
+  });
+  assert.equal(capturedQueries.length, countBeforeBlocked);
+  assert.deepEqual(allBlocked.page.items, []);
+  assert.equal(allBlocked.excludedVaultCount, 1);
+});
+
 test('UiActionBus — registerHandler, dispatchUiAction, désabonnement et AppContextSnapshot réactif', async () => {
   const uiBus = createUiActionBus({ locale: 'fr', activeViewId: 'kanban' });
   const receivedSnapshots: Array<string | null> = [];

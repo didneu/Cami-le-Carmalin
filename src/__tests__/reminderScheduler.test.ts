@@ -426,3 +426,66 @@ test('reminderScheduler (négatifs 1–3) — étanchéité vault_scope, cycle d
   assert.equal(receivedTitles.length, countBefore);
   assert.equal(timers.activeCount(), 0);
 });
+
+test('Audit 4.1a (P1.1) — deux occurrences virtuelles échues de la même série ont un dismiss()/snooze() indépendant', async () => {
+  const nowMs = Date.UTC(2026, 11, 22, 12, 0, 0);
+  const seriesId = '01950000-0000-7000-8000-000000000777';
+  const ruleId = '01950000-0000-7000-8000-000000000778';
+  let kvStore: Record<string, VirtualReminderAckStore> = {};
+  const timers = createFakeTimerRig();
+  const cmdBus = createFakeCommandBus();
+  const uiBus = createFakeUiActionBus();
+  const alerts: ReminderAlertItem[] = [];
+
+  const virtualOcc1 = makeCandidateRecord({
+    id: seriesId,
+    title: 'Réunion hebdo',
+    isVirtualOccurrence: true,
+    originDate: '2026-12-21',
+    dueLocal: '2026-12-21T09:00',
+    reminders: [{ id: ruleId, kind: 'relative', unit: 'minute', value: 0, anchor: 'due' }],
+  });
+  const virtualOcc2 = makeCandidateRecord({
+    id: seriesId,
+    title: 'Réunion hebdo',
+    isVirtualOccurrence: true,
+    originDate: '2026-12-22',
+    dueLocal: '2026-12-22T09:00',
+    reminders: [{ id: ruleId, kind: 'relative', unit: 'minute', value: 0, anchor: 'due' }],
+  });
+
+  const scheduler = createReminderScheduler({
+    loadCandidateRecords: () => [virtualOcc1, virtualOcc2],
+    commandBus: cmdBus,
+    uiActionBus: uiBus,
+    getDeviceKv: (k) => kvStore[k],
+    setDeviceKv: (k, v) => { kvStore[k] = v; },
+    onNotify: (alert) => { alerts.push(alert); },
+    now: () => nowMs,
+    scheduleTimeout: timers.scheduleTimeout,
+    clearScheduledTimeout: timers.clearScheduledTimeout,
+  });
+
+  try {
+    await scheduler.start();
+    assert.equal(alerts.length, 2, 'Les 2 occurrences virtuelles échues doivent être émises distinctement');
+    assert.notEqual(alerts[0].alertKey, alerts[1].alertKey);
+
+    // Acquitter la 1re occurrence ne doit enregistrer que son originDate ('2026-12-21'), pas celle de la 2e
+    await alerts[0].dismiss();
+    const ackAfterFirst = kvStore[VIRTUAL_REMINDER_ACK_KV_KEY];
+    assert.ok(ackAfterFirst?.[`${seriesId}|${ruleId}|2026-12-21`]?.dismissedAtMs === nowMs);
+    assert.equal(ackAfterFirst?.[`${seriesId}|${ruleId}|2026-12-22`], undefined);
+
+    // Reporter la 2e occurrence enregistre son snoozedUntilMs sous son propre originDate ('2026-12-22')
+    const snoozeTarget = nowMs + 600_000;
+    await alerts[1].snooze(snoozeTarget);
+    const ackAfterSecond = kvStore[VIRTUAL_REMINDER_ACK_KV_KEY];
+    assert.equal(ackAfterSecond?.[`${seriesId}|${ruleId}|2026-12-21`]?.dismissedAtMs, nowMs);
+    assert.equal(ackAfterSecond?.[`${seriesId}|${ruleId}|2026-12-22`]?.snoozedUntilMs, snoozeTarget);
+    assert.equal(cmdBus.dispatched.length, 0, 'Aucune mutation SQLite sur occurrences virtuelles');
+  } finally {
+    scheduler.dispose();
+  }
+});
+

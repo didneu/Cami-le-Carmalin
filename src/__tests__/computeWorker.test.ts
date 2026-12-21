@@ -507,9 +507,41 @@ test('Audit D1/3 — P1.4 ComputeWorkerClient rejette immédiatement les RPC en 
     assert.ok(Date.now() - startMs < 1_000, 'Le rejet doit être immédiat sans attendre le timeout');
     assert.equal(errors.length, 1);
     assert.equal(errors[0].source, 'compute_worker');
+    assert.equal(silentBridge.client.isRunning(), false, 'Le Worker crashé doit être démonté via teardownWorker()');
+    assert.equal(silentBridge.getStats().terminatedPortCount, 1);
   } finally {
     off();
     silentBridge.client.dispose();
+  }
+
+  // Respawn paresseux propre après un crash runtime (P1.6)
+  const respawnBridge = createComputeStructuredCloneBridge({
+    responseDelayMs: 15,
+    clientOptions: { idleTerminateMs: 0 },
+  });
+  try {
+    const crashedCall = respawnBridge.client.evaluateRollup({
+      targetFieldId: 'f1',
+      aggregation: 'count',
+      values: [1],
+    });
+    respawnBridge.triggerRuntimeError('Crash transitoire');
+    await assert.rejects(
+      () => crashedCall,
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === COMPUTE_WORKER_CRASHED_CODE
+    );
+    assert.equal(respawnBridge.client.isRunning(), false);
+    assert.equal(respawnBridge.client.getSpawnCount(), 1);
+
+    const recovered = await respawnBridge.client.evaluateRollup({
+      targetFieldId: 'f2',
+      aggregation: 'sum_cents',
+      values: [10, 25],
+    });
+    assert.equal(recovered.result, 35);
+    assert.equal(respawnBridge.client.getSpawnCount(), 2);
+  } finally {
+    respawnBridge.client.dispose();
   }
 });
 

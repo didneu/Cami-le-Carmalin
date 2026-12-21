@@ -56,9 +56,17 @@ export interface DomContainerLike {
 /** Rapport d'audit de présence de données d'une brique sur un ensemble d'éléments. */
 export interface BriqueUsageReport {
   readonly briqueId: string;
+  readonly instanceId?: string;
   readonly affectedRecordsCount: number;
   readonly labelsCount: number;
   readonly summaryKey: string;
+}
+
+/** Résultat détaillé du garde-fou d'archivage fourni par une brique (`I.4`). */
+export interface BriqueArchiveGuardResult {
+  readonly allowed: boolean;
+  readonly reasonKey?: string;
+  readonly blockingRecordIds?: readonly UUIDv7[];
 }
 
 /** Préparation déclarative d'un Carnet cible avant transfert inter-Carnets. */
@@ -101,7 +109,10 @@ export interface BriquePlugin<TContainer = DomContainerLike> {
   readonly isTransversalShared?: boolean;
   mount(ctx: BriqueMountContext<TContainer>): void | Promise<void>;
   unmount(): void | Promise<void>;
-  canArchiveRecords?(): boolean;
+  canArchiveRecords?(
+    records?: readonly CanonicalRecord[],
+    space?: CanonicalSpace
+  ): boolean | BriqueArchiveGuardResult;
   detecterUsageDansDonnees(
     records: readonly CanonicalRecord[],
     space: CanonicalSpace
@@ -111,7 +122,10 @@ export interface BriquePlugin<TContainer = DomContainerLike> {
     targetSpace: CanonicalSpace
   ): BriqueTransferPreparationResult;
   purgeZeroTrace(carnetId: UUIDv7, instanceId?: string): Promise<void>;
-  getDataDictionaryEntries?(carnetId: UUIDv7): readonly DataDictionaryEntry[];
+  getDataDictionaryEntries?(
+    carnetId: UUIDv7,
+    instanceId?: string
+  ): readonly DataDictionaryEntry[];
 }
 
 // ---------------------------------------------------------------------------

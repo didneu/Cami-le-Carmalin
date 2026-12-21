@@ -54,7 +54,8 @@ export type PaginatedSortField =
   | 'priority'
   | 'status'
   | 'created_at'
-  | 'updated_at';
+  | 'updated_at'
+  | 'facet';
 
 /** Sens de tri des résultats paginés. */
 export type PaginatedSortDirection = 'asc' | 'desc';
@@ -180,12 +181,13 @@ export interface ComputeRecurrenceExpandOutput {
 // 4. REQUÊTES RPC PRÉPARÉES (`4.1a.3` & `4.1a.7` — HORS UNIONS POUR 0 IMPACT HORS CONTRATS)
 // ---------------------------------------------------------------------------
 
-/** Requête RPC préparée pour le lookup O(1) d'occurrence par clé d'idempotence (`I.7`). */
+/** Requête RPC pour le lookup O(1) d'occurrence par clé d'idempotence (`I.7`). */
 export interface GetRecordByRecurrenceOriginKeyRequest {
   readonly requestId: string;
   readonly kind: 'get_record_by_recurrence_origin_key';
-  readonly carnetId: UUIDv7;
+  readonly ownerCarnetId: UUIDv7 | null;
   readonly originKey: RecurrenceOriginKey;
+  readonly includeDeleted?: boolean;
 }
 
 /** Réponse RPC préparée de succès pour `get_record_by_recurrence_origin_key`. */

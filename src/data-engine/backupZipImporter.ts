@@ -383,6 +383,7 @@ export async function importCanonicalBackupZip(
       }
 
       for (const inc of bundle.mediaBlobs) {
+        checkAbort(options.signal, emit);
         const ex = driver.queryOne<{ hlc_updated: string; deleted_at: string | null }>(
           'SELECT hlc_updated, deleted_at FROM media_blobs WHERE id = ?;', [inc.id]
         );

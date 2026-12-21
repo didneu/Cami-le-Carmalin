@@ -14,6 +14,7 @@ import type {
   DataWorkerRequest, DataWorkerResponse, DataWorkerSuccessResponse,
 } from '../contracts/workers.ts';
 import type { HlcClock } from '../compute/hlc.ts';
+import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
 import { exportCanonicalBackupZip } from './backupZipExporter.ts';
 import { importCanonicalBackupZip } from './backupZipImporter.ts';
 import { buildAnonymizedDiagnosticReport } from './diagnosticReport.ts';
@@ -248,6 +249,15 @@ function handlePurgeBriqueFacet(
   deps: DataWorkerRuntimeDeps
 ): Extract<DataWorkerSuccessResponse, { kind: 'purge_brique_facet' }> {
   const driver = deps.requireDriver();
+  if (req.instanceId !== undefined && req.briqueId) {
+    const parsed = parseBriqueModuleKey(req.instanceId);
+    if (!parsed.isValid || parsed.briqueId !== req.briqueId) {
+      throw new DataWorkerCodedError(
+        'VALIDATION_ERROR',
+        `VALIDATION_ERROR: instanceId "${req.instanceId}" incohérent avec briqueId "${req.briqueId}".`
+      );
+    }
+  }
   const targetKey = req.instanceId ?? req.briqueId;
   try {
     const res = purgeBriqueFacetZeroTrace(driver, req.carnetId, targetKey, deps.resolveSyncContext(driver));
@@ -307,7 +317,12 @@ export async function dispatchDataWorkerRequest(
     }
     case 'upsert_space': {
       const driver = deps.requireDriver();
-      const saved = upsertSpace(driver, request.space, deps.resolveSyncContext(driver, request.space.hlcUpdated));
+      const saved = upsertSpace(
+        driver,
+        request.space,
+        deps.resolveSyncContext(driver, request.space.hlcUpdated),
+        request.removePayloadKeys ? { removePayloadKeys: request.removePayloadKeys } : undefined
+      );
       return { requestId: request.requestId, kind: 'upsert_space', ok: true, spaceId: saved.id, hlc: saved.hlcUpdated };
     }
     case 'query_links': {

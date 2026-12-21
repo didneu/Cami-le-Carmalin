@@ -18,10 +18,10 @@ import { generateUuidV7 } from '../compute/uuidv7.ts';
 import { UndoStack, createUndoStack } from './undoStack.ts';
 import {
   type CommandBusDataPort, type CommandFail, type CommandStepHelperContext, type StepOutcome,
-  type StepSuccess, type TxAcc, clone, dedupeHlcs, dedupeIds, doneIrreversible,
-  execPropagateWbsStep, execRecurrenceStep, execTransferCarnetStep, extractAccessRule, fail,
-  isClosedStatus, isEntitlementReadOnly, mergeFacets, reopenClosedAncestors,
-  setLru, tombstoneOp, upsertOp,
+  type StepSuccess, type TxAcc, SPACE_UNDO_REMOVE_KEYS_FIELD, clone, dedupeHlcs, dedupeIds,
+  doneIrreversible, execPropagateWbsStep, execRecurrenceStep, execTransferCarnetStep,
+  extractAccessRule, fail, isClosedStatus, isEntitlementReadOnly, mergeFacets,
+  reopenClosedAncestors, setLru, tombstoneOp, upsertOp,
 } from './commandBusHelpers.ts';
 import {
   type SpaceLinkStepDeps, collectRecordSubtree, execBriqueEnableStep, execBriquePurgeZeroTraceStep,
@@ -266,12 +266,22 @@ export class CommandBus implements CommandBusContract {
           b ? upsertOp('records', b.id, b) : tombstoneOp('records', s.recordId)
         );
       },
-      saveSpace: async (b, n) => {
+      saveSpace: async (b, n, opts) => {
         const clean: CanonicalSpace = { ...clone(n), hlcUpdated: '' };
-        const s = await this.opts.dataPort.upsertSpace(clean);
+        const s = opts?.removePayloadKeys?.length
+          ? await this.opts.dataPort.upsertSpace(clean, { removePayloadKeys: opts.removePayloadKeys })
+          : await this.opts.dataPort.upsertSpace(clean);
+        const doEntity = opts?.removePayloadKeys?.length
+          ? { ...clean, [SPACE_UNDO_REMOVE_KEYS_FIELD]: [...opts.removePayloadKeys] }
+          : clean;
+        const undoEntity = b
+          ? (opts?.undoRemovePayloadKeys?.length
+              ? { ...b, [SPACE_UNDO_REMOVE_KEYS_FIELD]: [...opts.undoRemovePayloadKeys] }
+              : b)
+          : null;
         return push(
-          s.spaceId, s.hlc, upsertOp('spaces', s.spaceId, clean),
-          b ? upsertOp('spaces', b.id, b) : tombstoneOp('spaces', s.spaceId)
+          s.spaceId, s.hlc, upsertOp('spaces', s.spaceId, doEntity),
+          undoEntity ? upsertOp('spaces', undoEntity.id, undoEntity) : tombstoneOp('spaces', s.spaceId)
         );
       },
       saveLink: async (b, n) => {

@@ -8,6 +8,12 @@
 
 import type { HlcTimestamp, JsonObject, JsonValue } from '../contracts/core.ts';
 import { compareHlc, formatHlc, parseHlc } from '../compute/hlc.ts';
+import {
+  ALWAYS_ACTIVE_BRIQUE_IDS,
+  MULTI_INSTANCE_BRIQUE_IDS,
+  RESERVED_NATIVE_FACET_KEYS,
+  parseBriqueModuleKey,
+} from '../compute/moduleKeyUtils.ts';
 
 export const DEFAULT_LONG_TEXT_FIELDS: readonly string[] = ['notes', 'description'];
 export const DEFAULT_LONG_TEXT_MIN_LENGTH = 120;
@@ -36,6 +42,7 @@ export const KNOWN_NULLABLE_SCHEMA_KEYS: ReadonlySet<string> = new Set([
   'priorityCode', 'priority_code',
   'facets.statuts.customStatusId', 'facets.priorites.customPriorityId',
   'facets.core.description', 'facets.core.notes',
+  'facets.core.preTrashStatus', 'facets.core.previousParentId', 'facets.core.statusBeforeComplete',
   'startLocal', 'start_local', 'endLocal', 'end_local', 'startTz', 'start_tz', 'endTz', 'end_tz',
   'startUtcMs', 'start_utc_ms', 'endUtcMs', 'end_utc_ms',
   'dueLocal', 'due_local', 'dueUtcMs', 'due_utc_ms',
@@ -45,6 +52,16 @@ export const KNOWN_NULLABLE_SCHEMA_KEYS: ReadonlySet<string> = new Set([
   'sealedHash', 'sealed_hash', 'recurrenceOriginKey', 'recurrence_origin_key',
   'trashedAtMs', 'trashed_at_ms', 'deletedAt', 'deleted_at',
   'templateId', 'template_id', 'scopeCarnetId', 'scope_carnet_id',
+]);
+
+const KNOWN_NULLABLE_FACET_BRIQUES: ReadonlySet<string> = new Set([
+  ...RESERVED_NATIVE_FACET_KEYS,
+  ...MULTI_INSTANCE_BRIQUE_IDS,
+  ...ALWAYS_ACTIVE_BRIQUE_IDS,
+  'custom',
+  'ressources',
+  'rappels',
+  'tags',
 ]);
 
 export interface MergeFieldMapsOptions {
@@ -252,10 +269,23 @@ function isFieldUnsynced(
   return unsyncedSet ? unsyncedSet.has(fieldPath) || unsyncedSet.has(getLeafFieldName(fieldPath)) : false;
 }
 
+function isKnownNullableFacetLeafPath(fieldPath: string): boolean {
+  if (!fieldPath.startsWith('facets.')) return false;
+  const segs = fieldPath.split('.');
+  if (segs.length < 3 || !segs[1] || !segs[2]) return false;
+  if (segs.includes(UNKNOWN_FIELDS_STORAGE_KEY)) return false;
+  const facetNamespace = segs[1];
+  if (facetNamespace.startsWith('u_')) return true;
+  const parsed = parseBriqueModuleKey(facetNamespace);
+  return parsed.isValid && KNOWN_NULLABLE_FACET_BRIQUES.has(parsed.briqueId);
+}
+
 function isNullableAllowedPath(fieldPath: string, existingVal: JsonValue | undefined): boolean {
   if (parseLevel2PayloadPath(fieldPath) !== null) return true;
-  if (!KNOWN_NULLABLE_SCHEMA_KEYS.has(fieldPath)) return false;
-  return existingVal === undefined || !isPlainJsonObject(existingVal);
+  if (KNOWN_NULLABLE_SCHEMA_KEYS.has(fieldPath) || isKnownNullableFacetLeafPath(fieldPath)) {
+    return existingVal === undefined || !isPlainJsonObject(existingVal);
+  }
+  return false;
 }
 
 /**

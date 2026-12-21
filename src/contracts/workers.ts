@@ -1,15 +1,13 @@
 /**
  * @file src/contracts/workers.ts
- * @description Contrats purs (0 octet runtime) des Workers mutualisés (`DataWorker`
- *   et `ComputeWorker`), états de synchronisation et de garde OPFS, rapport de
- *   diagnostic anonymisé, enveloppes RPC corrélées et abstraction i18n
- *   (`ANNEXE_2 §12.2, §12.4, §12.7`). Ré-exporte `workerQueries.ts`.
+ * @description Contrats purs (0 octet runtime) de `DataWorker`, états de synchronisation
+ *   et de garde OPFS, rapport de diagnostic anonymisé, enveloppes RPC corrélées et
+ *   abstraction i18n (`ANNEXE_2 §12.2, §12.4, §12.7`). Ré-exporte `workerQueries.ts`
+ *   et `computeWorkers.ts`.
  */
 
 import type {
   HlcTimestamp,
-  IsoDateOnly,
-  JsonObject,
   JsonValue,
   SupportedLocale,
   UUIDv7,
@@ -18,26 +16,21 @@ import type {
   CanonicalLink,
   CanonicalRecord,
   CanonicalSpace,
-  DuplicateClassification,
   SyncEntityTable,
-  VaultEnvelope,
-  ZipExtractedEntry,
-  ZipInputEntry,
 } from './store.ts';
 import type { ProgressEvent } from './commands.ts';
-import type { LicensePayload } from './entitlements.ts';
-import type { FormulaAstNode, RollupAggregation } from './extensibility.ts';
 import type {
   DataDictionaryLabelMap,
   DataWorkerExtendedRequest,
   DataWorkerExtendedSuccessResponse,
-  ExpandRecurrencesComputeRequest,
-  ExpandRecurrencesComputeResponse,
+  GetRecordByRecurrenceOriginKeyRequest,
+  GetRecordByRecurrenceOriginKeyResponse,
   PaginatedRecordsPage,
   PaginatedRecordsQuery,
 } from './workerQueries.ts';
 
 export type * from './workerQueries.ts';
+export type * from './computeWorkers.ts';
 
 // ---------------------------------------------------------------------------
 // 1. ÉTATS DE SYNCHRONISATION (DELTASYNC) & GARDE-FOU OPFS
@@ -183,17 +176,12 @@ export type DataWorkerRequest =
       readonly record: CanonicalRecord;
       readonly preserveUpdatedAtMs?: boolean;
     }
-  | {
-      readonly requestId: string;
-      readonly kind: 'get_record_by_recurrence_origin_key';
-      readonly ownerCarnetId: UUIDv7 | null;
-      readonly originKey: string;
-      readonly includeDeleted?: boolean;
-    }
+  | GetRecordByRecurrenceOriginKeyRequest
   | {
       readonly requestId: string;
       readonly kind: 'upsert_space';
       readonly space: CanonicalSpace;
+      readonly removePayloadKeys?: readonly string[];
     }
   | {
       readonly requestId: string;
@@ -296,12 +284,7 @@ export type DataWorkerSuccessResponse =
       readonly recordId: UUIDv7;
       readonly hlc: HlcTimestamp;
     }
-  | {
-      readonly requestId: string;
-      readonly kind: 'get_record_by_recurrence_origin_key';
-      readonly ok: true;
-      readonly record: CanonicalRecord | null;
-    }
+  | GetRecordByRecurrenceOriginKeyResponse
   | {
       readonly requestId: string;
       readonly kind: 'upsert_space';
@@ -407,161 +390,7 @@ export interface DataWorkerProgressNotification {
 export type DataWorkerMessage = DataWorkerResponse | DataWorkerProgressNotification;
 
 // ---------------------------------------------------------------------------
-// 4. PROTOCOLE RPC COMPUTE-WORKER (CALCULS LOURDS, CRYPTO, ZIP, RÉCURRENCES)
-// ---------------------------------------------------------------------------
-
-/** Résultat unitaire d'analyse de doublons pour une paire de fiches. */
-export interface DuplicateAnalysisResult {
-  readonly recordIdA: UUIDv7;
-  readonly recordIdB: UUIDv7;
-  readonly classification: DuplicateClassification;
-  readonly similarityScore: number;
-  readonly reason: string;
-}
-
-/** Requête RPC émise par le thread principal vers `ComputeWorker`. */
-export type ComputeWorkerRequest =
-  | {
-      readonly requestId: string;
-      readonly kind: 'deduplicate_analyze';
-      readonly records: readonly CanonicalRecord[];
-      readonly carnetId?: UUIDv7 | null;
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'zip_create';
-      readonly entries: readonly ZipInputEntry[];
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'zip_extract';
-      readonly zipBytes: Uint8Array;
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'vault_encrypt';
-      readonly plaintext: string;
-      readonly keyId: string;
-      readonly rawKey: Uint8Array;
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'vault_decrypt';
-      readonly envelope: VaultEnvelope;
-      readonly rawKey: Uint8Array;
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'recurrence_expand';
-      readonly seriesRecord: CanonicalRecord;
-      readonly fromDate: IsoDateOnly;
-      readonly toDate: IsoDateOnly;
-      readonly limit?: number;
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'license_verify_ed25519';
-      readonly rawPayload: string;
-      readonly signatureB64: string;
-      readonly publicKeyB64: string;
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'rollup_evaluate';
-      readonly targetFieldId: string;
-      readonly aggregation: RollupAggregation;
-      readonly values: readonly (number | string | null)[];
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'formula_evaluate';
-      readonly ast: FormulaAstNode;
-      readonly context: JsonObject;
-    }
-  | ExpandRecurrencesComputeRequest;
-
-/** Réponse de succès retournée par `ComputeWorker` au thread principal. */
-export type ComputeWorkerSuccessResponse =
-  | {
-      readonly requestId: string;
-      readonly kind: 'deduplicate_analyze';
-      readonly ok: true;
-      readonly duplicates: readonly DuplicateAnalysisResult[];
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'zip_create';
-      readonly ok: true;
-      readonly zipBytes: Uint8Array;
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'zip_extract';
-      readonly ok: true;
-      readonly entries: readonly ZipExtractedEntry[];
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'vault_encrypt';
-      readonly ok: true;
-      readonly envelope: VaultEnvelope;
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'vault_decrypt';
-      readonly ok: true;
-      readonly plaintext: string;
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'recurrence_expand';
-      readonly ok: true;
-      readonly occurrences: readonly CanonicalRecord[];
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'license_verify_ed25519';
-      readonly ok: true;
-      readonly valid: boolean;
-      readonly payload?: LicensePayload;
-      readonly errorCode?: string;
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'rollup_evaluate';
-      readonly ok: true;
-      readonly result: number | string | null;
-    }
-  | {
-      readonly requestId: string;
-      readonly kind: 'formula_evaluate';
-      readonly ok: true;
-      readonly result: JsonValue;
-    }
-  | ExpandRecurrencesComputeResponse;
-
-/** Réponse d'erreur retournée par `ComputeWorker` au thread principal. */
-export interface ComputeWorkerErrorResponse {
-  readonly requestId: string;
-  readonly ok: false;
-  readonly error: string;
-  readonly code?: string;
-}
-
-/** Réponse RPC corrélée complète émise par `ComputeWorker`. */
-export type ComputeWorkerResponse = ComputeWorkerSuccessResponse | ComputeWorkerErrorResponse;
-
-/** Notification asynchrone unidirectionnelle émise par `ComputeWorker` vers `ProgressBus`. */
-export interface ComputeWorkerProgressNotification {
-  readonly kind: 'progress_event';
-  readonly event: ProgressEvent;
-}
-
-/** Enveloppe de message descendant reçu depuis `ComputeWorker`. */
-export type ComputeWorkerMessage = ComputeWorkerResponse | ComputeWorkerProgressNotification;
-
-// ---------------------------------------------------------------------------
-// 5. CONTRAT INTERNATIONALISATION (I18N) DU NOYAU
+// 4. CONTRAT INTERNATIONALISATION (I18N) DU NOYAU
 // ---------------------------------------------------------------------------
 
 /**

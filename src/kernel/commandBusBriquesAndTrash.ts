@@ -17,8 +17,8 @@ import type { CanonicalLink, CanonicalRecord, CanonicalSpace, SyncEntityTable } 
 import { assertPurgeableBriqueTarget, parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
 import {
   type CommandBusDataPort, type CommandFail, type CommandStepHelperContext, type StepOutcome,
-  clone, dedupeIds, doneIrreversible, fail, isClosedStatus, isEntitlementReadOnly, isObj,
-  profileUid, setLru, tombstoneOp, upsertOp,
+  SPACE_UNDO_REMOVE_KEYS_FIELD, clone, dedupeIds, doneIrreversible, fail, isClosedStatus,
+  isEntitlementReadOnly, isObj, profileUid, setLru, tombstoneOp, upsertOp,
 } from './commandBusHelpers.ts';
 
 const RESTORABLE_STATUS_CODES: ReadonlySet<SystemStatusCode> = new Set([
@@ -140,8 +140,10 @@ export async function execBriqueEnableStep(
   const nextPayload = clone(sp.payload);
   nextPayload.enabledModules = currentModules.includes(moduleKey) ? currentModules : [...currentModules, moduleKey];
 
+  const hadModuleConfigBefore = Object.prototype.hasOwnProperty.call(sp.payload, moduleKey);
   const trimmedLabel = typeof cmd.instanceLabel === 'string' ? cmd.instanceLabel.trim() : '';
-  if (trimmedLabel.length > 0 || cmd.initialConfigPatch) {
+  const writesModuleConfig = trimmedLabel.length > 0 || Boolean(cmd.initialConfigPatch);
+  if (writesModuleConfig) {
     const existingCfg = isObj(nextPayload[moduleKey]) ? clone(nextPayload[moduleKey] as JsonObject) : {};
     const patchCfg = cmd.initialConfigPatch ? clone(cmd.initialConfigPatch) : {};
     nextPayload[moduleKey] = {
@@ -153,9 +155,14 @@ export async function execBriqueEnableStep(
   const beforePayload = clone(sp.payload);
   beforePayload.enabledModules = currentModules;
   const undoBeforeSpace = { ...clone(sp), payload: beforePayload };
+  const addedModuleConfig = writesModuleConfig && !hadModuleConfigBefore;
 
   const acc = ctx.createAcc();
-  await acc.saveSpace(undoBeforeSpace, { ...clone(sp), payload: nextPayload });
+  await acc.saveSpace(
+    undoBeforeSpace,
+    { ...clone(sp), payload: nextPayload },
+    addedModuleConfig ? { undoRemovePayloadKeys: [moduleKey] } : undefined
+  );
   return acc.finish(cmd.carnetId, 'action.save');
 }
 
@@ -188,7 +195,10 @@ export async function execBriquePurgeZeroTraceStep(
     const cur = Array.isArray(sp.payload.enabledModules) ? (sp.payload.enabledModules as string[]) : [];
     nextPayload.enabledModules = cur.filter((id) => id !== check.facetKey);
     delete nextPayload[check.facetKey];
-    await ctx.dataPort.upsertSpace({ ...clone(sp), payload: nextPayload, hlcUpdated: '' });
+    await ctx.dataPort.upsertSpace(
+      { ...clone(sp), payload: nextPayload, hlcUpdated: '' },
+      { removePayloadKeys: [check.facetKey] }
+    );
   }
   onPurged(cmd.carnetId);
   return doneIrreversible([cmd.carnetId], 'action.delete_permanently');
@@ -378,7 +388,14 @@ export async function replayUndoOperations(
         const s = await dp.upsertRecord(patch as unknown as CanonicalRecord);
         hlcMap.set(s.recordId, s.hlc);
       } else if (op.entityTable === 'spaces') {
-        const s = await dp.upsertSpace(patch as unknown as CanonicalSpace);
+        const rawRemoveKeys = (patch as Record<string, unknown>)[SPACE_UNDO_REMOVE_KEYS_FIELD];
+        delete (patch as Record<string, unknown>)[SPACE_UNDO_REMOVE_KEYS_FIELD];
+        const removePayloadKeys = Array.isArray(rawRemoveKeys)
+          ? rawRemoveKeys.filter((k): k is string => typeof k === 'string')
+          : [];
+        const s = removePayloadKeys.length > 0
+          ? await dp.upsertSpace(patch as unknown as CanonicalSpace, { removePayloadKeys })
+          : await dp.upsertSpace(patch as unknown as CanonicalSpace);
         hlcMap.set(s.spaceId, s.hlc);
       } else if (op.entityTable === 'links') {
         const link = patch as unknown as CanonicalLink;

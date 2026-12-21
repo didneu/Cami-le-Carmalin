@@ -291,7 +291,7 @@ test('EntitlementGate (I.5 & E.2) — résolution tolérante templates, parité 
   for (const id of ALWAYS_ACTIVE_BRIQUE_IDS) {
     assert.equal(gate.can(`brique:${id}`), true, `alwaysActive manquant en gratuit : ${id}`);
   }
-  for (const id of ['priorites', 'categories', 'recurrences', 'durees', 'rappels', 'tags', 'etats_personnalises']) {
+  for (const id of ['priorites', 'categories', 'recurrences', 'durees', 'rappels', 'etiquettes', 'etats_personnalises']) {
     assert.equal(gate.can(`brique:${id}`), true, `brique #1 manquante en gratuit : ${id}`);
   }
   for (const viewId of [
@@ -304,6 +304,7 @@ test('EntitlementGate (I.5 & E.2) — résolution tolérante templates, parité 
   // Option M1 : résolution parseBriqueModuleKey() sur instance multi-instance
   const instanceUuid = '01950000-0000-7000-8000-000000000099';
   assert.equal(gate.can(`brique:etats_personnalises:${instanceUuid}`), true);
+  assert.equal(gate.can(`brique:etiquettes:${instanceUuid}`), true);
   assert.equal(gate.can(`brique:finance:${instanceUuid}`), false);
 
   // E.2 : feature:no_ads strictement retirée en gratuit, trial et downgraded_readonly

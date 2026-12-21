@@ -33,7 +33,10 @@ export interface CommandBusDataPort {
   upsertRecord(record: CanonicalRecord, opts?: { readonly preserveUpdatedAtMs?: boolean }): Promise<{ readonly recordId: UUIDv7; readonly hlc: HlcTimestamp }>;
   getSpace(spaceId: UUIDv7 | 'app_global_preferences', includeDeleted?: boolean): Promise<{ readonly space: CanonicalSpace | null }>;
   listSpaces(spaceKind?: SpaceKind, includeDeleted?: boolean): Promise<{ readonly spaces: readonly CanonicalSpace[] }>;
-  upsertSpace(space: CanonicalSpace): Promise<{ readonly spaceId: UUIDv7 | 'app_global_preferences'; readonly hlc: HlcTimestamp }>;
+  upsertSpace(
+    space: CanonicalSpace,
+    opts?: { readonly removePayloadKeys?: readonly string[] }
+  ): Promise<{ readonly spaceId: UUIDv7 | 'app_global_preferences'; readonly hlc: HlcTimestamp }>;
   queryLinks(params: QueryLinksInput): Promise<{ readonly links: readonly CanonicalLink[]; readonly incomingCount: number }>;
   upsertLink(link: CanonicalLink): Promise<{ readonly linkId: UUIDv7; readonly hlc: HlcTimestamp }>;
   deleteTombstone(entityTable: SyncEntityTable, entityId: UUIDv7, hlc?: HlcTimestamp): Promise<{ readonly entityId: UUIDv7 }>;
@@ -59,7 +62,14 @@ export type StepOutcome = StepSuccess | CommandFail;
 
 export interface TxAcc {
   saveRecord(before: CanonicalRecord | null, next: CanonicalRecord, opts?: { readonly preserveUpdatedAtMs?: boolean }): Promise<UUIDv7>;
-  saveSpace(before: CanonicalSpace | null, next: CanonicalSpace): Promise<UUIDv7>;
+  saveSpace(
+    before: CanonicalSpace | null,
+    next: CanonicalSpace,
+    opts?: {
+      readonly removePayloadKeys?: readonly string[];
+      readonly undoRemovePayloadKeys?: readonly string[];
+    }
+  ): Promise<UUIDv7>;
   saveLink(before: CanonicalLink | null, next: CanonicalLink): Promise<UUIDv7>;
   finish(undoCarnetId: UUIDv7 | null, labelKey: string): StepSuccess;
 }
@@ -83,6 +93,7 @@ const ERR_KEYS: Partial<Record<CommandErrorCode, readonly [string, string]>> = {
 };
 
 export const MAX_WBS_ANCESTOR_DEPTH = 256;
+export const SPACE_UNDO_REMOVE_KEYS_FIELD = '__camiRemovePayloadKeys__';
 const DAY_MS = 86_400_000;
 
 export const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -340,17 +351,39 @@ export async function execRecurrenceStep(
   const k = cmd.idempotencyKey;
   const originKey = k.serialized?.trim() ? k.serialized.trim() : `${k.seriesId}|${k.originDate}|${k.occIdx}`;
   const existing = dp.getRecordByRecurrenceOriginKey
-    ? (await dp.getRecordByRecurrenceOriginKey(cid, originKey, true)).record
-    : ((await ctx.queryAllRecords(cid, true)).find((r) => r.recurrenceOriginKey === originKey) ?? null);
+    ? (await dp.getRecordByRecurrenceOriginKey(cid, originKey, false)).record
+    : ((await ctx.queryAllRecords(cid, true)).find(
+        (r) => r.recurrenceOriginKey === originKey && r.deletedAt === null
+      ) ?? null);
   const nowMs = cmd.kind === 'record.complete_recurrence' ? cmd.completedAtMs : ctx.now();
   const deltaDays = computeCalendarDayDelta(series.startLocal, k.originDate);
+
+  const buildMaterializedRecurrenceFacet = (
+    sourceFacets: Record<string, JsonObject>,
+    isException: boolean
+  ): JsonObject => {
+    const prev = isObj(sourceFacets.recurrences) ? clone(sourceFacets.recurrences) : {};
+    for (const key of ['rule', 'endRule', 'freq', 'frequency', 'interval', 'byWeekday', 'byMonthDay', 'count', 'until']) {
+      delete prev[key];
+    }
+    return {
+      ...prev,
+      parentSeriesId: k.seriesId,
+      originDate: k.originDate,
+      occIdx: k.occIdx,
+      isException,
+    };
+  };
 
   let base: CanonicalRecord;
   if (existing) {
     base = clone(existing);
   } else {
     const baseFacets = clone(series.facets);
-    delete baseFacets.recurrences;
+    baseFacets.recurrences = buildMaterializedRecurrenceFacet(
+      baseFacets,
+      cmd.kind === 'record.detach_recurrence'
+    );
     const dated = deltaDays !== null && series.startLocal !== null
       ? shiftRecordDates(series, deltaDays, undefined)
       : { ...clone(series), startLocal: k.originDate, startUtcMs: localIsoToUtcMs(k.originDate, series.startTz) };
@@ -373,6 +406,7 @@ export async function execRecurrenceStep(
     const mergedFacets = cmd.overridePatch.facets
       ? mergeFacets(base.facets, cmd.overridePatch.facets)
       : clone(base.facets);
+    mergedFacets.recurrences = buildMaterializedRecurrenceFacet(mergedFacets, true);
     next = { ...base, ...clone(cmd.overridePatch), id: base.id, recurrenceOriginKey: originKey, facets: mergedFacets };
   }
 

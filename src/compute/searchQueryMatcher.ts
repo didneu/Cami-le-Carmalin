@@ -41,6 +41,11 @@ export type SearchAstNode =
       readonly right: SearchAstNode;
     };
 
+/** Options de compilation d'une requête booléenne. */
+export interface CompileSearchQueryOptions {
+  readonly caseSensitive?: boolean;
+}
+
 /** Résultat compilé et figé d'une requête booléenne prête à être évaluée. */
 export interface CompiledSearchQuery {
   readonly raw: string;
@@ -50,6 +55,7 @@ export interface CompiledSearchQuery {
   readonly isSimpleFtsCompatible: boolean;
   readonly positiveTerms: readonly string[];
   readonly truncated: boolean;
+  readonly caseSensitive: boolean;
 }
 
 type SearchTokenKind = 'LPAREN' | 'RPAREN' | 'AND' | 'OR' | 'NOT' | 'PHRASE' | 'TERM';
@@ -76,11 +82,13 @@ const FTS5_SAFE_WORD_REGEX = /^[a-z0-9]+$/;
 
 /**
  * Normalise un texte pour la recherche : décomposition Unicode `NFD`,
- * suppression des diacritiques, passage en minuscules et élagage des espaces.
+ * suppression des diacritiques, passage en minuscules (sauf si `preserveCase === true`)
+ * et élagage des espaces.
  */
-export function normalizeSearchText(raw: string): string {
+export function normalizeSearchText(raw: string, preserveCase = false): string {
   if (typeof raw !== 'string') return '';
-  return raw.normalize('NFD').replace(COMBINING_MARKS_REGEX, '').toLowerCase().trim();
+  const stripped = raw.normalize('NFD').replace(COMBINING_MARKS_REGEX, '').trim();
+  return preserveCase ? stripped : stripped.toLowerCase();
 }
 
 function isFts5SafeWord(value: string): boolean {
@@ -91,7 +99,11 @@ function isBoundaryChar(ch: string): boolean {
   return ch === '(' || ch === ')' || ch === '"' || WHITESPACE_CHAR_REGEX.test(ch);
 }
 
-function tokenizeSearchQuery(boundedRaw: string, initialTruncated: boolean): TokenizeResult {
+function tokenizeSearchQuery(
+  boundedRaw: string,
+  initialTruncated: boolean,
+  caseSensitive: boolean
+): TokenizeResult {
   const tokens: SearchToken[] = [];
   const len = boundedRaw.length;
   let i = 0;
@@ -125,7 +137,7 @@ function tokenizeSearchQuery(boundedRaw: string, initialTruncated: boolean): Tok
       const start = i + 1;
       const closeIdx = boundedRaw.indexOf('"', start);
       const end = closeIdx === -1 ? len : closeIdx;
-      const normalizedPhrase = normalizeSearchText(boundedRaw.slice(start, end));
+      const normalizedPhrase = normalizeSearchText(boundedRaw.slice(start, end), caseSensitive);
       i = closeIdx === -1 ? len : closeIdx + 1;
       if (normalizedPhrase.length > 0) {
         tokens.push({ kind: 'PHRASE', value: normalizedPhrase });
@@ -157,7 +169,7 @@ function tokenizeSearchQuery(boundedRaw: string, initialTruncated: boolean): Tok
     } else if (rawWord === 'NOT' || rawWord === 'NON') {
       tokens.push({ kind: 'NOT', value: rawWord });
     } else {
-      const normalizedTerm = normalizeSearchText(rawWord);
+      const normalizedTerm = normalizeSearchText(rawWord, caseSensitive);
       if (normalizedTerm.length > 0) {
         tokens.push({ kind: 'TERM', value: normalizedTerm });
       }
@@ -332,23 +344,19 @@ function collectPositiveTerms(node: SearchAstNode | null, negated: boolean, out:
 function collectRequiredFts5SafeTerms(node: SearchAstNode | null): string[] {
   if (node === null) return [];
   if (node.kind === 'term') {
-    return isFts5SafeWord(node.value) ? [node.value] : [];
+    const lower = node.value.toLowerCase();
+    return isFts5SafeWord(lower) ? [lower] : [];
   }
   if (node.kind === 'phrase') {
-    return node.value.split(WHITESPACE_SPLIT_REGEX).filter(isFts5SafeWord);
+    return node.value.toLowerCase().split(WHITESPACE_SPLIT_REGEX).filter(isFts5SafeWord);
   }
-  if (node.kind === 'not') {
+  if (node.kind === 'not' || node.kind === 'or') {
     return [];
   }
-  const leftTerms = collectRequiredFts5SafeTerms(node.left);
-  const rightTerms = collectRequiredFts5SafeTerms(node.right);
-  if (node.kind === 'and') {
-    return [...leftTerms, ...rightTerms];
-  }
-  if (leftTerms.length === 0 || rightTerms.length === 0) {
-    return [];
-  }
-  return [...leftTerms, ...rightTerms];
+  return [
+    ...collectRequiredFts5SafeTerms(node.left),
+    ...collectRequiredFts5SafeTerms(node.right),
+  ];
 }
 
 function evaluateAstNode(node: SearchAstNode, normalizedHaystack: string): boolean {
@@ -369,18 +377,23 @@ function evaluateAstNode(node: SearchAstNode, normalizedHaystack: string): boole
  * Ne lève jamais d'exception : toute parenthèse déséquilibrée ou opérateur orphelin
  * est replié de manière déterministe et sûre.
  */
-export function compileSearchQuery(rawQuery: string): CompiledSearchQuery {
+export function compileSearchQuery(
+  rawQuery: string,
+  options: CompileSearchQueryOptions = {}
+): CompiledSearchQuery {
+  const caseSensitive = options.caseSensitive === true;
   const safeRaw = typeof rawQuery === 'string' ? rawQuery : '';
   const rawTruncated = safeRaw.length > MAX_SEARCH_QUERY_LENGTH;
   const boundedRaw = rawTruncated ? safeRaw.slice(0, MAX_SEARCH_QUERY_LENGTH) : safeRaw;
-  const normalized = normalizeSearchText(boundedRaw);
-  const { tokens, truncated } = tokenizeSearchQuery(boundedRaw, rawTruncated);
+  const normalized = normalizeSearchText(boundedRaw, caseSensitive);
+  const { tokens, truncated } = tokenizeSearchQuery(boundedRaw, rawTruncated, caseSensitive);
   const ast = parseTokenStream(tokens);
   const isEmpty = ast === null;
   const positiveSet = new Set<string>();
   collectPositiveTerms(ast, false, positiveSet);
 
   const isSimpleFtsCompatible =
+    !caseSensitive &&
     !isEmpty &&
     tokens.length > 0 &&
     tokens.every((token) => token.kind === 'TERM' && isFts5SafeWord(token.value));
@@ -393,6 +406,7 @@ export function compileSearchQuery(rawQuery: string): CompiledSearchQuery {
     isSimpleFtsCompatible,
     positiveTerms: Object.freeze(Array.from(positiveSet)),
     truncated,
+    caseSensitive,
   });
 }
 
@@ -409,15 +423,16 @@ export function matchesCompiledSearch(
     return true;
   }
 
+  const preserveCase = compiled.caseSensitive === true;
   let normalizedHaystack = '';
   if (typeof haystack === 'string') {
-    normalizedHaystack = normalizeSearchText(haystack);
+    normalizedHaystack = normalizeSearchText(haystack, preserveCase);
   } else if (Array.isArray(haystack)) {
     const parts: string[] = [];
     for (let i = 0; i < haystack.length; i += 1) {
       const item = haystack[i];
       if (typeof item === 'string' && item.length > 0) {
-        const norm = normalizeSearchText(item);
+        const norm = normalizeSearchText(item, preserveCase);
         if (norm.length > 0) {
           parts.push(norm);
         }
@@ -444,3 +459,12 @@ export function extractFts5SafeTerms(compiled: CompiledSearchQuery): readonly st
   }
   return Object.freeze(Array.from(unique));
 }
+
+export {
+  compileSafeRegexQuery,
+  matchesSafeRegexQuery,
+  validateSafeRegexPattern,
+  type CompiledSafeRegexQuery,
+  type SafeRegexValidationResult,
+} from './searchRegexMatcher.ts';
+

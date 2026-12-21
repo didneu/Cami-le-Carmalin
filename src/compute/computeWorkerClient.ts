@@ -366,6 +366,7 @@ export class ComputeWorkerClient {
         typeof event?.message === 'string' && event.message.trim().length > 0
           ? event.message
           : 'Erreur fatale dans ComputeWorker.';
+      this.teardownWorker();
       this.rejectAllPending(new ComputeWorkerRpcError(message, COMPUTE_WORKER_CRASHED_CODE));
       this.emitWorkerError({
         source: 'compute_worker',

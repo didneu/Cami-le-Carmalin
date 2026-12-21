@@ -1150,7 +1150,12 @@ test('Sous-tranche 4.1a.8 (I.7) — récurrences O(1), retrait règle, statusBef
     if (occ1Res.ok) {
       const occ1 = (await env.client.getRecord(occ1Res.affectedIds[0])).record!;
       assert.equal(occ1.statusCode, 'termine');
-      assert.equal(occ1.facets.recurrences, undefined);
+      assert.deepEqual(occ1.facets.recurrences, {
+        parentSeriesId: seriesId,
+        originDate: '2026-06-08',
+        occIdx: 1,
+        isException: false,
+      });
       assert.equal((occ1.facets.core as Record<string, unknown>)?.statusBeforeComplete, 'en_attente');
     }
 
@@ -1215,9 +1220,9 @@ test('Sous-tranche 4.1a.8 (I.4 & Négatifs) — Option M1, Fail-Closed (0 appel 
         env.client.upsertRecord(rec, opts),
       getSpace: (id: string, inc?: boolean) => env.client.getSpace(id, inc),
       listSpaces: (kind?: CanonicalSpace['kind'], inc?: boolean) => env.client.listSpaces(kind, inc),
-      upsertSpace: (sp: CanonicalSpace) => {
+      upsertSpace: (sp: CanonicalSpace, opts?: { readonly removePayloadKeys?: readonly string[] }) => {
         lastUpsertedSpacePayload = { ...sp.payload };
-        return env.client.upsertSpace(sp);
+        return env.client.upsertSpace(sp, opts);
       },
       queryLinks: (params: Parameters<typeof env.client.queryLinks>[0]) => env.client.queryLinks(params),
       upsertLink: (lk: CanonicalLink) => env.client.upsertLink(lk),
@@ -1250,7 +1255,9 @@ test('Sous-tranche 4.1a.8 (I.4 & Négatifs) — Option M1, Fail-Closed (0 appel 
     assert.deepEqual(spAfter1.payload[inst1], { showBadge: true, instanceLabel: 'Workflow' });
 
     assert.equal((await bus.undo(cid)).ok, true);
-    assert.deepEqual((await env.client.getSpace(cid)).space?.payload.enabledModules, []);
+    const spAfterUndo1 = (await env.client.getSpace(cid)).space!;
+    assert.deepEqual(spAfterUndo1.payload.enabledModules, []);
+    assert.equal(spAfterUndo1.payload[inst1], undefined);
     assert.equal(lastUpsertedSpacePayload?.[inst1], undefined);
     assert.equal((await bus.redo(cid)).ok, true);
     assert.deepEqual((await env.client.getSpace(cid)).space?.payload.enabledModules, [inst1]);
@@ -1303,6 +1310,7 @@ test('Sous-tranche 4.1a.8 (I.4 & Négatifs) — Option M1, Fail-Closed (0 appel 
     assert.deepEqual(recAfterPurge.facets[inst2], { state: 'gold' });
     const spAfterPurge = (await env.client.getSpace(cid)).space!;
     assert.deepEqual(spAfterPurge.payload.enabledModules, [inst2]);
+    assert.equal(spAfterPurge.payload[inst1], undefined);
     assert.equal(lastUpsertedSpacePayload?.[inst1], undefined);
     assert.deepEqual(spAfterPurge.payload[inst2], { instanceLabel: 'Qualification' });
 
@@ -1327,5 +1335,111 @@ test('Sous-tranche 4.1a.8 (I.4 & Négatifs) — Option M1, Fail-Closed (0 appel 
     env.cleanup();
   }
 });
+
+test('Audit 4.1a — P0.2 (Zéro Trace spaces.payload + Pass-Through) & P1.3/2A (récurrence purgée non ressuscitée + isException)', async () => {
+  const env = await createTestEnv();
+  try {
+    const cid = generateUuidV7(env.nextNow());
+    await env.client.upsertSpace(
+      makeSpace({
+        id: cid,
+        kind: 'carnet',
+        name: 'Carnet Audit P0.2/P1.3',
+        payload: { enabledModules: [] },
+        unknownFields: { futureV3Flag: 'keep-me' },
+      })
+    );
+
+    const inst1 = `etats_personnalises:${generateUuidV7(env.nextNow())}`;
+    await env.bus.dispatch({
+      kind: 'brique.enable',
+      carnetId: cid,
+      briqueId: 'etats_personnalises',
+      instanceId: inst1,
+      instanceLabel: 'Temporaire',
+      initialConfigPatch: { accent: 'teal' },
+    });
+    assert.deepEqual((await env.client.getSpace(cid)).space?.payload[inst1], {
+      accent: 'teal',
+      instanceLabel: 'Temporaire',
+    });
+
+    // Undo retire strictement spaces.payload[inst1] dans SQLite tout en préservant unknownFields
+    assert.equal((await env.bus.undo(cid)).ok, true);
+    const afterUndo = (await env.client.getSpace(cid)).space!;
+    assert.equal(inst1 in afterUndo.payload, false);
+    assert.deepEqual(afterUndo.unknownFields, { futureV3Flag: 'keep-me' });
+
+    // Redo + purge Option B retire aussi strictement spaces.payload[inst1] en préservant unknownFields
+    assert.equal((await env.bus.redo(cid)).ok, true);
+    const purgeRes = await env.bus.dispatch({
+      kind: 'brique.purge_zero_trace',
+      carnetId: cid,
+      briqueId: 'etats_personnalises',
+      instanceId: inst1,
+      confirmedDoubleCheck: true,
+    });
+    assert.equal(purgeRes.ok, true);
+    const afterPurge = (await env.client.getSpace(cid)).space!;
+    assert.equal(inst1 in afterPurge.payload, false);
+    assert.deepEqual(afterPurge.unknownFields, { futureV3Flag: 'keep-me' });
+
+    // P1.3/2A : occurrence complétée puis purgée définitivement -> detach_recurrence crée une fiche vivante (isException: true)
+    const seriesId = generateUuidV7(env.nextNow());
+    await env.bus.dispatch({
+      kind: 'record.create',
+      record: makeRecord({
+        id: seriesId,
+        ownerCarnetId: cid,
+        title: 'Série Audit',
+        startLocal: '2026-07-01',
+        facets: { recurrences: { rule: 'FREQ=WEEKLY', freq: 'weekly', endRule: { type: 'never' } } },
+      }),
+    });
+    const occKey = { seriesId, originDate: '2026-07-08', occIdx: 1 };
+    const firstDone = await env.bus.dispatch({
+      kind: 'record.complete_recurrence',
+      seriesRecordId: seriesId,
+      idempotencyKey: occKey,
+      completedAtMs: env.nextNow(),
+    });
+    assert.equal(firstDone.ok, true);
+    const oldOccId = firstDone.ok ? firstDone.affectedIds[0] : '';
+
+    // Purge définitive (tombstone) de la 1re occurrence matérialisée
+    const purgeOcc = await env.bus.dispatch({
+      kind: 'record.purge',
+      recordIds: [oldOccId],
+      targetCarnetId: cid,
+      confirmedDoubleCheck: true,
+    });
+    assert.equal(purgeOcc.ok, true);
+
+    // Détachement sur la même clé : doit créer une nouvelle fiche vivante (deletedAt === null) avec isException: true
+    const detached = await env.bus.dispatch({
+      kind: 'record.detach_recurrence',
+      seriesRecordId: seriesId,
+      idempotencyKey: occKey,
+      overridePatch: { title: 'Exception Détachée' },
+    });
+    assert.equal(detached.ok, true);
+    if (detached.ok) {
+      const newOccId = detached.affectedIds[0];
+      assert.notEqual(newOccId, oldOccId);
+      const newRec = (await env.client.getRecord(newOccId)).record!;
+      assert.equal(newRec.deletedAt, null);
+      assert.equal(newRec.title, 'Exception Détachée');
+      assert.deepEqual(newRec.facets.recurrences, {
+        parentSeriesId: seriesId,
+        originDate: '2026-07-08',
+        occIdx: 1,
+        isException: true,
+      });
+    }
+  } finally {
+    env.cleanup();
+  }
+});
+
 
 

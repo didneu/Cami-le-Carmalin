@@ -1206,4 +1206,162 @@ test('Tests négatifs (4.1a.6a) — rejets Fail-Closed, étanchéité vault_scop
   }
 });
 
+test('Audit 4.1a — P0.2 purgeBriqueFacetZeroTrace & removePayloadKeys nettoient spaces.payload sans briser Pass-Through', () => {
+  const driver = createNodeSqliteTestDriver();
+  try {
+    initializeCanonicalDatabase(driver);
+    const carnetId = generateUuidV7();
+    const ctxGen = createTestContextFactory('dev-p02');
+    const inst1 = 'etats_personnalises:01950000-0000-7000-8000-000000000011';
+    const inst2 = 'etats_personnalises:01950000-0000-7000-8000-000000000022';
+
+    upsertSpace(driver, {
+      id: carnetId,
+      kind: 'carnet',
+      name: 'Carnet Zéro Trace',
+      payload: {
+        enabledModules: [inst1, inst2],
+        [inst1]: { instanceLabel: 'Pipeline 1', states: ['A'] },
+        [inst2]: { instanceLabel: 'Pipeline 2', states: ['B'] },
+        futureV3Flag: 'conserver-intact',
+      },
+      unknownFields: { futureRootProp: 42 },
+    }, ctxGen.next());
+
+    upsertRecord(driver, {
+      ownerCarnetId: carnetId,
+      title: 'Fiche test',
+      facets: { [inst1]: { stateId: 'A' }, [inst2]: { stateId: 'B' } },
+    }, ctxGen.next());
+
+    purgeBriqueFacetZeroTrace(driver, carnetId, inst1, ctxGen.next());
+
+    const afterPurge = getSpaceById(driver, carnetId)!;
+    assert.equal(inst1 in afterPurge.payload, false, 'spaces.payload[inst1] doit être supprimé Zéro Trace');
+    assert.equal(`payload.${inst1}` in afterPurge.fieldHlc, false, 'fieldHlc[payload.inst1] doit être supprimé');
+    assert.deepEqual(afterPurge.payload[inst2], { instanceLabel: 'Pipeline 2', states: ['B'] });
+    assert.equal(afterPurge.payload.futureV3Flag, 'conserver-intact');
+    assert.deepEqual(afterPurge.unknownFields, { futureRootProp: 42 });
+
+    upsertSpace(
+      driver,
+      { id: carnetId, kind: 'carnet', name: 'Carnet Zéro Trace', payload: { enabledModules: [] } },
+      ctxGen.next(),
+      { removePayloadKeys: [inst2, '__unknown_fields__'] }
+    );
+    const afterRemove = getSpaceById(driver, carnetId)!;
+    assert.equal(inst2 in afterRemove.payload, false);
+    assert.equal(afterRemove.payload.futureV3Flag, 'conserver-intact');
+    assert.deepEqual(afterRemove.unknownFields, { futureRootProp: 42 });
+  } finally {
+    driver.close();
+  }
+});
+
+test('Audit 4.1a — P1.2/1A (searchMode regex, searchCaseSensitive, sortBy facet) et P2.2 (upsertLink différentiel)', () => {
+  const driver = createNodeSqliteTestDriver();
+  try {
+    initializeCanonicalDatabase(driver);
+    const carnetId = generateUuidV7();
+    const ctxGen = createTestContextFactory('dev-p12');
+
+    const r1 = upsertRecord(driver, {
+      ownerCarnetId: carnetId,
+      title: 'FAC-2026-001 Facture EDF',
+      facets: { finance: { amountCents: 3000 } },
+    }, ctxGen.next());
+    const r2 = upsertRecord(driver, {
+      ownerCarnetId: carnetId,
+      title: 'fac-2026-002 facture edf',
+      facets: { finance: { amountCents: 1000 } },
+    }, ctxGen.next());
+    const r3 = upsertRecord(driver, {
+      ownerCarnetId: carnetId,
+      title: 'Note sans montant',
+      facets: {},
+    }, ctxGen.next());
+
+    const csPage = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId,
+      searchQuery: 'EDF',
+      searchCaseSensitive: true,
+      limit: 30,
+      offset: 0,
+    });
+    assert.deepEqual(csPage.items.map((r) => r.id), [r1.id]);
+
+    const rxCs = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId,
+      searchQuery: '^FAC-2026-[0-9]{3}',
+      searchMode: 'regex',
+      searchCaseSensitive: true,
+      limit: 30,
+      offset: 0,
+    });
+    assert.deepEqual(rxCs.items.map((r) => r.id), [r1.id]);
+
+    const rxCi = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId,
+      searchQuery: '^FAC-2026-[0-9]{3}',
+      searchMode: 'regex',
+      searchCaseSensitive: false,
+      limit: 30,
+      offset: 0,
+    });
+    assert.equal(rxCi.totalCount, 2);
+
+    const rxEvil = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId,
+      searchQuery: '(a+)+$',
+      searchMode: 'regex',
+      limit: 30,
+      offset: 0,
+    });
+    assert.equal(rxEvil.totalCount, 0);
+
+    const sortedAsc = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId,
+      sortBy: 'facet',
+      sortFacetKey: 'finance.amountCents',
+      sortDirection: 'asc',
+      limit: 30,
+      offset: 0,
+    });
+    assert.deepEqual(sortedAsc.items.map((r) => r.id), [r2.id, r1.id, r3.id]);
+
+    const sortedDesc = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId,
+      sortBy: 'facet',
+      sortFacetKey: 'finance.amountCents',
+      sortDirection: 'desc',
+      limit: 30,
+      offset: 0,
+    });
+    assert.deepEqual(sortedDesc.items.map((r) => r.id), [r1.id, r2.id, r3.id]);
+
+    const link = upsertLink(driver, {
+      scopeCarnetId: carnetId,
+      sourceId: r1.id,
+      targetId: r2.id,
+      relationType: 'depends_on',
+    }, ctxGen.next());
+    const countBefore = Number(
+      driver.queryOne<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM sync_journal WHERE entity_table = 'links';")?.cnt ?? 0
+    );
+    upsertLink(driver, {
+      id: link.id,
+      scopeCarnetId: carnetId,
+      sourceId: r1.id,
+      targetId: r2.id,
+      relationType: 'depends_on',
+    }, ctxGen.next());
+    const countAfter = Number(
+      driver.queryOne<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM sync_journal WHERE entity_table = 'links';")?.cnt ?? 0
+    );
+    assert.equal(countAfter, countBefore, 'upsertLink no-op ne doit pas dupliquer sync_journal');
+  } finally {
+    driver.close();
+  }
+});
+
 

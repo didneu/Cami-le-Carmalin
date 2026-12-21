@@ -24,7 +24,7 @@ const ALWAYS_ACTIVE_CAPABILITIES: readonly CapabilityId[] = ALWAYS_ACTIVE_BRIQUE
 
 const CARNET1_FREE_BRIQUE_CAPABILITIES: readonly CapabilityId[] = [
   'brique:priorites', 'brique:categories', 'brique:recurrences',
-  'brique:durees', 'brique:rappels', 'brique:tags', 'brique:etats_personnalises',
+  'brique:durees', 'brique:rappels', 'brique:etiquettes', 'brique:etats_personnalises',
 ];
 
 const FREE_VIEW_CAPABILITIES: readonly CapabilityId[] = [

@@ -1,7 +1,7 @@
 # Audit Complet & État des Lieux — Sous-tranche 4.1a (Contrats, Moteurs Purs & Récurrences, SQLite v2 & CRDT Niveau 2, Dépôts/ZIP/`DataWorker`, `EntitlementGate`, `CommandBus` & `ReminderScheduler`)
 
 > **Date de l'audit :** `21/12/2026` · **Modèle d'exécution :** `Neon` (`Prompt 14` — Audit `N+1`) · **Version applicative :** `v2.0.0.0` *(inchangée)*
-> **Statut de l'audit :** **`ARBITRÉ — OPTION D (REPRISE NEON : Option A + 1A + 2A + 3A + 4A)`** *(Étapes 1 à 4 achevées en lecture seule ; arbitrage validé pour reprise standard `Neon` en nouveau chat vierge ; aucune ligne de `src/`, `index.html`, `public/`, tests ou configuration modifiée).*
+> **Statut de l'audit :** **`✅ APPLIQUÉ`** *(Étape 5 exécutée le `21/12/2026` — Option A complète `P0.1–P0.3` + `P1.1–P1.8` + `P2.1–P2.2` + `D.1–D.2` + tests unitaires `P0`/`P1` + arbitrages `1A + 2A + 3A + 4A`, `APP_VERSION` `v2.0.0.0` inchangée).*
 > **Périmètre audité :** Prompts `1` à `13` (`Sous-tranche 4.1a.1a` à `4.1a.9`) — `src/contracts/{core,store,extensibility,entitlements,plugins,commands,workers,workerQueries,index}.ts`, `src/compute/{dateTimeMath,reminderMath,moduleKeyUtils,searchQueryMatcher,recurrenceMath,recurrenceEngine,compute.worker,computeWorkerClient}.ts`, `src/data-engine/{schemaDdl,recordMappers,hlcFieldMerger,syncJournalWriter,spacesRepository,recordsQueryEngine,recordsRepository,backupZipMergeHelpers,backupZipImporter,backupZipExporter,dataWorkerHandlers,data.worker,dataWorkerClient}.ts`, `src/kernel/{entitlementGate,commandBusBriquesAndTrash,commandBus,commandBusHelpers,reminderScheduler,queryAndUiBus}.ts`, `src/renderer/workspaceViewBuilder.ts` (micro-garde nullabilité `priorityCode`) et les `17` fichiers de tests/gardes associés.
 
 ---
@@ -18,6 +18,7 @@
 - **4. Hygiène, Seuils Préventifs & Durcissement Défensif (`P2.1` à `P2.2`)** — *Portée : 7 modules `4.1a` au-dessus du seuil préventif `450` l. (dont `backupZipExporter.ts` à `26 007 / 26 624` o et `src/contracts/workers.ts` à `578 / 600` l.) et micro-durcissements `DataWorker`/`upsertLink`/`AbortSignal`*
 - **5. Dérives Documentaires à Resynchroniser (`D.1` à `D.2`)** — *Portée : mise à jour différée en Étape 5 de `/REPRISE_TRAVAIL.md` et de l'en-tête métriques de `/ARCHITECTURE_MAP.md`*
 - **6. Propositions d'Arbitrage, Choix Techniques & Protocole de Reprise en Chat Vierge** — *Portée : regroupement en Options `A / B / C / D`, 4 arbitrages techniques ouverts, avis de délégation `Helium` et bloc standard prêt à copier pour reprise en chat vierge*
+- **7. Journal d'Application (Étape 5 — ✅ APPLIQUÉ le `21/12/2026`)** — *Portée : synthèse des correctifs livrés (`P0.1–P0.3`, `P1.1–P1.8`, `P2.1–P2.2`, `D.1–D.2`), scissions préventives `4A` et résultats finaux des 5 contrôles (`30/30` suites, `237/237` tests, `11/11` gardes sur `dist/`)*
 
 ---
 
@@ -248,3 +249,24 @@ CONSIGNES IMPÉRATIVES
 3. Exécute dans l'ordre strict (commandes bornées `timeout -k 3 <N>s`) : `npm run lint`, `npm test`, `npm run check-version`, `npm run build` et `npm run test:guard` (sur `dist/`).
 4. Passe `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1a.md` à `✅ APPLIQUÉ`, resynchronise `/ARCHITECTURE_MAP.md` et `/REPRISE_TRAVAIL.md` (`INACTIF`, prochaine action : `Phase 8` de la sous-tranche `4.1b`), puis livre le compte-rendu normé (`/REGLES_PROJET.md §4`) + message de commit GitHub sans incrémenter `APP_VERSION`.
 ````
+
+---
+
+## 7. Journal d'Application (Étape 5 — ✅ APPLIQUÉ le `21/12/2026`)
+
+- **Périmètre exécuté :** Option A complète (`P0.1–P0.3` + `P1.1–P1.8` + `P2.1–P2.2` + `D.1–D.2` + tests unitaires de régression `P0`/`P1`) + arbitrages `1A + 2A + 3A + 4A` (`MULTI_INSTANCE_BRIQUE_IDS` conservé en l'état, `APP_VERSION` maintenue à `v2.0.0.0`).
+- **Correctifs majeurs appliqués :**
+  - `P0.1` (`src/kernel/queryAndUiBus.ts`) : relais complet des `6` filtres `I.3` (`onlyTrashed`, `searchMode`, `searchCaseSensitive`, `nowUtcMs`, `facetFilters` cloné, `sortFacetKey`) et verrouillage Cloud IA `vault_scope` sur chaque ID de `carnetIds` avant requête + post-filtrage strict.
+  - `P0.2` (`src/contracts/workers.ts`, `src/data-engine/{spacesRepository,recordsRepository,dataWorkerHandlers,dataWorkerClient}.ts`, `src/kernel/{commandBus,commandBusHelpers,commandBusBriquesAndTrash}.ts`) : suppression explicite et atomique de `spaces.payload[facetKey]` (+ `fieldHlc` associé) lors de `purgeBriqueFacetZeroTrace` et via `removePayloadKeys` sur `upsertSpace` / `Undo` de `brique.enable`, en préservant intégralement le *Unknown-Field Pass-Through* et les clés voisines.
+  - `P0.3` (`src/data-engine/hlcFieldMerger.ts`) : nullabilité CRDT autorisée sur `facets.core.{preTrashStatus,previousParentId,statusBeforeComplete}` et sur les feuilles de facettes des briques v2 connues (`u_*` et `<brique>:<uuid>` inclus) tout en continuant d'ignorer `null` sur toute brique future inconnue (`Pass-Through`).
+  - `P1.1` (`src/compute/reminderMath.ts`, `src/kernel/reminderScheduler.ts`) : clé composite `buildReminderOccurrenceKey` pour isoler plusieurs occurrences virtuelles échues d'une même série sur `dismiss()`/`snooze()`.
+  - `P1.2 / 1A` (`src/contracts/workerQueries.ts`, `src/compute/{searchQueryMatcher,searchRegexMatcher}.ts`, `src/data-engine/{recordsQueryEngine,recordsQueryRamHelpers}.ts`) : implémentation `searchCaseSensitive`, tri RAM `sortBy: 'facet'` + `sortFacetKey` et mode `searchMode: 'regex'` borné avec validation statique anti-ReDoS `O(n)` Fail-Closed.
+  - `P1.3 / 2A` (`src/kernel/commandBusHelpers.ts`) : lookup `getRecordByRecurrenceOriginKey(..., false)` (`includeDeleted: false`) et conservation des métadonnées `I.7` (`{ parentSeriesId, originDate, occIdx, isException }`) dans `facets.recurrences` après retrait des paramètres de règle.
+  - `P1.4` (`src/contracts/{workerQueries,workers,computeWorkers}.ts`, `src/compute/compute.worker.ts`) : alignement unique `GetRecordByRecurrenceOriginKeyRequest` (`ownerCarnetId: UUIDv7 | null`, `includeDeleted?`) et suppression du reliquat `recurrence_expand`.
+  - `P1.5 / 3A` (`src/kernel/entitlementGate.ts`, `src/compute/moduleKeyUtils.ts`) : unification `'brique:etiquettes'` en étage Gratuit/Plus, ajout de `'planification-capacite'` et `'acteurs'` dans `RESERVED_NATIVE_FACET_KEYS`, conservation de `MULTI_INSTANCE_BRIQUE_IDS`.
+  - `P1.6` (`src/compute/computeWorkerClient.ts`) : `teardownWorker()` appelé dans `port.onerror` pour permettre un respawn paresseux propre après crash.
+  - `P1.7` (`src/compute/searchQueryMatcher.ts`) : `collectRequiredFts5SafeTerms` retourne `[]` sur un nœud `OR` (zéro faux négatif `FTS5`).
+  - `P1.8` (`src/contracts/{store,plugins}.ts`) : enrichissement rétrocompatible de `CoreRecordFacet`, `BriqueUsageReport`, `BriqueArchiveGuardResult` et `BriquePlugin` (`0` octet runtime préservé).
+  - `P2.1 / 4A` & `P2.2` : scissions préventives `workers.ts` (`407` l.) + `computeWorkers.ts` (`158` l.), `backupZipExporter.ts` (`366` l. / `11,8 Ko`) + `backupZipCsvHelpers.ts` (`446` l. / `18,3 Ko`), `recordsQueryEngine.ts` (`435` l.) + `recordsQueryRamHelpers.ts` (`131` l.) ; contrôle différentiel no-op sur `upsertLink`, cohérence `briqueId`/`instanceId` dans `handlePurgeBriqueFacet` et `checkAbort` sur `mediaBlobs` dans `backupZipImporter.ts`.
+- **Vérifications finales (`21/12/2026`) :** `npm run lint` (`0` erreur) · `npm test` (**`30/30` suites, `237/237` tests passés**) · `npm run check-version` (**`v2.0.0.0`**) · `npm run build` (`51` modules, `1,55 s`, chunk `recurrenceEngine` `13,07 Ko`) · `npm run test:guard` sur `dist/` (**`11/11` gardes passés**).
+

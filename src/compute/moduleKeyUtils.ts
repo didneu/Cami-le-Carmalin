@@ -45,6 +45,8 @@ export const RESERVED_NATIVE_FACET_KEYS: ReadonlySet<string> = new Set([
   'recurrences',
   'durees',
   'etats_personnalises',
+  'planification-capacite',
+  'acteurs',
 ]);
 
 /**

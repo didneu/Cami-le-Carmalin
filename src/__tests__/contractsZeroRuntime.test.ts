@@ -15,6 +15,7 @@ import * as esbuild from 'esbuild';
 const EXPECTED_CONTRACT_FILES = [
   'aiPilot.ts',
   'commands.ts',
+  'computeWorkers.ts',
   'core.ts',
   'entitlements.ts',
   'extensibility.ts',
@@ -38,7 +39,7 @@ function stripCommentsAndStrings(content: string): string {
   return cleaned;
 }
 
-test('src/contracts/ — Les 10 fichiers attendus existent et composent le compartiment', () => {
+test('src/contracts/ — Les 11 fichiers attendus existent et composent le compartiment', () => {
   const contractsDir = path.join(process.cwd(), 'src/contracts');
   assert.ok(fs.existsSync(contractsDir), 'Le dossier src/contracts doit exister');
 
@@ -50,7 +51,7 @@ test('src/contracts/ — Les 10 fichiers attendus existent et composent le compa
   assert.deepEqual(
     actualFiles,
     [...EXPECTED_CONTRACT_FILES].sort(),
-    `src/contracts/ doit contenir exactement les 10 fichiers prévus (trouvé : ${actualFiles.join(', ')})`
+    `src/contracts/ doit contenir exactement les 11 fichiers prévus (trouvé : ${actualFiles.join(', ')})`
   );
 });
 

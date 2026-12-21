@@ -313,6 +313,23 @@ export function upsertLink(driver: SqlStorageDriver, input: UpsertLinkInput, ctx
     }
 
     const unknownFields = mergeUnknownFieldsBag(ex?.unknownFields, input.unknownFields);
+    if (
+      ex &&
+      ex.scopeCarnetId === scopeCarnetId &&
+      ex.sourceId === input.sourceId &&
+      ex.targetId === input.targetId &&
+      ex.relationType === input.relationType &&
+      ex.schemaVersion === schemaVersion &&
+      ex.deletedAt === deletedAt &&
+      deepJsonEqual(ex.meta as JsonValue, mergedMeta) &&
+      deepJsonEqual(
+        ex.unknownFields as JsonValue | undefined,
+        unknownFields as JsonValue | undefined
+      )
+    ) {
+      return ex;
+    }
+
     const saved: CanonicalLink = {
       id, scopeCarnetId, sourceId: input.sourceId, targetId: input.targetId, relationType: input.relationType,
       meta: mergedMeta as LinkMeta, schemaVersion, hlcUpdated: ctx.hlc, deletedAt,
@@ -448,6 +465,27 @@ export function purgeBriqueFacetZeroTrace(
       for (const link of scopedLinks) {
         driver.exec('UPDATE links SET deleted_at = ?, hlc_updated = ? WHERE id = ?;', [ctx.hlc, ctx.hlc, link.id]);
         purgedLinksCount += 1;
+      }
+    }
+
+    const spaceRow = driver.queryOne<SqlRow>(
+      "SELECT * FROM spaces WHERE id = ? AND kind = 'carnet' AND deleted_at IS NULL;",
+      [safeCarnetId]
+    );
+    if (spaceRow) {
+      const { bag: spaceBag, unknownFields: spaceUnknown } = unpackBagWithUnknown(spaceRow.payload_json, false);
+      if (facetKey in spaceBag) {
+        delete spaceBag[facetKey];
+        const spaceFieldHlc = safeParseJson<Record<string, HlcTimestamp>>(spaceRow.field_hlc_json, {});
+        for (const k of Object.keys(spaceFieldHlc)) {
+          if (k === `payload.${facetKey}` || k.startsWith(`payload.${facetKey}.`)) {
+            delete spaceFieldHlc[k];
+          }
+        }
+        driver.exec(
+          'UPDATE spaces SET payload_json = ?, field_hlc_json = ?, hlc_updated = ? WHERE id = ?;',
+          [packBagWithUnknown(spaceBag, spaceUnknown), JSON.stringify(spaceFieldHlc), ctx.hlc, safeCarnetId]
+        );
       }
     }
 
