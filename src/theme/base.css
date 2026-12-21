@@ -1981,6 +1981,56 @@ textarea.cami-field-control {
   border-radius: var(--cami-radius-sm);
 }
 
+.cami-template-notice-container {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+}
+
+.cami-template-notice-desc {
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+  line-height: 1.5;
+  margin: 0;
+}
+
+.cami-template-notice-link-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.cami-template-notice-link {
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-ui));
+  color: var(--cami-accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.cami-template-notice-dismiss {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  cursor: pointer;
+  margin-top: calc(var(--cami-space-1) * var(--cami-scale-ui));
+}
+
+.cami-template-notice-checkbox {
+  cursor: pointer;
+}
+
+.cami-template-notice-dismiss-text {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-ink-subtle);
+  user-select: none;
+}
+
+.cami-template-notice-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

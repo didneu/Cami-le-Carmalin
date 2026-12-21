@@ -1,0 +1,41 @@
+{
+  "templateId": "01-carnet-echeances",
+  "titleKey": "template.01.title",
+  "descriptionKey": "template.01.description",
+  "noticeHtmlId": "01-carnet-echeances",
+  "publicGroup": "particuliers",
+  "defaultCategoryId": null,
+  "iconId": "1B",
+  "defaultToneId": "1",
+  "defaultTimeMode": "floating",
+  "defaultViewId": "list",
+  "allowedViewIds": [
+    "list",
+    "calendar-day",
+    "calendar-week",
+    "calendar-month",
+    "calendar-year"
+  ],
+  "defaultVisibleFieldIds": [
+    "title",
+    "status",
+    "priority",
+    "due_local",
+    "categories"
+  ],
+  "defaultEnabledModules": [
+    "priorites",
+    "categories",
+    "recurrences",
+    "durees",
+    "planification-capacite"
+  ],
+  "defaultFields": [],
+  "defaultStatus": "active",
+  "defaultPriority": "normale",
+  "hideCompletedByDefault": true,
+  "hideArchivableByDefault": true,
+  "hideRecurrencesByDefault": false,
+  "requiredCapability": "template:01-carnet-echeances",
+  "schemaVersion": 1
+}
