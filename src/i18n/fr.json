@@ -700,5 +700,13 @@
   "filters.sort_desc": "Décroissant",
   "filters.pin_zoom_shortcut": "Épingler le raccourci zoom en en-tête",
   "filters.unpin_zoom_shortcut": "Désépingler le raccourci zoom",
-  "filters.reset": "Réinitialiser les filtres"
+  "filters.reset": "Réinitialiser les filtres",
+  "view.list": "Vue Liste",
+  "listView.quick_create_placeholder": "Ajouter un élément…",
+  "listView.quick_create_add": "Ajouter",
+  "listView.voice_create_label": "Dicter un nouvel élément",
+  "listView.trash_title": "Corbeille",
+  "listView.back_to_carnet": "Retour au Carnet",
+  "listView.hidden_count": "{{count}} élément(s) masqué(s) par défaut.",
+  "listView.select_row_aria": "Sélectionner {{title}}"
 }

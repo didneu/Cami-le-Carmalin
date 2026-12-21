@@ -1,0 +1,439 @@
+/**
+ * @file src/views/list/listViewRowRenderer.ts
+ * @description Sous-module frère de rendu DOM de la Vue Liste autonome (`src/views/list/`) :
+ *   rendu des 5 états vides `G.3`, lignes WBS avec indentation, drag-and-drop sans poignée
+ *   visible, clavier `Alt+ArrowUp`/`Alt+ArrowDown`, badges Zéro Trace, champs dates libres
+ *   et actions Corbeille (Restaurer / Supprimer définitivement).
+ */
+
+import type { PriorityCode, UUIDv7 } from '../../contracts/core.ts';
+import type { FieldDefinition } from '../../contracts/extensibility.ts';
+import type { CanonicalRecord } from '../../contracts/store.ts';
+import type { I18nContract } from '../../contracts/workers.ts';
+import { createRecurrenceIconSvg, createTrashIconSvg } from '../../theme/icons.ts';
+import {
+  createBadge,
+  createPriorityBadge,
+  createStatusBadge,
+  type BadgeController,
+} from '../../ui-kit/badge.ts';
+import { createButton, type ButtonController } from '../../ui-kit/button.ts';
+import { mkEl } from '../../ui-kit/domUtils.ts';
+import {
+  buildVisibleWbsRows,
+  getDirectSiblings,
+  hasEnabledModulePrefix,
+  readRecordCategoryIds,
+  resolveRecordRecurrenceState,
+  type ListEmptyStateKind,
+} from './listViewWbsHelpers.ts';
+
+/** Dépendances injectées par `createListViewController` pour rendre l'état vide `G.3`. */
+export interface RenderEmptyStateParams {
+  readonly doc: Document;
+  readonly i18nSvc: I18nContract;
+  readonly host: HTMLElement;
+  readonly kind: ListEmptyStateKind;
+  readonly readOnly: boolean;
+  readonly hasActiveFilters: boolean;
+  readonly hiddenByDefaultsCount: number;
+  readonly trackButton: (ctrl: ButtonController, parent: HTMLElement) => void;
+  readonly onBackToCarnet?: () => void;
+  readonly onResetFilters?: () => void;
+  readonly onShowHiddenDefaults?: () => void;
+  readonly onFocusQuickCreate: () => void;
+}
+
+/** Dépendances injectées par `createListViewController` pour rendre les lignes WBS. */
+export interface RenderRowsParams {
+  readonly doc: Document;
+  readonly i18nSvc: I18nContract;
+  readonly host: HTMLElement;
+  readonly records: readonly CanonicalRecord[];
+  readonly expandedIds: ReadonlySet<string>;
+  readonly selectedIds: ReadonlySet<string>;
+  readonly activeRecordId: string | null;
+  readonly readOnly: boolean;
+  readonly includeTrashed: boolean;
+  readonly enabledModules: readonly string[];
+  readonly visibleFieldIds: readonly string[];
+  readonly customFields: readonly FieldDefinition[];
+  readonly categoryLabels?: Readonly<Record<string, string>>;
+  readonly statusLabels?: Readonly<Record<string, string>>;
+  readonly priorityLabels?: Readonly<Record<string, string>>;
+  readonly signal: AbortSignal;
+  readonly getDraggingId: () => string | null;
+  readonly setDraggingId: (id: string | null) => void;
+  readonly trackBadge: (ctrl: BadgeController, parent: HTMLElement) => void;
+  readonly trackButton: (ctrl: ButtonController, parent: HTMLElement) => void;
+  readonly onReorder: (movingId: string, targetIndex: number) => void;
+  readonly onToggleSelect: (recordId: UUIDv7, checked: boolean) => void;
+  readonly onToggleExpand: (recordId: UUIDv7) => void;
+  readonly onOpenRecord?: (recordId: UUIDv7) => void;
+  readonly onRestoreRecord?: (recordId: UUIDv7) => void;
+  readonly onPurgeRecord?: (recordId: UUIDv7) => void;
+}
+
+function readCustomDateValue(record: CanonicalRecord, field: FieldDefinition): string {
+  const facets = record.facets && typeof record.facets === 'object' ? record.facets : {};
+  const custom =
+    facets.custom && typeof facets.custom === 'object' && !Array.isArray(facets.custom)
+      ? (facets.custom as Record<string, unknown>)
+      : {};
+  const raw = custom[field.fieldId];
+  return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : '';
+}
+
+function isFreeDateField(field: FieldDefinition, visibleFieldIds: readonly string[]): boolean {
+  if (field.type !== 'date' && field.type !== 'datetime') return false;
+  if (visibleFieldIds.length === 0) return Boolean(field.showInList);
+  return visibleFieldIds.includes(field.fieldId);
+}
+
+function makeActionButton(
+  doc: Document,
+  label: string,
+  actionId: string,
+  variant: 'primary' | 'neutral' | 'ghost',
+  onClick: () => void
+): ButtonController {
+  const btn = createButton({
+    label,
+    variant,
+    labelMode: 'text_only',
+    doc,
+    onClick,
+  });
+  btn.element.setAttribute('data-empty-action', actionId);
+  return btn;
+}
+
+/** Rend l'un des 5 états vides strictement distincts `G.3`. */
+export function renderListEmptyState(params: RenderEmptyStateParams): void {
+  const { doc, i18nSvc, host, kind, trackButton } = params;
+  const box = mkEl(doc, 'div', 'cami-empty-state cami-list-empty');
+  box.setAttribute('data-empty-state', kind);
+  box.setAttribute('role', 'status');
+
+  const titleEl = mkEl(doc, 'h2', 'cami-empty-state-title');
+  const descEl = mkEl(doc, 'p', 'cami-empty-state-desc');
+  const actionsEl = mkEl(doc, 'div', 'cami-list-empty-actions');
+
+  if (kind === 'trash_empty') {
+    box.appendChild(createTrashIconSvg({ sizePx: 28, doc }));
+    titleEl.textContent = i18nSvc.t('empty.trash_elements');
+    descEl.textContent = i18nSvc.t('empty.trash_hint');
+    trackButton(
+      makeActionButton(
+        doc,
+        i18nSvc.t('listView.back_to_carnet'),
+        'back_to_carnet',
+        'primary',
+        () => params.onBackToCarnet?.()
+      ),
+      actionsEl
+    );
+    if (params.hasActiveFilters) {
+      trackButton(
+        makeActionButton(
+          doc,
+          i18nSvc.t('empty.reset_filters'),
+          'reset_filters',
+          'ghost',
+          () => params.onResetFilters?.()
+        ),
+        actionsEl
+      );
+    }
+  } else if (kind === 'filtered_empty') {
+    titleEl.textContent = i18nSvc.t('empty.filtered_elements');
+    trackButton(
+      makeActionButton(
+        doc,
+        i18nSvc.t('empty.reset_filters'),
+        'reset_filters',
+        'primary',
+        () => params.onResetFilters?.()
+      ),
+      actionsEl
+    );
+  } else if (kind === 'hidden_by_defaults') {
+    titleEl.textContent = i18nSvc.t('empty.hidden_by_defaults');
+    descEl.textContent = i18nSvc.t('listView.hidden_count', {
+      count: params.hiddenByDefaultsCount,
+    });
+    trackButton(
+      makeActionButton(
+        doc,
+        i18nSvc.t('empty.show_hidden_defaults'),
+        'show_hidden_defaults',
+        'primary',
+        () => params.onShowHiddenDefaults?.()
+      ),
+      actionsEl
+    );
+    if (!params.readOnly) {
+      trackButton(
+        makeActionButton(
+          doc,
+          i18nSvc.t('empty.create_element'),
+          'create_element',
+          'neutral',
+          params.onFocusQuickCreate
+        ),
+        actionsEl
+      );
+    }
+  } else if (kind === 'readonly_empty') {
+    titleEl.textContent = i18nSvc.t('empty.readonly_empty');
+  } else {
+    titleEl.textContent = i18nSvc.t('empty.carnet_elements');
+    if (!params.readOnly) {
+      trackButton(
+        makeActionButton(
+          doc,
+          i18nSvc.t('empty.create_element'),
+          'create_element',
+          'primary',
+          params.onFocusQuickCreate
+        ),
+        actionsEl
+      );
+    }
+  }
+
+  box.appendChild(titleEl);
+  if (descEl.textContent.length > 0) box.appendChild(descEl);
+  if (actionsEl.childNodes.length > 0) box.appendChild(actionsEl);
+  host.appendChild(box);
+}
+
+function attachReorderHandlers(
+  li: HTMLElement,
+  rec: CanonicalRecord,
+  params: RenderRowsParams
+): void {
+  const { records, signal, getDraggingId, setDraggingId, onReorder } = params;
+  li.setAttribute('draggable', 'true');
+
+  li.addEventListener(
+    'dragstart',
+    () => {
+      setDraggingId(rec.id);
+      li.classList.add('cami-list-row--dragging');
+    },
+    { signal }
+  );
+
+  li.addEventListener(
+    'dragover',
+    (ev: Event) => {
+      ev.preventDefault();
+    },
+    { signal }
+  );
+
+  li.addEventListener(
+    'drop',
+    (ev: Event) => {
+      ev.preventDefault();
+      const moving = getDraggingId();
+      setDraggingId(null);
+      if (!moving || moving === rec.id) return;
+      const siblings = getDirectSiblings(records, moving);
+      const targetIdx = siblings.findIndex((s) => s.id === rec.id);
+      if (targetIdx !== -1) onReorder(moving, targetIdx);
+    },
+    { signal }
+  );
+
+  li.addEventListener(
+    'dragend',
+    () => {
+      setDraggingId(null);
+      li.classList.remove('cami-list-row--dragging');
+    },
+    { signal }
+  );
+
+  li.addEventListener(
+    'keydown',
+    (ev: Event) => {
+      const keyEv = ev as KeyboardEvent;
+      if (!keyEv.altKey) return;
+      if (keyEv.key !== 'ArrowUp' && keyEv.key !== 'ArrowDown') return;
+      keyEv.preventDefault();
+      const siblings = getDirectSiblings(records, rec.id);
+      const currentIdx = siblings.findIndex((s) => s.id === rec.id);
+      const targetIdx = keyEv.key === 'ArrowUp' ? currentIdx - 1 : currentIdx + 1;
+      onReorder(rec.id, targetIdx);
+    },
+    { signal }
+  );
+}
+
+/** Rend la liste arborescente WBS dans `params.host`. */
+export function renderListRows(params: RenderRowsParams): void {
+  const { doc, i18nSvc, host, records, expandedIds, selectedIds, signal } = params;
+  const showPriority = hasEnabledModulePrefix(params.enabledModules, 'priorites');
+  const showCategories = hasEnabledModulePrefix(params.enabledModules, 'categories');
+  const customDateFields = params.customFields.filter((f) =>
+    isFreeDateField(f, params.visibleFieldIds)
+  );
+  const visibleRows = buildVisibleWbsRows(records, expandedIds);
+
+  const listEl = mkEl(doc, 'ul', 'cami-list-rows');
+  listEl.setAttribute('role', 'list');
+
+  for (const row of visibleRows) {
+    const rec = row.record;
+    const li = mkEl(doc, 'li', 'cami-list-row');
+    li.setAttribute('data-record-id', rec.id);
+    li.setAttribute('data-depth', String(row.depth));
+    li.setAttribute('tabindex', '0');
+    li.style?.setProperty('--cami-list-depth', String(row.depth));
+    if (selectedIds.has(rec.id)) li.classList.add('cami-list-row--selected');
+    if (params.activeRecordId === rec.id) li.setAttribute('data-active-element', 'true');
+    if (row.isOrphanParent) li.setAttribute('data-orphan-parent', 'true');
+
+    if (!params.readOnly && !params.includeTrashed) {
+      attachReorderHandlers(li, rec, params);
+    }
+
+    const mainCell = mkEl(doc, 'div', 'cami-list-row-main');
+
+    if (!params.readOnly) {
+      const checkbox = mkEl(doc, 'input', 'cami-list-select cami-no-print') as HTMLInputElement;
+      checkbox.type = 'checkbox';
+      checkbox.setAttribute('type', 'checkbox');
+      checkbox.checked = selectedIds.has(rec.id);
+      checkbox.setAttribute('data-list-select', 'true');
+      checkbox.setAttribute(
+        'aria-label',
+        i18nSvc.t('listView.select_row_aria', { title: rec.title })
+      );
+      checkbox.addEventListener(
+        'change',
+        () => params.onToggleSelect(rec.id, checkbox.checked),
+        { signal }
+      );
+      mainCell.appendChild(checkbox);
+    }
+
+    if (row.hasChildren) {
+      const chevron = mkEl(doc, 'button', 'cami-list-expand cami-no-print') as HTMLButtonElement;
+      chevron.type = 'button';
+      chevron.setAttribute('type', 'button');
+      chevron.setAttribute('data-list-expand', 'true');
+      chevron.setAttribute('aria-expanded', row.isExpanded ? 'true' : 'false');
+      chevron.setAttribute(
+        'aria-label',
+        i18nSvc.t(row.isExpanded ? 'action.collapse' : 'action.expand')
+      );
+      chevron.textContent = row.isExpanded ? '▾' : '▸';
+      chevron.addEventListener('click', () => params.onToggleExpand(rec.id), { signal });
+      mainCell.appendChild(chevron);
+    }
+
+    const titleBtn = mkEl(
+      doc,
+      'button',
+      'cami-list-title-btn cami-card-trigger',
+      rec.title
+    ) as HTMLButtonElement;
+    titleBtn.type = 'button';
+    titleBtn.setAttribute('type', 'button');
+    titleBtn.setAttribute('data-list-title', 'true');
+    titleBtn.addEventListener('click', () => params.onOpenRecord?.(rec.id), { signal });
+    mainCell.appendChild(titleBtn);
+
+    const recState = resolveRecordRecurrenceState(rec);
+    if (recState.isRecurring) {
+      const tip = i18nSvc.t(
+        recState.isException ? 'badge.recurrence_exception' : 'badge.recurrence_standard'
+      );
+      mainCell.appendChild(
+        createRecurrenceIconSvg(recState.isException, { title: tip, ariaLabel: tip, doc })
+      );
+    }
+    li.appendChild(mainCell);
+
+    const metaCell = mkEl(doc, 'div', 'cami-list-row-meta');
+    params.trackBadge(
+      createStatusBadge(rec.statusCode, {
+        customLabel: params.statusLabels?.[rec.statusCode] ?? null,
+        doc,
+      }),
+      metaCell
+    );
+
+    if (showPriority && rec.priorityCode !== null) {
+      const prio: PriorityCode = rec.priorityCode;
+      params.trackBadge(
+        createPriorityBadge(prio, {
+          customLabel: params.priorityLabels?.[prio] ?? null,
+          doc,
+        }),
+        metaCell
+      );
+    }
+
+    if (typeof rec.dueLocal === 'string' && rec.dueLocal.trim().length > 0) {
+      const dueEl = mkEl(doc, 'span', 'cami-list-due', rec.dueLocal);
+      dueEl.setAttribute('data-list-due', 'true');
+      metaCell.appendChild(dueEl);
+    }
+
+    if (showCategories) {
+      for (const catId of readRecordCategoryIds(rec)) {
+        const label = params.categoryLabels?.[catId] ?? catId;
+        const catBadge = createBadge({
+          kind: 'state',
+          label,
+          className: 'cami-list-cat-pill',
+          doc,
+        });
+        catBadge.element.setAttribute('data-list-category', catId);
+        params.trackBadge(catBadge, metaCell);
+      }
+    }
+
+    for (const dateField of customDateFields) {
+      const val = readCustomDateValue(rec, dateField);
+      if (val.length === 0) continue;
+      const fieldEl = mkEl(doc, 'span', 'cami-list-custom-date', val);
+      fieldEl.setAttribute('data-list-custom-date', dateField.fieldId);
+      metaCell.appendChild(fieldEl);
+    }
+
+    if (params.includeTrashed && !params.readOnly) {
+      const trashActions = mkEl(doc, 'div', 'cami-list-trash-actions cami-no-print');
+      const restoreBtn = createButton({
+        label: i18nSvc.t('action.restore'),
+        variant: 'neutral',
+        labelMode: 'text_only',
+        doc,
+        onClick: () => params.onRestoreRecord?.(rec.id),
+      });
+      restoreBtn.element.setAttribute('data-list-restore', rec.id);
+      params.trackButton(restoreBtn, trashActions);
+
+      const purgeBtn = createButton({
+        label: i18nSvc.t('action.delete_permanently'),
+        trashIcon: true,
+        variant: 'danger',
+        labelMode: 'icon_text',
+        doc,
+        onClick: () => params.onPurgeRecord?.(rec.id),
+      });
+      purgeBtn.element.setAttribute('data-list-purge', rec.id);
+      params.trackButton(purgeBtn, trashActions);
+      metaCell.appendChild(trashActions);
+    }
+
+    li.appendChild(metaCell);
+    listEl.appendChild(li);
+  }
+
+  host.appendChild(listEl);
+}
