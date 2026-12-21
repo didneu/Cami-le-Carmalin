@@ -112,4 +112,17 @@
   .cami-badge {
     border: 1px solid #000000 !important;
   }
+
+  .cami-editor-accordion-btn,
+  .cami-editor-reminder-actions,
+  .cami-editor-footer-row,
+  .cami-editor-modal input,
+  .cami-editor-modal textarea,
+  .cami-editor-modal select {
+    display: none !important;
+  }
+
+  .cami-editor-accordion-panel[hidden] {
+    display: block !important;
+  }
 }

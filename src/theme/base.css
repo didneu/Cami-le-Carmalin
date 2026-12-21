@@ -2377,3 +2377,421 @@ textarea.cami-field-control {
   flex: 0 0 auto;
 }
 
+/* ============================================================================
+ * 15. MODALE D'ÉDITION D'ÉLÉMENT RESPONSIVE 6 GABARITS (.cami-editor-*)
+ *     G1 (<=480) · G2 (481-640) · G3 (641-900) · G4 (901-1199)
+ *     G5 (1200-1599) · G6 (>=1600) + smartphone paysage (max-h: 500, min-w: 560)
+ * ============================================================================ */
+
+.cami-editor-modal {
+  width: min(980px, 100%);
+  max-width: 100%;
+}
+
+.cami-editor-form {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+}
+
+.cami-editor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--cami-space-4) * var(--cami-scale-ui));
+  align-items: start;
+}
+
+.cami-editor-main,
+.cami-editor-side {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+  min-width: 0;
+}
+
+.cami-editor-essential {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  padding: calc(var(--cami-space-3) * var(--cami-scale-ui));
+  background-color: var(--cami-surface-alt);
+  border: 1px solid var(--cami-border);
+  border-radius: var(--cami-radius-md);
+}
+
+.cami-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+}
+
+.cami-editor-grid .cami-field,
+.cami-editor-field-compact {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.cami-editor-span-full {
+  grid-column: 1 / -1;
+}
+
+.cami-editor-tz-row,
+.cami-editor-duration-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+}
+
+.cami-editor-capacity-callout,
+.cami-editor-wbs-callout,
+.cami-editor-save-error {
+  margin-bottom: 0;
+}
+
+.cami-editor-callout-info {
+  border-color: var(--cami-info);
+  border-left-color: var(--cami-info);
+  background-color: var(--cami-surface-active);
+  color: var(--cami-ink);
+}
+
+.cami-editor-callout-warn {
+  border-color: var(--cami-warning);
+  border-left-color: var(--cami-warning);
+  background-color: var(--cami-warning-bg);
+  color: var(--cami-warning-ink);
+}
+
+.cami-editor-timestamps {
+  margin: 0;
+  padding-top: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  border-top: 1px solid var(--cami-border);
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-ink-subtle);
+}
+
+.cami-editor-readonly-field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-1) * var(--cami-scale-ui));
+  min-width: 0;
+}
+
+.cami-editor-readonly-label {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  font-weight: 600;
+  color: var(--cami-ink-muted);
+}
+
+.cami-editor-readonly-value {
+  padding: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  border-radius: var(--cami-radius-sm);
+  border: 1px solid var(--cami-border);
+  background-color: var(--cami-surface);
+  color: var(--cami-ink);
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-data));
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cami-editor-accordion {
+  border: 1px solid var(--cami-border);
+  border-radius: var(--cami-radius-md);
+  background-color: var(--cami-surface);
+  overflow: hidden;
+}
+
+.cami-editor-accordion-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  width: 100%;
+  min-height: calc(var(--cami-control-height) * var(--cami-scale-ui));
+  padding: calc(var(--cami-space-2) * var(--cami-scale-ui)) calc(var(--cami-space-3) * var(--cami-scale-ui));
+  border: 0;
+  background-color: var(--cami-surface-alt);
+  color: var(--cami-ink);
+  font-family: var(--cami-font-sans);
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-ui));
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cami-editor-accordion-btn:hover {
+  background-color: var(--cami-surface-active);
+}
+
+.cami-editor-accordion-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cami-editor-accordion-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  flex-shrink: 0;
+}
+
+.cami-editor-accordion-chevron {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+}
+
+.cami-editor-accordion-panel {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  padding: calc(var(--cami-space-3) * var(--cami-scale-ui));
+  border-top: 1px solid var(--cami-border);
+}
+
+.cami-editor-accordion-panel[hidden] {
+  display: none;
+}
+
+.cami-editor-reminder-list,
+.cami-editor-link-list,
+.cami-editor-custom-fields {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-editor-reminder-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  padding: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  background-color: var(--cami-surface-alt);
+  border: 1px solid var(--cami-border);
+  border-radius: var(--cami-radius-sm);
+}
+
+.cami-editor-reminder-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cami-editor-reminder-summary {
+  margin: 0;
+  padding: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  background-color: var(--cami-surface-alt);
+  border: 1px solid var(--cami-border);
+  border-radius: var(--cami-radius-sm);
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-data));
+  color: var(--cami-ink);
+}
+
+.cami-editor-reminder-error {
+  margin: 0;
+}
+
+.cami-editor-category-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-editor-category-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: calc(var(--cami-space-1) * var(--cami-scale-ui)) calc(var(--cami-space-3) * var(--cami-scale-ui));
+  border-radius: var(--cami-radius-sm);
+  border: 1px solid var(--cami-border);
+  border-left: 4px solid var(--cami-carnet-tone, var(--cami-accent));
+  background-color: var(--cami-surface-alt);
+  color: var(--cami-ink);
+  font-family: var(--cami-font-sans);
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-data));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cami-editor-category-pill[aria-pressed="true"],
+.cami-editor-category-pill[data-selected="true"] {
+  background-color: var(--cami-surface-active);
+  border-color: var(--cami-carnet-tone, var(--cami-accent));
+  box-shadow: inset 0 0 0 1px var(--cami-carnet-tone, var(--cami-accent));
+}
+
+.cami-editor-brique-host,
+.cami-editor-custom-field-slot {
+  min-width: 0;
+}
+
+.cami-editor-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  padding: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  background-color: var(--cami-surface-alt);
+  border: 1px solid var(--cami-border);
+  border-radius: var(--cami-radius-sm);
+}
+
+.cami-editor-link-open {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--cami-accent);
+  font-family: var(--cami-font-sans);
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-data));
+  font-weight: 600;
+  text-decoration: underline;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cami-editor-link-label {
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-data));
+  color: var(--cami-ink-muted);
+}
+
+.cami-editor-link-badge {
+  flex-shrink: 0;
+}
+
+.cami-editor-notes-field {
+  margin-bottom: 0;
+}
+
+.cami-editor-empty-hint {
+  margin: 0;
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-ink-subtle);
+}
+
+.cami-editor-footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  width: 100%;
+}
+
+.cami-editor-footer-left,
+.cami-editor-footer-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+/* Gabarit 1 : Smartphone étroit (<= 480 px) — 1 colonne */
+@media (max-width: 480px) {
+  .cami-editor-modal {
+    width: 100%;
+  }
+
+  .cami-editor-essential {
+    padding: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  }
+
+  .cami-editor-grid,
+  .cami-editor-tz-row,
+  .cami-editor-duration-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Gabarit 2 : Smartphone large (481–640 px) — 1 colonne compacte */
+@media (min-width: 481px) and (max-width: 640px) {
+  .cami-editor-modal {
+    width: 100%;
+  }
+
+  .cami-editor-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  }
+}
+
+/* Gabarit 3 : Tablette portrait (641–900 px) — 2 colonnes */
+@media (min-width: 641px) and (max-width: 900px) {
+  .cami-editor-modal {
+    width: min(860px, 100%);
+  }
+
+  .cami-editor-grid,
+  .cami-editor-tz-row,
+  .cami-editor-duration-row,
+  .cami-editor-reminder-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Gabarit 4 : Tablette paysage / petit laptop (901–1199 px) — 2 colonnes élargies */
+@media (min-width: 901px) and (max-width: 1199px) {
+  .cami-editor-modal {
+    width: min(1040px, 100%);
+  }
+
+  .cami-editor-grid,
+  .cami-editor-tz-row,
+  .cami-editor-duration-row,
+  .cami-editor-reminder-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--cami-space-3) * var(--cami-scale-ui)) calc(var(--cami-space-4) * var(--cami-scale-ui));
+  }
+}
+
+/* Gabarit 5 : Desktop (1200–1599 px) — 2 colonnes + panneau latéral */
+@media (min-width: 1200px) and (max-width: 1599px) {
+  .cami-editor-modal {
+    width: min(1240px, 95vw);
+  }
+
+  .cami-editor-layout {
+    grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr);
+  }
+
+  .cami-editor-grid,
+  .cami-editor-tz-row,
+  .cami-editor-duration-row,
+  .cami-editor-reminder-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Gabarit 6 : Grand écran (>= 1600 px) — centré avec largeur max confortable */
+@media (min-width: 1600px) {
+  .cami-editor-modal {
+    width: min(1380px, 92vw);
+  }
+
+  .cami-editor-layout {
+    grid-template-columns: minmax(0, 1.45fr) minmax(420px, 1fr);
+    gap: calc(var(--cami-space-5) * var(--cami-scale-ui));
+  }
+
+  .cami-editor-grid,
+  .cami-editor-tz-row,
+  .cami-editor-duration-row,
+  .cami-editor-reminder-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--cami-space-3) * var(--cami-scale-ui)) calc(var(--cami-space-4) * var(--cami-scale-ui));
+  }
+}
+
+/* Confort smartphone paysage : préserver la hauteur utile de saisie */
+@media (max-height: 500px) and (min-width: 560px) {
+  .cami-editor-modal .cami-modal-header,
+  .cami-editor-modal .cami-modal-footer {
+    padding: calc(var(--cami-space-2) * var(--cami-scale-ui)) calc(var(--cami-space-3) * var(--cami-scale-ui));
+  }
+
+  .cami-editor-grid,
+  .cami-editor-tz-row,
+  .cami-editor-duration-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+
