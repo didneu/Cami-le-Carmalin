@@ -2309,3 +2309,71 @@ textarea.cami-field-control {
   gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
   align-items: center;
 }
+
+/* ============================================================================
+ * 14. BRIQUE OPTIONNELLE A : PLANIFICATION & CAPACITÉ (.cami-capacity-*)
+ * ============================================================================ */
+
+.cami-capacity-root {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-capacity-callout {
+  margin-bottom: 0;
+}
+
+.cami-capacity-callout[data-capacity-state="normal"] {
+  border-color: var(--cami-border-strong);
+  border-left-color: var(--cami-accent);
+  background-color: var(--cami-surface-alt);
+  color: var(--cami-ink);
+}
+
+.cami-capacity-callout[data-capacity-state="non_working"] {
+  border-color: var(--cami-border-strong);
+  border-left-color: var(--cami-info);
+  background-color: var(--cami-surface-active);
+  color: var(--cami-ink);
+}
+
+.cami-capacity-callout[data-capacity-state="over_capacity"] {
+  border-color: var(--cami-warning);
+  border-left-color: var(--cami-warning);
+  background-color: var(--cami-warning-bg);
+  color: var(--cami-warning-ink);
+}
+
+.cami-capacity-callout-title {
+  margin: 0;
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-data));
+  font-weight: 700;
+}
+
+.cami-capacity-callout-detail {
+  margin: 0;
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+}
+
+.cami-capacity-callout[data-capacity-state="over_capacity"] .cami-capacity-callout-detail {
+  color: var(--cami-warning-ink);
+}
+
+.cami-capacity-summary {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+}
+
+.cami-capacity-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  align-items: center;
+}
+
+.cami-capacity-report-btn {
+  flex: 0 0 auto;
+}
+
