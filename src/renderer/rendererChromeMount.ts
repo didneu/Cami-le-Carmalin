@@ -1,0 +1,391 @@
+/**
+ * @file src/renderer/rendererChromeMount.ts
+ * @description Construction de la coquille applicative (`UniversalRenderer`) :
+ *   bandeaux, notifications, pont 4 Modales, hôte de vues, tiroir menu, en-tête M1 et barre
+ *   d'action contextuelle. Zéro import de `views`, `briques`, `templates`.
+ */
+
+import type { UUIDv7 } from '../contracts/core.ts';
+import type { CommandExecutionResult } from '../contracts/commands.ts';
+import type { FieldRegistryContract } from '../contracts/plugins.ts';
+import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
+import type { I18nContract } from '../contracts/workers.ts';
+import type { CommandBus } from '../kernel/commandBus.ts';
+import type { CrashGuardController } from '../kernel/crashGuard.ts';
+import type { EntitlementGate } from '../kernel/entitlementGate.ts';
+import { bridgeWorkerProgress, type ProgressBus } from '../kernel/progressBus.ts';
+import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
+import type { UserContext } from '../kernel/userContext.ts';
+import {
+  createFixedContextActionBar,
+  type FixedContextActionBarController,
+} from '../ui-kit/actionBar.ts';
+import {
+  createPermanentBannerStack,
+  type PermanentBannerStackController,
+} from '../ui-kit/bannersAndOpfsScreens.ts';
+import { mkEl } from '../ui-kit/domUtils.ts';
+import {
+  createHeaderOptionM1,
+  type HeaderOptionM1Controller,
+} from '../ui-kit/headerOptionM1.ts';
+import {
+  createMainMenuDrawer,
+  type MainMenuDrawerController,
+} from '../ui-kit/mainMenuDrawer.ts';
+import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
+import {
+  createNotificationStack,
+  type NotificationStackController,
+} from '../ui-kit/notifications.ts';
+import {
+  createProgressFeedback,
+  type ProgressFeedbackController,
+} from '../ui-kit/progressFeedback.ts';
+import {
+  createCarnetViewHost,
+  type CarnetViewHostController,
+} from './carnetViewHost.ts';
+import { detectIsSmallViewport } from './rendererHelpers.ts';
+import { executeActionBarCommand, persistDevModeFlag } from './rendererShellActions.ts';
+import {
+  createShellModalsBridge,
+  DEVICE_SETTINGS_KV_KEY,
+  type ShellModalsBridgeController,
+  type ShellModalsDataPort,
+  type UrlObjectApiLike,
+} from './shellModalsBridge.ts';
+import { createOperationalBarActions } from './workspaceViewBuilder.ts';
+
+export interface BuildShellChromeParams {
+  readonly doc: Document;
+  readonly container: HTMLElement;
+  readonly win?: Window;
+  readonly appVersion: string;
+  readonly schemaVersion?: number;
+  readonly isSmallScreen?: boolean;
+  readonly bannersOverride?: PermanentBannerStackController;
+  readonly urlApi?: UrlObjectApiLike;
+  readonly dataPort: ShellModalsDataPort;
+  readonly commandBus: CommandBus;
+  readonly queryBus: QueryBus;
+  readonly uiActionBus: UiActionBus;
+  readonly progressBus: ProgressBus;
+  readonly userContext: UserContext;
+  readonly entitlementGate: EntitlementGate;
+  readonly crashGuard: Pick<CrashGuardController, 'getRecentErrors'>;
+  readonly fieldRegistry: FieldRegistryContract<HTMLElement>;
+  readonly stack: NavigationOverlayStack;
+  readonly i18nSvc: I18nContract;
+  readonly nowFn: () => number;
+  readonly isDisposed: () => boolean;
+  readonly getDevMode: () => boolean;
+  readonly setDevMode: (v: boolean) => void;
+  readonly setZoomPrefs: (prefs: DeviceZoomPrefs) => void;
+  readonly getReadOnly: () => boolean;
+  readonly getIncludeTrashed: () => boolean;
+  readonly getActiveCarnetId: () => UUIDv7 | null;
+  readonly clearActiveCarnetId: () => void;
+  readonly getActiveTableId: () => UUIDv7 | null;
+  readonly getLastActiveSpace: () => CanonicalSpace | null;
+  readonly onUserToggledToolbar: () => void;
+  readonly onSyncSnapshot: () => void;
+  readonly onUndo: () => void;
+  readonly onAfterRestore: () => Promise<void>;
+  readonly onRequestRefresh: () => Promise<void>;
+  readonly runInternalDispatch: <T>(fn: () => Promise<T>) => Promise<T>;
+  readonly pushBlockedResult: (res: CommandExecutionResult) => void;
+  readonly pushUndoToast: (titleKey: string) => void;
+}
+
+export interface BuiltShellChrome {
+  readonly shellEl: HTMLElement;
+  readonly mainViewportEl: HTMLElement;
+  readonly banners: PermanentBannerStackController;
+  readonly ownsBanners: boolean;
+  readonly notifications: NotificationStackController;
+  readonly bridge: ShellModalsBridgeController;
+  readonly viewHost: CarnetViewHostController;
+  readonly menuDrawer: MainMenuDrawerController;
+  readonly header: HeaderOptionM1Controller;
+  readonly progressUi: ProgressFeedbackController;
+  readonly actionBar: FixedContextActionBarController;
+  readonly cleanups: Array<() => void>;
+}
+
+export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
+  const shellEl = mkEl(p.doc, 'div', 'cami-app-shell');
+  const cleanups: Array<() => void> = [];
+  let bridge: ShellModalsBridgeController | null = null;
+  let menuDrawer: MainMenuDrawerController | null = null;
+  let header: HeaderOptionM1Controller | null = null;
+  let actionBar: FixedContextActionBarController | null = null;
+
+  let banners: PermanentBannerStackController;
+  let ownsBanners = false;
+  if (p.bannersOverride) {
+    banners = p.bannersOverride;
+  } else {
+    banners = createPermanentBannerStack({
+      doc: p.doc,
+      i18n: p.i18nSvc,
+      isFormModalOpen: () => p.stack.hasOpenFormModal(),
+      onViewOffer: () => {
+        void bridge?.openDeviceModal();
+      },
+    });
+    ownsBanners = true;
+    banners.mount(shellEl);
+  }
+
+  const notifications = createNotificationStack({
+    doc: p.doc,
+    i18n: p.i18nSvc,
+    now: p.nowFn,
+    onAction: (actionId) => {
+      if (actionId === 'undo') p.onUndo();
+    },
+  });
+
+  bridge = createShellModalsBridge({
+    dataPort: p.dataPort,
+    commandBus: p.commandBus,
+    queryBus: p.queryBus,
+    uiActionBus: p.uiActionBus,
+    progressBus: p.progressBus,
+    userContext: p.userContext,
+    entitlementGate: p.entitlementGate,
+    crashGuard: p.crashGuard,
+    notificationStack: notifications,
+    getMenuDrawer: () => menuDrawer,
+    appVersion: p.appVersion,
+    schemaVersion: p.schemaVersion,
+    doc: p.doc,
+    win: p.win,
+    stack: p.stack,
+    urlApi: p.urlApi,
+    i18n: p.i18nSvc,
+    now: p.nowFn,
+    onAfterRestore: p.onAfterRestore,
+    onReloadView: p.onRequestRefresh,
+    onSettingsApplied: async (s) => {
+      p.setDevMode(s.devMode);
+      p.setZoomPrefs({ ...s.zoomPrefs });
+      header?.update({
+        buttonLabelMode: s.buttonLabelMode,
+        showUnsecuredBadge: s.showUnsecuredBadge,
+      });
+      actionBar?.setLabelMode(s.buttonLabelMode);
+      await p.onRequestRefresh();
+    },
+    onCarnetDeleted: async (deletedId) => {
+      if (p.getActiveCarnetId() === deletedId) p.clearActiveCarnetId();
+      await p.onRequestRefresh();
+    },
+  });
+
+  const viewHost = createCarnetViewHost({
+    dataPort: p.dataPort,
+    commandBus: p.commandBus,
+    queryBus: p.queryBus,
+    uiActionBus: p.uiActionBus,
+    progressBus: p.progressBus,
+    userContext: p.userContext,
+    fieldRegistry: p.fieldRegistry,
+    stack: p.stack,
+    i18nSvc: p.i18nSvc,
+    nowFn: p.nowFn,
+    getBridge: () => bridge,
+    onBlockedResult: p.pushBlockedResult,
+    onSavedToast: p.pushUndoToast,
+    onZoomPersisted: (prefs) => {
+      p.setZoomPrefs({ ...prefs });
+    },
+    onRequestRefresh: p.onRequestRefresh,
+    runInternalDispatch: p.runInternalDispatch,
+  });
+
+  menuDrawer = createMainMenuDrawer({
+    appVersion: p.appVersion,
+    currentDevMode: p.getDevMode(),
+    stack: p.stack,
+    i18n: p.i18nSvc,
+    doc: p.doc,
+    now: p.nowFn,
+    onOpenCarnets: () => {
+      void p.uiActionBus.dispatchUiAction({ kind: 'open_home' });
+    },
+    onOpenModalGlobal: () => {
+      void bridge?.openGlobalModal();
+    },
+    onOpenModalDevice: () => {
+      void bridge?.openDeviceModal();
+    },
+    onOpenModalShared: () => {
+      void bridge?.openSharedModal();
+    },
+    onOpenBackupZip: () => {
+      bridge?.openBackupModal();
+    },
+    onToggleDevMode: (enabled) => {
+      p.setDevMode(enabled);
+      persistDevModeFlag({
+        enabled,
+        bridge,
+        isDisposed: p.isDisposed,
+        kvKey: DEVICE_SETTINGS_KV_KEY,
+        setDeviceKv: (k, v) => p.dataPort.setDeviceKv(k, v),
+        notify: (titleKey) => {
+          notifications.push({
+            id: `dev-${p.nowFn()}`,
+            level: 'info',
+            titleKey,
+            persistent: false,
+          });
+        },
+      });
+    },
+  });
+
+  header = createHeaderOptionM1({
+    activeCarnet: null,
+    carnets: [],
+    securityState: 'unsecured',
+    stack: p.stack,
+    i18n: p.i18nSvc,
+    doc: p.doc,
+    isSmallScreen: p.isSmallScreen,
+    toolbarCollapsed: detectIsSmallViewport(p.isSmallScreen, p.win),
+    onOpenMenu: () => menuDrawer?.open(),
+    onSelectCarnet: (carnetId) => {
+      void p.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId });
+    },
+    onCreateCarnet: () => {
+      void bridge?.createQuickCarnet();
+    },
+    onOpenCarnetSettings: (carnetId) => {
+      void bridge?.openCarnetModal(carnetId);
+    },
+    onConfigureSecurity: () => {
+      void bridge?.openGlobalModal();
+    },
+    onOpenTrash: () => {
+      void p.uiActionBus.dispatchUiAction({
+        kind: 'apply_filters',
+        includeTrashed: !p.getIncludeTrashed(),
+      });
+    },
+    onToggleToolbar: p.onUserToggledToolbar,
+    onToolbarAction: (actionId) => {
+      const space = p.getLastActiveSpace();
+      if (actionId === 'new_element' && !p.getReadOnly() && space) {
+        viewHost.openEditorModal({
+          doc: p.doc,
+          mode: 'create',
+          space,
+          activeTableId: p.getActiveTableId(),
+          readOnly: false,
+        });
+      } else if (actionId === 'display_filters') {
+        viewHost.openFiltersPanel();
+      } else if (actionId === 'tools') {
+        void bridge?.openDeviceModal();
+      }
+    },
+  });
+  header.mount(shellEl);
+
+  const progressUi = createProgressFeedback({
+    doc: p.doc,
+    win: p.win,
+    i18n: p.i18nSvc,
+    now: p.nowFn,
+  });
+  progressUi.mount(shellEl);
+  cleanups.push(progressUi.attachBus(p.progressBus));
+  if (p.dataPort.onProgress) {
+    const sub = p.dataPort.onProgress;
+    cleanups.push(bridgeWorkerProgress(p.progressBus, (l) => sub.call(p.dataPort, l)));
+  }
+
+  const barSlot = mkEl(p.doc, 'div', 'cami-action-bar-slot');
+  shellEl.appendChild(barSlot);
+  const barActions = createOperationalBarActions(p.i18nSvc);
+  actionBar = createFixedContextActionBar({
+    state: { activeRecordId: null, expandedIds: new Set(), selectedIds: new Set() },
+    readOnly: p.getReadOnly(),
+    individualActions: barActions.individualActions,
+    batchActions: barActions.batchActions,
+    i18nService: p.i18nSvc,
+    doc: p.doc,
+    onStateChange: p.onSyncSnapshot,
+    onAction: (actionId, barState) => {
+      const carnetId = p.getActiveCarnetId();
+      const space = p.getLastActiveSpace();
+      if (!carnetId || !space) return;
+      executeActionBarCommand({
+        doc: p.doc,
+        activeCarnetId: carnetId,
+        activeTableId: p.getActiveTableId(),
+        space,
+        readOnly: p.getReadOnly(),
+        actionId,
+        barState,
+        actionBar,
+        viewHost,
+        commandBus: p.commandBus,
+        queryBus: p.queryBus,
+        userContext: p.userContext,
+        i18nSvc: p.i18nSvc,
+        nowFn: p.nowFn,
+        isDisposed: p.isDisposed,
+        runInternalDispatch: p.runInternalDispatch,
+        pushBlockedResult: p.pushBlockedResult,
+        pushUndoToast: p.pushUndoToast,
+        requestRefresh: p.onRequestRefresh,
+      });
+    },
+  });
+  actionBar.mount(barSlot);
+
+  const mainViewportEl = mkEl(p.doc, 'main', 'cami-viewport-main');
+  shellEl.appendChild(mainViewportEl);
+  notifications.mount(shellEl);
+  p.container.appendChild(shellEl);
+
+  return {
+    shellEl,
+    mainViewportEl,
+    banners,
+    ownsBanners,
+    notifications,
+    bridge,
+    viewHost,
+    menuDrawer,
+    header,
+    progressUi,
+    actionBar,
+    cleanups,
+  };
+}
+
+export function disposeShellChrome(chrome: {
+  readonly actionBar: FixedContextActionBarController | null;
+  readonly notifications: NotificationStackController | null;
+  readonly progressUi: ProgressFeedbackController | null;
+  readonly header: HeaderOptionM1Controller | null;
+  readonly banners: PermanentBannerStackController | null;
+  readonly ownsBanners: boolean;
+  readonly menuDrawer: MainMenuDrawerController | null;
+  readonly bridge: ShellModalsBridgeController | null;
+  readonly shellEl: HTMLElement | null;
+}): void {
+  chrome.actionBar?.unmount();
+  chrome.notifications?.unmount();
+  chrome.progressUi?.unmount();
+  chrome.header?.unmount();
+  if (chrome.ownsBanners) chrome.banners?.unmount();
+  chrome.menuDrawer?.dispose();
+  chrome.bridge?.dispose();
+  if (chrome.shellEl?.parentNode) chrome.shellEl.parentNode.removeChild(chrome.shellEl);
+}

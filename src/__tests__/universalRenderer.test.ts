@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DataWorkerRequest } from '../contracts/workers.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
-import type { ViewPlugin } from '../contracts/plugins.ts';
+import type { BriquePlugin, ViewPlugin } from '../contracts/plugins.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import { createDataWorkerController, type DataWorkerDriverLike } from '../data-engine/data.worker.ts';
 import { createDataWorkerClient, type WorkerPortLike } from '../data-engine/dataWorkerClient.ts';
@@ -20,7 +20,12 @@ import { createQueryBus, createUiActionBus } from '../kernel/queryAndUiBus.ts';
 import { createDefaultSoloAdminProfile, createUserContext } from '../kernel/userContext.ts';
 import { navigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
-  clearRegisteredViewPlugins, createUniversalRenderer, registerViewPlugin, type UniversalRendererController,
+  clearRegisteredBriquePlugins,
+  clearRegisteredViewPlugins,
+  createUniversalRenderer,
+  registerBriquePlugin,
+  registerViewPlugin,
+  type UniversalRendererController,
 } from '../renderer/universalRenderer.ts';
 import { installDomHarness, MockEvent, type DomHarnessInstance } from './helpers/domTestHarness.ts';
 import { createNodeSqliteTestDriver, type NodeSqliteTestDriver } from './helpers/nodeSqliteTestDriver.ts';
@@ -91,12 +96,24 @@ function clearOverlayStack(): void {
   }
 }
 
-function makeCarnetSpace(id: string, name: string, opts: { visibility?: 'private' | 'public'; ownerUserId?: string | null; templateId?: string | null } = {}): CanonicalSpace {
+function makeCarnetSpace(
+  id: string,
+  name: string,
+  opts: {
+    visibility?: 'private' | 'public';
+    ownerUserId?: string | null;
+    templateId?: string | null;
+    defaultViewId?: string;
+    enabledModules?: string[];
+  } = {}
+): CanonicalSpace {
   return {
     id, kind: 'carnet', name, templateId: opts.templateId ?? null,
     payload: {
-      categoryId: null, iconId: '1B', toneId: '2', timeMode: 'none', defaultViewId: 'liste',
-      enabledModules: [], hideCompletedByDefault: false, hideArchivableByDefault: false, hideRecurrencesByDefault: false,
+      categoryId: null, iconId: '1B', toneId: '2', timeMode: 'none',
+      defaultViewId: opts.defaultViewId ?? 'liste',
+      enabledModules: opts.enabledModules ?? [],
+      hideCompletedByDefault: false, hideArchivableByDefault: false, hideRecurrencesByDefault: false,
       customFields: [], savedViews: [],
       access: { visibility: opts.visibility ?? 'private', ownerUserId: opts.ownerUserId ?? null, acl: {} },
       trashPolicy: { autoPurgeDays: null, warnMediaThresholdMb: 50, warnItemsThreshold: 200 },
@@ -104,6 +121,23 @@ function makeCarnetSpace(id: string, name: string, opts: { visibility?: 'private
       settings: {},
     },
     fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null,
+  };
+}
+
+function makeMockBriquePlugin(
+  id: string,
+  handlers: { mount?: BriquePlugin<HTMLElement>['mount']; unmount?: BriquePlugin<HTMLElement>['unmount'] } = {}
+): BriquePlugin<HTMLElement> {
+  return {
+    id,
+    labelKey: `module.${id}`,
+    descriptionKey: `module.${id}_desc`,
+    iconId: '1B',
+    mount: handlers.mount ?? (() => {}),
+    unmount: handlers.unmount ?? (() => {}),
+    detecterUsageDansDonnees: () => null,
+    preparerDestinationAvantTransfert: () => ({ nextSpacePatch: {}, addedReferenceCount: 0 }),
+    purgeZeroTrace: async () => {},
   };
 }
 
@@ -288,13 +322,13 @@ test('Audit Tranche 3.3 (P0.1, P0.2, P0.6, P1.1-P1.5, P1.9, P2.5, P2.6) — focu
     (env.root.querySelector('[data-action-id="duplicate"]') as any).click();
     await waitUntil(() => env.root.querySelectorAll('[data-record-id]').length === 2);
 
-    // Action Modifier (modale d'édition rapide) -> titre mis à jour
+    // Action Modifier (modale d'édition 6 gabarits) -> titre mis à jour
     (env.root.querySelector('[data-action-id="edit"]') as any).click();
-    await waitUntil(() => env.harness.document.querySelector('input[name="edit_element_title"]') !== null);
-    const editInput = env.harness.document.querySelector('input[name="edit_element_title"]') as any;
+    await waitUntil(() => env.harness.document.querySelector('[data-editor-field="title"]') !== null);
+    const editInput = env.harness.document.querySelector('[data-editor-field="title"]') as any;
     editInput.value = 'Dentiste confirmé';
     editInput.dispatchEvent(new MockEvent('input', { bubbles: true }));
-    (env.harness.document.querySelector('[data-action="save-quick-edit"]') as any).click();
+    (env.harness.document.querySelector('[data-editor-action="save"]') as any).click();
     await waitUntil(() => (env.root.textContent ?? '').includes('Dentiste confirmé'));
 
     // P1.9 : clic sur Marquer terminé n'active pas la barre d'action et affiche un toast Undo
@@ -737,6 +771,231 @@ test('Passe D2/3 (P0.1, P0.3, P1.2/1A, P1.5 UI) — Defauts 1A, active_user_id, 
     renderer?.unmount();
     clearOverlayStack();
     clearRegisteredViewPlugins();
+    env.crashGuard.dispose();
+    env.progressBus.dispose();
+    env.client.terminate();
+    env.driver.close();
+    env.harness.cleanup();
+  }
+});
+
+test('4.1b.10A — alias liste->list, chargement paresseux BriquePlugin M1, modale 6 gabarits, filtres & G.3 Corbeille', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const cList = makeCarnetSpace(generateUuidV7(1000), 'Carnet Liste', { ownerUserId: ownerId });
+    const instId = generateUuidV7(1005);
+    const cPlugin = makeCarnetSpace(generateUuidV7(1010), 'Carnet Briques', {
+      ownerUserId: ownerId,
+      defaultViewId: 'liste',
+      enabledModules: [`priorites:${instId}`],
+    });
+    await env.client.upsertSpace(cList);
+    await env.client.upsertSpace(cPlugin);
+
+    // 1. G.3 : includeTrashed=true sur Corbeille vide -> 'trash_empty' (jamais 'filtered_empty')
+    renderer = createUniversalRenderer({
+      dataPort: env.client, commandBus: env.commandBus, queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus, progressBus: env.progressBus, userContext: env.userContext,
+      entitlementGate: env.entitlementGate, crashGuard: env.crashGuard,
+      doc: env.harness.document as unknown as Document, win: env.harness.window as unknown as Window,
+    });
+    await renderer.mount(env.root);
+    assert.equal(renderer.getState().activeViewId, 'list');
+    assert.ok(env.root.querySelector('[data-filters-panel-slot="true"]') !== null);
+
+    await env.uiActionBus.dispatchUiAction({ kind: 'apply_filters', includeTrashed: true });
+    await waitUntil(() => env.root.querySelector('[data-empty-state="trash_empty"]') !== null);
+    assert.equal(env.root.querySelector('[data-empty-state="filtered_empty"]'), null);
+    assert.equal(env.root.querySelector('[data-action="reset-filters"]'), null);
+    await env.uiActionBus.dispatchUiAction({ kind: 'apply_filters', includeTrashed: false });
+
+    // 2. Modale 6 gabarits sur création (bouton new_element)
+    const newElBtn = env.root.querySelector('[data-action-id="new_element"]') as any;
+    assert.ok(newElBtn !== null);
+    newElBtn.click();
+    await waitUntil(() => env.harness.document.querySelector('[data-editor-field="title"]') !== null);
+    const titleInput = env.harness.document.querySelector('[data-editor-field="title"]') as any;
+    titleInput.value = 'Créé via 6 gabarits';
+    titleInput.dispatchEvent(new MockEvent('input', { bubbles: true }));
+    (env.harness.document.querySelector('[data-editor-action="save"]') as any).click();
+    await waitUntil(() => (env.root.textContent ?? '').includes('Créé via 6 gabarits'));
+
+    // 3. Alias 'liste' -> 'list' + chargement paresseux BriquePlugin active uniquement (Zéro Trace)
+    let viewMountedFor: string | null = null;
+    let activeBriqueLoads = 0;
+    let inactiveBriqueLoads = 0;
+    const listPlugin: ViewPlugin<HTMLElement> = {
+      id: 'list', labelKey: 'modal3.view_list', iconId: '1B',
+      mount(ctx) {
+        viewMountedFor = ctx.carnetId;
+        const node = env.harness.document.createElement('div');
+        node.setAttribute('data-list-plugin-carnet', ctx.carnetId);
+        (ctx.container as any).appendChild(node);
+      },
+      unmount() {},
+    };
+    const activeBrique = makeMockBriquePlugin('priorites', {
+      mount(ctx) {
+        const node = env.harness.document.createElement('span');
+        node.setAttribute('data-brique-mounted', ctx.instanceId ?? ctx.carnetId);
+        (ctx.container as any).appendChild(node);
+      },
+    });
+    registerViewPlugin('list', async () => listPlugin);
+    registerBriquePlugin('priorites', async () => { activeBriqueLoads += 1; return activeBrique; });
+    registerBriquePlugin('budget', async () => {
+      inactiveBriqueLoads += 1;
+      return makeMockBriquePlugin('budget');
+    });
+
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: cPlugin.id });
+    assert.equal(renderer.getState().activeViewId, 'list');
+    assert.equal(viewMountedFor, cPlugin.id);
+    assert.equal(activeBriqueLoads, 1);
+    assert.equal(inactiveBriqueLoads, 0, 'Une brique inactive ne doit jamais être chargée (Zéro Trace)');
+    assert.equal(
+      env.root.querySelector(`[data-brique-id="priorites"][data-brique-instance-id="priorites:${instId}"]`) !== null,
+      true
+    );
+  } finally {
+    renderer?.unmount();
+    clearOverlayStack();
+    clearRegisteredViewPlugins();
+    clearRegisteredBriquePlugins();
+    env.crashGuard.dispose();
+    env.progressBus.dispose();
+    env.client.terminate();
+    env.driver.close();
+    env.harness.cleanup();
+  }
+});
+
+test('4.1b.10A négatifs — annulation modale 6 gabarits, réponses obsolètes & regex invalide, cycle unmount 1x', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const c1 = makeCarnetSpace(generateUuidV7(1000), 'Alpha', {
+      ownerUserId: ownerId,
+      enabledModules: ['priorites'],
+    });
+    const c2 = makeCarnetSpace(generateUuidV7(1010), 'Bêta', { ownerUserId: ownerId });
+    await env.client.upsertSpace(c1);
+    await env.client.upsertSpace(c2);
+    await env.client.upsertRecord(makeElementRecord(c1.id, 'Item Alpha', 1100));
+    await env.client.upsertRecord(makeElementRecord(c2.id, 'Item Bêta', 1200));
+
+    renderer = createUniversalRenderer({
+      dataPort: env.client, commandBus: env.commandBus, queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus, progressBus: env.progressBus, userContext: env.userContext,
+      entitlementGate: env.entitlementGate, crashGuard: env.crashGuard,
+      doc: env.harness.document as unknown as Document, win: env.harness.window as unknown as Window,
+    });
+    await renderer.mount(env.root);
+
+    // (1) Annulation : ouvrir modale 6 gabarits, modifier titre, annuler -> 0 commande dispatchée
+    const dispatchedKinds: string[] = [];
+    const origDispatch = env.commandBus.dispatch.bind(env.commandBus);
+    env.commandBus.dispatch = async (cmd) => {
+      dispatchedKinds.push(cmd.kind);
+      return origDispatch(cmd);
+    };
+    (env.root.querySelector('[data-action-id="new_element"]') as any).click();
+    await waitUntil(() => env.harness.document.querySelector('[data-editor-field="title"]') !== null);
+    const titleInput = env.harness.document.querySelector('[data-editor-field="title"]') as any;
+    titleInput.value = 'Brouillon annulé';
+    titleInput.dispatchEvent(new MockEvent('input', { bubbles: true }));
+    (env.harness.document.querySelector('[data-editor-action="cancel"]') as any).click();
+    await flush(25);
+    const discardBtn = env.harness.document.querySelector('[data-confirm-dialog="true"] [data-confirm-action="confirm"]') as any;
+    if (discardBtn) discardBtn.click();
+    await flush(30);
+    assert.equal(dispatchedKinds.length, 0, 'Annuler la modale 6 gabarits ne doit dispatcher aucune commande');
+
+    // (2a) Regex invalide dans Affichage & Filtres -> erreur affichée, 0 requête en erreur
+    const queryCalls: string[] = [];
+    const origQuery = env.queryBus.queryRecords.bind(env.queryBus);
+    let delayFirstAlpha = false;
+    let releaseAlpha: (() => void) | null = null;
+    env.queryBus.queryRecords = async (req) => {
+      queryCalls.push(`${req.ownerCarnetId}:${req.searchQuery ?? ''}`);
+      const res = await origQuery(req);
+      if (delayFirstAlpha && req.ownerCarnetId === c1.id) {
+        delayFirstAlpha = false;
+        await new Promise<void>((resolve) => { releaseAlpha = resolve; });
+      }
+      return res;
+    };
+    (env.root.querySelector('[data-action-id="display_filters"]') as any).click();
+    await waitUntil(() => env.harness.document.querySelector('[data-filters-search-mode="true"]') !== null);
+    const modeSel = env.harness.document.querySelector('[data-filters-search-mode="true"]') as any;
+    modeSel.value = 'regex';
+    modeSel.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    await flush(25);
+    const queriesBeforeBadRegex = queryCalls.length;
+    const searchInput = env.harness.document.querySelector('[data-filters-search="true"]') as any;
+    searchInput.value = '[invalid(';
+    searchInput.dispatchEvent(new MockEvent('input', { bubbles: true }));
+    await flush(25);
+    const errEl = env.harness.document.querySelector('[data-filters-search-error="true"]') as HTMLElement | null;
+    assert.ok((errEl?.textContent ?? '').length > 0, 'La regex invalide doit afficher un message d erreur');
+    assert.equal(queryCalls.length, queriesBeforeBadRegex, 'La regex invalide ne doit lancer aucune requête');
+    const closeFiltersBtn = env.harness.document.querySelector('.cami-filters-panel .cami-modal-close') as any;
+    closeFiltersBtn?.click();
+
+    // (2b) Réponse tardive obsolète (renderInFlight/pendingRefresh + latestQuerySeq) : Alpha -> Bêta
+    delayFirstAlpha = true;
+    const pAlpha = env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c1.id });
+    await waitUntil(() => releaseAlpha !== null);
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c2.id });
+    releaseAlpha!();
+    await pAlpha;
+    await waitUntil(() => (env.root.textContent ?? '').includes('Item Bêta'));
+    await flush(30);
+    assert.ok((env.root.textContent ?? '').includes('Item Bêta'));
+    assert.equal((env.root.textContent ?? '').includes('Item Alpha'), false);
+
+    // (3) Cycle mount -> switch carnet -> unmount -> re-mount -> unmount : 1 unmount exact par montage
+    let vpUnmounts = 0;
+    let bpUnmounts = 0;
+    let vpMounts = 0;
+    let bpMounts = 0;
+    registerViewPlugin('list', async () => ({
+      id: 'list', labelKey: 'modal3.view_list', iconId: '1B',
+      mount() { vpMounts += 1; },
+      unmount() { vpUnmounts += 1; },
+    }));
+    registerBriquePlugin('priorites', async () => makeMockBriquePlugin('priorites', {
+      mount() { bpMounts += 1; },
+      unmount() { bpUnmounts += 1; },
+    }));
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c1.id });
+    assert.equal(vpMounts, 1);
+    assert.equal(bpMounts, 1);
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c2.id });
+    assert.equal(vpUnmounts, 1);
+    assert.equal(bpUnmounts, 1);
+    assert.equal(vpMounts, 2);
+    renderer.unmount();
+    assert.equal(vpUnmounts, 2);
+    assert.equal(bpUnmounts, 1);
+    assert.equal(env.root.querySelector('.cami-app-shell'), null);
+
+    await renderer.mount(env.root);
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c1.id });
+    assert.equal(vpMounts, 3);
+    assert.equal(bpMounts, 2);
+    renderer.unmount();
+    assert.equal(vpUnmounts, 3);
+    assert.equal(bpUnmounts, 2);
+    assert.equal(env.root.querySelector('.cami-app-shell'), null);
+  } finally {
+    renderer?.unmount();
+    clearOverlayStack();
+    clearRegisteredViewPlugins();
+    clearRegisteredBriquePlugins();
     env.crashGuard.dispose();
     env.progressBus.dispose();
     env.client.terminate();

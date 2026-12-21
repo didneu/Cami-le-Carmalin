@@ -44,8 +44,6 @@ export const LEGACY_STAGE3_COMPACTION_CAPS: Readonly<Record<string, CompactionCa
   'src/kernel/userContext.ts': { maxMultiStmtLines: 1, maxOverlongLines: 1, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/renderer/shellBackupHelpers.ts': { maxMultiStmtLines: 15, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/renderer/shellModalsBridge.ts': { maxMultiStmtLines: 14, maxOverlongLines: 8, maxBytes: 32_850 },
-  'src/renderer/universalRenderer.ts': { maxMultiStmtLines: 68, maxOverlongLines: 11, maxBytes: 38_000 },
-  'src/renderer/workspaceViewBuilder.ts': { maxMultiStmtLines: 6, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/ui-kit/actionBar.ts': { maxMultiStmtLines: 7, maxOverlongLines: 2, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/ui-kit/bannersAndOpfsScreens.ts': { maxMultiStmtLines: 5, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/ui-kit/field.ts': { maxMultiStmtLines: 15, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },

@@ -1,0 +1,270 @@
+/**
+ * @file src/renderer/carnetEditorAndNotice.ts
+ * @description Modale d'édition d'élément 6 gabarits (`G.1`) et modale de 1ʳᵉ ouverture
+ *   de notice Template (`F.1`) déléguées par `carnetViewHost.ts` (`src/renderer/`).
+ */
+
+import type { CarnetToneId, JsonObject, PriorityCode, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
+import type { CommandExecutionResult } from '../contracts/commands.ts';
+import type { FieldDefinition, UserProfile } from '../contracts/extensibility.ts';
+import type { BriquePlugin, FieldRegistryContract } from '../contracts/plugins.ts';
+import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
+import type { I18nContract } from '../contracts/workers.ts';
+import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
+import type { CommandBus } from '../kernel/commandBus.ts';
+import type { ProgressBus } from '../kernel/progressBus.ts';
+import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
+import { normalizeUserProfile, type UserContext } from '../kernel/userContext.ts';
+import {
+  createElementEditorModal,
+  type ElementEditorDraft,
+  type ElementEditorModalController,
+} from '../ui-kit/elementEditorModal.ts';
+import type { ModalController } from '../ui-kit/modal.ts';
+import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
+import {
+  createBlankCanonicalRecord,
+  draftToFacets,
+  extractEnabledModules,
+  PRIORITY_ORDER,
+  readNonEmptyStr,
+  recordToEditorDraft,
+  SYSTEM_STATUS_ORDER,
+} from './rendererHelpers.ts';
+import { loadTemplateBlueprint, openTemplateFirstOpenNoticeModal } from './templateRegistry.ts';
+
+export type BriqueLoaderFn = () => Promise<BriquePlugin<HTMLElement>>;
+
+export interface CarnetEditorOpenParams {
+  readonly doc: Document;
+  readonly mode: 'create' | 'edit';
+  readonly space: CanonicalSpace;
+  readonly activeTableId: UUIDv7 | null;
+  readonly record?: CanonicalRecord;
+  readonly readOnly: boolean;
+  readonly customFields?: readonly FieldDefinition[];
+  readonly onSaved?: (title: string, mode: 'create' | 'edit') => void;
+  readonly onDelete?: () => Promise<void>;
+}
+
+export interface EditorAndNoticeDeps {
+  readonly commandBus: CommandBus;
+  readonly queryBus: QueryBus;
+  readonly uiActionBus: UiActionBus;
+  readonly progressBus: ProgressBus;
+  readonly userContext: UserContext;
+  readonly fieldRegistry: FieldRegistryContract<HTMLElement>;
+  readonly stack: NavigationOverlayStack;
+  readonly i18nSvc: I18nContract;
+  readonly nowFn: () => number;
+  readonly isDisposed: () => boolean;
+  readonly getBriqueLoader: (briqueId: string) => BriqueLoaderFn | undefined;
+  readonly mountSingleBrique: (
+    loader: BriqueLoaderFn,
+    space: CanonicalSpace,
+    slot: HTMLElement,
+    instanceId: string | undefined,
+    readOnly: boolean,
+    enabledModules: readonly string[],
+    signal: AbortSignal,
+    isAborted: () => boolean,
+    onMounted: (plugin: BriquePlugin<HTMLElement>) => void
+  ) => Promise<boolean>;
+  readonly safeUnmount: (plugin: { unmount(): void | Promise<void> }) => void;
+  readonly onBlockedResult: (res: CommandExecutionResult) => void;
+  readonly onSavedToast: (titleKey: string) => void;
+  readonly onRequestRefresh: () => Promise<void>;
+  readonly runInternalDispatch: <T>(fn: () => Promise<T>) => Promise<T>;
+}
+
+function createEmptyEditorDraft(space: CanonicalSpace): ElementEditorDraft {
+  return {
+    title: '',
+    statusCode: readNonEmptyStr(space.payload?.defaultStatus, 'active') as SystemStatusCode,
+    priorityCode: readNonEmptyStr(space.payload?.defaultPriority, 'normale') as PriorityCode,
+    timeMode: 'none',
+    startLocal: null,
+    endLocal: null,
+    startTz: null,
+    endTz: null,
+    dueLocal: null,
+    reminders: [],
+    parentId: null,
+    facets: {},
+  };
+}
+
+export async function saveCarnetEditorDraft(
+  deps: EditorAndNoticeDeps,
+  params: CarnetEditorOpenParams,
+  draft: ElementEditorDraft
+): Promise<void> {
+  const ts = deps.nowFn();
+  const actorId = deps.userContext.getActiveUser()?.userId ?? null;
+  const facets = draftToFacets(draft);
+  const res = await deps.runInternalDispatch(() => {
+    if (params.mode === 'edit' && params.record) {
+      return deps.commandBus.dispatch({
+        kind: 'record.update',
+        targetCarnetId: params.space.id,
+        recordId: params.record.id,
+        patch: {
+          title: draft.title,
+          statusCode: draft.statusCode,
+          priorityCode: draft.priorityCode,
+          timeMode: draft.timeMode,
+          startLocal: draft.startLocal,
+          endLocal: draft.endLocal,
+          startTz: draft.startTz,
+          endTz: draft.endTz,
+          dueLocal: draft.dueLocal,
+          reminders: draft.reminders,
+          parentId: draft.parentId,
+          facets,
+          updatedAtMs: ts,
+        },
+      });
+    }
+    const base = createBlankCanonicalRecord({
+      ownerCarnetId: params.space.id,
+      tableId: params.activeTableId,
+      title: draft.title,
+      statusCode: draft.statusCode,
+      priorityCode: draft.priorityCode,
+      actorId,
+      timestampMs: ts,
+      timeMode: draft.timeMode,
+      parentId: draft.parentId,
+      facets,
+    });
+    const rec: CanonicalRecord = {
+      ...base,
+      startLocal: draft.startLocal,
+      endLocal: draft.endLocal,
+      startTz: draft.startTz,
+      endTz: draft.endTz,
+      dueLocal: draft.dueLocal,
+      reminders: draft.reminders,
+    };
+    return deps.commandBus.dispatch({ kind: 'record.create', targetCarnetId: params.space.id, record: rec });
+  });
+  if (!res.ok) {
+    deps.onBlockedResult(res);
+    throw new Error(res.code);
+  }
+  deps.onSavedToast(params.mode === 'create' ? 'workspace.element_created' : 'notify.saved');
+  params.onSaved?.(draft.title, params.mode);
+  await deps.onRequestRefresh();
+}
+
+export function openCarnetEditorModal(
+  deps: EditorAndNoticeDeps,
+  params: CarnetEditorOpenParams,
+  onClosed: (ctrl: ElementEditorModalController) => void
+): ElementEditorModalController {
+  const enabledModules = extractEnabledModules(params.space);
+  const activeSet = new Set(enabledModules.map((k) => parseBriqueModuleKey(k).briqueId));
+  const initialDraft = params.mode === 'edit' && params.record
+    ? recordToEditorDraft(params.record)
+    : createEmptyEditorDraft(params.space);
+  const priorityOptions = [
+    { code: null, label: deps.i18nSvc.t('editor.priority_none') },
+    ...PRIORITY_ORDER.map((code) => ({ code, label: deps.i18nSvc.t(`priority.${code}`) })),
+  ];
+  const ctrl = createElementEditorModal({
+    mode: params.mode,
+    record: initialDraft,
+    carnetToneId: readNonEmptyStr(params.space.payload?.toneId, '1') as CarnetToneId,
+    carnetName: params.space.name,
+    enabledModules,
+    readOnly: params.readOnly,
+    statusOptions: SYSTEM_STATUS_ORDER.map((code) => ({ code, label: deps.i18nSvc.t(`status.${code}`) })),
+    priorityOptions,
+    customFields: params.customFields,
+    fieldRegistry: deps.fieldRegistry,
+    doc: params.doc,
+    stack: deps.stack,
+    onDelete: params.onDelete,
+    onMountBriqueSection: (briqueKey, host) => {
+      const parsed = parseBriqueModuleKey(briqueKey);
+      if (!parsed.isValid || !activeSet.has(parsed.briqueId)) return undefined;
+      const loader = deps.getBriqueLoader(parsed.briqueId);
+      if (!loader) return undefined;
+      const abort = new AbortController();
+      let ref: BriquePlugin<HTMLElement> | null = null;
+      void deps.mountSingleBrique(
+        loader,
+        params.space,
+        host,
+        parsed.instanceId ?? undefined,
+        params.readOnly,
+        enabledModules,
+        abort.signal,
+        () => false,
+        (bp) => {
+          ref = bp;
+        }
+      );
+      return () => {
+        abort.abort();
+        if (ref) {
+          const p = ref;
+          ref = null;
+          deps.safeUnmount(p);
+        }
+      };
+    },
+    onSave: (draft) => saveCarnetEditorDraft(deps, params, draft),
+    onClose: () => onClosed(ctrl),
+  });
+  ctrl.open();
+  return ctrl;
+}
+
+export async function openTemplateNoticeIfNeeded(
+  deps: EditorAndNoticeDeps,
+  shownNoticeTemplates: Set<string>,
+  doc: Document,
+  space: CanonicalSpace,
+  currentTheme: string
+): Promise<ModalController | null> {
+  const tplId = typeof space.templateId === 'string' ? space.templateId.trim() : '';
+  if (!tplId || shownNoticeTemplates.has(tplId) || deps.isDisposed()) return null;
+  const activeUser = deps.userContext.getActiveUser();
+  if (activeUser?.dismissedTemplateNotices?.includes(tplId)) return null;
+  const blueprint = await loadTemplateBlueprint(tplId);
+  if (!blueprint || deps.isDisposed()) return null;
+  shownNoticeTemplates.add(tplId);
+  return openTemplateFirstOpenNoticeModal({
+    blueprint,
+    userProfile: activeUser,
+    currentTheme,
+    doc,
+    stack: deps.stack,
+    onDismissTemplateNotice: async (dismissedId) => {
+      const cur = deps.userContext.getActiveUser();
+      const prev = cur?.dismissedTemplateNotices ?? [];
+      if (!cur || prev.includes(dismissedId)) return;
+      const updated: UserProfile = normalizeUserProfile({
+        ...cur,
+        dismissedTemplateNotices: [...prev, dismissedId],
+      });
+      const spaceRec = {
+        id: updated.userId,
+        kind: 'user_profile' as const,
+        name: updated.displayName,
+        templateId: null,
+        payload: updated as unknown as JsonObject,
+        fieldHlc: {},
+        schemaVersion: 1,
+        hlcUpdated: '',
+        deletedAt: null,
+      };
+      const res = await deps.runInternalDispatch(() => deps.commandBus.dispatch({
+        kind: 'space.upsert',
+        space: spaceRec,
+      }));
+      if (res.ok) deps.userContext.upsertUser(updated);
+    },
+  });
+}
