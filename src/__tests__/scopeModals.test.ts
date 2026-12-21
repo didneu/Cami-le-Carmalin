@@ -32,6 +32,7 @@ import {
   openGlobalSettingsModal,
   type GlobalAppPreferences,
 } from '../ui-kit/modalsGlobalAndDevice.ts';
+import { ALL_FIELD_TYPES } from '../ui-kit/fieldRegistry.ts';
 import {
   MANDATORY_CORE_BRIQUES,
   openCarnetSettingsModal,
@@ -497,7 +498,7 @@ test('Modale 2 (Appareil) — Densité, libellés, pastille H1, Mode Dev conditi
   }
 });
 
-test('Modale 3 (Carnet) — 5 onglets, cases indépendantes, 8 Statuts, 10 briques devMode, double confirm & readOnly', async () => {
+test('Modale 3 (Carnet) — 5 onglets, cases indépendantes, 8 Statuts, 12 briques devMode, double confirm & readOnly', async () => {
   const harness = installDomHarness();
   try {
     const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc: harness.document as unknown as Document });
@@ -558,7 +559,7 @@ test('Modale 3 (Carnet) — 5 onglets, cases indépendantes, 8 Statuts, 10 briqu
     await flushMicrotasks();
     assert.equal(deletedId, '01950000-0000-7000-8000-000000000010');
 
-    // 3. Mode Développeur actif -> 10 briques socles visibles en lecture seule
+    // 3. Mode Développeur actif -> 12 briques socles visibles en lecture seule
     const devModal = openCarnetSettingsModal({
       carnet: sampleCarnet(false),
       devMode: true,
@@ -566,9 +567,14 @@ test('Modale 3 (Carnet) — 5 onglets, cases indépendantes, 8 Statuts, 10 briqu
       stack,
       onSave: () => {},
     });
-    const mandatoryRows = devModal.element.querySelectorAll('[data-mandatory-brique]');
-    assert.equal(mandatoryRows.length, MANDATORY_CORE_BRIQUES.length);
-    assert.equal(MANDATORY_CORE_BRIQUES.length, 10);
+    const mandatoryIds = Array.from(devModal.element.querySelectorAll('[data-mandatory-brique]'))
+      .map((el) => el.getAttribute('data-mandatory-brique'));
+    assert.equal(MANDATORY_CORE_BRIQUES.length, 12);
+    assert.deepEqual(mandatoryIds, [
+      'wbs', 'statuts', 'filtres', 'medias', 'corbeille', 'archivage',
+      'annuaires', 'ics', 'deduplication', 'progress-feedback',
+      'tableur-impression-html', 'interactive-entities',
+    ]);
     await devModal.close('programmatic');
     stack.dispose();
   } finally {
@@ -795,6 +801,229 @@ test('P0.2 — Modale 4 : UUIDv7 réel propagé aux affiliations enchaînées et
     assert.ok((modal.element.querySelector('[data-catalog-list="person_legal"]')?.textContent ?? '').includes('1 affilié(s)'));
 
     await modal.close('programmatic');
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('4.1b.9 — Modale 3 : statuts/priorités personnalisés, Brique A, rappels, 19 champs libres & normalisation', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+    let saved: CarnetSettingsData | null = null;
+
+    const modal = openCarnetSettingsModal({
+      carnet: {
+        ...sampleCarnet(false),
+        defaultViewId: 'liste',
+        defaultPriority: null,
+        enabledModuleIds: ['etats', 'finances'],
+      },
+      devMode: false,
+      doc,
+      stack,
+      onSave: (next) => { saved = next; },
+    });
+
+    // Normalisation vue 'liste' -> 'list' et priorité nullable ('none' / 'faible')
+    const viewSel = modal.element.querySelector('select[name="default_view"]') as HTMLSelectElement;
+    assert.equal(viewSel.value, 'list');
+    const prioSel = modal.element.querySelector('select[name="default_priority"]') as HTMLSelectElement;
+    assert.equal(prioSel.value, 'none');
+    const prioOptValues = Array.from(prioSel.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
+    assert.ok(prioOptValues.includes('none'));
+    assert.ok(prioOptValues.includes('faible'));
+    prioSel.value = 'faible';
+    prioSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+
+    // Modules optionnels canoniques ('etats_personnalises' & 'finance', jamais 'etats'/'finances')
+    assert.equal(modal.element.querySelector('[data-optional-module="etats"]'), null);
+    assert.equal(modal.element.querySelector('[data-optional-module="finances"]'), null);
+    const modEtats = modal.element.querySelector('[data-optional-module="etats_personnalises"]') as HTMLInputElement;
+    const modFinance = modal.element.querySelector('[data-optional-module="finance"]') as HTMLInputElement;
+    assert.equal(modEtats.checked, true);
+    assert.equal(modFinance.checked, true);
+
+    // Zéro section priorités / capacité tant que ces briques sont inactives
+    assert.equal(modal.element.querySelector('[data-custom-priorities-section="true"]'), null);
+    assert.equal(modal.element.querySelector('[data-brique-config="planification-capacite"]'), null);
+
+    // Ajout & suppression de statut personnalisé (statusCode = 'active')
+    const csInput = modal.element.querySelector('input[name="new_custom_status_label"]') as HTMLInputElement;
+    csInput.value = 'À valider';
+    (modal.element.querySelector('[data-action="add-custom-status"]') as HTMLElement).click();
+    csInput.value = 'Temporaire';
+    (modal.element.querySelector('[data-action="add-custom-status"]') as HTMLElement).click();
+    const csRows = modal.element.querySelectorAll('[data-custom-status-id]');
+    assert.equal(csRows.length, 2);
+    const tempRm = csRows[1].querySelector('[data-action="remove-custom-status"]') as HTMLElement;
+    tempRm.click();
+    assert.equal(modal.element.querySelectorAll('[data-custom-status-id]').length, 1);
+    assert.equal(modal.element.querySelectorAll('.cami-badge--status').length, 8);
+
+    // Activation Priorités -> 5 niveaux verrouillés + ajout priorité personnalisée
+    const modPrio = modal.element.querySelector('[data-optional-module="priorites"]') as HTMLInputElement;
+    modPrio.checked = true;
+    modPrio.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.ok(modal.element.querySelector('[data-custom-priorities-section="true"]'));
+    assert.equal(modal.element.querySelectorAll('[data-locked-priorities="true"] .cami-badge--priority').length, 5);
+    const cpInput = modal.element.querySelector('input[name="new_custom_priority_label"]') as HTMLInputElement;
+    const cpBase = modal.element.querySelector('select[name="new_custom_priority_base"]') as HTMLSelectElement;
+    cpInput.value = 'Client VIP';
+    cpBase.value = 'urgent';
+    cpBase.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    (modal.element.querySelector('[data-action="add-custom-priority"]') as HTMLElement).click();
+    assert.equal(modal.element.querySelectorAll('[data-custom-priority-id]').length, 1);
+
+    // Activation Brique A -> jours ouvrés, plafonds, report auto & respect capacité
+    const modCap = modal.element.querySelector('[data-optional-module="planification-capacite"]') as HTMLInputElement;
+    modCap.checked = true;
+    modCap.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.ok(modal.element.querySelector('[data-brique-config="planification-capacite"]'));
+    const satCb = modal.element.querySelector('[data-working-day="6"]') as HTMLInputElement;
+    satCb.checked = true;
+    satCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const capItems = modal.element.querySelector('input[name="capacity_max_items"]') as HTMLInputElement;
+    capItems.value = '9';
+    capItems.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const autoRep = modal.element.querySelector('[data-capacity-auto-report="true"]') as HTMLInputElement;
+    autoRep.checked = true;
+    autoRep.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const respectSel = modal.element.querySelector('select[name="capacity_respect_daily_limit"]') as HTMLSelectElement;
+    respectSel.value = 'false';
+    respectSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+
+    // Rappel par défaut & champs libres (19 types FieldType)
+    const remSw = modal.element.querySelector('input[name="default_reminder_enabled"]') as HTMLInputElement;
+    remSw.checked = true;
+    remSw.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const cfTypeSel = modal.element.querySelector('select[name="new_custom_field_type"]') as HTMLSelectElement;
+    assert.equal(cfTypeSel.querySelectorAll('option').length, ALL_FIELD_TYPES.length);
+    assert.equal(ALL_FIELD_TYPES.length, 19);
+    const cfInput = modal.element.querySelector('input[name="new_custom_field_label"]') as HTMLInputElement;
+    cfInput.value = 'Numéro dossier';
+    cfTypeSel.value = 'formula';
+    cfTypeSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    (modal.element.querySelector('[data-action="add-custom-field"]') as HTMLElement).click();
+    assert.equal(modal.element.querySelectorAll('[data-custom-field-id]').length, 1);
+
+    // Enregistrement & vérification complète du payload sauvegardé
+    (modal.element.querySelector('[data-action="save-carnet-settings"]') as HTMLElement).click();
+    await flushMicrotasks();
+    const out = saved as CarnetSettingsData | null;
+    assert.ok(out);
+    assert.equal(out.defaultViewId, 'list');
+    assert.equal(out.defaultPriority, 'faible');
+    assert.equal(out.customStatuses?.length, 1);
+    assert.equal(out.customStatuses?.[0].label, 'À valider');
+    assert.equal(out.customStatuses?.[0].statusCode, 'active');
+    assert.equal(out.customPriorities?.length, 1);
+    assert.equal(out.customPriorities?.[0].baseCode, 'urgent');
+    assert.deepEqual(out.capacityConfig?.workingDays, [1, 2, 3, 4, 5, 6]);
+    assert.equal(out.capacityConfig?.maxItemsPerDay, 9);
+    assert.equal(out.capacityConfig?.autoReportOverdueToToday, true);
+    assert.equal(out.capacityConfig?.auto_report_respecter_capacite_jour, false);
+    assert.equal(out.defaultReminder?.enabled, true);
+    assert.equal(out.customFields?.length, 1);
+    assert.equal(out.customFields?.[0].type, 'formula');
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('4.1b.9 — Modale 3 : 3 catégories de tests négatifs (Rollback, Saisies invalides, Cycle/readOnly)', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+
+    // Catégorie 1 : Annulation / Rollback
+    const original = sampleCarnet(false);
+    let saveCalls = 0;
+    const mRollback = openCarnetSettingsModal({
+      carnet: original,
+      doc,
+      stack,
+      onSave: () => { saveCalls += 1; },
+    });
+    const nameInput = mRollback.element.querySelector('input[name="carnet_name"]') as HTMLInputElement;
+    nameInput.value = 'Nom non sauvegardé';
+    nameInput.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    const hideArch = mRollback.element.querySelector('[data-toggle-hide-archivable="true"]') as HTMLInputElement;
+    hideArch.checked = false;
+    hideArch.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const csInput = mRollback.element.querySelector('input[name="new_custom_status_label"]') as HTMLInputElement;
+    csInput.value = 'Brouillon annulé';
+    (mRollback.element.querySelector('[data-action="add-custom-status"]') as HTMLElement).click();
+    const cancelBtn = Array.from(mRollback.element.querySelectorAll('footer button, .cami-modal-actions button'))
+      .find((b) => b.textContent === 'Annuler') as HTMLElement;
+    cancelBtn.click();
+    (doc.querySelector('[data-confirm-action="confirm"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(saveCalls, 0);
+    assert.equal(original.name, 'Maison & Travaux');
+    assert.equal(original.hideArchivableByDefault, true);
+    assert.equal(original.customStatuses, undefined);
+
+    // Catégorie 2 : Saisies invalides / doublons
+    const mInvalid = openCarnetSettingsModal({
+      carnet: { ...sampleCarnet(false), enabledModuleIds: ['priorites'] },
+      doc,
+      stack,
+      onSave: () => { saveCalls += 1; },
+    });
+    const csIn2 = mInvalid.element.querySelector('input[name="new_custom_status_label"]') as HTMLInputElement;
+    (mInvalid.element.querySelector('[data-action="add-custom-status"]') as HTMLElement).click();
+    assert.equal(csIn2.getAttribute('aria-invalid'), 'true');
+    csIn2.value = 'Terminé';
+    (mInvalid.element.querySelector('[data-action="add-custom-status"]') as HTMLElement).click();
+    assert.equal(csIn2.getAttribute('aria-invalid'), 'true');
+    assert.equal(mInvalid.element.querySelectorAll('[data-custom-status-id]').length, 0);
+
+    const cpIn2 = mInvalid.element.querySelector('input[name="new_custom_priority_label"]') as HTMLInputElement;
+    cpIn2.value = 'Urgente';
+    (mInvalid.element.querySelector('[data-action="add-custom-priority"]') as HTMLElement).click();
+    assert.equal(cpIn2.getAttribute('aria-invalid'), 'true');
+    assert.equal(mInvalid.element.querySelectorAll('[data-custom-priority-id]').length, 0);
+
+    const nameIn2 = mInvalid.element.querySelector('input[name="carnet_name"]') as HTMLInputElement;
+    nameIn2.value = '   ';
+    nameIn2.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    (mInvalid.element.querySelector('[data-action="save-carnet-settings"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(nameIn2.getAttribute('aria-invalid'), 'true');
+    assert.equal(saveCalls, 0);
+    await mInvalid.close('programmatic');
+    if (doc.querySelector('[data-confirm-action="confirm"]')) {
+      (doc.querySelector('[data-confirm-action="confirm"]') as HTMLElement).click();
+      await flushMicrotasks();
+    }
+
+    // Catégorie 3 : Cycle ouvrir -> fermer -> rouvrir + readOnly: true
+    const roBlocked = openCarnetSettingsModal({
+      carnet: sampleCarnet(false),
+      readOnly: true,
+      doc,
+      stack,
+      onSave: () => { saveCalls += 1; },
+    });
+    assert.equal(roBlocked.isOpen(), false);
+    assert.equal(doc.querySelectorAll('.cami-modal').length, 0);
+
+    const mCycle1 = openCarnetSettingsModal({ carnet: sampleCarnet(false), doc, stack, onSave: () => {} });
+    assert.equal(mCycle1.isOpen(), true);
+    assert.equal(await mCycle1.close('programmatic'), true);
+    assert.equal(doc.querySelectorAll('.cami-modal').length, 0);
+
+    const mCycle2 = openCarnetSettingsModal({ carnet: sampleCarnet(false), doc, stack, onSave: () => {} });
+    assert.equal(mCycle2.isOpen(), true);
+    assert.equal(await mCycle2.close('programmatic'), true);
+    assert.equal(doc.querySelectorAll('.cami-modal').length, 0);
+    assert.equal(doc.querySelectorAll('[data-custom-statuses-section="true"]').length, 0);
+    assert.equal(saveCalls, 0);
     stack.dispose();
   } finally {
     harness.cleanup();
