@@ -8,7 +8,7 @@
 
 import type { JsonObject, UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
-import type { BriquePlugin, FieldRegistryContract, ViewPlugin } from '../contracts/plugins.ts';
+import type { BriquePlugin, FieldRegistryContract, ViewMountContext, ViewPlugin } from '../contracts/plugins.ts';
 import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
@@ -92,6 +92,21 @@ export interface CarnetViewHostOptions {
   readonly runInternalDispatch: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
+export type CarnetViewLiveData = Omit<
+  ViewMountContext<HTMLElement>,
+  | 'carnetId'
+  | 'space'
+  | 'container'
+  | 'activeTableId'
+  | 'readOnly'
+  | 'enabledModules'
+  | 'commandBus'
+  | 'progressBus'
+  | 'queryBus'
+  | 'uiActionBus'
+  | 'signal'
+>;
+
 export interface CarnetViewMountParams {
   readonly doc: Document;
   readonly hostEl: HTMLElement;
@@ -100,6 +115,7 @@ export interface CarnetViewMountParams {
   readonly activeTableId: UUIDv7 | null;
   readonly readOnly: boolean;
   readonly viewLoader: ViewPluginLoader | undefined;
+  readonly viewData?: CarnetViewLiveData;
   readonly isStale: () => boolean;
 }
 
@@ -139,6 +155,7 @@ function safeUnmount(plugin: { unmount(): void | Promise<void> }): void {
 export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetViewHostController {
   const { commandBus, queryBus, uiActionBus, progressBus, i18nSvc, stack } = options;
   let activeViewPlugin: ViewPlugin<HTMLElement> | null = null;
+  let activeViewHostEl: HTMLElement | null = null;
   let activeViewAbort: AbortController | null = null;
   let activeBriquesAbort: AbortController | null = null;
   const activeBriques = new Map<string, BriquePlugin<HTMLElement>>();
@@ -155,6 +172,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
   function teardownViewContent(): void {
     mountSeq += 1;
     mountedKey = null;
+    activeViewHostEl = null;
     activeViewAbort?.abort();
     activeViewAbort = null;
     activeBriquesAbort?.abort();
@@ -195,7 +213,8 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     enabledModules: readonly string[],
     signal: AbortSignal,
     isAborted: () => boolean,
-    onMounted: (plugin: BriquePlugin<HTMLElement>) => void
+    onMounted: (plugin: BriquePlugin<HTMLElement>) => void,
+    extraCtx?: Record<string, unknown>
   ): Promise<boolean> {
     const plugin = await loader();
     if (hostDisposed || signal.aborted || isAborted()) {
@@ -204,6 +223,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     }
     onMounted(plugin);
     await plugin.mount({
+      ...(extraCtx ?? {}),
       carnetId: space.id,
       instanceId,
       space,
@@ -228,7 +248,25 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
       if (mountedKey !== null) teardownViewContent();
       return false;
     }
-    if (mountedKey === nextKey && activeViewPlugin) return true;
+    if (mountedKey === nextKey && activeViewPlugin && activeViewHostEl) {
+      if (typeof activeViewPlugin.update === 'function') {
+        await activeViewPlugin.update({
+          ...(params.viewData ?? {}),
+          carnetId: params.space.id,
+          space: params.space,
+          container: activeViewHostEl,
+          activeTableId: params.activeTableId,
+          readOnly: params.readOnly,
+          enabledModules,
+          commandBus,
+          progressBus,
+          queryBus,
+          uiActionBus,
+          signal: activeViewAbort?.signal,
+        });
+      }
+      return true;
+    }
     teardownViewContent();
     const seq = mountSeq;
     const abort = new AbortController();
@@ -243,8 +281,10 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
       return false;
     }
     activeViewPlugin = plugin;
+    activeViewHostEl = pluginHost;
     mountedKey = nextKey;
     await plugin.mount({
+      ...(params.viewData ?? {}),
       carnetId: params.space.id,
       space: params.space,
       container: pluginHost,

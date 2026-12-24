@@ -1,11 +1,14 @@
 /**
  * @file src/appEntry.ts
- * @description Point d'entrée final de la Mère Déclarative — Cami le Carmalin (v2.0.0.0, <= 180 l.).
+ * @description Point d'entrée de la Mère Déclarative — Cami le Carmalin (`v2.0.0.0`) :
+ *   enregistrement paresseux `#1` via `() => import(...)` et `ReminderScheduler`.
  */
+
 export const APP_VERSION = '2.0.0.0';
 export const APP_NAME = 'Cami le Carmalin';
 
 import type { JsonObject, JsonValue } from './contracts/core.ts';
+import type { CarnetBlueprint } from './contracts/plugins.ts';
 import type { CanonicalLink, CanonicalRecord, CanonicalSpace, DeviceZoomPrefs } from './contracts/store.ts';
 import type { DataWorkerRequest, DataWorkerResponse } from './contracts/workers.ts';
 import { createComputeWorkerClient, type ComputeWorkerClient } from './compute/computeWorkerClient.ts';
@@ -19,63 +22,151 @@ import { createEntitlementGate } from './kernel/entitlementGate.ts';
 import { bridgeWorkerProgress, createProgressBus } from './kernel/progressBus.ts';
 import { createPwaAndTabsController, type PwaAndTabsController, type ServiceWorkerContainerLike } from './kernel/pwaAndTabsController.ts';
 import { createQueryBus, createUiActionBus } from './kernel/queryAndUiBus.ts';
+import { createReminderScheduler, type ReminderScheduler, type VirtualReminderAckStore } from './kernel/reminderScheduler.ts';
 import { createUserContext } from './kernel/userContext.ts';
 import { DEVICE_SETTINGS_KV_KEY, type ShellModalsDataPort } from './renderer/shellModalsBridge.ts';
-import { createUniversalRenderer, type UniversalRendererController } from './renderer/universalRenderer.ts';
+import { registerTemplateLoader } from './renderer/templateRegistry.ts';
+import { createUniversalRenderer, registerBriquePlugin, registerViewPlugin, type UniversalRendererController } from './renderer/universalRenderer.ts';
 import { ensureIconSpriteMounted } from './theme/icons.ts';
 import { applyBootVisualCache, applyZoomPrefs, getActiveZoomPrefs } from './theme/themeController.ts';
 import { attachDataPinchZoom, attachZoomKeyboardShortcut } from './ui-kit/zoomPanelAndPinch.ts';
 
 export interface MountShellOptions {
-  readonly dataWorkerClient?: DataWorkerClient; readonly computeWorkerClient?: ComputeWorkerClient;
-  readonly opfsProbe?: OpfsEnvironmentProbe; readonly skipSwRegistration?: boolean;
-  readonly serviceWorker?: ServiceWorkerContainerLike | null; readonly isSecureContext?: boolean;
-  readonly userAgent?: string; readonly onReload?: () => void; readonly dbName?: string;
-  readonly win?: Window; readonly isSmallScreen?: boolean;
+  readonly dataWorkerClient?: DataWorkerClient;
+  readonly computeWorkerClient?: ComputeWorkerClient;
+  readonly opfsProbe?: OpfsEnvironmentProbe;
+  readonly skipSwRegistration?: boolean;
+  readonly serviceWorker?: ServiceWorkerContainerLike | null;
+  readonly isSecureContext?: boolean;
+  readonly userAgent?: string;
+  readonly onReload?: () => void;
+  readonly dbName?: string;
+  readonly win?: Window;
+  readonly isSmallScreen?: boolean;
 }
+
 export interface MountShellHandle {
-  unmount(): void; readonly ready: Promise<void>;
-  readonly computeWorkerClient?: ComputeWorkerClient; readonly pwaController?: PwaAndTabsController;
+  unmount(): void;
+  readonly ready: Promise<void>;
+  readonly computeWorkerClient?: ComputeWorkerClient;
+  readonly pwaController?: PwaAndTabsController;
+  readonly getReminderScheduler?: () => ReminderScheduler | null;
 }
 
 const NODE_READY_OPFS_PROBE: OpfsEnvironmentProbe = {
   isSecureContext: true,
-  storage: { getDirectory: async () => ({ getDirectoryHandle: async () => ({ getDirectoryHandle: async () => ({} as never), getFileHandle: async () => ({}), removeEntry: async () => {} }), getFileHandle: async () => ({}) }) },
+  storage: {
+    getDirectory: async () => ({
+      getDirectoryHandle: async () => ({ getDirectoryHandle: async () => ({} as never), getFileHandle: async () => ({}), removeEntry: async () => {} }),
+      getFileHandle: async () => ({}),
+    }),
+  },
 };
 
+/** Enregistre en chargement paresseux `() => import(...)` la vue, les 5 briques et le template `#1`. */
+export function registerDefaultCarnet1Plugins(): void {
+  registerViewPlugin('list', () => import('./views/list/index.ts').then((m) => m.default));
+  registerBriquePlugin('priorites', () => import('./briques/priorites/index.ts').then((m) => m.default));
+  registerBriquePlugin('durees', () => import('./briques/durees/index.ts').then((m) => m.default));
+  registerBriquePlugin('categories', () => import('./briques/categories/index.ts').then((m) => m.default));
+  registerBriquePlugin('recurrences', () => import('./briques/recurrences/index.ts').then((m) => m.default));
+  registerBriquePlugin('planification-capacite', () => import('./briques/planification-capacite/index.ts').then((m) => m.default));
+  registerTemplateLoader('01-carnet-echeances', () =>
+    import('./templates/01-carnet-echeances.json').then((m) => m.default as unknown as CarnetBlueprint)
+  );
+}
+
 function createNodeFallbackWorkerPort(): WorkerPortLike {
-  const spaces = new Map<string, CanonicalSpace>(), records = new Map<string, CanonicalRecord>();
-  const links = new Map<string, CanonicalLink>(), kv = new Map<string, JsonValue>();
-  let seq = 0, closed = false;
+  const spaces = new Map<string, CanonicalSpace>();
+  const records = new Map<string, CanonicalRecord>();
+  const links = new Map<string, CanonicalLink>();
+  const kv = new Map<string, JsonValue>();
+  let seq = 0;
+  let closed = false;
   const hlc = () => `${Date.now().toString(16).padStart(12, '0')}-${(++seq).toString(16).padStart(4, '0')}-node0000`;
+  const alive = <T extends { readonly deletedAt: string | null }>(v: T | undefined, inc?: boolean): T | null =>
+    v && (!v.deletedAt || inc) ? structuredClone(v) : null;
+  const put = <T extends { readonly id: string }>(m: Map<string, T>, item: T): string => {
+    const h = hlc();
+    m.set(item.id, structuredClone({ ...item, hlcUpdated: h }));
+    return h;
+  };
   const port: WorkerPortLike = {
     onmessage: null, onerror: null, onmessageerror: null,
-    terminate() { closed = true; port.onmessage = null; },
+    terminate() {
+      closed = true;
+      port.onmessage = null;
+    },
     postMessage(raw) {
       if (closed) return;
-      const req = raw as DataWorkerRequest, id = req.requestId;
-      const reply = (res: DataWorkerResponse) => { queueMicrotask(() => { if (!closed) port.onmessage?.({ data: res }); }); };
-      if (req.kind === 'init') return reply({ requestId: id, kind: 'init', ok: true, schemaVersion: 1, quickCheckStatus: 'ok' });
-      if (req.kind === 'quick_check') return reply({ requestId: id, kind: 'quick_check', ok: true, status: 'ok' });
-      if (req.kind === 'get_space') { const s = spaces.get(req.spaceId) ?? null; return reply({ requestId: id, kind: 'get_space', ok: true, space: s && (!s.deletedAt || req.includeDeleted) ? structuredClone(s) : null }); }
-      if (req.kind === 'list_spaces') return reply({ requestId: id, kind: 'list_spaces', ok: true, spaces: structuredClone(Array.from(spaces.values()).filter((s) => (!req.spaceKind || s.kind === req.spaceKind) && (req.includeDeleted || !s.deletedAt))) });
-      if (req.kind === 'upsert_space') { const h = hlc(); spaces.set(req.space.id, structuredClone({ ...req.space, hlcUpdated: h })); return reply({ requestId: id, kind: 'upsert_space', ok: true, spaceId: req.space.id, hlc: h }); }
-      if (req.kind === 'get_record') { const r = records.get(req.recordId) ?? null; return reply({ requestId: id, kind: 'get_record', ok: true, record: r && (!r.deletedAt || req.includeDeleted) ? structuredClone(r) : null }); }
-      if (req.kind === 'upsert_record') { const h = hlc(); records.set(req.record.id, structuredClone({ ...req.record, hlcUpdated: h })); return reply({ requestId: id, kind: 'upsert_record', ok: true, recordId: req.record.id, hlc: h }); }
-      if (req.kind === 'query_records') { const q = req.query, items = Array.from(records.values()).filter((r) => r.ownerCarnetId === q.ownerCarnetId && !r.deletedAt && (q.includeTrashed || r.statusCode !== 'supprime')), off = q.offset ?? 0, lim = q.limit ?? 50, hasMore = off + lim < items.length; return reply({ requestId: id, kind: 'query_records', ok: true, page: { items: structuredClone(items.slice(off, off + lim)), totalCount: items.length, hasMore, nextOffset: hasMore ? off + lim : null } }); }
-      if (req.kind === 'query_links') { const out = Array.from(links.values()).filter((l) => (l.sourceId === req.recordId || l.targetId === req.recordId) && (req.includeDeleted || !l.deletedAt)); return reply({ requestId: id, kind: 'query_links', ok: true, links: structuredClone(out), incomingCount: out.filter((l) => l.targetId === req.recordId).length }); }
-      if (req.kind === 'upsert_link') { const h = hlc(); links.set(req.link.id, structuredClone({ ...req.link, hlcUpdated: h })); return reply({ requestId: id, kind: 'upsert_link', ok: true, linkId: req.link.id, hlc: h }); }
-      if (req.kind === 'delete_tombstone') { const h = hlc(), m = req.entityTable === 'spaces' ? spaces : req.entityTable === 'links' ? links : records, cur = m.get(req.entityId); if (cur) m.set(req.entityId, { ...cur, deletedAt: h, hlcUpdated: h } as never); return reply({ requestId: id, kind: 'delete_tombstone', ok: true, entityId: req.entityId }); }
-      if (req.kind === 'delete_carnet_zero_trace') { spaces.delete(req.carnetId); return reply({ requestId: id, kind: 'delete_carnet_zero_trace', ok: true, carnetId: req.carnetId, deletedRecordsCount: 0, deletedLinksCount: 0 }); }
-      if (req.kind === 'purge_brique_facet') return reply({ requestId: id, kind: 'purge_brique_facet', ok: true, purgedCount: 0 });
-      if (req.kind === 'get_device_kv') return reply({ requestId: id, kind: 'get_device_kv', ok: true, value: kv.has(req.key) ? structuredClone(kv.get(req.key)) : undefined });
-      if (req.kind === 'set_device_kv') { kv.set(req.key, structuredClone(req.value)); return reply({ requestId: id, kind: 'set_device_kv', ok: true }); }
-      if (req.kind === 'sync_dictionary_labels' || req.kind === 'shutdown_for_handoff') return reply({ requestId: id, kind: req.kind, ok: true });
-      if (req.kind === 'restore_pre_migration_backup') return reply({ requestId: id, kind: 'restore_pre_migration_backup', ok: true });
-      if (req.kind === 'export_backup_zip') return reply({ requestId: id, kind: 'export_backup_zip', ok: true, zipBytes: new Uint8Array(0), fileName: 'cami-backup.zip' });
-      if (req.kind === 'import_backup_zip') return reply({ requestId: id, kind: 'import_backup_zip', ok: true, restoredCounts: { carnets: 0, records: 0, links: 0, mediaBlobs: 0 } });
-      if (req.kind === 'get_diagnostic_report') return reply({ requestId: id, kind: 'get_diagnostic_report', ok: true, report: { appVersion: req.runtimeInfo?.appVersion ?? APP_VERSION, dbSchemaVersion: 1, platformOs: 'Node', browserEngine: 'Test', storageMode: 'opfs-sahpool', storagePersisted: req.runtimeInfo?.storagePersisted ?? true, quotaUsageBytes: { sqliteBytes: 0, mediaBytes: 0, trashAndOrphanBytes: 0, browserQuotaBytes: 0 }, quickCheckStatus: 'ok', swState: req.runtimeInfo?.swState ?? 'unregistered', syncTransportType: 'none', counts: { carnets: spaces.size, records: records.size, links: links.size, mediaBlobs: 0 }, recentErrors: [] } });
-      reply({ requestId: id, ok: false, error: 'Unsupported RPC', code: 'UNSUPPORTED_RPC' });
+      const req = raw as DataWorkerRequest;
+      const send = (res: DataWorkerResponse) => queueMicrotask(() => { if (!closed) port.onmessage?.({ data: res }); });
+      const ok = (extra: Record<string, unknown> = {}) => send({ requestId: req.requestId, kind: req.kind, ok: true, ...extra } as DataWorkerResponse);
+      switch (req.kind) {
+        case 'init': return ok({ schemaVersion: 1, quickCheckStatus: 'ok' });
+        case 'quick_check': return ok({ status: 'ok' });
+        case 'get_space': return ok({ space: alive(spaces.get(req.spaceId), req.includeDeleted) });
+        case 'list_spaces':
+          return ok({ spaces: structuredClone([...spaces.values()].filter((s) => (!req.spaceKind || s.kind === req.spaceKind) && (req.includeDeleted || !s.deletedAt))) });
+        case 'upsert_space': return ok({ spaceId: req.space.id, hlc: put(spaces, req.space) });
+        case 'get_record': return ok({ record: alive(records.get(req.recordId), req.includeDeleted) });
+        case 'get_record_by_recurrence_origin_key': {
+          const hit = [...records.values()].find(
+            (r) => r.ownerCarnetId === req.ownerCarnetId && r.recurrenceOriginKey === req.originKey && (req.includeDeleted || !r.deletedAt)
+          );
+          return ok({ record: hit ? structuredClone(hit) : null });
+        }
+        case 'upsert_record': return ok({ recordId: req.record.id, hlc: put(records, req.record) });
+        case 'query_records': {
+          const q = req.query;
+          const items = [...records.values()].filter((r) => {
+            if (r.ownerCarnetId !== q.ownerCarnetId || r.deletedAt) return false;
+            const trashed = r.statusCode === 'supprime' || r.trashedAtMs !== null;
+            if (q.onlyTrashed ? !trashed : (!q.includeTrashed && trashed)) return false;
+            if (!q.includeArchived && r.statusCode === 'archivable') return false;
+            if (q.excludeStatuses?.length && q.excludeStatuses.includes(r.statusCode)) return false;
+            if (q.statusFilter?.length && !q.statusFilter.includes(r.statusCode)) return false;
+            return (!q.kind || r.kind === q.kind) && (!q.hasReminders || r.reminders.length > 0);
+          });
+          const off = q.offset ?? 0;
+          const lim = q.limit ?? 50;
+          const hasMore = off + lim < items.length;
+          return ok({ page: { items: structuredClone(items.slice(off, off + lim)), totalCount: items.length, hasMore, nextOffset: hasMore ? off + lim : null } });
+        }
+        case 'query_links': {
+          const out = [...links.values()].filter((l) => (l.sourceId === req.recordId || l.targetId === req.recordId) && (req.includeDeleted || !l.deletedAt));
+          return ok({ links: structuredClone(out), incomingCount: out.filter((l) => l.targetId === req.recordId).length });
+        }
+        case 'upsert_link': return ok({ linkId: req.link.id, hlc: put(links, req.link) });
+        case 'delete_tombstone': {
+          const m = req.entityTable === 'spaces' ? spaces : req.entityTable === 'links' ? links : records;
+          const cur = m.get(req.entityId);
+          if (cur) m.set(req.entityId, { ...cur, deletedAt: hlc(), hlcUpdated: hlc() } as never);
+          return ok({ entityId: req.entityId });
+        }
+        case 'delete_carnet_zero_trace':
+          return ok({ carnetId: (spaces.delete(req.carnetId), req.carnetId), deletedRecordsCount: 0, deletedLinksCount: 0 });
+        case 'purge_brique_facet': return ok({ purgedCount: 0 });
+        case 'get_device_kv': return ok({ value: kv.has(req.key) ? structuredClone(kv.get(req.key)) : undefined });
+        case 'set_device_kv':
+          return ok((kv.set(req.key, structuredClone(req.value)), {}));
+        case 'sync_dictionary_labels':
+        case 'shutdown_for_handoff':
+        case 'restore_pre_migration_backup': return ok();
+        case 'export_backup_zip': return ok({ zipBytes: new Uint8Array(0), fileName: 'cami-backup.zip' });
+        case 'import_backup_zip': return ok({ restoredCounts: { carnets: 0, records: 0, links: 0, mediaBlobs: 0 } });
+        case 'get_diagnostic_report':
+          return ok({
+            report: {
+              appVersion: req.runtimeInfo?.appVersion ?? APP_VERSION, dbSchemaVersion: 1, platformOs: 'Node', browserEngine: 'Test',
+              storageMode: 'opfs-sahpool', storagePersisted: req.runtimeInfo?.storagePersisted ?? true,
+              quotaUsageBytes: { sqliteBytes: 0, mediaBytes: 0, trashAndOrphanBytes: 0, browserQuotaBytes: 0 },
+              quickCheckStatus: 'ok', swState: req.runtimeInfo?.swState ?? 'unregistered', syncTransportType: 'none',
+              counts: { carnets: spaces.size, records: records.size, links: links.size, mediaBlobs: 0 }, recentErrors: [],
+            },
+          });
+        default: return send({ requestId: req.requestId, ok: false, error: 'Unsupported RPC', code: 'UNSUPPORTED_RPC' });
+      }
     },
   };
   return port;
@@ -84,22 +175,31 @@ function createNodeFallbackWorkerPort(): WorkerPortLike {
 export function mountShell(targetDoc?: Document, options?: MountShellOptions): MountShellHandle {
   const doc = targetDoc ?? (typeof document !== 'undefined' ? document : undefined);
   if (!doc) return { unmount(): void {}, ready: Promise.resolve() };
+  registerDefaultCarnet1Plugins();
   const win = options?.win ?? (typeof window !== 'undefined' ? window : undefined);
-  applyBootVisualCache(doc); ensureIconSpriteMounted(doc);
+  applyBootVisualCache(doc);
+  ensureIconSpriteMounted(doc);
   const root = doc.getElementById('cami-root') ?? doc.body.appendChild(doc.createElement('div'));
-  root.id = 'cami-root'; root.replaceChildren();
+  root.id = 'cami-root';
+  root.replaceChildren();
   const isNodeHarness = typeof Worker !== 'function' && typeof process !== 'undefined' && Boolean((process as { versions?: { node?: string } }).versions?.node);
   const dataWorkerClient = options?.dataWorkerClient ?? createDataWorkerClient(isNodeHarness ? { workerFactory: createNodeFallbackWorkerPort } : undefined);
   const computeWorkerClient = options?.computeWorkerClient ?? createComputeWorkerClient();
-  const progressBus = createProgressBus(), entitlementGate = createEntitlementGate(), userContext = createUserContext();
+  const progressBus = createProgressBus();
+  const entitlementGate = createEntitlementGate();
+  const userContext = createUserContext();
   const dataDictionary = createDataDictionary(i18n);
   const commandBus = createCommandBus({ dataPort: dataWorkerClient, userContext, entitlementGate });
   const queryBus = createQueryBus({ dataPort: dataWorkerClient, dataDictionary });
   const uiActionBus = createUiActionBus();
   const unsubDataProg = bridgeWorkerProgress(progressBus, (fn) => dataWorkerClient.onProgress(fn));
   const unsubCompProg = bridgeWorkerProgress(progressBus, (fn) => computeWorkerClient.onProgress(fn));
-  let unmounted = false, detachShortcut: (() => void) | null = null, detachPinch: (() => void) | null = null;
+  let unmounted = false;
+  let zoomCleanups: Array<() => void> = [];
   let pwaController: PwaAndTabsController | null = null;
+  let renderer: UniversalRendererController | null = null;
+  let reminderScheduler: ReminderScheduler | null = null;
+
   const persistZoomPrefs = async (next: DeviceZoomPrefs): Promise<void> => {
     try {
       const raw = await dataWorkerClient.getDeviceKv<JsonObject>(DEVICE_SETTINGS_KV_KEY);
@@ -107,20 +207,46 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
       await dataWorkerClient.setDeviceKv(DEVICE_SETTINGS_KV_KEY, { ...base, zoomPrefs: { ...next } });
     } catch { /* Worker indisponible lors d'un démontage */ }
   };
-  const detachZoom = (): void => { detachShortcut?.(); detachShortcut = null; detachPinch?.(); detachPinch = null; };
+  const detachZoom = (): void => { zoomCleanups.splice(0).forEach((fn) => fn()); };
+  const stopReminders = (): void => {
+    reminderScheduler?.dispose();
+    reminderScheduler = null;
+  };
+  const startReminders = async (): Promise<void> => {
+    stopReminders();
+    if (unmounted) return;
+    const scheduler = createReminderScheduler({
+      loadCandidateRecords: async () => {
+        const carnets = await queryBus.listSpaces('carnet');
+        const pages = await Promise.all(carnets.map((c) => queryBus.queryRecords({
+          ownerCarnetId: c.id, hasReminders: true, includeArchived: false, includeTrashed: false, limit: 80, offset: 0,
+        })));
+        return pages.flatMap((res) => res.page.items);
+      },
+      commandBus, uiActionBus,
+      getDeviceKv: (k) => dataWorkerClient.getDeviceKv(k) as Promise<VirtualReminderAckStore | undefined>,
+      setDeviceKv: (k, v) => dataWorkerClient.setDeviceKv(k, v as unknown as JsonValue),
+      onNotify: (alert) => renderer?.getNotifications()?.push({
+        id: `reminder-${alert.alertKey}`, level: 'info', titleKey: 'editor.section_reminders', persistent: true, dedupeKey: alert.alertKey,
+      }),
+    });
+    reminderScheduler = scheduler;
+    await scheduler.start();
+    if (unmounted) stopReminders();
+  };
   const attachViewportZoom = (): void => {
     detachZoom();
     const viewport = root.querySelector('.cami-viewport-main') as HTMLElement | null;
     if (!viewport) return;
     viewport.classList.add('cami-data-zone');
-    detachShortcut = attachZoomKeyboardShortcut(doc, () => {
-      const next: DeviceZoomPrefs = { ...getActiveZoomPrefs(), dataScalePct: 100, uiScalePct: 100 };
-      applyZoomPrefs(next, doc); void persistZoomPrefs(next);
-    });
-    detachPinch = attachDataPinchZoom({
-      target: viewport, getPrefs: getActiveZoomPrefs, doc,
-      onChange: (next) => { applyZoomPrefs(next, doc); void persistZoomPrefs(next); },
-    }).detach;
+    const applyAndSave = (next: DeviceZoomPrefs): void => {
+      applyZoomPrefs(next, doc);
+      void persistZoomPrefs(next);
+    };
+    zoomCleanups = [
+      attachZoomKeyboardShortcut(doc, () => applyAndSave({ ...getActiveZoomPrefs(), dataScalePct: 100, uiScalePct: 100 })),
+      attachDataPinchZoom({ target: viewport, getPrefs: getActiveZoomPrefs, doc, onChange: applyAndSave }).detach,
+    ];
   };
   const crashGuard = createCrashGuard({
     doc, win, onReload: options?.onReload,
@@ -141,35 +267,51 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
       storagePersisted: pwaController?.getOpfsState().storagePersisted ?? info?.storagePersisted,
     }),
   };
-  let renderer: UniversalRendererController | null = null;
   pwaController = createPwaAndTabsController({
     dataWorkerClient, dataDictionary, bannerContainer: root, blockedContainer: root,
     dbName: options?.dbName, appVersion: APP_VERSION, doc, userAgent: options?.userAgent, onReload: options?.onReload,
     opfsProbe: options?.opfsProbe ?? (isNodeHarness ? NODE_READY_OPFS_PROBE : undefined),
     skipSwRegistration: options?.skipSwRegistration ?? isNodeHarness,
     serviceWorker: options?.serviceWorker, isSecureContext: options?.isSecureContext,
-    onViewOffer: () => { void renderer?.getBridge()?.openDeviceModal(); },
-    onBeforeStandby: () => { detachZoom(); renderer?.unmount(); },
-    onDatabaseReady: async () => { if (unmounted || !renderer) return; detachZoom(); await renderer.mount(root); if (!unmounted) attachViewportZoom(); },
-    onError: (err) => { crashGuard.recordError('window', err instanceof Error ? err.name : 'PWA_BOOT_ERROR'); },
+    onViewOffer: () => void renderer?.getBridge()?.openDeviceModal(),
+    onBeforeStandby: () => {
+      stopReminders();
+      detachZoom();
+      renderer?.unmount();
+    },
+    onDatabaseReady: async () => {
+      if (unmounted || !renderer) return;
+      stopReminders();
+      detachZoom();
+      await renderer.mount(root);
+      if (unmounted) return;
+      attachViewportZoom();
+      await startReminders();
+    },
+    onError: (err) => crashGuard.recordError('window', err instanceof Error ? err.name : 'PWA_BOOT_ERROR'),
   });
   renderer = createUniversalRenderer({
     dataPort: rendererDataPort, commandBus, queryBus, uiActionBus, progressBus, userContext, entitlementGate, crashGuard,
     banners: pwaController.banners, appVersion: APP_VERSION, doc, win, isSmallScreen: options?.isSmallScreen,
   });
-  const ready = pwaController.start().then(() => undefined);
-  return {
-    ready, computeWorkerClient, pwaController,
-    unmount(): void {
-      if (unmounted) return;
-      unmounted = true;
-      detachZoom(); unsubDataProg(); unsubCompProg(); unsubDataErr(); unsubCompErr();
-      crashGuard.dispose(); pwaController?.dispose(); renderer.unmount();
-      progressBus.dispose(); computeWorkerClient.dispose(); dataWorkerClient.terminate();
-      root.replaceChildren();
-    },
+  const cleanupAll = (): void => {
+    if (unmounted) return;
+    unmounted = true;
+    stopReminders();
+    detachZoom();
+    [unsubDataProg, unsubCompProg, unsubDataErr, unsubCompErr].forEach((fn) => fn());
+    crashGuard.dispose();
+    pwaController?.dispose();
+    renderer.unmount();
+    progressBus.dispose();
+    computeWorkerClient.dispose();
+    dataWorkerClient.terminate();
+    root.replaceChildren();
   };
+  return { ready: pwaController.start().then(() => undefined), computeWorkerClient, pwaController, getReminderScheduler: () => reminderScheduler, unmount: cleanupAll };
 }
+
 if (typeof document !== 'undefined') {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { void mountShell(); }); else void mountShell();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => void mountShell());
+  else void mountShell();
 }

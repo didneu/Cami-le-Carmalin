@@ -389,6 +389,10 @@ export const listViewPlugin: ViewPlugin<HTMLElement> = {
     activePluginController = createListViewController(ctx as ListViewMountContext);
   },
 
+  update(ctx: ViewMountContext<HTMLElement>): void {
+    activePluginController?.update(ctx as ListViewMountContext);
+  },
+
   unmount(): void {
     activePluginController?.unmount();
     activePluginController = null;

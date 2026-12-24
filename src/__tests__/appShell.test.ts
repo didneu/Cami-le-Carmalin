@@ -16,8 +16,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { CanonicalRecord } from '../contracts/store.ts';
 import type { DataWorkerRequest, OpfsBlockedCause } from '../contracts/workers.ts';
 import { createComputeWorkerClient } from '../compute/computeWorkerClient.ts';
+import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
 import { createDataWorkerController, type DataWorkerDriverLike } from '../data-engine/data.worker.ts';
 import { createDataWorkerClient, type DataWorkerClient, type WorkerPortLike } from '../data-engine/dataWorkerClient.ts';
 import type { OpfsEnvironmentProbe } from '../data-engine/opfsGuards.ts';
@@ -28,6 +30,8 @@ import {
   type ServiceWorkerContainerLike,
   type ServiceWorkerLike,
 } from '../kernel/pwaAndTabsController.ts';
+import { listRegisteredTemplateIds } from '../renderer/templateRegistry.ts';
+import { applyZoomPrefs, getActiveZoomPrefs, resetZoomPrefs } from '../theme/themeController.ts';
 import { navigationOverlayStack } from '../ui-kit/modalStack.ts';
 import { APP_VERSION, APP_NAME, mountShell, type MountShellHandle } from '../appEntry.ts';
 import { installDomHarness, MockEvent } from './helpers/domTestHarness.ts';
@@ -699,9 +703,365 @@ test('mountShell() — P1.3 (PermanentBannerStack unique) & P1.1 (persistance zo
     assert.equal(afterReset?.zoomPrefs?.uiScalePct, 100, 'Reset Ctrl+0 persisté (uiScalePct)');
   } finally {
     handle?.unmount();
+    resetZoomPrefs();
     drainOverlayStack();
     driver.close();
     harness.cleanup();
   }
 });
+
+function makeFutureReminderRecord(ownerCarnetId: string, id: string, nowMs: number): CanonicalRecord {
+  return {
+    id,
+    ownerCarnetId,
+    parentId: null,
+    kind: 'element',
+    rankKey: 'n',
+    title: 'Échéance rappel test',
+    timeMode: 'floating',
+    startLocal: null,
+    endLocal: null,
+    startTz: null,
+    endTz: null,
+    startUtcMs: null,
+    endUtcMs: null,
+    dueLocal: '2099-01-01T10:00:00',
+    dueUtcMs: nowMs + 60_000,
+    reminders: [{ id: 'rem-1', kind: 'relative', anchor: 'due', value: 0, unit: 'minute' }],
+    statusCode: 'active',
+    priorityCode: 'normale',
+    facets: {},
+    fieldHlc: {},
+    vaultScope: null,
+    encryptedPayload: null,
+    schemaVersion: 1,
+    createdBy: null,
+    updatedBy: null,
+    createdAtMs: nowMs,
+    updatedAtMs: nowMs,
+    hlcUpdated: '',
+    archivedAtMs: null,
+    archivePackId: null,
+    sealedHash: null,
+    recurrenceOriginKey: null,
+    trashedAtMs: null,
+    deletedAt: null,
+  };
+}
+
+test('4.1b.10B — mountShell() enregistre paresseusement #1, crée Carnet #1 via blueprint, persiste Modale 3 (Pass-Through + M1) et pilote ReminderScheduler', async () => {
+  const entrySource = fs.readFileSync(path.resolve(process.cwd(), 'src/appEntry.ts'), 'utf8');
+  assert.equal(
+    /^\s*import\s+[^;]*from\s+['"]\.\/(?:views|briques|templates)\//m.test(entrySource),
+    false,
+    'src/appEntry.ts ne doit contenir aucun import statique de views/, briques/ ou templates/'
+  );
+
+  const harness = installDomHarness({ asyncHistory: true });
+  const driver = createNodeSqliteTestDriver();
+  let handle: MountShellHandle | null = null;
+  try {
+    const { client } = createSqliteWorkerClient(driver);
+    const root = harness.document.createElement('div');
+    root.id = 'cami-root';
+    harness.document.body.appendChild(root);
+
+    handle = mountShell(harness.document as unknown as Document, {
+      dataWorkerClient: client,
+      opfsProbe: createReadyProbe(),
+      skipSwRegistration: true,
+    });
+    await handle.ready;
+
+    assert.equal(
+      listRegisteredTemplateIds().includes('01-carnet-echeances'),
+      true,
+      'Template 01-carnet-echeances enregistré paresseusement'
+    );
+
+    // Créer Carnet #1 via CTA First-Run -> blueprint 01-carnet-echeances
+    const createBtn = harness.document.querySelector('[data-first-run-action="create-carnet"]') as { click(): void } | null;
+    assert.equal(Boolean(createBtn), true, 'CTA First-Run présent');
+    createBtn!.click();
+    await flushUi(15);
+
+    const { spaces: carnets } = await client.listSpaces('carnet');
+    assert.equal(carnets.length, 1, 'Un Carnet #1 créé depuis le blueprint');
+    const carnet = carnets[0];
+    assert.equal(carnet.templateId, '01-carnet-echeances');
+    assert.equal(carnet.payload.defaultViewId, 'list');
+    const rawMods = Array.isArray(carnet.payload.enabledModules) ? (carnet.payload.enabledModules as string[]) : [];
+    assert.equal(rawMods.length, 5, 'Les 5 briques #1 sont activées');
+    const catKey = rawMods.find((k) => parseBriqueModuleKey(k).briqueId === 'categories');
+    assert.equal(Boolean(catKey && catKey.includes(':')), true, 'categories est instanciée en Option M1 (categories:<uuidv7>)');
+    assert.deepEqual(
+      rawMods.map((k) => parseBriqueModuleKey(k).briqueId).sort(),
+      ['categories', 'durees', 'planification-capacite', 'priorites', 'recurrences']
+    );
+
+    // Injecter un champ inconnu pour vérifier Unknown-Field Pass-Through lors de la sauvegarde Modale 3
+    await client.upsertSpace({
+      ...carnet,
+      payload: { ...carnet.payload, unknownFutureField: 'preserve-me-v3' },
+    });
+
+    // Fermer la notice d'accueil Template #1 (1re ouverture du Carnet #1)
+    const noticeClose = harness.document.querySelector('.cami-modal .btn-modal-close') as { click(): void } | null;
+    if (noticeClose) {
+      noticeClose.click();
+      await flushUi(8);
+    }
+
+    // Ouvrir Modale 3, ajouter statut perso + priorité perso + réglage Brique A, enregistrer
+    const gearBtn = harness.document.querySelector('[data-action="carnet-settings"]') as { click(): void } | null;
+    assert.equal(Boolean(gearBtn), true, 'Bouton Modale 3 disponible');
+    gearBtn!.click();
+    await flushUi(10);
+    const modal3 = harness.document.querySelector('[data-modal-id="cami-modal-carnet-settings"]');
+    assert.equal(Boolean(modal3), true, 'Modale 3 ouverte');
+
+    const statusInput = modal3!.querySelector('input[name="new_custom_status_label"]') as { value: string };
+    statusInput.value = 'En relecture';
+    (modal3!.querySelector('[data-action="add-custom-status"]') as { click(): void }).click();
+
+    const prioInput = modal3!.querySelector('input[name="new_custom_priority_label"]') as { value: string };
+    prioInput.value = 'Urgence client';
+    (modal3!.querySelector('[data-action="add-custom-priority"]') as { click(): void }).click();
+
+    const capInput = modal3!.querySelector('input[name="capacity_max_items"]') as {
+      value: string; dispatchEvent(ev: unknown): void;
+    };
+    capInput.value = '8';
+    capInput.dispatchEvent(new MockEvent('change', { bubbles: true }));
+
+    (modal3!.querySelector('[data-action="save-carnet-settings"]') as { click(): void }).click();
+    await flushUi(12);
+
+    const { space: updated } = await client.getSpace(carnet.id);
+    assert.equal(Boolean(updated), true);
+    const up = updated!.payload as Record<string, unknown>;
+    assert.equal(up.unknownFutureField, 'preserve-me-v3', 'Unknown-Field Pass-Through préservé');
+    const savedStatuses = up.customStatuses as Array<{ label: string }>;
+    assert.equal(savedStatuses.some((s) => s.label === 'En relecture'), true, 'Statut personnalisé persisté');
+    const savedPrios = up.customPriorities as Array<{ label: string }>;
+    assert.equal(savedPrios.some((p) => p.label === 'Urgence client'), true, 'Priorité personnalisée persistée');
+    const briqueConfigs = up.briqueConfigs as Record<string, { maxItemsPerDay?: number }>;
+    assert.equal(briqueConfigs['planification-capacite']?.maxItemsPerDay, 8, 'Réglage Brique A persisté');
+    assert.equal(
+      (up.enabledModules as string[]).includes(catKey!),
+      true,
+      'Clé d’instance M1 categories:<uuidv7> préservée à l’identique'
+    );
+
+    // ReminderScheduler armé puis désarmé proprement au unmount()
+    const scheduler = handle.getReminderScheduler?.();
+    assert.equal(Boolean(scheduler), true, 'ReminderScheduler actif après boot');
+    await client.upsertRecord(makeFutureReminderRecord(carnet.id, '01950000-0000-7000-8000-000000000001', Date.now()));
+    await scheduler!.refresh();
+    assert.equal(scheduler!.hasPendingTimer(), true, 'ReminderScheduler arme un timer pour un rappel futur');
+
+    handle.unmount();
+    handle = null;
+    assert.equal(scheduler!.hasPendingTimer(), false, 'ReminderScheduler désarmé proprement au unmount()');
+  } finally {
+    handle?.unmount();
+    resetZoomPrefs();
+    drainOverlayStack();
+    driver.close();
+    harness.cleanup();
+  }
+});
+
+test('4.1b.10B — G.4 Rollback Zoom : Pincement/Affichage 125 % -> Modale 2 aperçu 150 % -> Annuler revient exactement à 125 %', async () => {
+  const harness = installDomHarness({ asyncHistory: true });
+  const driver = createNodeSqliteTestDriver();
+  let handle: MountShellHandle | null = null;
+  try {
+    const { client, requests } = createSqliteWorkerClient(driver);
+    const root = harness.document.createElement('div');
+    root.id = 'cami-root';
+    harness.document.body.appendChild(root);
+
+    handle = mountShell(harness.document as unknown as Document, {
+      dataWorkerClient: client,
+      opfsProbe: createReadyProbe(),
+      skipSwRegistration: true,
+    });
+    await handle.ready;
+
+    // Simuler un zoom actif à 125 % appliqué par pincement / Affichage & Filtres (non persisté en KV)
+    applyZoomPrefs({ dataScalePct: 125, uiScalePct: 100, pinchEnabled: true }, harness.document as unknown as Document);
+    assert.equal(harness.document.documentElement.style.getPropertyValue('--cami-scale-data'), '1.25');
+    assert.equal(getActiveZoomPrefs().dataScalePct, 125);
+
+    const kvWritesBefore = requests.filter((r) => r.kind === 'set_device_kv').length;
+
+    // Ouvrir Modale 2 -> prévisualiser 150 % -> Annuler
+    (harness.document.querySelector('.cami-header-menu-btn') as { click(): void }).click();
+    (harness.document.querySelector('[data-menu-entry="modal-device"]') as { click(): void }).click();
+    await flushUi(10);
+
+    const modal2 = harness.document.querySelector('.cami-modal');
+    assert.equal(Boolean(modal2), true, 'Modale 2 ouverte');
+    const dataInput = modal2!.querySelector('[data-zoom-input="data"]') as {
+      value: string; dispatchEvent(ev: unknown): void;
+    };
+    assert.equal(dataInput.value, '125', 'Modale 2 réconcilie le zoom visuel actif (125 %) à l’ouverture');
+
+    dataInput.value = '150';
+    dataInput.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    await flushUi(5);
+    assert.equal(harness.document.documentElement.style.getPropertyValue('--cami-scale-data'), '1.5');
+    assert.equal(getActiveZoomPrefs().dataScalePct, 150);
+
+    // Cliquer Annuler (croix ou bouton Annuler) puis confirmer l'abandon dans ConfirmDialog
+    (modal2!.querySelector('.btn-modal-close') as { click(): void }).click();
+    await flushUi(5);
+    const confirmDiscard = harness.document.querySelector('[data-confirm-action="confirm"]') as { click(): void } | null;
+    if (confirmDiscard) {
+      confirmDiscard.click();
+      await flushUi(8);
+    }
+
+    assert.equal(
+      harness.document.documentElement.style.getPropertyValue('--cami-scale-data'),
+      '1.25',
+      'G.4 : --cami-scale-data revient exactement à 1.25 (ni 1.5 ni 1)'
+    );
+    assert.equal(getActiveZoomPrefs().dataScalePct, 125, 'G.4 : getActiveZoomPrefs().dataScalePct === 125');
+    assert.equal(
+      requests.filter((r) => r.kind === 'set_device_kv').length,
+      kvWritesBefore,
+      'Aucune écriture KV lors de l’annulation Modale 2'
+    );
+  } finally {
+    handle?.unmount();
+    resetZoomPrefs();
+    drainOverlayStack();
+    driver.close();
+    harness.cleanup();
+  }
+});
+
+test('4.1b.10B — 3 catégories de tests négatifs : rollback Modales 1/2/3 sans écriture, nom vide rejeté, cycle mount/unmount/re-mount propre', async () => {
+  const harness = installDomHarness({ asyncHistory: true });
+  const driver = createNodeSqliteTestDriver();
+  let handle1: MountShellHandle | null = null;
+  let handle2: MountShellHandle | null = null;
+  try {
+    const { client: client1, requests: req1 } = createSqliteWorkerClient(driver);
+    const root = harness.document.createElement('div');
+    root.id = 'cami-root';
+    harness.document.body.appendChild(root);
+
+    handle1 = mountShell(harness.document as unknown as Document, {
+      dataWorkerClient: client1,
+      opfsProbe: createReadyProbe(),
+      skipSwRegistration: true,
+    });
+    await handle1.ready;
+
+    // Créer un Carnet #1 initial et fermer sa notice d'accueil Template #1
+    (harness.document.querySelector('[data-first-run-action="create-carnet"]') as { click(): void }).click();
+    await flushUi(15);
+    const noticeClose = harness.document.querySelector('.cami-modal .btn-modal-close') as { click(): void } | null;
+    if (noticeClose) {
+      noticeClose.click();
+      await flushUi(8);
+    }
+    const { spaces: initialCarnets } = await client1.listSpaces('carnet');
+    assert.equal(initialCarnets.length, 1);
+    const originalName = initialCarnets[0].name;
+
+    // (1a) Annulation Modale 1 (thème) -> rollback sans écriture space.upsert
+    const upsertsBeforeM1 = req1.filter((r) => r.kind === 'upsert_space').length;
+    (harness.document.querySelector('.cami-header-menu-btn') as { click(): void }).click();
+    (harness.document.querySelector('[data-menu-entry="modal-global"]') as { click(): void }).click();
+    await flushUi(8);
+    const modal1 = harness.document.querySelector('[data-modal-id="cami-modal-global-settings"]')!;
+    const themeBefore = harness.document.documentElement.getAttribute('data-theme');
+    (modal1.querySelector('[data-theme-choice="forest"]') as { click(): void }).click();
+    assert.equal(harness.document.documentElement.getAttribute('data-theme'), 'forest');
+    (modal1.querySelector('.btn-modal-close') as { click(): void }).click();
+    await flushUi(5);
+    (harness.document.querySelector('[data-confirm-action="confirm"]') as { click(): void } | null)?.click();
+    await flushUi(8);
+    assert.equal(harness.document.documentElement.getAttribute('data-theme'), themeBefore, 'Rollback thème Modale 1');
+    assert.equal(req1.filter((r) => r.kind === 'upsert_space').length, upsertsBeforeM1, 'Zéro écriture SQLite sur annulation Modale 1');
+
+    // (1b) Annulation Modale 3 -> rollback sans écriture space.upsert
+    const upsertsBeforeM3 = req1.filter((r) => r.kind === 'upsert_space').length;
+    (harness.document.querySelector('[data-action="carnet-settings"]') as { click(): void }).click();
+    await flushUi(8);
+    const modal3 = harness.document.querySelector('[data-modal-id="cami-modal-carnet-settings"]')!;
+    const carnetNameInput = modal3.querySelector('input[name="carnet_name"]') as {
+      value: string; dispatchEvent(ev: unknown): void;
+    };
+    carnetNameInput.value = 'Nom temporaire annulé';
+    carnetNameInput.dispatchEvent(new MockEvent('input', { bubbles: true }));
+    carnetNameInput.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    (modal3.querySelector('.btn-modal-close') as { click(): void }).click();
+    await flushUi(5);
+    (harness.document.querySelector('[data-confirm-action="confirm"]') as { click(): void } | null)?.click();
+    await flushUi(8);
+    assert.equal(req1.filter((r) => r.kind === 'upsert_space').length, upsertsBeforeM3, 'Zéro écriture SQLite sur annulation Modale 3');
+    assert.equal((await client1.getSpace(initialCarnets[0].id)).space?.name, originalName);
+
+    // (2) Création rapide Carnet avec nom vide -> rejetée proprement sans espace fantôme
+    (harness.document.querySelector('[data-selector-trigger="5A"]') as { click(): void }).click();
+    await flushUi(5);
+    (harness.document.querySelector('[data-action="new-carnet"]') as { click(): void }).click();
+    await flushUi(8);
+    const quickModal = harness.document.querySelector('[data-modal-id="cami-modal-quick-carnet"]')!;
+    const quickInput = quickModal.querySelector('input[name="quick_carnet_name"]') as {
+      value: string; dispatchEvent(ev: unknown): void;
+    };
+    quickInput.value = '   ';
+    quickInput.dispatchEvent(new MockEvent('input', { bubbles: true }));
+    (quickModal.querySelector('[data-action="create-quick-carnet-save"]') as { click(): void }).click();
+    await flushUi(8);
+    assert.equal(Boolean(harness.document.querySelector('[data-modal-id="cami-modal-quick-carnet"]')), true, 'La modale reste ouverte sur nom vide');
+    assert.equal((await client1.listSpaces('carnet')).spaces.length, 1, 'Aucun espace fantôme créé pour un nom vide');
+    (quickModal.querySelector('.btn-modal-close') as { click(): void }).click();
+    await flushUi(8);
+
+    // (3) Cycle complet mountShell -> Carnet #1 avec rappel -> unmount -> re-mount -> unmount sans timer ni DOM résiduel
+    const sched1 = handle1.getReminderScheduler?.();
+    await client1.upsertRecord(makeFutureReminderRecord(initialCarnets[0].id, '01950000-0000-7000-8000-000000000002', Date.now()));
+    await sched1!.refresh();
+    assert.equal(sched1!.hasPendingTimer(), true);
+
+    handle1.unmount();
+    handle1 = null;
+    assert.equal(sched1!.hasPendingTimer(), false, 'Timer ReminderScheduler arrêté après 1er unmount()');
+    assert.equal(root.childNodes.length, 0, 'root vide après 1er unmount()');
+    assert.equal(harness.document.querySelectorAll('.cami-modal, .cami-drawer').length, 0, 'Zéro overlay résiduel après 1er unmount()');
+
+    const { client: client2 } = createSqliteWorkerClient(driver);
+    handle2 = mountShell(harness.document as unknown as Document, {
+      dataWorkerClient: client2,
+      opfsProbe: createReadyProbe(),
+      skipSwRegistration: true,
+    });
+    await handle2.ready;
+    await flushUi(10);
+    const sched2 = handle2.getReminderScheduler?.();
+    assert.equal(Boolean(sched2), true, 'ReminderScheduler recréé au re-mount');
+    assert.equal(sched2!.hasPendingTimer(), true, 'Rappel SQLite réarmé automatiquement au re-mount');
+
+    handle2.unmount();
+    handle2 = null;
+    assert.equal(sched2!.hasPendingTimer(), false, 'Timer ReminderScheduler arrêté après 2e unmount()');
+    assert.equal(root.childNodes.length, 0, 'root vide après 2e unmount()');
+    assert.equal(harness.document.querySelectorAll('.cami-modal, .cami-drawer').length, 0, 'Zéro overlay résiduel après 2e unmount()');
+  } finally {
+    handle1?.unmount();
+    handle2?.unmount();
+    resetZoomPrefs();
+    drainOverlayStack();
+    driver.close();
+    harness.cleanup();
+  }
+});
+
 

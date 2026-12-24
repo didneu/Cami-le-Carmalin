@@ -43,6 +43,12 @@ export interface CarnetEditorOpenParams {
   readonly record?: CanonicalRecord;
   readonly readOnly: boolean;
   readonly customFields?: readonly FieldDefinition[];
+  readonly parentCandidates?: readonly { readonly id: string; readonly title: string }[];
+  readonly categoryOptions?: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly toneId: CarnetToneId;
+  }[];
   readonly onSaved?: (title: string, mode: 'create' | 'edit') => void;
   readonly onDelete?: () => Promise<void>;
 }
@@ -68,7 +74,8 @@ export interface EditorAndNoticeDeps {
     enabledModules: readonly string[],
     signal: AbortSignal,
     isAborted: () => boolean,
-    onMounted: (plugin: BriquePlugin<HTMLElement>) => void
+    onMounted: (plugin: BriquePlugin<HTMLElement>) => void,
+    extraCtx?: Record<string, unknown>
   ) => Promise<boolean>;
   readonly safeUnmount: (plugin: { unmount(): void | Promise<void> }) => void;
   readonly onBlockedResult: (res: CommandExecutionResult) => void;
@@ -181,29 +188,56 @@ export function openCarnetEditorModal(
     statusOptions: SYSTEM_STATUS_ORDER.map((code) => ({ code, label: deps.i18nSvc.t(`status.${code}`) })),
     priorityOptions,
     customFields: params.customFields,
+    parentCandidates: params.parentCandidates,
+    categoryOptions: params.categoryOptions,
     fieldRegistry: deps.fieldRegistry,
     doc: params.doc,
     stack: deps.stack,
     onDelete: params.onDelete,
-    onMountBriqueSection: (briqueKey, host) => {
+    onMountBriqueSection: (briqueKey, host, draft, onPatch) => {
       const parsed = parseBriqueModuleKey(briqueKey);
       if (!parsed.isValid || !activeSet.has(parsed.briqueId)) return undefined;
       const loader = deps.getBriqueLoader(parsed.briqueId);
       if (!loader) return undefined;
+      const resolvedKey = enabledModules.find(
+        (k) => parseBriqueModuleKey(k).briqueId === parsed.briqueId
+      );
+      const resolvedInstance = resolvedKey ? parseBriqueModuleKey(resolvedKey).instanceId : parsed.instanceId;
       const abort = new AbortController();
       let ref: BriquePlugin<HTMLElement> | null = null;
+      const extraCtx: Record<string, unknown> = {
+        doc: params.doc,
+        record: params.record ?? { id: draft.id ?? '', facets: draft.facets, hlcUpdated: '' },
+        onFacetChange: (change: {
+          readonly facetKey?: string;
+          readonly categoryIds?: readonly string[];
+          readonly facet?: JsonObject | null;
+        }) => {
+          const nextFacets = { ...draft.facets };
+          if (change.facetKey) {
+            if (change.facet) nextFacets[change.facetKey] = change.facet;
+            else delete nextFacets[change.facetKey];
+          }
+          onPatch({
+            facets: nextFacets,
+            ...(Array.isArray(change.categoryIds) ? { categoryIds: [...change.categoryIds] } : {}),
+          });
+          return true;
+        },
+      };
       void deps.mountSingleBrique(
         loader,
         params.space,
         host,
-        parsed.instanceId ?? undefined,
+        resolvedInstance ?? undefined,
         params.readOnly,
         enabledModules,
         abort.signal,
         () => false,
         (bp) => {
           ref = bp;
-        }
+        },
+        extraCtx
       );
       return () => {
         abort.abort();

@@ -5,9 +5,10 @@
  *   Zéro import de `views`, `briques`, `templates`.
  */
 
-import type { CarnetToneId, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
+import type { CarnetToneId, PriorityCode, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { AppContextSnapshot } from '../contracts/aiPilot.ts';
+import type { FieldDefinition } from '../contracts/extensibility.ts';
 import type { FieldRegistryContract } from '../contracts/plugins.ts';
 import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
@@ -34,7 +35,13 @@ import {
   type CarnetViewHostController,
   type ViewPluginLoader,
 } from './carnetViewHost.ts';
-import { readNonEmptyStr } from './rendererHelpers.ts';
+import {
+  createBlankCanonicalRecord,
+  extractCategoryLabelsFromSpace,
+  readNonEmptyStr,
+  resolveEffectiveStatusFilter,
+  SORT_FIELD_MAP,
+} from './rendererHelpers.ts';
 import { toHeaderSummary } from './rendererPreferences.ts';
 import { isCarnetSpaceReadOnly } from './shellModalsBridge.ts';
 import {
@@ -310,6 +317,53 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     if (loader) {
       activeRecordsBody?.dispose();
       activeRecordsBody = null;
+      const reqSeq = d.queryBus.nextRequestSeq();
+      d.setLatestQuerySeq(reqSeq);
+      const filters = d.getFiltersState();
+      const includeTrashed = d.getIncludeTrashed();
+      const effStatus = resolveEffectiveStatusFilter(activeSpace, d.getStatusFilter(), includeTrashed, filters);
+      const hasDate = Boolean(filters.dateRange.fromIso || filters.dateRange.toIso);
+      const res = await d.queryBus.queryRecords({
+        ownerCarnetId: activeSpace.id,
+        kind: d.getActiveTableId() ? `tbl_${d.getActiveTableId()}` : undefined,
+        searchQuery: d.getSearchQuery().trim() || undefined,
+        searchMode: filters.searchMode,
+        statusFilter: effStatus,
+        priorityFilter: filters.priorityFilter.length > 0 ? [...filters.priorityFilter] : undefined,
+        categoryIds: filters.categoryFilter.length > 0 ? [...filters.categoryFilter] : undefined,
+        dateRange: hasDate ? { field: 'any', fromIso: filters.dateRange.fromIso, toIso: filters.dateRange.toIso } : undefined,
+        sortBy: SORT_FIELD_MAP[filters.sortBy],
+        sortDirection: filters.sortDir,
+        includeArchived: d.getIncludeArchived(),
+        includeTrashed: includeTrashed ? true : undefined,
+        onlyTrashed: includeTrashed ? true : undefined,
+        limit: d.pageLimit,
+        offset: d.getOffset(),
+        requestSeq: reqSeq,
+      });
+      if (d.isDisposed() || d.isRenderStale(seq) || !d.isQuerySeqCurrent(reqSeq)) return;
+      const items = res.page.items;
+      const hasFilters = computeHasFilters();
+      let totalInCarnet = res.page.totalCount;
+      let hiddenByDefaultsCount = 0;
+      if (items.length === 0 && !includeTrashed && !hasFilters) {
+        const allRes = await d.queryBus.queryRecords({
+          ownerCarnetId: activeSpace.id,
+          kind: d.getActiveTableId() ? `tbl_${d.getActiveTableId()}` : undefined,
+          includeArchived: true,
+          includeTrashed: false,
+          limit: 1,
+          offset: 0,
+        });
+        if (d.isDisposed() || d.isRenderStale(seq)) return;
+        totalInCarnet = allRes.page.totalCount;
+        hiddenByDefaultsCount = totalInCarnet;
+      }
+      d.setTotalCount(res.page.totalCount);
+      const defaultPrio = readNonEmptyStr(activeSpace.payload?.defaultPriority, 'normale');
+      const customFields = Array.isArray(activeSpace.payload?.customFields)
+        ? (activeSpace.payload.customFields as unknown as FieldDefinition[])
+        : [];
       await viewHost.mountView({
         doc,
         hostEl: activeWorkspaceShell.bodyHostEl,
@@ -318,6 +372,97 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
         activeTableId: d.getActiveTableId(),
         readOnly,
         viewLoader: loader,
+        viewData: {
+          records: items,
+          totalInCarnet,
+          includeTrashed,
+          hasActiveFilters: hasFilters,
+          hiddenByDefaultsCount,
+          customFields,
+          categoryLabels: extractCategoryLabelsFromSpace(activeSpace),
+          onQuickCreate: (title, statusCode) => {
+            const ts = d.nowFn();
+            const rec = createBlankCanonicalRecord({
+              ownerCarnetId: activeSpace.id,
+              tableId: d.getActiveTableId(),
+              title,
+              statusCode,
+              priorityCode: defaultPrio as PriorityCode,
+              actorId: d.userContext.getActiveUser()?.userId ?? null,
+              timestampMs: ts,
+            });
+            void d.runInternalDispatch(() => d.commandBus.dispatch({
+              kind: 'record.create',
+              targetCarnetId: activeSpace.id,
+              record: rec,
+            })).then((out) => {
+              if (!out.ok) {
+                d.pushBlockedResult(out);
+                return;
+              }
+              d.pushUndoToast('workspace.element_created');
+              void d.onRequestRefresh();
+            });
+          },
+          onOpenRecord: (recordId) => {
+            const target = items.find((r) => r.id === recordId);
+            if (!target) return;
+            d.getActionBar()?.activateRecord(target.id, target.title);
+            syncSnapshot(activeSpace);
+            viewHost.openEditorModal({
+              doc,
+              mode: 'edit',
+              space: activeSpace,
+              activeTableId: d.getActiveTableId(),
+              record: target,
+              readOnly,
+              customFields,
+              parentCandidates: items.map((r) => ({ id: r.id, title: r.title })),
+            });
+          },
+          onReorderRecord: (recordId, nextRankKey) => {
+            void d.runInternalDispatch(() => d.commandBus.dispatch({
+              kind: 'record.update',
+              targetCarnetId: activeSpace.id,
+              recordId,
+              patch: { rankKey: nextRankKey, updatedAtMs: d.nowFn() },
+            })).then((out) => {
+              if (!out.ok) d.pushBlockedResult(out);
+              else void d.onRequestRefresh();
+            });
+          },
+          onRestoreRecord: (recordId) => {
+            void d.runInternalDispatch(() => d.commandBus.dispatch({
+              kind: 'record.restore',
+              targetCarnetId: activeSpace.id,
+              recordIds: [recordId],
+            })).then((out) => {
+              if (!out.ok) d.pushBlockedResult(out);
+              else void d.onRequestRefresh();
+            });
+          },
+          onPurgeRecord: (recordId) => {
+            void d.runInternalDispatch(() => d.commandBus.dispatch({
+              kind: 'record.purge',
+              targetCarnetId: activeSpace.id,
+              recordIds: [recordId],
+              confirmedDoubleCheck: true,
+            })).then((out) => {
+              if (!out.ok) d.pushBlockedResult(out);
+              else void d.onRequestRefresh();
+            });
+          },
+          onResetFilters: () => {
+            void d.uiActionBus.dispatchUiAction({ kind: 'reset_filters' });
+          },
+          onShowHiddenDefaults: () => {
+            d.applyFiltersFromPanel({ ...filters, showCompleted: true, showArchivable: true });
+            void d.onRequestRefresh();
+          },
+          onBackToCarnet: () => {
+            void d.uiActionBus.dispatchUiAction({ kind: 'apply_filters', includeTrashed: false });
+          },
+        },
         isStale: () => d.isDisposed() || d.isRenderStale(seq),
       });
       if (d.isDisposed() || d.isRenderStale(seq)) return;

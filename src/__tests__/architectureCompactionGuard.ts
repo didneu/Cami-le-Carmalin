@@ -34,7 +34,6 @@ export const STATIC_DATA_COMPACTION_EXEMPT: ReadonlySet<string> = new Set([
  *   { maxMultiStmtLines: 0, maxOverlongLines: 0, maxBytes: 26_624 }.
  */
 export const LEGACY_STAGE3_COMPACTION_CAPS: Readonly<Record<string, CompactionCap>> = {
-  'src/appEntry.ts': { maxMultiStmtLines: 19, maxOverlongLines: 12, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/compute/zipEngine.ts': { maxMultiStmtLines: 4, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/contracts/extensibility.ts': { maxMultiStmtLines: 2, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/data-engine/opfsSahpoolDriver.ts': { maxMultiStmtLines: 1, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
@@ -43,7 +42,6 @@ export const LEGACY_STAGE3_COMPACTION_CAPS: Readonly<Record<string, CompactionCa
   'src/kernel/queryAndUiBus.ts': { maxMultiStmtLines: 1, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/kernel/userContext.ts': { maxMultiStmtLines: 1, maxOverlongLines: 1, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/renderer/shellBackupHelpers.ts': { maxMultiStmtLines: 15, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
-  'src/renderer/shellModalsBridge.ts': { maxMultiStmtLines: 14, maxOverlongLines: 8, maxBytes: 32_850 },
   'src/ui-kit/actionBar.ts': { maxMultiStmtLines: 7, maxOverlongLines: 2, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/ui-kit/bannersAndOpfsScreens.ts': { maxMultiStmtLines: 5, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },
   'src/ui-kit/field.ts': { maxMultiStmtLines: 15, maxOverlongLines: 0, maxBytes: DEFAULT_MODULE_MAX_BYTES },

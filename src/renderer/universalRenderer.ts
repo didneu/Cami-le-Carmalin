@@ -382,6 +382,8 @@ export function createUniversalRenderer(
   function unmount(): void {
     disposed = true;
     mounted = false;
+    activeCarnetId = null;
+    activeTableId = null;
     renderSeq += 1;
     latestQuerySeq += 1;
     lastActiveSpace = null;

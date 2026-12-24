@@ -29,7 +29,7 @@ const KNOWN_KEYS = new Set<string>([
   'userId', 'displayName', 'email', 'personRecordId', 'icsOwnCalendarTarget', 'icsPreferLocalOpen',
   'role', 'locale', 'allowedAppMode', 'defaultPublicCarnetAccess', 'canCreatePrivateCarnet',
   'canShareOwnCarnet', 'canCreatePublicCarnet', 'categoryOverrides', 'menuPrefs',
-  'appLockConfig', 'pendingResetEnvelope', 'dismissedDuplicatePairs', 'unknownFields',
+  'appLockConfig', 'pendingResetEnvelope', 'dismissedDuplicatePairs', 'dismissedTemplateNotices', 'unknownFields',
 ]);
 
 const isPlainRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -103,6 +103,9 @@ export function normalizeUserProfile(raw: unknown, existing?: UserProfile | null
   const appLockConfig = isPlainRecord(raw.appLockConfig) ? (raw.appLockConfig as unknown as UserProfile['appLockConfig']) : base?.appLockConfig;
   const pendingResetEnvelope = isPlainRecord(raw.pendingResetEnvelope) ? (raw.pendingResetEnvelope as unknown as UserProfile['pendingResetEnvelope']) : base?.pendingResetEnvelope;
   const dismissedDuplicatePairs = Array.isArray(raw.dismissedDuplicatePairs) ? (raw.dismissedDuplicatePairs as UserProfile['dismissedDuplicatePairs']) : base?.dismissedDuplicatePairs;
+  const dismissedTemplateNotices = Array.isArray(raw.dismissedTemplateNotices)
+    ? Array.from(new Set(raw.dismissedTemplateNotices.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)))
+    : base?.dismissedTemplateNotices;
   const unknownFields = mergeUnknownFields(raw, base?.unknownFields);
 
   return {
@@ -124,6 +127,7 @@ export function normalizeUserProfile(raw: unknown, existing?: UserProfile | null
     ...(appLockConfig !== undefined ? { appLockConfig } : {}),
     ...(pendingResetEnvelope !== undefined ? { pendingResetEnvelope } : {}),
     ...(dismissedDuplicatePairs !== undefined ? { dismissedDuplicatePairs } : {}),
+    ...(dismissedTemplateNotices !== undefined ? { dismissedTemplateNotices } : {}),
     ...(unknownFields !== undefined ? { unknownFields } : {}),
   };
 }

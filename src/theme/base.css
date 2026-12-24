@@ -2916,6 +2916,10 @@ textarea.cami-field-control {
   color: var(--cami-ink-muted);
 }
 
+.cami-filters-panel .cami-zoom-panel-title {
+  display: none;
+}
+
 .cami-filters-row {
   display: flex;
   flex-wrap: wrap;

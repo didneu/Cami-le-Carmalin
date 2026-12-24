@@ -73,6 +73,23 @@ export function extractEnabledModules(space: CanonicalSpace): string[] {
   return raw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
 }
 
+export function extractCategoryLabelsFromSpace(space: CanonicalSpace): Record<string, string> {
+  const labels: Record<string, string> = {};
+  const payload = space.payload;
+  if (!isPlainRecord(payload)) return labels;
+  for (const [key, val] of Object.entries(payload)) {
+    if (key !== 'categories' && !key.startsWith('categories:')) continue;
+    if (!isPlainRecord(val) || !Array.isArray(val.items)) continue;
+    for (const item of val.items) {
+      if (!isPlainRecord(item)) continue;
+      if (typeof item.id === 'string' && typeof item.label === 'string' && item.id.trim().length > 0) {
+        labels[item.id] = item.label;
+      }
+    }
+  }
+  return labels;
+}
+
 export function detectIsSmallViewport(override?: boolean, win?: Window): boolean {
   if (typeof override === 'boolean') return override;
   const w = win ?? (typeof window !== 'undefined' ? window : undefined);

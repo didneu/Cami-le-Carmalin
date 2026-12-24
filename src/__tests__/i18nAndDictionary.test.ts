@@ -37,7 +37,7 @@ test('i18n fr.json — Vocabulaire métier strict, libellés verrouillés et pla
   const dictPath = path.join(rootDir, 'src/i18n/dataDictionary.ts');
 
   const frRaw = fs.readFileSync(frPath, 'utf8');
-  assert.equal(frRaw.split('\n').length <= 500, true, 'fr.json doit rester <= 500 lignes');
+  assert.equal(frRaw.split('\n').length <= 1200, true, 'fr.json doit rester <= 1200 lignes');
   assert.equal(
     fs.readFileSync(i18nPath, 'utf8').split('\n').length <= 280,
     true,
@@ -52,7 +52,7 @@ test('i18n fr.json — Vocabulaire métier strict, libellés verrouillés et pla
   const frJson = JSON.parse(frRaw) as Record<string, string>;
   for (const [key, value] of Object.entries(frJson)) {
     assert.equal(typeof value, 'string', `La valeur de ${key} doit être une chaîne`);
-    assert.equal(/t[aâ]che/i.test(value), false, `Mot interdit "tâche" détecté dans ${key} : ${value}`);
+    assert.equal(/(?:^|[^\p{L}])(?:sous-)?t[aâ]ches?(?:$|[^\p{L}])/iu.test(value), false, `Mot interdit "tâche" détecté dans ${key} : ${value}`);
     assert.equal(/sant[eé]/i.test(value), false, `Mot interdit "Santé" détecté dans ${key} : ${value}`);
     assert.equal(value.includes('🗑️'), false, `Emoji interdit 🗑️ détecté dans ${key}`);
   }

@@ -279,12 +279,23 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     onToolbarAction: (actionId) => {
       const space = p.getLastActiveSpace();
       if (actionId === 'new_element' && !p.getReadOnly() && space) {
-        viewHost.openEditorModal({
-          doc: p.doc,
-          mode: 'create',
-          space,
-          activeTableId: p.getActiveTableId(),
-          readOnly: false,
+        void p.queryBus.queryRecords({
+          ownerCarnetId: space.id,
+          kind: p.getActiveTableId() ? `tbl_${p.getActiveTableId()}` : undefined,
+          includeArchived: false,
+          includeTrashed: false,
+          limit: 80,
+          offset: 0,
+        }).then((pageRes) => {
+          if (p.isDisposed()) return;
+          viewHost.openEditorModal({
+            doc: p.doc,
+            mode: 'create',
+            space,
+            activeTableId: p.getActiveTableId(),
+            readOnly: false,
+            parentCandidates: pageRes.page.items.map((r) => ({ id: r.id, title: r.title })),
+          });
         });
       } else if (actionId === 'display_filters') {
         viewHost.openFiltersPanel();

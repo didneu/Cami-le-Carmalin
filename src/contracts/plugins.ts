@@ -132,7 +132,7 @@ export interface BriquePlugin<TContainer = DomContainerLike> {
 // 3. VUES AUTONOMES (`ViewPlugin`)
 // ---------------------------------------------------------------------------
 
-/** Contexte transmis à `ViewPlugin.mount()` pour le rendu d'une vue de Carnet. */
+/** Contexte transmis à `ViewPlugin.mount()` / `update()` pour le rendu d'une vue de Carnet. */
 export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly carnetId: UUIDv7;
   readonly space: CanonicalSpace;
@@ -141,6 +141,22 @@ export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly readOnly: boolean;
   readonly enabledModules: readonly string[];
   readonly savedView?: SavedViewConfig | null;
+  readonly records?: readonly CanonicalRecord[];
+  readonly totalInCarnet?: number;
+  readonly includeTrashed?: boolean;
+  readonly hasActiveFilters?: boolean;
+  readonly hiddenByDefaultsCount?: number;
+  readonly customFields?: readonly FieldDefinition[];
+  readonly categoryLabels?: Readonly<Record<string, string>>;
+  readonly onQuickCreate?: (title: string, statusCode: SystemStatusCode) => void;
+  readonly onOpenRecord?: (recordId: UUIDv7) => void;
+  readonly onReorderRecord?: (recordId: UUIDv7, nextRankKey: string) => void;
+  readonly onRestoreRecord?: (recordId: UUIDv7) => void;
+  readonly onPurgeRecord?: (recordId: UUIDv7) => void;
+  readonly onResetFilters?: () => void;
+  readonly onShowHiddenDefaults?: () => void;
+  readonly onBackToCarnet?: () => void;
+  readonly onSelectionChange?: (selectedIds: ReadonlySet<string>) => void;
   readonly commandBus?: CommandBusContract;
   readonly progressBus?: ProgressBusContract;
   readonly queryBus?: QueryBusContract;
@@ -156,6 +172,7 @@ export interface ViewPlugin<TContainer = DomContainerLike> {
   readonly supportsMultitable?: boolean;
   readonly requiredCapability?: CapabilityId;
   mount(ctx: ViewMountContext<TContainer>): void | Promise<void>;
+  update?(ctx: ViewMountContext<TContainer>): void | Promise<void>;
   unmount(): void | Promise<void>;
 }
 

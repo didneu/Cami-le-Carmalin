@@ -1,0 +1,886 @@
+/**
+ * @file src/__tests__/carnet1CoreFlow.test.ts
+ * @description Suite d'intégration bout-en-bout Carnet #1 SANS AUCUN MOCK de stockage
+ *   ni de noyau (sous-tranche 4.1b.11) :
+ *   NodeSqliteTestDriver + DataWorker + CommandBus + QueryBus + UiActionBus
+ *   + UniversalRenderer + listViewPlugin + 5 Briques #1 + Template 01-carnet-echeances.json.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import blueprintCarnet1Raw from '../templates/01-carnet-echeances.json' with { type: 'json' };
+import type { JsonObject } from '../contracts/core.ts';
+import type { CarnetBlueprint } from '../contracts/plugins.ts';
+import type { CanonicalRecord, CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
+import type { DataWorkerRequest } from '../contracts/workers.ts';
+import { registerDefaultCarnet1Plugins } from '../appEntry.ts';
+import {
+  executeAutoReportOverdueBatch,
+  planAutoReportOverdueRecords,
+  type CapacityPlannerConfig,
+} from '../briques/planification-capacite/index.ts';
+import { generateUuidV7 } from '../compute/uuidv7.ts';
+import {
+  createDataWorkerController,
+  type DataWorkerDriverLike,
+} from '../data-engine/data.worker.ts';
+import { createDataWorkerClient, type WorkerPortLike } from '../data-engine/dataWorkerClient.ts';
+import { createDataDictionary } from '../i18n/dataDictionary.ts';
+import { i18n } from '../i18n/i18n.ts';
+import { createCommandBus } from '../kernel/commandBus.ts';
+import { createCrashGuard } from '../kernel/crashGuard.ts';
+import { createEntitlementGate } from '../kernel/entitlementGate.ts';
+import { createProgressBus } from '../kernel/progressBus.ts';
+import { createQueryBus, createUiActionBus } from '../kernel/queryAndUiBus.ts';
+import { createUserContext } from '../kernel/userContext.ts';
+import {
+  clearTemplateRegistry,
+  createCarnetFromBlueprint,
+} from '../renderer/templateRegistry.ts';
+import {
+  clearRegisteredBriquePlugins,
+  clearRegisteredViewPlugins,
+  createUniversalRenderer,
+  type UniversalRendererController,
+} from '../renderer/universalRenderer.ts';
+import {
+  applyZoomPrefs,
+  DEFAULT_ZOOM_PREFS,
+  getActiveZoomPrefs,
+  resetZoomPrefs,
+} from '../theme/themeController.ts';
+import { navigationOverlayStack } from '../ui-kit/modalStack.ts';
+import { attachDataPinchZoom } from '../ui-kit/zoomPanelAndPinch.ts';
+import {
+  installDomHarness,
+  MockEvent,
+  type DomHarnessInstance,
+} from './helpers/domTestHarness.ts';
+import {
+  createNodeSqliteTestDriver,
+  type NodeSqliteTestDriver,
+} from './helpers/nodeSqliteTestDriver.ts';
+
+const BLUEPRINT_CARNET_1 = blueprintCarnet1Raw as unknown as CarnetBlueprint;
+
+interface RealIntegrationEnv {
+  readonly harness: DomHarnessInstance;
+  readonly root: HTMLElement;
+  readonly driver: NodeSqliteTestDriver;
+  readonly client: ReturnType<typeof createDataWorkerClient>;
+  readonly commandBus: ReturnType<typeof createCommandBus>;
+  readonly queryBus: ReturnType<typeof createQueryBus>;
+  readonly uiActionBus: ReturnType<typeof createUiActionBus>;
+  readonly progressBus: ReturnType<typeof createProgressBus>;
+  readonly userContext: ReturnType<typeof createUserContext>;
+  readonly entitlementGate: ReturnType<typeof createEntitlementGate>;
+  readonly crashGuard: ReturnType<typeof createCrashGuard>;
+}
+
+function toWorkerDriver(driver: NodeSqliteTestDriver): DataWorkerDriverLike {
+  return {
+    exec: (sql, params) => driver.exec(sql, params),
+    query: (sql, params) => driver.query(sql, params),
+    queryOne: (sql, params) => driver.queryOne(sql, params),
+    transaction: (fn) => driver.transaction(fn),
+    getUserVersion: () => driver.getUserVersion(),
+    setUserVersion: (v) => driver.setUserVersion(v),
+    quickCheck: () => driver.quickCheck(),
+    close: () => {},
+    writePreMigrationSnapshot: async () => 'cami_pre_migration_v0.sqlite',
+    restorePreMigrationSnapshot: async () => true,
+  };
+}
+
+function flush(ms = 12): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitUntil(pred: () => boolean, maxAttempts = 60, stepMs = 10): Promise<void> {
+  for (let i = 0; i < maxAttempts; i += 1) {
+    if (pred()) return;
+    await flush(stepMs);
+  }
+  assert.ok(pred(), 'Condition asynchrone non satisfaite avant délai max');
+}
+
+function clearOverlayStack(): void {
+  for (let i = 0; i < 20; i += 1) {
+    const top = navigationOverlayStack.getTop();
+    if (!top) break;
+    navigationOverlayStack.pop(top.id, 'programmatic');
+  }
+}
+
+async function setupRealEnv(existingDriver?: NodeSqliteTestDriver): Promise<RealIntegrationEnv> {
+  registerDefaultCarnet1Plugins();
+  const harness = installDomHarness();
+  const root = harness.document.createElement('div');
+  root.id = 'cami-root';
+  harness.document.body.appendChild(root);
+
+  const driver = existingDriver ?? createNodeSqliteTestDriver();
+  let portRef: WorkerPortLike | null = null;
+  let closed = false;
+  const controller = createDataWorkerController({
+    openDriver: async () => toWorkerDriver(driver),
+    postMessage: (msg) => {
+      if (closed) return;
+      const cloned = structuredClone(msg);
+      queueMicrotask(() => {
+        if (!closed) portRef?.onmessage?.({ data: cloned });
+      });
+    },
+  });
+
+  const client = createDataWorkerClient({
+    timeoutMs: 5_000,
+    workerFactory: () => {
+      portRef = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(raw: unknown): void {
+          if (closed) return;
+          const cloned = structuredClone(raw) as DataWorkerRequest;
+          queueMicrotask(() => {
+            void (async () => {
+              if (closed) return;
+              const rawResp = await controller.handleRequest(cloned);
+              if (closed) return;
+              portRef?.onmessage?.({ data: structuredClone(rawResp) });
+            })();
+          });
+        },
+        terminate(): void {
+          closed = true;
+          if (portRef) portRef.onmessage = null;
+        },
+      };
+      return portRef;
+    },
+  });
+  await client.init('carnet1-core-flow.sqlite');
+
+  const userContext = createUserContext();
+  const entitlementGate = createEntitlementGate();
+  const progressBus = createProgressBus();
+  const dataDictionary = createDataDictionary(i18n);
+  const commandBus = createCommandBus({ dataPort: client, userContext, entitlementGate });
+  const queryBus = createQueryBus({ dataPort: client, dataDictionary });
+  const uiActionBus = createUiActionBus();
+  const crashGuard = createCrashGuard({
+    doc: harness.document as unknown as Document,
+    win: harness.window as unknown as Window,
+  });
+
+  return {
+    harness,
+    root: root as unknown as HTMLElement,
+    driver,
+    client,
+    commandBus,
+    queryBus,
+    uiActionBus,
+    progressBus,
+    userContext,
+    entitlementGate,
+    crashGuard,
+  };
+}
+
+function createRendererForEnv(
+  env: RealIntegrationEnv,
+  nowFn: () => number = () => 1_760_000_000_000
+): UniversalRendererController {
+  return createUniversalRenderer({
+    dataPort: env.client,
+    commandBus: env.commandBus,
+    queryBus: env.queryBus,
+    uiActionBus: env.uiActionBus,
+    progressBus: env.progressBus,
+    userContext: env.userContext,
+    entitlementGate: env.entitlementGate,
+    crashGuard: env.crashGuard,
+    doc: env.harness.document as unknown as Document,
+    win: env.harness.window as unknown as Window,
+    now: nowFn,
+  });
+}
+
+function teardownEnv(
+  env: RealIntegrationEnv,
+  renderer: UniversalRendererController | null,
+  closeDriver = true
+): void {
+  renderer?.unmount();
+  clearOverlayStack();
+  clearRegisteredViewPlugins();
+  clearRegisteredBriquePlugins();
+  clearTemplateRegistry();
+  resetZoomPrefs(env.harness.document as unknown as Document);
+  env.crashGuard.dispose();
+  env.progressBus.dispose();
+  env.client.terminate();
+  if (closeDriver) env.driver.close();
+  env.harness.cleanup();
+}
+
+function makeCarnetSpaceFromBlueprint(
+  ownerUserId: string | null,
+  name: string,
+  extraPayload: JsonObject = {},
+  seedBase = 1000
+): CanonicalSpace {
+  let step = seedBase;
+  const created = createCarnetFromBlueprint(BLUEPRINT_CARNET_1, {
+    name,
+    generateUuid: () => generateUuidV7((step += 10)),
+    access: { visibility: 'private', ownerUserId, acl: {} },
+  });
+  return {
+    id: created.spaceId,
+    kind: 'carnet',
+    name: created.name,
+    templateId: created.templateId,
+    payload: { ...created.payload, ...extraPayload },
+    fieldHlc: {},
+    schemaVersion: 1,
+    hlcUpdated: '',
+    deletedAt: null,
+  };
+}
+
+function makeElementRecord(
+  carnetId: string,
+  title: string,
+  ts: number,
+  overrides: Partial<CanonicalRecord> = {}
+): CanonicalRecord {
+  return {
+    id: generateUuidV7(ts),
+    ownerCarnetId: carnetId,
+    parentId: null,
+    kind: 'element',
+    rankKey: 'n',
+    title,
+    timeMode: 'date_only',
+    startLocal: null,
+    endLocal: null,
+    startTz: null,
+    endTz: null,
+    startUtcMs: null,
+    endUtcMs: null,
+    dueLocal: null,
+    dueUtcMs: null,
+    reminders: [],
+    statusCode: 'active',
+    priorityCode: 'normale',
+    facets: {},
+    fieldHlc: {},
+    vaultScope: null,
+    encryptedPayload: null,
+    schemaVersion: 1,
+    createdBy: null,
+    updatedBy: null,
+    createdAtMs: ts,
+    updatedAtMs: ts,
+    hlcUpdated: '',
+    archivedAtMs: null,
+    archivePackId: null,
+    sealedHash: null,
+    recurrenceOriginKey: null,
+    trashedAtMs: null,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+function setFieldValue(el: unknown, value: string, eventType: 'input' | 'change' = 'input'): void {
+  const ctrl = el as { value: string; dispatchEvent: (ev: unknown) => void };
+  ctrl.value = value;
+  ctrl.dispatchEvent(new MockEvent(eventType, { bubbles: true }));
+}
+
+// ---------------------------------------------------------------------------
+// SCÉNARIO A — Naissance Carnet #1 & Notice 1re ouverture
+// ---------------------------------------------------------------------------
+test('Scénario A — Naissance Carnet #1 (Option M1) & Notice 1re ouverture persistante', async () => {
+  const driver = createNodeSqliteTestDriver();
+  let env1: RealIntegrationEnv | null = null;
+  let env2: RealIntegrationEnv | null = null;
+  let renderer1: UniversalRendererController | null = null;
+  let renderer2: UniversalRendererController | null = null;
+
+  try {
+    env1 = await setupRealEnv(driver);
+    const ownerId = env1.userContext.getActiveUser()?.userId ?? null;
+    const carnet = makeCarnetSpaceFromBlueprint(ownerId, 'Carnet Échéances Réel');
+
+    assert.equal(carnet.templateId, '01-carnet-echeances');
+    assert.equal(carnet.payload.defaultViewId, 'list');
+    const enabled = carnet.payload.enabledModules as string[];
+    const catKey = enabled.find((k) => k.startsWith('categories:'));
+    assert.ok(catKey !== undefined, 'Option M1 doit générer categories:<uuidv7>');
+    assert.match(catKey, /^categories:[0-9a-f-]{36}$/i);
+
+    const upRes = await env1.commandBus.dispatch({
+      kind: 'space.upsert',
+      targetCarnetId: carnet.id,
+      space: carnet,
+    });
+    assert.equal(upRes.ok, true);
+
+    renderer1 = createRendererForEnv(env1);
+    await renderer1.mount(env1.root);
+
+    await waitUntil(
+      () => env1!.harness.document.querySelector('.cami-template-notice-container') !== null
+    );
+    const noticeCheckbox = env1.harness.document.querySelector(
+      '.cami-template-notice-checkbox'
+    ) as unknown as { checked: boolean; dispatchEvent: (e: unknown) => void };
+    assert.ok(noticeCheckbox !== null);
+    noticeCheckbox.checked = true;
+    noticeCheckbox.dispatchEvent(new MockEvent('change', { bubbles: true }));
+
+    const closeBtn = env1.harness.document.querySelector(
+      '.cami-template-notice-footer button'
+    ) as unknown as { click: () => void };
+    closeBtn.click();
+
+    await waitUntil(() =>
+      Boolean(
+        env1!.userContext
+          .getActiveUser()
+          ?.dismissedTemplateNotices?.includes('01-carnet-echeances')
+      )
+    );
+
+    const userRow = driver.queryOne<{ payload_json: string }>(
+      "SELECT payload_json FROM spaces WHERE kind = 'user_profile' AND deleted_at IS NULL LIMIT 1;"
+    );
+    assert.ok(userRow !== null, 'Le profil utilisateur doit être persisté en SQLite');
+    const parsedProfile = JSON.parse(userRow.payload_json) as {
+      dismissedTemplateNotices?: string[];
+    };
+    assert.ok(parsedProfile.dismissedTemplateNotices?.includes('01-carnet-echeances'));
+
+    teardownEnv(env1, renderer1, false);
+    env1 = null;
+    renderer1 = null;
+
+    // 2e ouverture sur la même base SQLite : la notice ne doit plus s'ouvrir
+    env2 = await setupRealEnv(driver);
+    renderer2 = createRendererForEnv(env2);
+    await renderer2.mount(env2.root);
+    await flush(50);
+
+    assert.equal(
+      env2.harness.document.querySelectorAll('.cami-template-notice-container').length,
+      0,
+      'La notice masquée via dismissedTemplateNotices ne doit plus réapparaître'
+    );
+  } finally {
+    if (env1) teardownEnv(env1, renderer1, false);
+    if (env2) teardownEnv(env2, renderer2, true);
+    else {
+      try { driver.close(); } catch { /* déjà fermé */ }
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// SCÉNARIO B — CRUD Modale 6 Gabarits & WBS + Propagation + Undo atomique
+// ---------------------------------------------------------------------------
+test('Scénario B — CRUD Modale 6 gabarits, SQLite v2, WBS selectedIds et propagation + Undo', async () => {
+  const env = await setupRealEnv();
+  let renderer: UniversalRendererController | null = null;
+
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    // Pré-masquer la notice pour isoler la modale 6 gabarits
+    const activeUser = env.userContext.getActiveUser()!;
+    env.userContext.upsertUser({
+      ...activeUser,
+      dismissedTemplateNotices: ['01-carnet-echeances'],
+    });
+
+    const carnet = makeCarnetSpaceFromBlueprint(ownerId, 'Projet WBS');
+    const catInstKey = (carnet.payload.enabledModules as string[]).find((k) =>
+      k.startsWith('categories:')
+    )!;
+    const catId = generateUuidV7(2000);
+    carnet.payload[catInstKey] = {
+      items: [{ id: catId, label: 'Admin', toneId: '2' }],
+    };
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    let clock = 1_760_010_000_000;
+    renderer = createRendererForEnv(env, () => (clock += 1000));
+    await renderer.mount(env.root);
+    await waitUntil(() => env.root.querySelector('[data-action-id="new_element"]') !== null);
+
+    // 1. Créer élément parent via la modale 6 gabarits
+    (env.root.querySelector('[data-action-id="new_element"]') as unknown as { click: () => void }).click();
+    await waitUntil(() => env.harness.document.querySelector('[data-editor-field="title"]') !== null);
+
+    setFieldValue(env.harness.document.querySelector('[data-editor-field="title"]'), 'Dossier Principal');
+    setFieldValue(
+      env.harness.document.querySelector('[data-editor-field="description"]'),
+      'Description complète du parent'
+    );
+    setFieldValue(env.harness.document.querySelector('[data-editor-field="priorityCode"]'), 'faible', 'change');
+    setFieldValue(env.harness.document.querySelector('[data-editor-field="plannedMinutes"]'), '45', 'input');
+
+    // Ajouter un rappel dans la modale
+    const addRemBtn = env.harness.document.querySelector(
+      '[data-editor-action="add-reminder"]'
+    ) as unknown as { click: () => void };
+    assert.ok(addRemBtn !== null);
+    addRemBtn.click();
+
+    // Sélectionner la catégorie via la brique montée dans la modale 6 gabarits
+    await waitUntil(
+      () => env.harness.document.querySelector(`.cami-editor-modal [data-category-id="${catId}"]`) !== null
+    );
+    (
+      env.harness.document.querySelector(`.cami-editor-modal [data-category-id="${catId}"]`) as unknown as {
+        click: () => void;
+      }
+    ).click();
+    await flush(20);
+
+    (env.harness.document.querySelector('[data-editor-action="save"]') as unknown as { click: () => void }).click();
+    await waitUntil(() => env.root.querySelectorAll('.cami-list-row').length === 1);
+
+    const parentRow = env.driver.queryOne<{
+      id: string;
+      priority_code: string | null;
+      facets_json: string;
+      reminders_json: string;
+    }>("SELECT id, priority_code, facets_json, reminders_json FROM records WHERE title = 'Dossier Principal';");
+    assert.ok(parentRow !== null);
+    assert.equal(env.driver.getUserVersion(), 2, 'Le schéma SQLite doit être en v2 (records v2)');
+    assert.equal(parentRow.priority_code, 'faible');
+    const parsedFacets = JSON.parse(parentRow.facets_json) as Record<string, Record<string, unknown>>;
+    assert.equal(parsedFacets.core?.description, 'Description complète du parent');
+    assert.equal(parsedFacets.durees?.plannedMinutes, 45);
+    const savedCatFacet = parsedFacets[catInstKey] ?? parsedFacets.categories;
+    const savedCatIds = (savedCatFacet?.categoryIds ?? savedCatFacet?.ids ?? []) as string[];
+    assert.ok(savedCatIds.includes(catId), 'La catégorie sélectionnée doit être persistée en SQLite');
+    const savedReminders = JSON.parse(parentRow.reminders_json) as unknown[];
+    assert.equal(savedReminders.length, 1);
+
+    // 2. Créer 2 sous-éléments rattachés au parent via la modale 6 gabarits
+    for (const subTitle of ['Sous-étape 1', 'Sous-étape 2']) {
+      (env.root.querySelector('[data-action-id="new_element"]') as unknown as { click: () => void }).click();
+      await waitUntil(() => env.harness.document.querySelector('[data-editor-field="parentId"]') !== null);
+      setFieldValue(env.harness.document.querySelector('[data-editor-field="title"]'), subTitle);
+      setFieldValue(
+        env.harness.document.querySelector('[data-editor-field="parentId"]'),
+        parentRow.id,
+        'change'
+      );
+      (env.harness.document.querySelector('[data-editor-action="save"]') as unknown as { click: () => void }).click();
+      await waitUntil(() => env.harness.document.querySelector('.cami-editor-modal') === null);
+    }
+
+    const childRows = env.driver.query<{ id: string; parent_id: string | null }>(
+      'SELECT id, parent_id FROM records WHERE parent_id = ?;',
+      [parentRow.id]
+    );
+    assert.equal(childRows.length, 2, 'Les 2 sous-éléments doivent pointer sur parent_id');
+
+    // 3. Dépli / sélection / repli / redépli WBS en conservant selectedIds
+    await waitUntil(() => env.root.querySelector('[data-list-expand="true"]') !== null);
+    (env.root.querySelector('[data-list-expand="true"]') as unknown as { click: () => void }).click();
+    await waitUntil(() => env.root.querySelectorAll('.cami-list-row').length === 3);
+
+    const firstChildId = childRows[0].id;
+    const childCheckbox = env.root.querySelector(
+      `[data-record-id="${firstChildId}"] [data-list-select="true"]`
+    ) as unknown as { checked: boolean; dispatchEvent: (e: unknown) => void };
+    assert.ok(childCheckbox !== null);
+    childCheckbox.checked = true;
+    childCheckbox.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    await flush(15);
+
+    // Replier puis redéplier le parent : la sélection de l'enfant doit survivre intacte
+    (env.root.querySelector('[data-list-expand="true"]') as unknown as { click: () => void }).click();
+    await waitUntil(() => env.root.querySelectorAll('.cami-list-row').length === 1);
+    (env.root.querySelector('[data-list-expand="true"]') as unknown as { click: () => void }).click();
+    await waitUntil(() => env.root.querySelectorAll('.cami-list-row').length === 3);
+
+    const childRowAfter = env.root.querySelector(`[data-record-id="${firstChildId}"]`);
+    assert.ok(childRowAfter !== null);
+    assert.equal(
+      childRowAfter.classList.contains('cami-list-row--selected'),
+      true,
+      'selectedIds doit être conservé après repli/dépli WBS'
+    );
+
+    // 4. Propagation parent -> enfants (record.trash avec cascadeActiveChildren) + Undo atomique
+    const trashRes = await env.commandBus.dispatch({
+      kind: 'record.trash',
+      targetCarnetId: carnet.id,
+      recordIds: [parentRow.id],
+      cascadeActiveChildren: true,
+    });
+    assert.equal(trashRes.ok, true);
+    const trashedCount = env.driver.queryOne<{ cnt: number }>(
+      "SELECT COUNT(*) AS cnt FROM records WHERE owner_carnet_id = ? AND status_code = 'supprime' AND trashed_at_ms IS NOT NULL;",
+      [carnet.id]
+    )?.cnt;
+    assert.equal(trashedCount, 3, 'La mise en corbeille du parent doit propager aux 2 enfants');
+
+    const undoRes = await env.commandBus.undo(carnet.id);
+    assert.equal(undoRes.ok, true);
+    const restoredCount = env.driver.queryOne<{ cnt: number }>(
+      "SELECT COUNT(*) AS cnt FROM records WHERE owner_carnet_id = ? AND status_code != 'supprime' AND trashed_at_ms IS NULL;",
+      [carnet.id]
+    )?.cnt;
+    assert.equal(restoredCount, 3, 'Un seul Undo doit restaurer atomiquement le parent et ses 2 enfants');
+    await flush(30);
+  } finally {
+    teardownEnv(env, renderer, true);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// SCÉNARIO C — Récurrences O(1) & Brique A Report Auto + Undo 1 coup
+// ---------------------------------------------------------------------------
+test('Scénario C — Récurrences O(1) (#cami-ico-recurrence) & Brique A Report Auto atomique', async () => {
+  const env = await setupRealEnv();
+  let renderer: UniversalRendererController | null = null;
+
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    env.userContext.upsertUser({
+      ...env.userContext.getActiveUser()!,
+      dismissedTemplateNotices: ['01-carnet-echeances'],
+    });
+    const carnet = makeCarnetSpaceFromBlueprint(ownerId, 'Carnet Récurrences & Capacité');
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    const seriesId = generateUuidV7(3000);
+    const rec1 = makeElementRecord(carnet.id, 'Relevé compteur mensuel', 3010, {
+      dueLocal: '2026-04-06',
+      recurrenceOriginKey: `${seriesId}:2026-04-06`,
+      facets: {
+        recurrences: {
+          seriesId,
+          rule: {
+            frequency: 'daily',
+            interval: 1,
+            anchor: 'fixed',
+            endCondition: { kind: 'never' },
+          },
+        },
+      },
+    });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: rec1 });
+
+    // Compléter l'occurrence 1 -> création O(1) de la 2e occurrence
+    const occKey = { seriesId: rec1.id, originDate: '2026-04-07', occIdx: 2 };
+    const compRes = await env.commandBus.dispatch({
+      kind: 'record.complete_recurrence',
+      targetCarnetId: carnet.id,
+      seriesRecordId: rec1.id,
+      idempotencyKey: occKey,
+      completedAtMs: 1_760_020_000_000,
+    });
+    assert.equal(compRes.ok, true);
+
+    const occ2Res = await env.client.getRecordByRecurrenceOriginKey(
+      carnet.id,
+      `${rec1.id}|2026-04-07|2`
+    );
+    assert.ok(occ2Res.record !== null, 'La 2e occurrence doit exister via lookup O(1) recurrence_origin_key');
+    assert.equal(occ2Res.record.ownerCarnetId, carnet.id);
+
+    renderer = createRendererForEnv(env);
+    await renderer.mount(env.root);
+    await waitUntil(() => env.root.querySelectorAll('.cami-list-row').length >= 1);
+
+    const recIconUse = env.root.querySelector('use[href="#cami-ico-recurrence"]');
+    assert.ok(recIconUse !== null, 'La vue liste doit afficher le symbole SVG #cami-ico-recurrence');
+
+    // Brique A : Report auto des échus en respectant capacité jour (1 max/jour, lun-ven)
+    const late1 = makeElementRecord(carnet.id, 'Échéance retard 1', 3100, { dueLocal: '2026-04-08' });
+    const late2 = makeElementRecord(carnet.id, 'Échéance retard 2', 3110, { dueLocal: '2026-04-09' });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: late1 });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: late2 });
+
+    const capConfig: CapacityPlannerConfig = {
+      workingDays: [1, 2, 3, 4, 5],
+      nonWorkingDates: [],
+      maxItemsPerDay: 1,
+      maxMinutesPerDay: null,
+      autoReportOverdueToToday: true,
+      auto_report_respecter_capacite_jour: true,
+    };
+    const allActive = (await env.queryBus.queryRecords({
+      ownerCarnetId: carnet.id,
+      includeArchived: false,
+      includeTrashed: false,
+      limit: 50,
+      offset: 0,
+    })).page.items;
+
+    // 2026-04-10 = vendredi -> 1er échu vendredi 10, 2e décalé lundi 13 (saut week-end 11-12), 3e mardi 14
+    const plan = planAutoReportOverdueRecords(allActive, '2026-04-10', capConfig);
+    assert.equal(plan.moves.length, 3);
+    const batchRes = await executeAutoReportOverdueBatch(env.commandBus, carnet.id, plan);
+    assert.equal(batchRes.ok, true);
+
+    const afterLate1 = await env.queryBus.getRecord(late1.id);
+    const afterLate2 = await env.queryBus.getRecord(late2.id);
+    assert.ok(afterLate1?.dueLocal !== '2026-04-08');
+    assert.ok(afterLate2?.dueLocal !== '2026-04-09');
+    assert.notEqual(afterLate1?.dueLocal, afterLate2?.dueLocal, 'Respect strict de la capacité 1/jour');
+    assert.ok(
+      !['2026-04-11', '2026-04-12'].includes(afterLate1?.dueLocal ?? '') &&
+      !['2026-04-11', '2026-04-12'].includes(afterLate2?.dueLocal ?? ''),
+      'Aucun report ne doit tomber un week-end non ouvré'
+    );
+
+    // Retour exact en 1 seul Undo atomique
+    const undoBatch = await env.commandBus.undo(carnet.id);
+    assert.equal(undoBatch.ok, true);
+    assert.equal((await env.queryBus.getRecord(late1.id))?.dueLocal, '2026-04-08');
+    assert.equal((await env.queryBus.getRecord(late2.id))?.dueLocal, '2026-04-09');
+  } finally {
+    teardownEnv(env, renderer, true);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// SCÉNARIO D — Affichage & Filtres, Recherche 3 voies & 5 États Vides G.3
+// ---------------------------------------------------------------------------
+test('Scénario D — Recherche 3 voies (simple, booléen, regex valide/invalide) & 5 États Vides G.3', async () => {
+  const env = await setupRealEnv();
+  let renderer: UniversalRendererController | null = null;
+
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    env.userContext.upsertUser({
+      ...env.userContext.getActiveUser()!,
+      dismissedTemplateNotices: ['01-carnet-echeances'],
+    });
+
+    const carnet = makeCarnetSpaceFromBlueprint(ownerId, 'Carnet Recherche & Vides');
+    const roCarnet = makeCarnetSpaceFromBlueprint(
+      'other-owner-uuid',
+      'Carnet Lecture Seule',
+      {
+        access: { visibility: 'shared', ownerUserId: 'other-owner-uuid', acl: { [ownerId!]: 'read' } },
+      },
+      4000
+    );
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: roCarnet.id, space: roCarnet });
+
+    renderer = createRendererForEnv(env);
+    await renderer.mount(env.root);
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: carnet.id });
+
+    // 1/5 : carnet_empty
+    await waitUntil(() => env.root.querySelector('[data-empty-state="carnet_empty"]') !== null);
+
+    // 2/5 : trash_empty (icône .trash-icon-svg, zéro emoji corbeille)
+    await env.uiActionBus.dispatchUiAction({ kind: 'apply_filters', includeTrashed: true });
+    await waitUntil(() => env.root.querySelector('[data-empty-state="trash_empty"]') !== null);
+    assert.ok(env.root.querySelector('.trash-icon-svg') !== null);
+    assert.equal((env.root.textContent ?? '').includes('\u{1F5D1}'), false);
+    await env.uiActionBus.dispatchUiAction({ kind: 'apply_filters', includeTrashed: false });
+
+    // 3/5 : hidden_by_defaults (uniquement des éléments terminés avec hideCompletedByDefault: true)
+    const doneRec = makeElementRecord(carnet.id, 'Archive terminée', 4100, { statusCode: 'termine' });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: doneRec });
+    await renderer.refresh();
+    await waitUntil(() => env.root.querySelector('[data-empty-state="hidden_by_defaults"]') !== null);
+
+    // Ajout d'éléments actifs pour recherche 3 voies + filtered_empty
+    await env.commandBus.dispatch({
+      kind: 'record.create',
+      targetCarnetId: carnet.id,
+      record: makeElementRecord(carnet.id, 'Facture EDF 2026', 4110),
+    });
+    await env.commandBus.dispatch({
+      kind: 'record.create',
+      targetCarnetId: carnet.id,
+      record: makeElementRecord(carnet.id, 'Facture Eau', 4120),
+    });
+    await env.commandBus.dispatch({
+      kind: 'record.create',
+      targetCarnetId: carnet.id,
+      record: makeElementRecord(carnet.id, 'Réunion Projet', 4130),
+    });
+
+    // Recherche 3 voies réelle via QueryBus -> DataWorker -> SQLite FTS5 / RAM
+    const rSimple = await env.queryBus.queryRecords({
+      ownerCarnetId: carnet.id,
+      searchQuery: 'Facture',
+      searchMode: 'simple',
+      limit: 30,
+      offset: 0,
+    });
+    assert.equal(rSimple.page.totalCount, 2);
+
+    const rBool = await env.queryBus.queryRecords({
+      ownerCarnetId: carnet.id,
+      searchQuery: 'Facture AND NOT Eau',
+      searchMode: 'boolean',
+      limit: 30,
+      offset: 0,
+    });
+    assert.equal(rBool.page.totalCount, 1);
+    assert.equal(rBool.page.items[0].title, 'Facture EDF 2026');
+
+    const rRegex = await env.queryBus.queryRecords({
+      ownerCarnetId: carnet.id,
+      searchQuery: '^Facture\\s+EDF',
+      searchMode: 'regex',
+      limit: 30,
+      offset: 0,
+    });
+    assert.equal(rRegex.page.totalCount, 1);
+    assert.equal(rRegex.page.items[0].title, 'Facture EDF 2026');
+
+    // Regex invalide dans le panneau Affichage & Filtres -> .cami-callout-explain affiché
+    const filtersTrigger = env.root.querySelector('.cami-filters-trigger') as unknown as { click: () => void };
+    assert.ok(filtersTrigger !== null);
+    filtersTrigger.click();
+    await waitUntil(() => env.harness.document.querySelector('[data-filters-search-mode="true"]') !== null);
+    setFieldValue(env.harness.document.querySelector('[data-filters-search-mode="true"]'), 'regex', 'change');
+    const searchPanelInput = env.harness.document.querySelector('[data-filters-search="true"]');
+    assert.ok(searchPanelInput !== null);
+    setFieldValue(searchPanelInput, '[unclosed', 'input');
+    await waitUntil(() => {
+      const err = env.harness.document.querySelector('[data-filters-search-error="true"].cami-callout-explain');
+      return err !== null && !err.hasAttribute('hidden') && (err.textContent ?? '').trim().length > 0;
+    });
+    (env.harness.document.querySelector('.cami-filters-panel .btn-modal-close') as unknown as { click: () => void }).click();
+
+    // 4/5 : filtered_empty
+    await env.uiActionBus.dispatchUiAction({ kind: 'apply_filters', searchQuery: 'IntrouvableXYZ999' });
+    await waitUntil(() => env.root.querySelector('[data-empty-state="filtered_empty"]') !== null);
+    await env.uiActionBus.dispatchUiAction({ kind: 'reset_filters' });
+
+    // 5/5 : readonly_empty sans aucun contrôle d'écriture
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: roCarnet.id });
+    await waitUntil(() => env.root.querySelector('[data-empty-state="readonly_empty"]') !== null);
+    assert.equal(env.root.querySelector('[data-list-quick-create="true"]'), null);
+    assert.equal(env.root.querySelector('[data-action-id="new_element"]'), null);
+    assert.equal(env.root.querySelector('[data-empty-action="create_element"]'), null);
+  } finally {
+    teardownEnv(env, renderer, true);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// SCÉNARIO E — Zoom & Rollback G.4 + Blocage pincement I.13 + Démontage 0 ms
+// ---------------------------------------------------------------------------
+test('Scénario E — Séparation zoom data/ui, rollback Modale 2 (125% -> 145% -> 125%), I.13 & unmount 0 ms', async () => {
+  const env = await setupRealEnv();
+  let renderer: UniversalRendererController | null = null;
+  let pinchDetach: (() => void) | null = null;
+
+  try {
+    const doc = env.harness.document as unknown as Document;
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    env.userContext.upsertUser({
+      ...env.userContext.getActiveUser()!,
+      dismissedTemplateNotices: ['01-carnet-echeances'],
+    });
+    const carnet = makeCarnetSpaceFromBlueprint(ownerId, 'Carnet Zoom');
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    renderer = createRendererForEnv(env);
+    await renderer.mount(env.root);
+    await waitUntil(() => env.root.querySelector('.cami-filters-trigger') !== null);
+
+    // 1. Séparation stricte --cami-scale-data vs --cami-scale-ui & réglage 125 % via Affichage & Filtres
+    (env.root.querySelector('.cami-filters-trigger') as unknown as { click: () => void }).click();
+    await waitUntil(() => doc.querySelector('[data-zoom-input="ui"]') !== null);
+    setFieldValue(doc.querySelector('[data-zoom-input="ui"]'), '110', 'change');
+    await flush(30);
+    assert.equal(doc.documentElement.style.getPropertyValue('--cami-scale-data'), '1');
+    assert.equal(doc.documentElement.style.getPropertyValue('--cami-scale-ui'), '1.1');
+
+    setFieldValue(doc.querySelector('[data-zoom-input="data"]'), '125', 'change');
+    await flush(30);
+    assert.equal(doc.documentElement.style.getPropertyValue('--cami-scale-data'), '1.25');
+    assert.equal(
+      doc.documentElement.style.getPropertyValue('--cami-scale-ui'),
+      '1.1',
+      '--cami-scale-ui ne doit pas bouger lors d’un changement de --cami-scale-data'
+    );
+    (doc.querySelector('.cami-filters-panel .btn-modal-close') as unknown as { click: () => void }).click();
+
+    // 2. Cycle G.4 : Modale 2 prévisualisation 145 % -> Annuler -> retour exact 125 %
+    const deviceModal = await renderer.getBridge()!.openDeviceModal();
+    await waitUntil(() => doc.querySelector('[data-modal-id="cami-modal-device-settings"] [data-zoom-input="data"]') !== null);
+    setFieldValue(doc.querySelector('[data-modal-id="cami-modal-device-settings"] [data-zoom-input="data"]'), '145', 'change');
+    assert.equal(doc.documentElement.style.getPropertyValue('--cami-scale-data'), '1.45');
+
+    const closePromise = deviceModal.close('close_button');
+    await flush(10);
+    const discardBtn = doc.querySelector(
+      '[data-confirm-dialog="true"] [data-confirm-action="confirm"], [data-modal-id] [data-action="confirm"], .cami-confirm-modal .btn-danger, .cami-confirm-modal .btn-primary'
+    ) as unknown as { click: () => void } | null;
+    if (discardBtn) discardBtn.click();
+    await closePromise;
+    await waitUntil(() => doc.querySelector('[data-modal-id="cami-modal-device-settings"]') === null);
+
+    assert.equal(
+      doc.documentElement.style.getPropertyValue('--cami-scale-data'),
+      '1.25',
+      'Le rollback G.4 doit restaurer exactement 125 % après Annuler en Modale 2'
+    );
+
+    // 3. I.13 : Pincement ignoré lorsqu'un <input> a le focus
+    let pinchCalled = 0;
+    const viewport = env.root.querySelector('.cami-viewport-main') as HTMLElement;
+    const focusedInput = env.root.querySelector('[data-workspace-search="true"]') as unknown as HTMLElement;
+    const pinchCtrl = attachDataPinchZoom({
+      target: viewport,
+      getPrefs: (): DeviceZoomPrefs => getActiveZoomPrefs(),
+      doc,
+      onChange: () => {
+        pinchCalled += 1;
+      },
+    });
+    pinchDetach = pinchCtrl.detach;
+    (doc as unknown as { activeElement: unknown }).activeElement = focusedInput;
+
+    const startEv = new MockEvent('touchstart', { bubbles: true, cancelable: true }) as unknown as Record<string, unknown>;
+    startEv.touches = [
+      { clientX: 100, clientY: 100 },
+      { clientX: 200, clientY: 100 },
+    ];
+    viewport.dispatchEvent(startEv as unknown as Event);
+
+    const moveEv = new MockEvent('touchmove', { bubbles: true, cancelable: true }) as unknown as Record<string, unknown>;
+    moveEv.touches = [
+      { clientX: 50, clientY: 100 },
+      { clientX: 250, clientY: 100 },
+    ];
+    viewport.dispatchEvent(moveEv as unknown as Event);
+    assert.equal(pinchCalled, 0, 'Le pincement tactile doit être ignoré quand un <input> a le focus (I.13)');
+
+    // 4. Démontage 0 ms : 0 nœud résiduel, 0 overlay, 0 fuite de timer
+    pinchDetach();
+    pinchDetach = null;
+    renderer.unmount();
+    renderer = null;
+
+    assert.equal(env.root.childNodes.length, 0, 'unmount() doit vider 100 % du conteneur racine');
+    assert.equal(navigationOverlayStack.getDepth(), 0, 'unmount() ne doit laisser aucun overlay ouvert');
+    assert.equal(doc.querySelectorAll('.cami-modal, .cami-filters-panel').length, 0);
+  } finally {
+    pinchDetach?.();
+    teardownEnv(env, renderer, true);
+  }
+});
