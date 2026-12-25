@@ -628,11 +628,11 @@ test('Garde-fou v2 — Plafonds de volumétrie (index.html < 150, modules <= 600
   }
 
   const docCeilings: Array<{ rel: string; min?: number; max?: number; maxBytes: number }> = [
-    { rel: 'REGLES_PROJET.md', max: 260, maxBytes: 28 * 1024 },
+    { rel: 'regles-evolutions/REGLES_PROJET.md', max: 260, maxBytes: 28 * 1024 },
     { rel: 'regles-evolutions/REGLES_EVOLUTIONS.md', max: 300, maxBytes: 28 * 1024 },
-    { rel: 'REGLE_EXECUTION_COURTE.md', maxBytes: 12 * 1024 },
+    { rel: 'regles-evolutions/REGLE_EXECUTION_COURTE.md', maxBytes: 12 * 1024 },
     { rel: 'ARCHITECTURE_MAP.md', min: 35, max: 181, maxBytes: 16 * 1024 },
-    { rel: 'REPRISE_TRAVAIL.md', max: 35, maxBytes: 3 * 1024 },
+    { rel: 'regles-evolutions/REPRISE_TRAVAIL.md', max: 35, maxBytes: 3 * 1024 },
   ];
   for (const { rel, min, max, maxBytes } of docCeilings) {
     const abs = path.join(rootDir, rel);
@@ -693,20 +693,35 @@ test('Garde-fou v2 — Tables des matières enrichies, source unique SAF (§5.1)
   const rootDir = process.cwd();
   const reglesDir = path.join(rootDir, 'regles-evolutions');
   const tocExempt = new Set([
+    'REGLES_PROJET.md',
     'REGLES_EVOLUTIONS.md',
+    'REGLE_EXECUTION_COURTE.md',
+    'REGLE_SYSTEME_AI_STUDIO.md',
+    'REPRISE_TRAVAIL.md',
     'Nouveaux_Prompts.md',
+    'Audit_Global_Prompts.md',
+    'Planning_Execution_Prompts_FreeTier.md',
   ]);
 
-  assert.equal(
-    fs.existsSync(path.join(reglesDir, 'Planning_Execution_Prompts_FreeTier.md')),
-    false,
-    'Planning_Execution_Prompts_FreeTier.md doit résider dans le même dossier que /Nouveaux_Prompts.md (racine), jamais dans regles-evolutions/'
-  );
-  if (fs.existsSync(path.join(rootDir, 'Nouveaux_Prompts.md'))) {
+  for (const movedFile of [
+    'REGLES_PROJET.md',
+    'REGLE_EXECUTION_COURTE.md',
+    'REGLE_SYSTEME_AI_STUDIO.md',
+    'REPRISE_TRAVAIL.md',
+    'Nouveaux_Prompts.md',
+    'Planning_Execution_Prompts_FreeTier.md',
+  ]) {
     assert.equal(
-      fs.existsSync(path.join(rootDir, 'Planning_Execution_Prompts_FreeTier.md')),
+      fs.existsSync(path.join(rootDir, movedFile)),
+      false,
+      `${movedFile} doit résider dans regles-evolutions/ (pas à la racine)`
+    );
+  }
+  if (fs.existsSync(path.join(reglesDir, 'Nouveaux_Prompts.md'))) {
+    assert.equal(
+      fs.existsSync(path.join(reglesDir, 'Planning_Execution_Prompts_FreeTier.md')),
       true,
-      'Planning_Execution_Prompts_FreeTier.md doit se trouver dans le même dossier que /Nouveaux_Prompts.md'
+      'Planning_Execution_Prompts_FreeTier.md doit se trouver dans regles-evolutions/ avec Nouveaux_Prompts.md'
     );
   }
 
@@ -746,7 +761,7 @@ test('Garde-fou v2 — Tables des matières enrichies, source unique SAF (§5.1)
   }
 
   const archMap = fs.readFileSync(path.join(rootDir, 'ARCHITECTURE_MAP.md'), 'utf8');
-  assert.equal(archMap.includes('/REGLES_PROJET.md'), true, 'ARCHITECTURE_MAP.md doit renvoyer vers /REGLES_PROJET.md');
+  assert.equal(archMap.includes('/regles-evolutions/REGLES_PROJET.md'), true, 'ARCHITECTURE_MAP.md doit renvoyer vers /regles-evolutions/REGLES_PROJET.md');
   assert.equal(archMap.includes('REGLES_CONCEPTION_DEV.md §5.1'), true, 'ARCHITECTURE_MAP.md doit renvoyer vers REGLES_CONCEPTION_DEV.md §5.1 pour SAF');
   assert.equal(archMap.includes('readSafCompatibleBytes'), false, 'ARCHITECTURE_MAP.md ne doit plus dupliquer les règles SAF');
 
