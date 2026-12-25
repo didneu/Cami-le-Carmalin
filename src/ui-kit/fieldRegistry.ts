@@ -64,14 +64,23 @@ function withUnit(text: string, unit?: string): string {
   return unit && unit.trim().length > 0 ? `${text} ${unit.trim()}` : text;
 }
 
+function isAllowedHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 function validateUrl(raw: string, ctrl: FieldController, i18nSvc: I18nContract): void {
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
     ctrl.setError(null);
     return;
   }
-  if (/^\s*(javascript|data|file):/i.test(trimmed)) {
-    ctrl.setError(i18nSvc.t('field.invalid_url') || 'Protocole non autorisé');
+  if (!isAllowedHttpUrl(trimmed)) {
+    ctrl.setError(i18nSvc.t('field.invalid_url'));
     return;
   }
   ctrl.setError(null);
@@ -99,7 +108,7 @@ export function renderRead(
   container: HTMLElement,
   field: FieldDefinition,
   value: JsonValue | undefined,
-  _i18nSvc: I18nContract = i18n
+  i18nSvc: I18nContract = i18n
 ): void {
   container.replaceChildren();
   const doc = container.ownerDocument ?? (typeof document !== 'undefined' ? document : undefined);
@@ -114,7 +123,7 @@ export function renderRead(
   }
   if (field.type === 'url') {
     const raw = String(value).trim();
-    if (/^https?:\/\//i.test(raw)) {
+    if (isAllowedHttpUrl(raw)) {
       const a = doc.createElement('a');
       a.className = 'cami-field-cell';
       a.setAttribute('data-field-type', 'url');
@@ -129,7 +138,7 @@ export function renderRead(
   const span = doc.createElement('span');
   span.className = 'cami-field-cell';
   span.setAttribute('data-field-type', field.type);
-  span.textContent = String(value);
+  span.textContent = formatFieldValue(value, field, i18nSvc);
   container.appendChild(span);
 }
 
@@ -146,7 +155,15 @@ export function renderEdit(
   const required = Boolean(field.required);
 
   if (field.type === 'address') {
-    const ctrl = createField({ label, control: 'textarea', rows: 2, value: isEmptyVal(value) ? '' : String(value), helpText, required, doc });
+    const ctrl = createField({
+      label,
+      control: 'textarea',
+      rows: 2,
+      value: isEmptyVal(value) ? '' : String(value),
+      helpText,
+      required,
+      doc,
+    });
     ctrl.mount(container);
     return ctrl;
   }
@@ -154,7 +171,12 @@ export function renderEdit(
     const isUrl = field.type === 'url';
     const formVal = isEmptyVal(value) ? '' : String(value);
     const ctrl = createField({
-      label, control: 'text', value: formVal, helpText, required, doc,
+      label,
+      control: 'text',
+      value: formVal,
+      helpText,
+      required,
+      doc,
       onInput: isUrl ? (v) => validateUrl(String(v), ctrl, i18nSvc) : undefined,
       onChange: isUrl ? (v) => validateUrl(String(v), ctrl, i18nSvc) : undefined,
     });
@@ -165,9 +187,41 @@ export function renderEdit(
     ctrl.mount(container);
     return ctrl;
   }
-  if (field.type === 'select') {
-    const selectOptions: FieldSelectOption[] = (field.options ?? []).map((o) => ({ value: o.id, label: resolveOptLabel(o, i18nSvc) }));
-    const ctrl = createField({ label, control: 'select', value: isEmptyVal(value) ? '' : String(value), options: selectOptions, helpText, required, doc });
+  if (field.type === 'select' || field.type === 'multi_select') {
+    const selectOptions: FieldSelectOption[] = (field.options ?? []).map((o) => ({
+      value: o.id,
+      label: resolveOptLabel(o, i18nSvc),
+    }));
+    const selectedValues = Array.isArray(value)
+      ? value.map((item) => String(item))
+      : isEmptyVal(value)
+        ? []
+        : [String(value)];
+    const ctrl = createField({
+      label,
+      control: 'select',
+      value: selectedValues[0] ?? '',
+      options: selectOptions,
+      helpText,
+      required,
+      doc,
+    });
+    if (field.type === 'multi_select') {
+      const sel = ctrl.control as HTMLSelectElement;
+      sel.multiple = true;
+      sel.setAttribute('multiple', '');
+      const selectedSet = new Set<string>(selectedValues);
+      for (const child of Array.from(sel.childNodes)) {
+        if (child.nodeType === 1) {
+          const opt = child as HTMLOptionElement;
+          const optVal = opt.getAttribute('value') ?? opt.value;
+          const isMatch = selectedSet.has(optVal);
+          opt.selected = isMatch;
+          if (isMatch) opt.setAttribute('selected', '');
+          else opt.removeAttribute('selected');
+        }
+      }
+    }
     ctrl.mount(container);
     return ctrl;
   }
@@ -176,15 +230,61 @@ export function renderEdit(
     ctrl.mount(container);
     return ctrl;
   }
-  if (field.type === 'money_cents') {
-    const cents = toNum(value);
-    const euros = cents === null ? '' : (Math.round(cents) / 100).toFixed(2);
-    const ctrl = createField({ label, control: 'number', step: '0.01', value: isEmptyVal(value) ? '' : euros, helpText, required, doc });
+  if (field.type === 'number') {
+    const num = toNum(value);
+    const ctrl = createField({
+      label,
+      control: 'number',
+      value: num === null ? '' : String(num),
+      helpText,
+      required,
+      doc,
+    });
     ctrl.mount(container);
     return ctrl;
   }
-  const formValue = isEmptyVal(value) ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
-  const ctrl = createField({ label, control: field.type === 'long_text' ? 'textarea' : 'text', value: formValue, helpText, required, doc });
+  if (field.type === 'date') {
+    const str = isEmptyVal(value) ? '' : String(value).slice(0, 10);
+    const ctrl = createField({ label, control: 'date', value: str, helpText, required, doc });
+    ctrl.mount(container);
+    return ctrl;
+  }
+  if (field.type === 'datetime') {
+    const str = isEmptyVal(value) ? '' : String(value);
+    const ctrl = createField({ label, control: 'text', value: str, helpText, required, doc });
+    (ctrl.control as HTMLInputElement).type = 'datetime-local';
+    ctrl.control.setAttribute('type', 'datetime-local');
+    ctrl.mount(container);
+    return ctrl;
+  }
+  if (field.type === 'money_cents') {
+    const cents = toNum(value);
+    const euros = cents === null ? '' : (Math.round(cents) / 100).toFixed(2);
+    const ctrl = createField({
+      label,
+      control: 'number',
+      step: '0.01',
+      value: isEmptyVal(value) ? '' : euros,
+      helpText,
+      required,
+      doc,
+    });
+    ctrl.mount(container);
+    return ctrl;
+  }
+  const formValue = isEmptyVal(value)
+    ? ''
+    : typeof value === 'object'
+      ? JSON.stringify(value)
+      : String(value);
+  const ctrl = createField({
+    label,
+    control: field.type === 'long_text' ? 'textarea' : 'text',
+    value: formValue,
+    helpText,
+    required,
+    doc,
+  });
   ctrl.mount(container);
   return ctrl;
 }

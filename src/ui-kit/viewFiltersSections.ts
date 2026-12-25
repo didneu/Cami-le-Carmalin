@@ -267,7 +267,8 @@ export function buildDatesAndSortSections(
 
 export function buildDisplayTogglesSection(
   ctx: FiltersSectionBuildCtx,
-  body: HTMLElement
+  body: HTMLElement,
+  hasRecurrences = true
 ): void {
   const initial = ctx.getState();
   const sec = createFiltersSection(ctx.doc, body, 'display', ctx.t.t('filters.section_display'));
@@ -293,6 +294,10 @@ export function buildDisplayTogglesSection(
   archivableFld.control.setAttribute('data-filters-toggle', 'showArchivable');
   archivableFld.mount(sec);
 
+  ctx.panelFields.push(completedFld, archivableFld);
+  if (!hasRecurrences) {
+    return;
+  }
   const recurrencesFld = createField({
     name: 'filters_show_recurrences',
     label: ctx.t.t('filters.show_recurrences'),
@@ -303,7 +308,7 @@ export function buildDisplayTogglesSection(
   });
   recurrencesFld.control.setAttribute('data-filters-toggle', 'showRecurrences');
   recurrencesFld.mount(sec);
-  ctx.panelFields.push(completedFld, archivableFld, recurrencesFld);
+  ctx.panelFields.push(recurrencesFld);
 }
 
 export function buildStatusesAndPrioritiesSections(

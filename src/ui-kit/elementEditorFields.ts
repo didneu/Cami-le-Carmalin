@@ -166,8 +166,21 @@ export function renderEssentialEditable(ctx: EssentialFieldsContext): EssentialF
     })),
     onValue: (val) => {
       draft.timeMode = val as TimeMode;
-      startCtrl?.control.setAttribute('type', dateInputType());
-      endField?.control.setAttribute('type', dateInputType());
+      const nextType = dateInputType();
+      if (draft.timeMode === 'date_only') {
+        if (draft.startLocal && draft.startLocal.length > 10) {
+          draft.startLocal = draft.startLocal.slice(0, 10);
+        }
+        if (draft.endLocal && draft.endLocal.length > 10) {
+          draft.endLocal = draft.endLocal.slice(0, 10);
+        }
+      }
+      startCtrl?.control.setAttribute('type', nextType);
+      endField?.control.setAttribute('type', nextType);
+      if (draft.timeMode === 'date_only') {
+        startCtrl?.setValue(draft.startLocal ?? '');
+        endField?.setValue(draft.endLocal ?? '');
+      }
       ctx.onTimeModeChange();
       ctx.onCapacityChange();
     },

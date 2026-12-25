@@ -494,3 +494,50 @@ test('ActionBar fixe — P1.3 : titre effacé si omis, Échap ignoré si tiroir/
     harness.cleanup();
   }
 });
+
+test('FieldRegistry — P1.6 : allowlist stricte http/https sur url, formatage lecture & contrôles natifs', () => {
+  const harness = installDomHarness();
+  try {
+    const i18nSvc: I18nContract = createI18nService();
+    const box = harness.document.createElement('div') as unknown as HTMLElement;
+
+    // 1. url : mailto: rejeté (aucun <a>), https: autorisé
+    const urlDef: FieldDefinition = { fieldId: 'u', type: 'url', customLabel: 'Site', order: 1 };
+    renderRead(box, urlDef, 'mailto:test@example.com', i18nSvc);
+    assert.equal(box.querySelector('a'), null, 'mailto: ne doit pas être rendu en lien sur un champ url');
+    renderRead(box, urlDef, 'https://cami.example.org/doc', i18nSvc);
+    assert.equal(box.querySelector('a')?.getAttribute('href'), 'https://cami.example.org/doc');
+
+    // 2. renderRead formaté pour boolean et money_cents
+    const boolDef: FieldDefinition = { fieldId: 'b', type: 'boolean', customLabel: 'Actif', order: 2 };
+    renderRead(box, boolDef, true, i18nSvc);
+    assert.equal(box.textContent, 'Oui');
+
+    const moneyDef: FieldDefinition = { fieldId: 'm', type: 'money_cents', customLabel: 'Prix', unit: 'EUR', order: 3 };
+    renderRead(box, moneyDef, 1250, i18nSvc);
+    assert.ok((box.textContent ?? '').includes('12,50'));
+
+    // 3. renderEdit contrôles natifs : number, date, datetime, multi_select
+    const numCtrl = renderEdit(box, { fieldId: 'n', type: 'number', customLabel: 'Qté', order: 4 }, 42, i18nSvc);
+    assert.equal(numCtrl.control.getAttribute('type'), 'number');
+
+    const dateCtrl = renderEdit(box, { fieldId: 'd', type: 'date', customLabel: 'Date', order: 5 }, '2026-12-25', i18nSvc);
+    assert.equal(dateCtrl.control.getAttribute('type'), 'date');
+
+    const dtCtrl = renderEdit(box, { fieldId: 'dt', type: 'datetime', customLabel: 'Horodatage', order: 6 }, '2026-12-25T10:30', i18nSvc);
+    assert.equal(dtCtrl.control.getAttribute('type'), 'datetime-local');
+
+    const msDef: FieldDefinition = {
+      fieldId: 'ms',
+      type: 'multi_select',
+      customLabel: 'Tags',
+      order: 7,
+      options: [{ id: 'a', customLabel: 'A' }, { id: 'b', customLabel: 'B' }],
+    };
+    const msCtrl = renderEdit(box, msDef, ['a'], i18nSvc);
+    assert.equal(msCtrl.control.tagName.toUpperCase(), 'SELECT');
+    assert.equal(msCtrl.control.hasAttribute('multiple'), true);
+  } finally {
+    harness.cleanup();
+  }
+});

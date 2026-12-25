@@ -13,6 +13,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   height: 100dvh;
@@ -749,7 +753,7 @@ textarea.cami-field-control {
  * -------------------------------------------------------------------------- */
 .cami-toast-stack {
   position: fixed;
-  right: max(calc(var(--cami-space-4) * var(--cami-scale-ui)), env(safe-area-inset-right, 0px));
+  left: max(calc(var(--cami-space-4) * var(--cami-scale-ui)), env(safe-area-inset-left, 0px));
   bottom: max(calc(var(--cami-space-4) * var(--cami-scale-ui)), env(safe-area-inset-bottom, 0px));
   z-index: var(--cami-z-toast);
   display: flex;

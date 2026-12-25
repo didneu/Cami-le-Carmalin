@@ -643,3 +643,85 @@ test('Test négatif (3) : cycle mount -> interaction -> unmount -> remount -> un
     harness.cleanup();
   }
 });
+
+test('P0.1, P1.2 & P2.3 — Contrat facetKey/value recurrences, multi-conteneurs & preparerDestinationAvantTransfert categories', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const space = makeSpace({ id: 'c-rec-m', kind: 'carnet', name: 'RecM' });
+
+    // 2 montages simultanés recurrences + contrôle P0.1 (facetKey & value exposés)
+    const boxA = harness.document.createElement('div');
+    const boxB = harness.document.createElement('div');
+    const changesB: RecurrenceFacetChange[] = [];
+    recurrencesBriquePlugin.mount({
+      container: boxA as unknown as HTMLElement,
+      carnetId: 'c-rec-m',
+      space,
+      enabledModules: ['recurrences'],
+      readOnly: false,
+      doc,
+      record: makeRecord({ id: 'r-a', title: 'A', startLocal: '2026-08-01' }),
+    });
+    recurrencesBriquePlugin.mount({
+      container: boxB as unknown as HTMLElement,
+      carnetId: 'c-rec-m',
+      space,
+      enabledModules: ['recurrences'],
+      readOnly: false,
+      doc,
+      syncDraftOnInput: true,
+      record: makeRecord({ id: 'r-b', title: 'B', startLocal: '2026-08-01' }),
+      onFacetChange: (ch) => { changesB.push(ch); },
+    });
+
+    recurrencesBriquePlugin.unmount(boxA as unknown as HTMLElement);
+    assert.equal(boxA.children.length, 0);
+
+    const freqSel = boxB.querySelector('select[name="frequency"]');
+    assert.ok(freqSel !== null);
+    freqSel!.value = 'weekly';
+    freqSel!.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    await Promise.resolve();
+    assert.ok(changesB.length >= 1, 'syncDraftOnInput doit synchroniser le brouillon dès le changement');
+    assert.equal(changesB[changesB.length - 1].facetKey, 'recurrences');
+    assert.ok(changesB[changesB.length - 1].value !== undefined);
+    recurrencesBriquePlugin.unmount(boxB as unknown as HTMLElement);
+    assert.equal(boxB.children.length, 0);
+
+    // P2.3 : preparerDestinationAvantTransfert categories copie idempotente des catégories référencées
+    const instKey = `categories:${generateUuidV7()}`;
+    const srcSpace = makeSpace({
+      id: 'c-src',
+      kind: 'carnet',
+      name: 'Src',
+      payload: {
+        enabledModules: [instKey],
+        [instKey]: toCatalogSlot([
+          { id: 'cat-1', label: 'Urgence', toneId: '1' },
+          { id: 'cat-2', label: 'Facturation', toneId: '4' },
+        ]),
+      },
+    });
+    const destSpace = makeSpace({
+      id: 'c-dst',
+      kind: 'carnet',
+      name: 'Dst',
+      payload: {
+        enabledModules: [instKey],
+        [instKey]: toCatalogSlot([{ id: 'cat-1', label: 'Urgence', toneId: '1' }]),
+      },
+    });
+    const prep = categoriesBriquePlugin.preparerDestinationAvantTransfert(
+      [makeRecord({ id: 'r1', title: 'R1', facets: { [instKey]: { categoryIds: ['cat-1', 'cat-2'] } } })],
+      destSpace,
+      srcSpace
+    );
+    assert.equal(prep.addedReferenceCount, 1);
+    assert.ok(prep.nextSpacePatch[instKey] !== undefined);
+  } finally {
+    categoriesBriquePlugin.unmount();
+    recurrencesBriquePlugin.unmount();
+    harness.cleanup();
+  }
+});

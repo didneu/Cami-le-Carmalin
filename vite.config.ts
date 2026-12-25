@@ -41,7 +41,10 @@ function computeWorkspaceRevisionStamp(rootDir: string): {
         walkSrcDir(fullPath, relLabel);
       } else if (
         entry.isFile() &&
-        (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx') || entry.name.endsWith('.css')) &&
+        (entry.name.endsWith('.ts') ||
+          entry.name.endsWith('.tsx') ||
+          entry.name.endsWith('.css') ||
+          entry.name.endsWith('.json')) &&
         !entry.name.endsWith('.test.ts')
       ) {
         collectFile(fullPath, relLabel);
@@ -49,6 +52,22 @@ function computeWorkspaceRevisionStamp(rootDir: string): {
     }
   };
   walkSrcDir(srcDir, 'src');
+
+  const publicDocsDir = path.resolve(rootDir, 'public', 'docs');
+  const walkDocsDir = (dirAbs: string, relPrefix: string) => {
+    if (!fs.existsSync(dirAbs)) return;
+    const entries = fs.readdirSync(dirAbs, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const fullPath = path.join(dirAbs, entry.name);
+      const relLabel = `${relPrefix}/${entry.name}`;
+      if (entry.isDirectory()) {
+        walkDocsDir(fullPath, relLabel);
+      } else if (entry.isFile() && entry.name.endsWith('.html')) {
+        collectFile(fullPath, relLabel);
+      }
+    }
+  };
+  walkDocsDir(publicDocsDir, 'public/docs');
 
   const signature = trackedFiles
     .map((f) => `${f.relLabel}:${Math.trunc(f.mtimeMs)}:${f.size}`)
@@ -205,9 +224,15 @@ function pwaOfflineBuildPlugin(): Plugin {
         return collected;
       };
 
-      const precacheAssets = collectDistAssets(path.join(distDir, 'assets'), './assets').sort((a, b) =>
-        a.localeCompare(b)
+      const precacheDocs = collectDistAssets(path.join(distDir, 'docs'), './docs').filter((p) =>
+        p.endsWith('.html')
       );
+      const precacheAssets = Array.from(
+        new Set([
+          ...collectDistAssets(path.join(distDir, 'assets'), './assets'),
+          ...precacheDocs,
+        ])
+      ).sort((a, b) => a.localeCompare(b));
 
       const distSwPath = path.join(distDir, 'sw.js');
       if (fs.existsSync(distSwPath)) {
@@ -265,10 +290,34 @@ function pwaOfflineBuildPlugin(): Plugin {
   };
 }
 
+/**
+ * En mode serveur de développement Vite (`apply: 'serve'`), Vite sert les fichiers `.json`
+ * importés dynamiquement comme modules JS (`?import`, MIME `text/javascript`) sans retirer
+ * l'attribut `{ with: { type: 'json' } }`, ce qui déclenche un rejet MIME strict côté Chromium.
+ * Ce plugin retire uniquement cet attribut en `serve`, en le préservant intact pour `vite build` et Node `tsx`.
+ */
+function devJsonDynamicImportPlugin(): Plugin {
+  return {
+    name: 'cami-dev-json-dynamic-import',
+    apply: 'serve',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!id.endsWith('.ts') || !code.includes('.json') || !code.includes('with:')) {
+        return null;
+      }
+      const next = code.replace(
+        /import\(\s*(['"][^'"]+\.json['"])\s*,\s*\{\s*with\s*:\s*\{\s*type\s*:\s*['"]json['"]\s*\}\s*\}\s*\)/g,
+        'import($1)'
+      );
+      return next === code ? null : { code: next, map: null };
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
     base: './',
-    plugins: [pwaOfflineBuildPlugin()],
+    plugins: [devJsonDynamicImportPlugin(), pwaOfflineBuildPlugin()],
     worker: {
       format: 'es' as const,
     },

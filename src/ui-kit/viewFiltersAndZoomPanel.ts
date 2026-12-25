@@ -247,7 +247,8 @@ export function createViewFiltersAndZoomPanel(
     }
 
     buildDatesAndSortSections(secCtx, body, hasPriorites);
-    buildDisplayTogglesSection(secCtx, body);
+    const hasRecurrences = hasModuleActive(enabledModules, 'recurrences');
+    buildDisplayTogglesSection(secCtx, body, hasRecurrences);
     panel.appendChild(body);
 
     const footer = mkEl(doc, 'div', 'cami-filters-footer');
@@ -313,6 +314,16 @@ export function createViewFiltersAndZoomPanel(
       restoreFocusTo: triggerCtrl.element,
       onRequestClose: (reason) => closeInternal(reason, true),
     });
+    const firstFocusable = panel.querySelector(
+      'button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    ) as HTMLElement | null;
+    if (firstFocusable && typeof firstFocusable.focus === 'function') {
+      try {
+        firstFocusable.focus();
+      } catch {
+        /* ignore focus error */
+      }
+    }
     options.onOpen?.();
   }
 

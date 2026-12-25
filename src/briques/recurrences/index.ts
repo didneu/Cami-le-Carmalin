@@ -76,12 +76,14 @@ export interface RecurrencesMountContext extends BriqueMountContext<HTMLElement>
   readonly occurrenceKey?: RecurrenceIdempotencyKey | null;
   readonly doc?: Document;
   readonly i18n?: I18nContract;
+  readonly syncDraftOnInput?: boolean;
   readonly onFacetChange?: (change: RecurrenceFacetChange) => boolean | void | Promise<boolean | void>;
 }
 
 export interface RecurrencesBriquePlugin extends BriquePlugin<HTMLElement> {
   readonly briqueId: 'recurrences';
   mount(ctx: RecurrencesMountContext): void;
+  unmount(container?: HTMLElement): void;
   getDictionaryEntries(carnetId: UUIDv7): readonly DataDictionaryEntry[];
 }
 
@@ -91,16 +93,25 @@ interface MountedRecurrenceSession {
   readonly cleanupExternalSignal: () => void;
 }
 
-let activeSession: MountedRecurrenceSession | null = null;
+const activeSessions = new Map<HTMLElement, MountedRecurrenceSession>();
 let recSeq = 0;
 
-function unmountRecurrences(): void {
-  if (!activeSession) return;
-  const session = activeSession;
-  activeSession = null;
+function destroySession(session: MountedRecurrenceSession): void {
+  activeSessions.delete(session.container);
   session.cleanupExternalSignal();
   session.abortController.abort();
   session.container.replaceChildren();
+}
+
+function unmountRecurrences(container?: HTMLElement): void {
+  if (container) {
+    const target = activeSessions.get(container);
+    if (target) destroySession(target);
+    return;
+  }
+  for (const session of Array.from(activeSessions.values())) {
+    destroySession(session);
+  }
 }
 
 function buildSelect(
@@ -133,8 +144,8 @@ function buildNumInput(doc: Document, name: string, min: number, max: number, va
 }
 
 function mountRecurrences(ctx: RecurrencesMountContext): void {
-  unmountRecurrences();
   const container = ctx.container;
+  unmountRecurrences(container);
   const doc = resolveDoc(ctx.doc ?? container.ownerDocument ?? undefined, 'recurrencesBriquePlugin');
   const i18nSvc = ctx.i18n ?? defaultI18n;
   const abortController = new AbortController();
@@ -144,16 +155,17 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
   let draftRule: RecurrenceEditorRule = { ...committedRule, byWeekdays: [...committedRule.byWeekdays] };
   let stateFacets: Record<string, JsonObject> = { ...(ctx.record?.facets ?? {}) };
 
-  const onExternalAbort = (): void => unmountRecurrences();
+  const onExternalAbort = (): void => destroySession(session);
   if (ctx.signal) {
     if (ctx.signal.aborted) return;
     ctx.signal.addEventListener('abort', onExternalAbort, { once: true });
   }
-  activeSession = {
+  const session: MountedRecurrenceSession = {
     container,
     abortController,
     cleanupExternalSignal: () => ctx.signal?.removeEventListener('abort', onExternalAbort),
   };
+  activeSessions.set(container, session);
 
   const rootEl = mkEl(doc, 'div', 'cami-brique-recurrence-root');
   rootEl.setAttribute('data-brique-id', 'recurrences');
@@ -234,6 +246,7 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
         : [...draftRule.byWeekdays, wd].sort((a, b) => a - b);
       draftRule = { ...draftRule, byWeekdays: next };
       btn.setAttribute('aria-pressed', next.includes(wd) ? 'true' : 'false');
+      syncDraftLive();
     });
     dayBtns.push(btn);
     weekdaysRow.appendChild(btn);
@@ -324,26 +337,68 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     syncVisibility();
   };
 
+  const syncDraftLive = (): void => {
+    if (!ctx.syncDraftOnInput || !ctx.onFacetChange) return;
+    const check = validateRecurrenceRuleDraft(draftRule, startDateIso, i18nSvc);
+    if (!check.ok) return;
+    const nextFacet = toCanonicalRecurrenceFacet(draftRule, stateFacets.recurrences);
+    summaryEl.textContent = summarizeRecurrenceRule(draftRule, i18nSvc);
+    void ctx.onFacetChange({
+      briqueId: 'recurrences',
+      facetKey: 'recurrences',
+      value: nextFacet,
+      rule: draftRule,
+      facet: nextFacet,
+    });
+  };
+
   listen(freqSel, 'change', () => {
     draftRule = { ...draftRule, frequency: freqSel.value as RecurrenceFrequency };
     syncVisibility();
+    syncDraftLive();
   });
-  listen(intInput, 'change', () => { draftRule = { ...draftRule, interval: Number(intInput.value) }; });
-  listen(anchorSel, 'change', () => { draftRule = { ...draftRule, anchor: anchorSel.value === 'start' ? 'start' : 'due' }; });
+  listen(intInput, 'change', () => {
+    draftRule = { ...draftRule, interval: Number(intInput.value) };
+    syncDraftLive();
+  });
+  listen(anchorSel, 'change', () => {
+    draftRule = { ...draftRule, anchor: anchorSel.value === 'start' ? 'start' : 'due' };
+    syncDraftLive();
+  });
   listen(monthlyModeSel, 'change', () => {
     draftRule = { ...draftRule, monthlyMode: monthlyModeSel.value === 'nth_weekday' ? 'nth_weekday' : 'month_day' };
     syncVisibility();
+    syncDraftLive();
   });
-  listen(monthDayInput, 'change', () => { draftRule = { ...draftRule, byMonthDay: Number(monthDayInput.value) }; });
-  listen(nthOrdSel, 'change', () => { draftRule = { ...draftRule, nthOrdinal: Number(nthOrdSel.value) }; });
-  listen(nthWdSel, 'change', () => { draftRule = { ...draftRule, nthWeekday: Number(nthWdSel.value) }; });
-  listen(bizCheck, 'change', () => { draftRule = { ...draftRule, businessDaysOnly: bizCheck.checked }; });
+  listen(monthDayInput, 'change', () => {
+    draftRule = { ...draftRule, byMonthDay: Number(monthDayInput.value) };
+    syncDraftLive();
+  });
+  listen(nthOrdSel, 'change', () => {
+    draftRule = { ...draftRule, nthOrdinal: Number(nthOrdSel.value) };
+    syncDraftLive();
+  });
+  listen(nthWdSel, 'change', () => {
+    draftRule = { ...draftRule, nthWeekday: Number(nthWdSel.value) };
+    syncDraftLive();
+  });
+  listen(bizCheck, 'change', () => {
+    draftRule = { ...draftRule, businessDaysOnly: bizCheck.checked };
+    syncDraftLive();
+  });
   listen(endModeSel, 'change', () => {
     draftRule = { ...draftRule, endMode: endModeSel.value as RecurrenceEndMode };
     syncVisibility();
+    syncDraftLive();
   });
-  listen(untilInput, 'change', () => { draftRule = { ...draftRule, untilDate: untilInput.value }; });
-  listen(countInput, 'change', () => { draftRule = { ...draftRule, maxCount: Number(countInput.value) }; });
+  listen(untilInput, 'change', () => {
+    draftRule = { ...draftRule, untilDate: untilInput.value };
+    syncDraftLive();
+  });
+  listen(countInput, 'change', () => {
+    draftRule = { ...draftRule, maxCount: Number(countInput.value) };
+    syncDraftLive();
+  });
 
   const actionsEl = mkEl(doc, 'div', 'cami-brique-recurrence-actions');
   const saveBtn = mkEl(doc, 'button', 'cami-btn cami-btn--primary', i18nSvc.t('brique.recurrences.save_btn'));
@@ -363,7 +418,13 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
       let ok = true;
       try {
         if (ctx.onFacetChange) {
-          const res = await ctx.onFacetChange({ briqueId: 'recurrences', rule: draftRule, facet: nextFacet });
+          const res = await ctx.onFacetChange({
+            briqueId: 'recurrences',
+            facetKey: 'recurrences',
+            value: nextFacet,
+            rule: draftRule,
+            facet: nextFacet,
+          });
           if (res === false) ok = false;
         } else if (ctx.commandBus && ctx.record) {
           const out = await ctx.commandBus.dispatch({
@@ -390,6 +451,15 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     draftRule = { ...committedRule, byWeekdays: [...committedRule.byWeekdays] };
     syncInputsFromDraft();
     showErrors([]);
+    if (ctx.syncDraftOnInput && ctx.onFacetChange && isPlainObj(stateFacets.recurrences)) {
+      void ctx.onFacetChange({
+        briqueId: 'recurrences',
+        facetKey: 'recurrences',
+        value: stateFacets.recurrences,
+        rule: committedRule,
+        facet: stateFacets.recurrences,
+      });
+    }
   });
 
   actionsEl.appendChild(saveBtn);
@@ -398,19 +468,48 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     const bus = ctx.commandBus;
     const recId = ctx.record.id;
     const occKey = ctx.occurrenceKey;
-    const completeBtn = mkEl(doc, 'button', 'cami-btn cami-btn--success', i18nSvc.t('brique.recurrences.complete_occ_btn'));
+    let occInFlight = false;
+    const completeBtn = mkEl(doc, 'button', 'cami-btn cami-btn--success', i18nSvc.t('brique.recurrences.complete_occ_btn')) as HTMLButtonElement;
     completeBtn.setAttribute('type', 'button');
-    listen(completeBtn, 'click', () => {
-      void triggerCompleteRecurrence(bus, {
-        seriesRecordId: recId, idempotencyKey: occKey, completedAtMs: Date.now(), targetCarnetId: ctx.carnetId,
-      });
-    });
-    const detachBtn = mkEl(doc, 'button', 'cami-btn', i18nSvc.t('brique.recurrences.detach_occ_btn'));
+    const detachBtn = mkEl(doc, 'button', 'cami-btn', i18nSvc.t('brique.recurrences.detach_occ_btn')) as HTMLButtonElement;
     detachBtn.setAttribute('type', 'button');
+
+    const runOccurrenceAction = (action: () => Promise<{ readonly ok: boolean }>): void => {
+      if (occInFlight || abortController.signal.aborted) return;
+      occInFlight = true;
+      completeBtn.setAttribute('disabled', '');
+      detachBtn.setAttribute('disabled', '');
+      void (async () => {
+        try {
+          const res = await action();
+          if (abortController.signal.aborted) return;
+          if (!res.ok) showErrors([i18nSvc.t('brique.recurrences.error_action')]);
+          else showErrors([]);
+        } catch {
+          if (!abortController.signal.aborted) showErrors([i18nSvc.t('brique.recurrences.error_action')]);
+        } finally {
+          occInFlight = false;
+          if (!abortController.signal.aborted) {
+            completeBtn.removeAttribute('disabled');
+            detachBtn.removeAttribute('disabled');
+          }
+        }
+      })();
+    };
+
+    listen(completeBtn, 'click', () => {
+      runOccurrenceAction(() =>
+        triggerCompleteRecurrence(bus, {
+          seriesRecordId: recId, idempotencyKey: occKey, completedAtMs: Date.now(), targetCarnetId: ctx.carnetId,
+        })
+      );
+    });
     listen(detachBtn, 'click', () => {
-      void triggerDetachRecurrence(bus, {
-        seriesRecordId: recId, idempotencyKey: occKey, overridePatch: {}, targetCarnetId: ctx.carnetId,
-      });
+      runOccurrenceAction(() =>
+        triggerDetachRecurrence(bus, {
+          seriesRecordId: recId, idempotencyKey: occKey, overridePatch: {}, targetCarnetId: ctx.carnetId,
+        })
+      );
     });
     actionsEl.appendChild(completeBtn);
     actionsEl.appendChild(detachBtn);

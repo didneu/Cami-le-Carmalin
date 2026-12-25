@@ -24,6 +24,8 @@ import {
   getDirectSiblings,
   hasEnabledModulePrefix,
   readRecordCategoryIds,
+  readRecordCustomPriorityId,
+  resolveEffectiveListPriority,
   resolveRecordRecurrenceState,
   type ListEmptyStateKind,
 } from './listViewWbsHelpers.ts';
@@ -61,6 +63,7 @@ export interface RenderRowsParams {
   readonly categoryLabels?: Readonly<Record<string, string>>;
   readonly statusLabels?: Readonly<Record<string, string>>;
   readonly priorityLabels?: Readonly<Record<string, string>>;
+  readonly nowMs?: number;
   readonly signal: AbortSignal;
   readonly getDraggingId: () => string | null;
   readonly setDraggingId: (id: string | null) => void;
@@ -277,6 +280,8 @@ export function renderListRows(params: RenderRowsParams): void {
   const { doc, i18nSvc, host, records, expandedIds, selectedIds, signal } = params;
   const showPriority = hasEnabledModulePrefix(params.enabledModules, 'priorites');
   const showCategories = hasEnabledModulePrefix(params.enabledModules, 'categories');
+  const showRecurrences = hasEnabledModulePrefix(params.enabledModules, 'recurrences');
+  const nowMs = params.nowMs ?? Date.now();
   const customDateFields = params.customFields.filter((f) =>
     isFreeDateField(f, params.visibleFieldIds)
   );
@@ -347,14 +352,16 @@ export function renderListRows(params: RenderRowsParams): void {
     titleBtn.addEventListener('click', () => params.onOpenRecord?.(rec.id), { signal });
     mainCell.appendChild(titleBtn);
 
-    const recState = resolveRecordRecurrenceState(rec);
-    if (recState.isRecurring) {
-      const tip = i18nSvc.t(
-        recState.isException ? 'badge.recurrence_exception' : 'badge.recurrence_standard'
-      );
-      mainCell.appendChild(
-        createRecurrenceIconSvg(recState.isException, { title: tip, ariaLabel: tip, doc })
-      );
+    if (showRecurrences) {
+      const recState = resolveRecordRecurrenceState(rec);
+      if (recState.isRecurring) {
+        const tip = i18nSvc.t(
+          recState.isException ? 'badge.recurrence_exception' : 'badge.recurrence_standard'
+        );
+        mainCell.appendChild(
+          createRecurrenceIconSvg(recState.isException, { title: tip, ariaLabel: tip, doc })
+        );
+      }
     }
     li.appendChild(mainCell);
 
@@ -367,15 +374,22 @@ export function renderListRows(params: RenderRowsParams): void {
       metaCell
     );
 
-    if (showPriority && rec.priorityCode !== null) {
-      const prio: PriorityCode = rec.priorityCode;
-      params.trackBadge(
-        createPriorityBadge(prio, {
-          customLabel: params.priorityLabels?.[prio] ?? null,
-          doc,
-        }),
-        metaCell
-      );
+    if (showPriority) {
+      const effectivePrio: PriorityCode | null = resolveEffectiveListPriority(rec, nowMs);
+      if (effectivePrio !== null) {
+        const customPrioId = readRecordCustomPriorityId(rec);
+        const customLabel =
+          (customPrioId && effectivePrio !== 'critique' ? params.priorityLabels?.[customPrioId] : null) ??
+          params.priorityLabels?.[effectivePrio] ??
+          null;
+        params.trackBadge(
+          createPriorityBadge(effectivePrio, {
+            customLabel,
+            doc,
+          }),
+          metaCell
+        );
+      }
     }
 
     if (typeof rec.dueLocal === 'string' && rec.dueLocal.trim().length > 0) {

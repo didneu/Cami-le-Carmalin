@@ -48,6 +48,8 @@ export interface RecurrenceValidationResult {
 
 export interface RecurrenceFacetChange {
   readonly briqueId: 'recurrences';
+  readonly facetKey: 'recurrences';
+  readonly value: JsonObject;
   readonly rule: RecurrenceEditorRule;
   readonly facet: JsonObject;
 }
@@ -323,9 +325,7 @@ export function getRecurrencesDictionaryEntries(carnetId: UUIDv7): readonly Data
       sourceKind: 'brique',
       briqueId: 'recurrences',
       shortLabelKey: 'dictionary.brique.recurrences.rule.label',
-      shortLabelFallback: 'Règle de récurrence',
       descriptionKey: 'dictionary.brique.recurrences.rule.description',
-      descriptionFallback: 'Fréquence, intervalle, ancre et limite facultative de fin de série.',
       valueType: 'text',
     },
   ];

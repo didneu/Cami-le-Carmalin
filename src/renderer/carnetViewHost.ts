@@ -9,7 +9,7 @@
 import type { JsonObject, UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { BriquePlugin, FieldRegistryContract, ViewMountContext, ViewPlugin } from '../contracts/plugins.ts';
-import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
+import type { CanonicalRecord, CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
@@ -24,6 +24,7 @@ import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
   createViewFiltersAndZoomPanel,
   type ViewFiltersAndZoomPanelController,
+  type ViewFiltersCategoryOption,
   type ViewFiltersState,
 } from '../ui-kit/viewFiltersAndZoomPanel.ts';
 import {
@@ -33,6 +34,7 @@ import {
   type EditorAndNoticeDeps,
 } from './carnetEditorAndNotice.ts';
 import {
+  extractCarnetCatalogs,
   extractEnabledModules,
   normalizeViewId,
   validateWorkspaceSearchQuery,
@@ -51,6 +53,7 @@ export type BriquePluginLoader = () => Promise<BriquePlugin<HTMLElement>>;
 
 const globalViewLoaders = new Map<string, ViewPluginLoader>();
 const globalBriqueLoaders = new Map<string, BriquePluginLoader>();
+const WORKSPACE_SCOPED_BRIQUES: ReadonlySet<string> = new Set(['planification-capacite']);
 
 export function registerViewPlugin(viewId: string, loader: ViewPluginLoader): void {
   if (viewId.trim().length > 0) globalViewLoaders.set(normalizeViewId(viewId), loader);
@@ -134,7 +137,11 @@ export interface CarnetViewHostController {
   mountView(params: CarnetViewMountParams): Promise<boolean>;
   mountFiltersPanel(params: CarnetFiltersMountParams): void;
   openFiltersPanel(): void;
-  syncFiltersPanel(next: ViewFiltersState, enabledModules?: readonly string[]): void;
+  syncFiltersPanel(
+    next: ViewFiltersState,
+    enabledModules?: readonly string[],
+    categoryOptions?: readonly ViewFiltersCategoryOption[]
+  ): void;
   openEditorModal(params: CarnetEditorOpenParams): ElementEditorModalController;
   maybeOpenTemplateNotice(doc: Document, space: CanonicalSpace, currentTheme: string): Promise<void>;
   teardownViewContent(): void;
@@ -159,12 +166,14 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
   let activeViewAbort: AbortController | null = null;
   let activeBriquesAbort: AbortController | null = null;
   const activeBriques = new Map<string, BriquePlugin<HTMLElement>>();
+  const activeBriqueSlots = new Map<string, { readonly slot: HTMLElement; readonly instanceId?: string }>();
   let activeFiltersPanel: ViewFiltersAndZoomPanelController | null = null;
   let activeEditorModal: ElementEditorModalController | null = null;
   let activeNoticeModal: ModalController | null = null;
   let mountedKey: string | null = null;
   let lastFiltersSig = '';
   let lastModulesSig = '';
+  let lastCategoriesSig = '';
   let mountSeq = 0;
   let hostDisposed = false;
   const shownNoticeTemplates = new Set<string>();
@@ -184,6 +193,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     }
     const mountedList = Array.from(activeBriques.values());
     activeBriques.clear();
+    activeBriqueSlots.clear();
     for (const bp of mountedList) safeUnmount(bp);
     if (activeEditorModal) {
       const modal = activeEditorModal;
@@ -202,6 +212,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     activeFiltersPanel = null;
     lastFiltersSig = '';
     lastModulesSig = '';
+    lastCategoriesSig = '';
   }
 
   async function mountSingleBrique(
@@ -239,6 +250,11 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     return true;
   }
 
+  function extractLiveRecords(viewData?: CarnetViewLiveData): readonly CanonicalRecord[] {
+    const raw = (viewData as { readonly records?: readonly CanonicalRecord[] } | undefined)?.records;
+    return Array.isArray(raw) ? raw : [];
+  }
+
   async function mountView(params: CarnetViewMountParams): Promise<boolean> {
     const enabledModules = extractEnabledModules(params.space);
     const normView = normalizeViewId(params.viewId);
@@ -248,6 +264,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
       if (mountedKey !== null) teardownViewContent();
       return false;
     }
+    const liveRecords = extractLiveRecords(params.viewData);
     if (mountedKey === nextKey && activeViewPlugin && activeViewHostEl) {
       if (typeof activeViewPlugin.update === 'function') {
         await activeViewPlugin.update({
@@ -263,6 +280,24 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
           queryBus,
           uiActionBus,
           signal: activeViewAbort?.signal,
+        });
+      }
+      for (const [fullKey, bp] of activeBriques.entries()) {
+        const meta = activeBriqueSlots.get(fullKey);
+        if (!meta || activeBriquesAbort?.signal.aborted) continue;
+        await bp.mount({
+          ...({ doc: params.doc, records: liveRecords, nowMs: options.nowFn() } as Record<string, unknown>),
+          carnetId: params.space.id,
+          instanceId: meta.instanceId,
+          space: params.space,
+          container: meta.slot,
+          readOnly: params.readOnly,
+          enabledModules,
+          commandBus,
+          progressBus,
+          queryBus,
+          uiActionBus,
+          signal: activeBriquesAbort?.signal,
         });
       }
       return true;
@@ -305,7 +340,9 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     briqueHost.setAttribute('data-briques-host', 'true');
     for (const rawKey of enabledModules) {
       const parsed = parseBriqueModuleKey(rawKey);
-      if (!parsed.isValid || seen.has(parsed.fullKey)) continue;
+      if (!parsed.isValid || !WORKSPACE_SCOPED_BRIQUES.has(parsed.briqueId) || seen.has(parsed.fullKey)) {
+        continue;
+      }
       const loader = globalBriqueLoaders.get(parsed.briqueId);
       if (!loader) continue;
       seen.add(parsed.fullKey);
@@ -321,7 +358,11 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
         enabledModules,
         bAbort.signal,
         () => seq !== mountSeq || params.isStale(),
-        (bp) => activeBriques.set(parsed.fullKey, bp)
+        (bp) => {
+          activeBriques.set(parsed.fullKey, bp);
+          activeBriqueSlots.set(parsed.fullKey, { slot, instanceId: parsed.instanceId ?? undefined });
+        },
+        { doc: params.doc, records: liveRecords, nowMs: options.nowFn() }
       );
       if (!ok) return false;
       briqueHost.appendChild(slot);
@@ -350,11 +391,14 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     params.slotEl.replaceChildren();
     lastFiltersSig = JSON.stringify(params.initialFilters);
     const initialModules = extractEnabledModules(params.space);
+    const initialCategories = extractCarnetCatalogs(params.space, i18nSvc).categoryOptions;
     lastModulesSig = JSON.stringify(initialModules);
+    lastCategoriesSig = JSON.stringify(initialCategories);
     activeFiltersPanel = createViewFiltersAndZoomPanel({
       initialFilters: params.initialFilters,
       initialZoomPrefs: params.initialZoomPrefs,
       enabledModules: initialModules,
+      categoryOptions: initialCategories,
       isSmallScreen: params.isSmallScreen,
       doc: params.doc,
       win: params.win,
@@ -401,7 +445,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     openFiltersPanel: () => {
       activeFiltersPanel?.open();
     },
-    syncFiltersPanel(next, enabledModules): void {
+    syncFiltersPanel(next, enabledModules, categoryOptions): void {
       if (!activeFiltersPanel) return;
       const nextFiltersSig = JSON.stringify(next);
       if (nextFiltersSig !== lastFiltersSig) {
@@ -410,9 +454,11 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
       }
       if (enabledModules) {
         const nextModulesSig = JSON.stringify(enabledModules);
-        if (nextModulesSig !== lastModulesSig) {
+        const nextCategoriesSig = categoryOptions ? JSON.stringify(categoryOptions) : lastCategoriesSig;
+        if (nextModulesSig !== lastModulesSig || nextCategoriesSig !== lastCategoriesSig) {
           lastModulesSig = nextModulesSig;
-          activeFiltersPanel.setEnabledModules(enabledModules);
+          lastCategoriesSig = nextCategoriesSig;
+          activeFiltersPanel.setEnabledModules(enabledModules, categoryOptions);
         }
       }
     },

@@ -22,6 +22,7 @@ import {
   buildUpdatedCategoryFacet,
   getCategoriesDictionaryEntries,
   normalizeToneId,
+  prepareCategoriesTransfer,
   readCategoriesCatalogFromSpace,
   readSelectedCategoryIds,
   resolveCategoriesFacetKey,
@@ -54,6 +55,11 @@ export interface CategoriesBriquePlugin extends BriquePlugin<HTMLElement> {
   readonly briqueId: 'categories';
   mount(ctx: CategoriesMountContext): void;
   unmount(instanceId?: string): void;
+  preparerDestinationAvantTransfert(
+    records: readonly CanonicalRecord[],
+    targetSpace: CanonicalSpace,
+    sourceSpace?: Pick<CanonicalSpace, 'payload'> | null
+  ): BriqueTransferPreparationResult;
   getDictionaryEntries(carnetId: UUIDv7, instanceId?: string): readonly DataDictionaryEntry[];
 }
 
@@ -359,24 +365,7 @@ export const categoriesBriquePlugin: CategoriesBriquePlugin = {
     if (affectedRecordsCount === 0 && labelsCount === 0) return null;
     return { briqueId: 'categories', affectedRecordsCount, labelsCount, summaryKey: 'brique.categories.usage_summary' };
   },
-  preparerDestinationAvantTransfert(
-    records: readonly CanonicalRecord[],
-    targetSpace: CanonicalSpace
-  ): BriqueTransferPreparationResult {
-    const curEnabled = Array.isArray(targetSpace.payload?.enabledModules)
-      ? [...(targetSpace.payload.enabledModules as string[])]
-      : [];
-    let addedReferenceCount = 0;
-    for (const rec of records) {
-      for (const fk of Object.keys(rec.facets ?? {})) {
-        if (fk === 'categories' || fk.startsWith('categories:')) {
-          if (!curEnabled.includes(fk)) curEnabled.push(fk);
-          addedReferenceCount += readSelectedCategoryIds(rec, fk).length;
-        }
-      }
-    }
-    return { nextSpacePatch: { enabledModules: curEnabled }, addedReferenceCount };
-  },
+  preparerDestinationAvantTransfert: prepareCategoriesTransfer,
   async purgeZeroTrace(_carnetId: UUIDv7, instanceId?: string): Promise<void> {
     unmountCategories(instanceId);
   },

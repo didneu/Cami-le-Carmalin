@@ -156,7 +156,20 @@ function buildCustomFieldsSection(ctx: EditorSectionsContext, cleanups: Array<()
       const ctrl = slot.querySelector('input, textarea, select') as HTMLInputElement | null;
       if (ctrl) {
         const syncVal = (): void => {
-          values[field.fieldId] = field.type === 'boolean' ? Boolean(ctrl.checked) : String(ctrl.value ?? '');
+          if (field.type === 'boolean') {
+            values[field.fieldId] = Boolean(ctrl.checked);
+          } else if (field.type === 'multi_select') {
+            const picked: string[] = [];
+            for (const child of Array.from(ctrl.childNodes)) {
+              if (child.nodeType === 1) {
+                const opt = child as HTMLOptionElement;
+                if (opt.selected) picked.push(opt.getAttribute('value') ?? opt.value);
+              }
+            }
+            values[field.fieldId] = picked;
+          } else {
+            values[field.fieldId] = String(ctrl.value ?? '');
+          }
           ctx.onMutate();
         };
         ctrl.addEventListener('input', syncVal);
@@ -231,11 +244,15 @@ export function buildEditorSections(ctx: EditorSectionsContext): EditorSectionsH
     root.appendChild(buildCategoriesSection(ctx, cleanups));
   }
   if (hasEditorModule(ctx.enabledModules, 'recurrences')) {
+    const recFacet = ctx.draft.facets?.recurrences;
+    const hasRecurrenceRule = Boolean(
+      recFacet && typeof recFacet === 'object' && !Array.isArray(recFacet) && Object.keys(recFacet).length > 0
+    );
     const recAcc = createAccordion(
       ctx,
       'recurrences',
       i18n.t('editor.section_recurrences'),
-      false,
+      hasRecurrenceRule,
       null,
       cleanups
     );

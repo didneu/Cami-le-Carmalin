@@ -196,6 +196,7 @@ export function createUniversalRenderer(
     userContext,
     entitlementGate,
     fieldRegistry,
+    stack,
     i18nSvc,
     nowFn,
     instancePluginLoaders,

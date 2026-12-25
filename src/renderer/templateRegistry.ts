@@ -210,12 +210,17 @@ export function openTemplateFirstOpenNoticeModal(
   const linkWrap = activeDoc.createElement('div');
   linkWrap.className = 'cami-template-notice-link-wrap';
 
+  const tplPrefix = `template.${blueprint.templateId.slice(0, 2)}`;
+  const openFullKey = `${tplPrefix}.notice_open_full`;
+  const openFullTxt = i18n.t(openFullKey);
   const noticeLink = activeDoc.createElement('a');
   noticeLink.href = `./docs/notices/${blueprint.noticeHtmlId}.html?theme=${safeTheme}`;
   noticeLink.target = '_blank';
   noticeLink.rel = 'noopener noreferrer';
   noticeLink.className = 'cami-template-notice-link';
-  noticeLink.textContent = i18n.t('template.01.notice_open_full') || 'Ouvrir la notice complète';
+  noticeLink.textContent = openFullTxt !== openFullKey
+    ? openFullTxt
+    : i18n.t('template.notice_default_open_full');
   linkWrap.appendChild(noticeLink);
   container.appendChild(linkWrap);
 
@@ -228,9 +233,13 @@ export function openTemplateFirstOpenNoticeModal(
   checkbox.className = 'cami-template-notice-checkbox';
   dismissWrap.appendChild(checkbox);
 
+  const dismissKey = `${tplPrefix}.notice_dont_show_again`;
+  const dismissTxt = i18n.t(dismissKey);
   const dismissText = activeDoc.createElement('span');
   dismissText.className = 'cami-template-notice-dismiss-text';
-  dismissText.textContent = i18n.t('template.01.notice_dont_show_again') || "Ne plus afficher à l'ouverture de ce modèle";
+  dismissText.textContent = dismissTxt !== dismissKey
+    ? dismissTxt
+    : i18n.t('template.notice_default_dont_show_again');
   dismissWrap.appendChild(dismissText);
   container.appendChild(dismissWrap);
 
@@ -239,11 +248,11 @@ export function openTemplateFirstOpenNoticeModal(
 
   const confirmBtn = activeDoc.createElement('button');
   confirmBtn.type = 'button';
-  confirmBtn.className = 'btn-action btn-action-primary';
+  confirmBtn.className = 'cami-btn cami-btn--primary';
   confirmBtn.textContent = i18n.t('action.close');
   footer.appendChild(confirmBtn);
 
-  const titleKey = `template.${blueprint.templateId.slice(0, 2)}.notice_title`;
+  const titleKey = `${tplPrefix}.notice_title`;
   const translatedTitle = i18n.t(titleKey);
   const title = translatedTitle !== titleKey ? translatedTitle : i18n.t(blueprint.titleKey);
 

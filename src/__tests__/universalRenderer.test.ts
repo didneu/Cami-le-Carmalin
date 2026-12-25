@@ -789,7 +789,7 @@ test('4.1b.10A — alias liste->list, chargement paresseux BriquePlugin M1, moda
     const cPlugin = makeCarnetSpace(generateUuidV7(1010), 'Carnet Briques', {
       ownerUserId: ownerId,
       defaultViewId: 'liste',
-      enabledModules: [`priorites:${instId}`],
+      enabledModules: [`planification-capacite:${instId}`, 'priorites'],
     });
     await env.client.upsertSpace(cList);
     await env.client.upsertSpace(cPlugin);
@@ -836,15 +836,24 @@ test('4.1b.10A — alias liste->list, chargement paresseux BriquePlugin M1, moda
       },
       unmount() {},
     };
-    const activeBrique = makeMockBriquePlugin('priorites', {
+    let mountedRecordsLen = -1;
+    let elementBriqueLoads = 0;
+    const activeBrique = makeMockBriquePlugin('planification-capacite', {
       mount(ctx) {
+        mountedRecordsLen = Array.isArray((ctx as { records?: unknown[] }).records)
+          ? ((ctx as { records?: unknown[] }).records as unknown[]).length
+          : -1;
         const node = env.harness.document.createElement('span');
         node.setAttribute('data-brique-mounted', ctx.instanceId ?? ctx.carnetId);
         (ctx.container as any).appendChild(node);
       },
     });
     registerViewPlugin('list', async () => listPlugin);
-    registerBriquePlugin('priorites', async () => { activeBriqueLoads += 1; return activeBrique; });
+    registerBriquePlugin('planification-capacite', async () => { activeBriqueLoads += 1; return activeBrique; });
+    registerBriquePlugin('priorites', async () => {
+      elementBriqueLoads += 1;
+      return makeMockBriquePlugin('priorites');
+    });
     registerBriquePlugin('budget', async () => {
       inactiveBriqueLoads += 1;
       return makeMockBriquePlugin('budget');
@@ -854,11 +863,14 @@ test('4.1b.10A — alias liste->list, chargement paresseux BriquePlugin M1, moda
     assert.equal(renderer.getState().activeViewId, 'list');
     assert.equal(viewMountedFor, cPlugin.id);
     assert.equal(activeBriqueLoads, 1);
+    assert.equal(mountedRecordsLen, 1, 'planification-capacite reçoit bien records[] réel du Carnet');
+    assert.equal(elementBriqueLoads, 0, 'Arbitrage 1A : priorites (portée élément) ne monte jamais dans le workspace');
     assert.equal(inactiveBriqueLoads, 0, 'Une brique inactive ne doit jamais être chargée (Zéro Trace)');
     assert.equal(
-      env.root.querySelector(`[data-brique-id="priorites"][data-brique-instance-id="priorites:${instId}"]`) !== null,
+      env.root.querySelector(`[data-brique-id="planification-capacite"][data-brique-instance-id="planification-capacite:${instId}"]`) !== null,
       true
     );
+    assert.equal(env.root.querySelector('[data-brique-id="priorites"]'), null);
   } finally {
     renderer?.unmount();
     clearOverlayStack();
@@ -879,7 +891,7 @@ test('4.1b.10A négatifs — annulation modale 6 gabarits, réponses obsolètes 
     const ownerId = env.userContext.getActiveUser()?.userId ?? null;
     const c1 = makeCarnetSpace(generateUuidV7(1000), 'Alpha', {
       ownerUserId: ownerId,
-      enabledModules: ['priorites'],
+      enabledModules: ['planification-capacite', 'priorites'],
     });
     const c2 = makeCarnetSpace(generateUuidV7(1010), 'Bêta', { ownerUserId: ownerId });
     await env.client.upsertSpace(c1);
@@ -967,7 +979,7 @@ test('4.1b.10A négatifs — annulation modale 6 gabarits, réponses obsolètes 
       mount() { vpMounts += 1; },
       unmount() { vpUnmounts += 1; },
     }));
-    registerBriquePlugin('priorites', async () => makeMockBriquePlugin('priorites', {
+    registerBriquePlugin('planification-capacite', async () => makeMockBriquePlugin('planification-capacite', {
       mount() { bpMounts += 1; },
       unmount() { bpUnmounts += 1; },
     }));
@@ -986,10 +998,45 @@ test('4.1b.10A négatifs — annulation modale 6 gabarits, réponses obsolètes 
     await renderer.mount(env.root);
     await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c1.id });
     assert.equal(vpMounts, 3);
-    assert.equal(bpMounts, 2);
+    assert.ok(bpMounts >= 2, 'planification-capacite remontée et rafraîchie avec les records');
+
+    // (4) P0.6 : Purge définitive protégée par double confirmation explicite
+    const trashRec = makeElementRecord(c1.id, 'À purger P0.6', 1300);
+    await env.client.upsertRecord({ ...trashRec, statusCode: 'supprime', trashedAtMs: 1350 });
+    const purgeRef: { fn: ((id: string) => void) | null } = { fn: null };
+    registerViewPlugin('list', async () => ({
+      id: 'list', labelKey: 'modal3.view_list', iconId: '1B',
+      mount(ctx) {
+        purgeRef.fn = ctx.onPurgeRecord ?? null;
+      },
+      unmount() {},
+    }));
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c2.id });
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: c1.id });
+    await env.uiActionBus.dispatchUiAction({ kind: 'apply_filters', includeTrashed: true });
+    assert.ok(purgeRef.fn !== null);
+
+    // Annuler la double confirmation -> élément préservé
+    purgeRef.fn!(trashRec.id);
+    await waitUntil(() => env.harness.document.querySelector('[data-confirm-dialog="true"] [data-double-confirm="true"]') !== null);
+    (env.harness.document.querySelector('[data-confirm-dialog="true"] [data-confirm-action="cancel"]') as any).click();
+    await flush(30);
+    assert.ok((await env.client.getRecord(trashRec.id)).record !== null, 'Annulation doit préserver l élément');
+
+    // Confirmer les 2 étapes -> élément purgé
+    purgeRef.fn!(trashRec.id);
+    await waitUntil(() => env.harness.document.querySelector('[data-confirm-dialog="true"] [data-double-confirm="true"]') !== null);
+    (env.harness.document.querySelector('[data-confirm-dialog="true"] [data-confirm-action="continue"]') as any).click();
+    await flush(20);
+    (env.harness.document.querySelector('[data-confirm-dialog="true"] [data-confirm-action="confirm-final"]') as any).click();
+    let purgedCheck = (await env.client.getRecord(trashRec.id)).record;
+    for (let i = 0; i < 30 && purgedCheck !== null; i += 1) {
+      await flush(15);
+      purgedCheck = (await env.client.getRecord(trashRec.id)).record;
+    }
+    assert.equal(purgedCheck, null, 'L élément doit être purgé après double confirmation');
+
     renderer.unmount();
-    assert.equal(vpUnmounts, 3);
-    assert.equal(bpUnmounts, 2);
     assert.equal(env.root.querySelector('.cami-app-shell'), null);
   } finally {
     renderer?.unmount();

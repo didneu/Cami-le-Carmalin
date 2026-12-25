@@ -45,6 +45,7 @@ export interface ListViewMountContext extends ViewMountContext<HTMLElement> {
   readonly categoryLabels?: Readonly<Record<string, string>>;
   readonly statusLabels?: Readonly<Record<string, string>>;
   readonly priorityLabels?: Readonly<Record<string, string>>;
+  readonly nowMs?: number;
   readonly doc?: Document;
   readonly i18nService?: I18nContract;
   readonly onReorderRecord?: (recordId: UUIDv7, nextRankKey: string) => void;
@@ -86,7 +87,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
   let draggingId: string | null = null;
   let unmounted = false;
 
-  const abortController = new AbortController();
+  let renderAbort: AbortController | null = null;
   let rowBadges: BadgeController[] = [];
   let rowButtons: ButtonController[] = [];
   let actionBarCtrl: FixedContextActionBarController | null = null;
@@ -138,7 +139,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
     inp?.focus?.();
   };
 
-  const renderQuickCreate = (): void => {
+  const renderQuickCreate = (signal: AbortSignal): void => {
     if (ctx.readOnly || ctx.includeTrashed) return;
     const bar = mkEl(doc, 'div', 'cami-list-quick-create cami-no-print');
     bar.setAttribute('data-list-quick-create', 'true');
@@ -165,7 +166,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
           submit();
         }
       },
-      { signal: abortController.signal }
+      { signal }
     );
     bar.appendChild(input);
 
@@ -255,10 +256,13 @@ export function createListViewController(initialCtx: ListViewMountContext): List
 
   const render = (): void => {
     if (unmounted) return;
+    renderAbort?.abort();
+    renderAbort = new AbortController();
+    const signal = renderAbort.signal;
     cleanupControls();
     bodyHost.replaceChildren();
     renderTrashHeader();
-    renderQuickCreate();
+    renderQuickCreate(signal);
 
     const emptyKind = resolveCurrentEmpty();
     if (emptyKind) {
@@ -295,7 +299,8 @@ export function createListViewController(initialCtx: ListViewMountContext): List
       categoryLabels: ctx.categoryLabels,
       statusLabels: ctx.statusLabels,
       priorityLabels: ctx.priorityLabels,
-      signal: abortController.signal,
+      nowMs: ctx.nowMs,
+      signal,
       getDraggingId: () => draggingId,
       setDraggingId: (id) => {
         draggingId = id;
@@ -362,7 +367,8 @@ export function createListViewController(initialCtx: ListViewMountContext): List
     unmount(): void {
       if (unmounted) return;
       unmounted = true;
-      abortController.abort();
+      renderAbort?.abort();
+      renderAbort = null;
       cleanupControls();
       actionBarCtrl?.unmount();
       actionBarCtrl = null;

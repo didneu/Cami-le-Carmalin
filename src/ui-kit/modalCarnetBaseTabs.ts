@@ -16,7 +16,7 @@ import { CLAY3D_ICON_IDS } from '../theme/clay3dSymbols.ts';
 import { createIconSvg } from '../theme/icons.ts';
 import type { ButtonController } from './button.ts';
 import { clampInt, mkEl } from './domUtils.ts';
-import type { FieldController } from './field.ts';
+import { createField, type FieldController } from './field.ts';
 import { ALL_FIELD_TYPES } from './fieldRegistry.ts';
 import {
   addKitButton,
@@ -29,9 +29,25 @@ import {
   type CarnetDraftAccess,
 } from './modalCarnetTypes.ts';
 
-const PRIORITY_SELECT_CODES: readonly ('none' | PriorityCode)[] = ['none', ...LOCKED_PRIORITIES, 'critique'];
+const PRIORITY_SELECT_CODES: readonly ('none' | PriorityCode)[] = ['none', ...LOCKED_PRIORITIES];
 const REMINDER_UNITS: readonly ReminderRelativeUnit[] = ['minute', 'hour', 'day', 'week', 'month'];
 const REMINDER_ANCHORS: readonly ReminderAnchor[] = ['due', 'start'];
+
+function hasEnabledMod(enabledIds: readonly string[], briqueId: string): boolean {
+  const prefix = `${briqueId}:`;
+  return enabledIds.some((id) => id === briqueId || id.startsWith(prefix));
+}
+
+function mountBeforeAnchor(
+  host: HTMLElement,
+  field: FieldController,
+  anchor: HTMLElement | null
+): void {
+  field.mount(host);
+  if (anchor && anchor.parentNode === host && typeof host.insertBefore === 'function') {
+    host.insertBefore(field.element, anchor);
+  }
+}
 
 export interface CarnetBaseTabsParams extends CarnetDraftAccess {
   readonly categories?: readonly { readonly id: string; readonly label: string }[];
@@ -43,6 +59,7 @@ export interface CarnetBaseTabsHandle {
   readonly p2: HTMLElement;
   readonly p3: HTMLElement;
   readonly nameField: FieldController;
+  refreshConditionalFields(): void;
   dispose(): void;
 }
 
@@ -161,27 +178,10 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
     onChange: (v) => updateDraft({ hideArchivableByDefault: Boolean(v) }),
   });
   hideArch.control.setAttribute('data-toggle-hide-archivable', 'true');
-  mountKitField(p1, fields, {
-    name: 'hide_recurrences',
-    label: t.t('modal3.hide_recurrences'),
-    control: 'switch',
-    value: draft.hideRecurrencesByDefault,
-    doc,
-    onChange: (v) => updateDraft({ hideRecurrencesByDefault: Boolean(v) }),
-  });
 
   // Onglet 2 : Saisie, Calendriers, Rappels & Champs libres
   const p2 = mkEl(doc, 'div');
-  mountKitField(p2, fields, {
-    name: 'default_priority',
-    label: t.t('modal3.default_priority'),
-    control: 'select',
-    value: draft.defaultPriority ?? 'none',
-    doc,
-    options: PRIORITY_SELECT_CODES.map((p) => ({ value: p, label: t.t(`priority.${p}`) })),
-    onChange: (v) => updateDraft({ defaultPriority: String(v) === 'none' ? null : (String(v) as PriorityCode) }),
-  });
-  mountKitField(p2, fields, {
+  const defaultStatusField = mountKitField(p2, fields, {
     name: 'default_status',
     label: t.t('modal3.default_status'),
     control: 'select',
@@ -190,14 +190,70 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
     options: SYSTEM_STATUSES.filter((s) => s !== 'supprime').map((s) => ({ value: s, label: t.t(`status.${s}`) })),
     onChange: (v) => updateDraft({ defaultStatus: String(v) as SystemStatusCode }),
   });
-  mountKitField(p2, fields, {
-    name: 'default_duration', label: t.t('modal3.default_duration'), control: 'number', value: draft.defaultDurationMinutes,
-    min: 5, max: 1440, doc, onChange: (v) => updateDraft({ defaultDurationMinutes: clampInt(String(v), 5, 1440, 30) }),
-  });
-  mountKitField(p2, fields, {
+  const maxMediaField = mountKitField(p2, fields, {
     name: 'max_media_count', label: t.t('modal3.max_media_count'), control: 'number', value: draft.maxMediaPerElement,
     min: 0, max: 100, doc, onChange: (v) => updateDraft({ maxMediaPerElement: clampInt(String(v), 0, 100, 10) }),
   });
+
+  let hideRecField: FieldController | null = null;
+  let defaultPrioField: FieldController | null = null;
+  let defaultDurField: FieldController | null = null;
+
+  const refreshConditionalFields = (): void => {
+    const cur = getDraft();
+    const mods = cur.enabledModuleIds;
+    if (hasEnabledMod(mods, 'recurrences') && !hideRecField) {
+      hideRecField = createField({
+        name: 'hide_recurrences',
+        label: t.t('modal3.hide_recurrences'),
+        control: 'switch',
+        value: cur.hideRecurrencesByDefault,
+        doc,
+        onChange: (v) => updateDraft({ hideRecurrencesByDefault: Boolean(v) }),
+      });
+      hideRecField.mount(p1);
+    } else if (!hasEnabledMod(mods, 'recurrences') && hideRecField) {
+      hideRecField.unmount();
+      hideRecField = null;
+    }
+
+    if (hasEnabledMod(mods, 'priorites') && !defaultPrioField) {
+      const currentPrio = cur.defaultPriority === 'critique' ? null : cur.defaultPriority;
+      defaultPrioField = createField({
+        name: 'default_priority',
+        label: t.t('modal3.default_priority'),
+        control: 'select',
+        value: currentPrio ?? 'none',
+        doc,
+        options: PRIORITY_SELECT_CODES.map((p) => ({ value: p, label: t.t(`priority.${p}`) })),
+        onChange: (v) => updateDraft({
+          defaultPriority: String(v) === 'none' ? null : (String(v) as PriorityCode),
+        }),
+      });
+      mountBeforeAnchor(p2, defaultPrioField, defaultStatusField.element);
+    } else if (!hasEnabledMod(mods, 'priorites') && defaultPrioField) {
+      defaultPrioField.unmount();
+      defaultPrioField = null;
+    }
+
+    if (hasEnabledMod(mods, 'durees') && !defaultDurField) {
+      defaultDurField = createField({
+        name: 'default_duration',
+        label: t.t('modal3.default_duration'),
+        control: 'number',
+        value: cur.defaultDurationMinutes,
+        min: 5,
+        max: 1440,
+        doc,
+        onChange: (v) => updateDraft({ defaultDurationMinutes: clampInt(String(v), 5, 1440, 30) }),
+      });
+      mountBeforeAnchor(p2, defaultDurField, maxMediaField.element);
+    } else if (!hasEnabledMod(mods, 'durees') && defaultDurField) {
+      defaultDurField.unmount();
+      defaultDurField = null;
+    }
+  };
+  refreshConditionalFields();
   mountKitField(p2, fields, {
     name: 'max_media_mb', label: t.t('modal3.max_media_mb'), control: 'number', value: draft.maxMediaFileSizeMb,
     min: 1, max: 200, doc, onChange: (v) => updateDraft({ maxMediaFileSizeMb: clampInt(String(v), 1, 200, 10) }),
@@ -354,7 +410,14 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
     p2,
     p3,
     nameField,
+    refreshConditionalFields,
     dispose: () => {
+      hideRecField?.unmount();
+      hideRecField = null;
+      defaultPrioField?.unmount();
+      defaultPrioField = null;
+      defaultDurField?.unmount();
+      defaultDurField = null;
       for (const b of cfBtns.splice(0)) b.unmount();
       for (const b of btns.splice(0)) b.unmount();
       for (const f of fields.splice(0)) f.unmount();

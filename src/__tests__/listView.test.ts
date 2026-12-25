@@ -347,11 +347,15 @@ test('listView — Mode Corbeille (.trash-icon-svg, 0 emoji) & Zéro Trace briqu
     assert.equal(host.textContent.includes('\u{1F5D1}'), false, 'Zéro emoji corbeille autorisé');
     assert.equal(host.querySelector('[data-list-quick-create="true"]'), null, 'Création rapide masquée en Corbeille');
     assert.equal(host.querySelector('[draggable="true"]'), null, 'Drag désactivé en Corbeille');
-    assert.ok(host.querySelector('.cami-ico-recurrence-exception'), 'Variante icône exception attendue');
 
-    // Zéro Trace : priorites et categories désactivées
+    // Zéro Trace : priorites, categories et recurrences désactivées
+    assert.equal(host.querySelector('.cami-ico-recurrence-exception'), null, 'Zéro Trace récurrence tant que module inactif');
     assert.equal(host.querySelector('.cami-badge--priority'), null);
     assert.equal(host.querySelector('[data-list-category]'), null);
+
+    // Activation de recurrences -> variante icône exception visible
+    ctrl.update({ enabledModules: ['wbs', 'statuts', 'recurrences'] });
+    assert.ok(host.querySelector('.cami-ico-recurrence-exception'), 'Variante icône exception attendue si recurrences actif');
 
     (host.querySelector('[data-list-restore="trash-1"]') as HTMLElement).click();
     (host.querySelector('[data-list-purge="trash-1"]') as HTMLElement).click();
@@ -485,6 +489,71 @@ test('listView — Négatif (3) Cycle mount -> unmount -> re-mount -> unmount & 
     rowBeforeUnmount.dispatchEvent(new MockEvent('keydown', { key: 'ArrowDown', altKey: true }) as unknown as Event);
     activeRow.dispatchEvent(new MockEvent('keydown', { key: 'ArrowDown', altKey: true }) as unknown as Event);
     assert.deepEqual(reordered, [], 'Zéro écouteur résiduel après unmount()');
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('listView — P0.3 ordre QueryBus préservé (Z->A) & P1.3 priorité dynamique critique + libellé personnalisé', () => {
+  const harness = installDomHarness();
+  const doc = harness.document as unknown as Document;
+
+  try {
+    // P0.3 : buildVisibleWbsRows préserve l'ordre entrant (ex. tri Z -> A fourni par QueryBus)
+    const zParent = makeRecord({ id: 'z', title: 'Zèbre', rankKey: 'a0' });
+    const aParent = makeRecord({ id: 'a', title: 'Abeille', rankKey: 'a9' });
+    const c2 = makeRecord({ id: 'c2', title: 'Sous Z', rankKey: 'a0', parentId: 'z' });
+    const c1 = makeRecord({ id: 'c1', title: 'Sous A', rankKey: 'a9', parentId: 'z' });
+    const rows = buildVisibleWbsRows([zParent, aParent, c2, c1], new Set(['z']));
+    assert.deepEqual(rows.map((r) => r.record.id), ['z', 'c2', 'c1', 'a']);
+
+    // P1.3 : priorité dynamique 'critique' sur actif échu, conservation 'super', et libellé personnalisé
+    const nowMs = Date.UTC(2026, 11, 25, 12, 0, 0);
+    const overdueNormal = makeRecord({
+      id: 'ov-1',
+      title: 'Échu normal',
+      rankKey: 'a0',
+      priorityCode: 'normale',
+      dueUtcMs: nowMs - 60_000,
+    });
+    const overdueSuper = makeRecord({
+      id: 'ov-super',
+      title: 'Échu super',
+      rankKey: 'a1',
+      priorityCode: 'super',
+      dueUtcMs: nowMs - 60_000,
+    });
+    const customPrioRec = makeRecord({
+      id: 'cp-1',
+      title: 'Client VIP',
+      rankKey: 'a2',
+      priorityCode: 'urgent',
+      dueUtcMs: nowMs + 86_400_000,
+      facets: { priorites: { customPriorityId: 'cp-vip' } },
+    });
+
+    const host = doc.createElement('div');
+    doc.body.appendChild(host);
+    const ctrl = createListViewController({
+      carnetId: '01950000-0000-7000-8000-000000000001',
+      space: makeSpace(),
+      container: host,
+      readOnly: false,
+      enabledModules: ['wbs', 'statuts', 'priorites'],
+      records: [overdueNormal, overdueSuper, customPrioRec],
+      priorityLabels: { 'cp-vip': 'VIP Or' },
+      nowMs,
+      doc,
+    });
+
+    const ovBadge = host.querySelector('[data-record-id="ov-1"] .cami-badge--priority');
+    assert.equal(ovBadge?.getAttribute('data-priority'), 'critique');
+    const superBadge = host.querySelector('[data-record-id="ov-super"] .cami-badge--priority');
+    assert.equal(superBadge?.getAttribute('data-priority'), 'super');
+    const vipBadge = host.querySelector('[data-record-id="cp-1"] .cami-badge--priority');
+    assert.equal(vipBadge?.textContent, 'VIP Or');
+
+    ctrl.unmount();
   } finally {
     harness.cleanup();
   }

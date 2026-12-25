@@ -66,6 +66,7 @@ export interface ExecuteAutoReportOptions {
 
 export interface PlanificationCapaciteMountContext extends BriqueMountContext<HTMLElement> {
   readonly todayIso?: string;
+  readonly nowMs?: number;
   readonly records?: readonly CanonicalRecord[];
   readonly config?: CapacityPlannerConfig;
   readonly doc?: Document;
@@ -76,6 +77,7 @@ export interface PlanificationCapaciteMountContext extends BriqueMountContext<HT
 export interface PlanificationCapaciteBriquePlugin extends BriquePlugin<HTMLElement> {
   readonly briqueId: 'planification-capacite';
   mount(ctx: PlanificationCapaciteMountContext): void;
+  unmount(container?: HTMLElement): void;
   getDictionaryEntries(carnetId: UUIDv7): readonly DataDictionaryEntry[];
 }
 
@@ -85,7 +87,16 @@ interface MountedCapacitySession {
   readonly cleanupExternalSignal: () => void;
 }
 
-let activeSession: MountedCapacitySession | null = null;
+const activeSessions = new Map<HTMLElement, MountedCapacitySession>();
+
+/** Formate un instant en date locale `YYYY-MM-DD` (sans dérive UTC entre 00:00 et 01:59 Europe/Paris). */
+export function formatLocalDateIso(nowMs?: number): string {
+  const dt = typeof nowMs === 'number' && Number.isFinite(nowMs) ? new Date(nowMs) : new Date();
+  const y = String(dt.getFullYear()).padStart(4, '0');
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -100,10 +111,7 @@ function getCapacityDictionaryEntries(carnetId: UUIDv7): readonly DataDictionary
       sourceKind: 'brique',
       briqueId: 'planification-capacite',
       shortLabelKey: 'dictionary.brique.planification_capacite.config.label',
-      shortLabelFallback: 'Capacité journalière',
       descriptionKey: 'dictionary.brique.planification_capacite.config.description',
-      descriptionFallback:
-        'Paramètres de jours ouvrés, capacité maximale par jour et report automatique des éléments échus.',
       valueType: 'text',
     },
   ];
@@ -195,18 +203,27 @@ export function renderCapacityCallout(
   return callout;
 }
 
-function unmountCapacity(): void {
-  if (!activeSession) return;
-  const session = activeSession;
-  activeSession = null;
+function destroySession(session: MountedCapacitySession): void {
+  activeSessions.delete(session.container);
   session.cleanupExternalSignal();
   session.abortController.abort();
   session.container.replaceChildren();
 }
 
+function unmountCapacity(container?: HTMLElement): void {
+  if (container) {
+    const target = activeSessions.get(container);
+    if (target) destroySession(target);
+    return;
+  }
+  for (const session of Array.from(activeSessions.values())) {
+    destroySession(session);
+  }
+}
+
 function mountCapacity(ctx: PlanificationCapaciteMountContext): void {
-  unmountCapacity();
   const container = ctx.container;
+  unmountCapacity(container);
   const doc = resolveDoc(
     ctx.doc ?? container.ownerDocument ?? undefined,
     'planificationCapaciteBriquePlugin'
@@ -215,24 +232,25 @@ function mountCapacity(ctx: PlanificationCapaciteMountContext): void {
   const abortController = new AbortController();
 
   const onExternalAbort = (): void => {
-    unmountCapacity();
+    destroySession(session);
   };
   if (ctx.signal) {
     if (ctx.signal.aborted) return;
     ctx.signal.addEventListener('abort', onExternalAbort, { once: true });
   }
-  activeSession = {
+  const session: MountedCapacitySession = {
     container,
     abortController,
     cleanupExternalSignal: () => {
       ctx.signal?.removeEventListener('abort', onExternalAbort);
     },
   };
+  activeSessions.set(container, session);
 
   const config = ctx.config
     ? normalizeCapacityPlannerConfig(ctx.config)
     : readCapacityPlannerConfig(ctx.space);
-  const todayIso = ctx.todayIso ?? new Date().toISOString().slice(0, 10);
+  const todayIso = ctx.todayIso ?? formatLocalDateIso(ctx.nowMs);
   const records = ctx.records ?? [];
   const dayStatus = computeDayCapacityLoad(todayIso, records, config);
   const overduePlan = planAutoReportOverdueRecords(records, todayIso, config);

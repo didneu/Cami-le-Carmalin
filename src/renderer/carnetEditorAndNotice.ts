@@ -10,6 +10,7 @@ import type { FieldDefinition, UserProfile } from '../contracts/extensibility.ts
 import type { BriquePlugin, FieldRegistryContract } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
+import { localIsoToUtcMs } from '../compute/dateTimeMath.ts';
 import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { ProgressBus } from '../kernel/progressBus.ts';
@@ -17,19 +18,20 @@ import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
 import { normalizeUserProfile, type UserContext } from '../kernel/userContext.ts';
 import {
   createElementEditorModal,
+  type ElementEditorCapacityNotice,
   type ElementEditorDraft,
   type ElementEditorModalController,
+  type ElementLinkSummary,
 } from '../ui-kit/elementEditorModal.ts';
 import type { ModalController } from '../ui-kit/modal.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
   createBlankCanonicalRecord,
   draftToFacets,
+  extractCarnetCatalogs,
   extractEnabledModules,
-  PRIORITY_ORDER,
   readNonEmptyStr,
   recordToEditorDraft,
-  SYSTEM_STATUS_ORDER,
 } from './rendererHelpers.ts';
 import { loadTemplateBlueprint, openTemplateFirstOpenNoticeModal } from './templateRegistry.ts';
 
@@ -44,11 +46,15 @@ export interface CarnetEditorOpenParams {
   readonly readOnly: boolean;
   readonly customFields?: readonly FieldDefinition[];
   readonly parentCandidates?: readonly { readonly id: string; readonly title: string }[];
+  readonly descendantIds?: readonly string[];
   readonly categoryOptions?: readonly {
     readonly id: string;
     readonly label: string;
     readonly toneId: CarnetToneId;
   }[];
+  readonly links?: readonly ElementLinkSummary[];
+  readonly onEvaluateCapacity?: (dateLocal: string | null) => ElementEditorCapacityNotice | null;
+  readonly onOpenLinkedRecord?: (recordId: string) => void;
   readonly onSaved?: (title: string, mode: 'create' | 'edit') => void;
   readonly onDelete?: () => Promise<void>;
 }
@@ -101,6 +107,37 @@ function createEmptyEditorDraft(space: CanonicalSpace): ElementEditorDraft {
   };
 }
 
+function computeDraftUtcTimestamps(draft: ElementEditorDraft): {
+  readonly startUtcMs: number | null;
+  readonly endUtcMs: number | null;
+  readonly dueUtcMs: number | null;
+} {
+  const dueTz = draft.timeMode === 'zoned' ? (draft.endTz ?? draft.startTz) : null;
+  const dueUtcMs = draft.dueLocal ? localIsoToUtcMs(draft.dueLocal, dueTz, '23:59:59') : null;
+  if (draft.timeMode === 'none') {
+    return { startUtcMs: null, endUtcMs: null, dueUtcMs };
+  }
+  if (draft.timeMode === 'date_only') {
+    return {
+      startUtcMs: draft.startLocal ? localIsoToUtcMs(draft.startLocal, null, '00:00:00') : null,
+      endUtcMs: draft.endLocal ? localIsoToUtcMs(draft.endLocal, null, '23:59:59') : null,
+      dueUtcMs,
+    };
+  }
+  if (draft.timeMode === 'zoned') {
+    return {
+      startUtcMs: draft.startLocal ? localIsoToUtcMs(draft.startLocal, draft.startTz) : null,
+      endUtcMs: draft.endLocal ? localIsoToUtcMs(draft.endLocal, draft.endTz) : null,
+      dueUtcMs,
+    };
+  }
+  return {
+    startUtcMs: draft.startLocal ? localIsoToUtcMs(draft.startLocal, null) : null,
+    endUtcMs: draft.endLocal ? localIsoToUtcMs(draft.endLocal, null) : null,
+    dueUtcMs,
+  };
+}
+
 export async function saveCarnetEditorDraft(
   deps: EditorAndNoticeDeps,
   params: CarnetEditorOpenParams,
@@ -108,7 +145,14 @@ export async function saveCarnetEditorDraft(
 ): Promise<void> {
   const ts = deps.nowFn();
   const actorId = deps.userContext.getActiveUser()?.userId ?? null;
-  const facets = draftToFacets(draft);
+  const enabledModules = extractEnabledModules(params.space);
+  const facets = draftToFacets(draft, enabledModules);
+  const { startUtcMs, endUtcMs, dueUtcMs } = computeDraftUtcTimestamps(draft);
+  const startLocal = draft.timeMode === 'none' ? null : draft.startLocal;
+  const endLocal = draft.timeMode === 'none' ? null : draft.endLocal;
+  const startTz = draft.timeMode === 'zoned' ? draft.startTz : null;
+  const endTz = draft.timeMode === 'zoned' ? draft.endTz : null;
+
   const res = await deps.runInternalDispatch(() => {
     if (params.mode === 'edit' && params.record) {
       return deps.commandBus.dispatch({
@@ -120,11 +164,14 @@ export async function saveCarnetEditorDraft(
           statusCode: draft.statusCode,
           priorityCode: draft.priorityCode,
           timeMode: draft.timeMode,
-          startLocal: draft.startLocal,
-          endLocal: draft.endLocal,
-          startTz: draft.startTz,
-          endTz: draft.endTz,
+          startLocal,
+          endLocal,
+          startTz,
+          endTz,
+          startUtcMs,
+          endUtcMs,
           dueLocal: draft.dueLocal,
+          dueUtcMs,
           reminders: draft.reminders,
           parentId: draft.parentId,
           facets,
@@ -146,11 +193,14 @@ export async function saveCarnetEditorDraft(
     });
     const rec: CanonicalRecord = {
       ...base,
-      startLocal: draft.startLocal,
-      endLocal: draft.endLocal,
-      startTz: draft.startTz,
-      endTz: draft.endTz,
+      startLocal,
+      endLocal,
+      startTz,
+      endTz,
+      startUtcMs,
+      endUtcMs,
       dueLocal: draft.dueLocal,
+      dueUtcMs,
       reminders: draft.reminders,
     };
     return deps.commandBus.dispatch({ kind: 'record.create', targetCarnetId: params.space.id, record: rec });
@@ -171,13 +221,27 @@ export function openCarnetEditorModal(
 ): ElementEditorModalController {
   const enabledModules = extractEnabledModules(params.space);
   const activeSet = new Set(enabledModules.map((k) => parseBriqueModuleKey(k).briqueId));
+  const catalogs = extractCarnetCatalogs(params.space, deps.i18nSvc);
   const initialDraft = params.mode === 'edit' && params.record
-    ? recordToEditorDraft(params.record)
+    ? recordToEditorDraft(params.record, enabledModules)
     : createEmptyEditorDraft(params.space);
-  const priorityOptions = [
-    { code: null, label: deps.i18nSvc.t('editor.priority_none') },
-    ...PRIORITY_ORDER.map((code) => ({ code, label: deps.i18nSvc.t(`priority.${code}`) })),
-  ];
+  const defaultDeleteHandler = params.mode === 'edit' && params.record && !params.readOnly
+    ? async (): Promise<void> => {
+      const targetId = params.record!.id;
+      const res = await deps.runInternalDispatch(() => deps.commandBus.dispatch({
+        kind: 'record.trash',
+        targetCarnetId: params.space.id,
+        recordIds: [targetId],
+      }));
+      if (!res.ok) {
+        deps.onBlockedResult(res);
+        throw new Error(res.code);
+      }
+      deps.onSavedToast('workspace.element_trashed');
+      await deps.onRequestRefresh();
+    }
+    : undefined;
+
   const ctrl = createElementEditorModal({
     mode: params.mode,
     record: initialDraft,
@@ -185,15 +249,19 @@ export function openCarnetEditorModal(
     carnetName: params.space.name,
     enabledModules,
     readOnly: params.readOnly,
-    statusOptions: SYSTEM_STATUS_ORDER.map((code) => ({ code, label: deps.i18nSvc.t(`status.${code}`) })),
-    priorityOptions,
-    customFields: params.customFields,
+    statusOptions: catalogs.statusOptions,
+    priorityOptions: catalogs.priorityOptions,
+    customFields: params.customFields ?? catalogs.customFields,
     parentCandidates: params.parentCandidates,
-    categoryOptions: params.categoryOptions,
+    descendantIds: params.descendantIds,
+    categoryOptions: params.categoryOptions ?? catalogs.categoryOptions,
+    links: params.links,
+    onEvaluateCapacity: params.onEvaluateCapacity,
+    onOpenLinkedRecord: params.onOpenLinkedRecord,
     fieldRegistry: deps.fieldRegistry,
     doc: params.doc,
     stack: deps.stack,
-    onDelete: params.onDelete,
+    onDelete: params.onDelete ?? defaultDeleteHandler,
     onMountBriqueSection: (briqueKey, host, draft, onPatch) => {
       const parsed = parseBriqueModuleKey(briqueKey);
       if (!parsed.isValid || !activeSet.has(parsed.briqueId)) return undefined;
@@ -207,16 +275,21 @@ export function openCarnetEditorModal(
       let ref: BriquePlugin<HTMLElement> | null = null;
       const extraCtx: Record<string, unknown> = {
         doc: params.doc,
+        syncDraftOnInput: true,
         record: params.record ?? { id: draft.id ?? '', facets: draft.facets, hlcUpdated: '' },
         onFacetChange: (change: {
           readonly facetKey?: string;
+          readonly briqueId?: string;
           readonly categoryIds?: readonly string[];
+          readonly value?: JsonObject | null;
           readonly facet?: JsonObject | null;
         }) => {
           const nextFacets = { ...draft.facets };
-          if (change.facetKey) {
-            if (change.facet) nextFacets[change.facetKey] = change.facet;
-            else delete nextFacets[change.facetKey];
+          const key = change.facetKey ?? change.briqueId;
+          const nextVal = change.value !== undefined ? change.value : change.facet;
+          if (key) {
+            if (nextVal && Object.keys(nextVal).length > 0) nextFacets[key] = nextVal;
+            else delete nextFacets[key];
           }
           onPatch({
             facets: nextFacets,

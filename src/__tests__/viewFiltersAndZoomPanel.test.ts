@@ -409,3 +409,51 @@ test('Tests négatifs (3/3) — Cycle ouvrir/fermer/rouvrir + unmount() sans fui
     harness.cleanup();
   }
 });
+
+test('P1.1 & P1.7 — Zéro Trace case showRecurrences & focus clavier déplacé dans le panneau à l ouverture', () => {
+  const harness = installDomHarness();
+  const doc = harness.document as unknown as Document;
+  const win = harness.window as unknown as Window;
+  const stack = createNavigationOverlayStack({ win, doc });
+
+  try {
+    const ctrl = createViewFiltersAndZoomPanel({
+      initialFilters: createDefaultViewFiltersState(),
+      initialZoomPrefs: { dataScalePct: 100, uiScalePct: 100, pinchEnabled: true },
+      enabledModules: [],
+      onChange: () => {},
+      onZoomChange: () => {},
+      doc,
+      win,
+      stack,
+    });
+    ctrl.mount(doc.body);
+    ctrl.open();
+
+    // P1.1 : sans 'recurrences' dans enabledModules, la case showRecurrences est absente du DOM
+    assert.equal(doc.querySelector('[data-filters-toggle="showRecurrences"]'), null);
+
+    // P1.7 : le focus est bien déplacé à l'intérieur du panneau à l'ouverture
+    const panel = doc.querySelector('.cami-filters-panel');
+    assert.ok(panel !== null);
+    let cur: Node | null = doc.activeElement as Node | null;
+    let insidePanel = false;
+    for (let depth = 0; depth < 12 && cur !== null; depth += 1) {
+      if (cur === panel) {
+        insidePanel = true;
+        break;
+      }
+      cur = cur.parentNode;
+    }
+    assert.equal(insidePanel, true, 'Le focus doit entrer dans .cami-filters-panel à l ouverture');
+
+    // Activation de 'recurrences' -> la case showRecurrences apparaît
+    ctrl.setEnabledModules(['recurrences']);
+    assert.ok(doc.querySelector('[data-filters-toggle="showRecurrences"]') !== null);
+
+    ctrl.unmount();
+  } finally {
+    stack.dispose();
+    harness.cleanup();
+  }
+});

@@ -71,19 +71,19 @@ test('i18n fr.json — Vocabulaire métier strict, libellés verrouillés et pla
   assert.equal(i18n.t('priority.none'), 'Non prioritaire');
   assert.equal(i18n.t('priority.faible'), 'Faible');
   assert.equal(i18n.t('priority.normale'), 'Normale');
-  assert.equal(i18n.t('priority.important'), 'Importante');
-  assert.equal(i18n.t('priority.urgent'), 'Urgente');
+  assert.equal(i18n.t('priority.important'), 'Important');
+  assert.equal(i18n.t('priority.urgent'), 'Urgent');
   assert.equal(i18n.t('priority.critique'), 'Critique');
-  assert.equal(i18n.t('priority.super'), 'Super');
+  assert.equal(i18n.t('priority.super'), 'Super Critique');
 
-  // Textes verbatim E.2
+  // Textes verbatim E.2 (alignés REGLES_UI.md §5.3 — arbitrage 3A)
   assert.equal(
     i18n.t('firstRun.welcome_subtitle'),
-    'Organisez vos Carnets personnels et professionnels — Gratuit sans limite de durée, puis évolutif à la carte et sans abonnement imposé.'
+    'Organisez tous vos Carnets personnels et professionnels : gratuit à vie sur la base essentielle (sans compte imposé), utilisable hors ligne ou synchronisé, et évolutif selon vos besoins.'
   );
   assert.equal(
     i18n.t('firstRun.free_promise'),
-    "100 % hors-ligne : vos données vous appartiennent, restent sur votre appareil et peuvent être synchronisées où vous le souhaitez (avec 30 jours d'essai gratuit de toutes les fonctionnalités avancées, sans carte bancaire)."
+    'Autonome même sans Internet : vos données restent sous votre contrôle, sur cet appareil et sur vos supports de synchronisation.'
   );
 
   // Template #1 (F.3)
@@ -497,6 +497,36 @@ test('Tests négatifs i18n & DataDictionary — Zéro Trace briques inactives et
 
   const entries = dict.listEntries({ carnetId: carnetTest, enabledBriqueIds: [] });
   assert.equal(entries.some((e) => e.fieldId === 'facets.fantome.champ'), false);
+
+  // P0.5 : Option M1 (`categories:<uuidv7>`) active bien l'entrée générique `briqueId: 'categories'` et l'entrée d'instance
+  const catInstId = 'categories:01950000-0000-7000-8000-000000000001';
+  dict.registerEntry({
+    carnetId: carnetTest,
+    tableId: null,
+    fieldId: 'facets.categories.categoryIds',
+    sourceKind: 'brique',
+    briqueId: 'categories',
+    shortLabelKey: 'brique.categories.label',
+    descriptionKey: 'brique.categories.label',
+    valueType: 'multi_select',
+  });
+  dict.registerEntry({
+    carnetId: carnetTest,
+    tableId: null,
+    fieldId: `facets.${catInstId}.categoryIds`,
+    sourceKind: 'brique',
+    briqueId: catInstId,
+    shortLabelKey: 'brique.categories.label',
+    descriptionKey: 'brique.categories.label',
+    valueType: 'multi_select',
+  });
+  const mapM1 = dict.resolveLabelMap({ carnetId: carnetTest, enabledBriqueIds: [catInstId] });
+  assert.equal(mapM1['facets.categories.categoryIds']?.shortLabel, 'Catégories');
+  assert.equal(mapM1[`facets.${catInstId}.categoryIds`]?.shortLabel, 'Catégories');
+  assert.equal(dict.purgeBriqueEntries(carnetTest, catInstId), 1);
+  const mapAfterInstPurge = dict.resolveLabelMap({ carnetId: carnetTest, enabledBriqueIds: [catInstId] });
+  assert.equal(mapAfterInstPurge[`facets.${catInstId}.categoryIds`], undefined);
+  assert.equal(dict.purgeBriqueEntries(carnetTest, 'categories'), 1);
 });
 
 test('Tokens CSS — Priorité Faible définie sur les 4 thèmes avec WCAG AA et zéro couleur en dur', () => {

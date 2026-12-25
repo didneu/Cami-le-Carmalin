@@ -43,6 +43,7 @@ export interface DureesMountContext extends BriqueMountContext<HTMLElement> {
 export interface DureesBriquePlugin extends BriquePlugin<HTMLElement> {
   readonly briqueId: 'durees';
   mount(ctx: DureesMountContext): void;
+  unmount(container?: HTMLElement): void;
   getDictionaryEntries(carnetId: UUIDv7): readonly DataDictionaryEntry[];
 }
 
@@ -165,9 +166,7 @@ function getDictionaryEntries(carnetId: UUIDv7): readonly DataDictionaryEntry[] 
       sourceKind: 'brique',
       briqueId: 'durees',
       shortLabelKey: 'dictionary.brique.durees.planned_minutes.label',
-      shortLabelFallback: 'Durée prévue',
       descriptionKey: 'dictionary.brique.durees.planned_minutes.description',
-      descriptionFallback: "Durée estimée de l'élément exprimée en minutes.",
       valueType: 'number',
       unit: 'min',
     },
@@ -178,9 +177,7 @@ function getDictionaryEntries(carnetId: UUIDv7): readonly DataDictionaryEntry[] 
       sourceKind: 'brique',
       briqueId: 'durees',
       shortLabelKey: 'dictionary.brique.durees.actual_minutes.label',
-      shortLabelFallback: 'Durée réelle',
       descriptionKey: 'dictionary.brique.durees.actual_minutes.description',
-      descriptionFallback: "Durée constatée de l'élément exprimée en minutes.",
       valueType: 'number',
       unit: 'min',
     },
@@ -193,39 +190,49 @@ interface MountedDureesSession {
   readonly cleanupExternalSignal: () => void;
 }
 
-let activeSession: MountedDureesSession | null = null;
+const activeSessions = new Map<HTMLElement, MountedDureesSession>();
 let inputSeq = 0;
 
-function unmountDurees(): void {
-  if (!activeSession) return;
-  const session = activeSession;
-  activeSession = null;
+function destroySession(session: MountedDureesSession): void {
+  activeSessions.delete(session.container);
   session.cleanupExternalSignal();
   session.abortController.abort();
   session.container.replaceChildren();
 }
 
+function unmountDurees(container?: HTMLElement): void {
+  if (container) {
+    const target = activeSessions.get(container);
+    if (target) destroySession(target);
+    return;
+  }
+  for (const session of Array.from(activeSessions.values())) {
+    destroySession(session);
+  }
+}
+
 function mountDurees(ctx: DureesMountContext): void {
-  unmountDurees();
   const container = ctx.container;
+  unmountDurees(container);
   const doc = resolveDoc(ctx.doc ?? container.ownerDocument ?? undefined, 'dureesBriquePlugin');
   const i18nSvc = ctx.i18n ?? defaultI18n;
   const abortController = new AbortController();
 
   const onExternalAbort = (): void => {
-    unmountDurees();
+    destroySession(session);
   };
   if (ctx.signal) {
     if (ctx.signal.aborted) return;
     ctx.signal.addEventListener('abort', onExternalAbort, { once: true });
   }
-  activeSession = {
+  const session: MountedDureesSession = {
     container,
     abortController,
     cleanupExternalSignal: () => {
       ctx.signal?.removeEventListener('abort', onExternalAbort);
     },
   };
+  activeSessions.set(container, session);
 
   let stateRecord: Pick<CanonicalRecord, 'id' | 'facets' | 'hlcUpdated'> = ctx.record
     ? { ...ctx.record, facets: { ...(ctx.record.facets ?? {}) } }

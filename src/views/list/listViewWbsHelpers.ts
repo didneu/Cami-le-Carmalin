@@ -6,6 +6,7 @@
  *   vides `G.3` (`REGLES_UI.md §6.2 & §7`).
  */
 
+import type { PriorityCode } from '../../contracts/core.ts';
 import type { CanonicalRecord } from '../../contracts/store.ts';
 import { generateRankKeyBetween } from '../../compute/rankKey.ts';
 
@@ -92,11 +93,6 @@ export function buildVisibleWbsRows(
     roots.push(rec);
   }
 
-  roots.sort(compareByRankKey);
-  for (const bucket of childrenMap.values()) {
-    bucket.sort(compareByRankKey);
-  }
-
   const rows: WbsVisibleRow[] = [];
   const visited = new Set<string>();
 
@@ -151,7 +147,7 @@ export function buildVisibleWbsRows(
     markReachable(root.id);
   }
 
-  const cycleCandidates = records.filter((rec) => !reachable.has(rec.id)).sort(compareByRankKey);
+  const cycleCandidates = records.filter((rec) => !reachable.has(rec.id));
   for (const candidate of cycleCandidates) {
     if (!visited.has(candidate.id)) {
       emitSubtree(candidate, 0, null, true);
@@ -298,4 +294,35 @@ export function readRecordCategoryIds(record: CanonicalRecord): string[] {
   }
 
   return Array.from(collected);
+}
+
+const TERMINAL_STATUSES = new Set(['termine', 'archivable', 'supprime']);
+
+/**
+ * Résout la priorité effective d'un élément en Vue Liste (`I.1` / `P1.3`) :
+ * un élément actif en retard bascule automatiquement sur `'critique'` (sauf `'super'`).
+ */
+export function resolveEffectiveListPriority(
+  record: CanonicalRecord,
+  nowMs: number = Date.now()
+): PriorityCode | null {
+  if (record.priorityCode === 'super') {
+    return 'super';
+  }
+  const isOverdue =
+    typeof record.dueUtcMs === 'number' &&
+    Number.isFinite(record.dueUtcMs) &&
+    record.dueUtcMs < nowMs;
+  if (isOverdue && record.trashedAtMs === null && !TERMINAL_STATUSES.has(record.statusCode)) {
+    return 'critique';
+  }
+  return record.priorityCode;
+}
+
+/** Extrait l'éventuel identifiant de priorité personnalisée (`facets.priorites.customPriorityId`). */
+export function readRecordCustomPriorityId(record: CanonicalRecord): string | null {
+  const facets = isRecordObject(record.facets) ? record.facets : {};
+  const prioFacet = isRecordObject(facets.priorites) ? facets.priorites : null;
+  const raw = prioFacet?.customPriorityId;
+  return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : null;
 }

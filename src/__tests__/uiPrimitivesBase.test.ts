@@ -245,10 +245,10 @@ test('UI Primitives — Badge : 6 niveaux canoniques de priorité dont faible (R
     const expectedLabels: Record<PriorityCode, string> = {
       faible: 'Faible',
       normale: 'Normale',
-      important: 'Importante',
-      urgent: 'Urgente',
+      important: 'Important',
+      urgent: 'Urgent',
       critique: 'Critique',
-      super: 'Super',
+      super: 'Super Critique',
     };
 
     for (const pr of priorities) {
@@ -295,11 +295,11 @@ test('UI Primitives — Badge : createStatusBadge et createPriorityBadge avec cu
 
     const emptyPrio = createPriorityBadge('important', { customLabel: '' });
     assert.equal(emptyPrio.element.getAttribute('data-priority'), 'important');
-    assert.equal(emptyPrio.element.textContent, 'Importante');
+    assert.equal(emptyPrio.element.textContent, 'Important');
 
     const whitespacePrio = createPriorityBadge('super', { customLabel: '   ' });
     assert.equal(whitespacePrio.element.getAttribute('data-priority'), 'super');
-    assert.equal(whitespacePrio.element.textContent, 'Super');
+    assert.equal(whitespacePrio.element.textContent, 'Super Critique');
 
     // 5. Test update() dynamique préservant data-status/data-priority
     st1.update({ kind: 'status', status: 'termine', customLabel: 'Livré en prod' });

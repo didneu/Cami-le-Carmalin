@@ -49,8 +49,32 @@ export function executeActionBarCommand(deps: ActionBarDispatchDeps): void {
 
   if (deps.actionId === 'edit' && targetIds.length === 1) {
     const recId = targetIds[0];
-    void deps.queryBus.getRecord(recId).then((rec) => {
+    void Promise.all([
+      deps.queryBus.getRecord(recId),
+      deps.queryBus.queryRecords({
+        ownerCarnetId: deps.activeCarnetId,
+        kind: deps.activeTableId ? `tbl_${deps.activeTableId}` : undefined,
+        includeArchived: false,
+        includeTrashed: false,
+        limit: 200,
+        offset: 0,
+      }),
+    ]).then(([rec, pageRes]) => {
       if (!rec || deps.isDisposed()) return;
+      const items = pageRes.page.items;
+      const descendantIds: string[] = [];
+      const queue = [rec.id];
+      const visited = new Set<string>(queue);
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        for (const candidate of items) {
+          if (candidate.parentId === cur && !visited.has(candidate.id)) {
+            visited.add(candidate.id);
+            descendantIds.push(candidate.id);
+            queue.push(candidate.id);
+          }
+        }
+      }
       deps.viewHost.openEditorModal({
         doc: deps.doc,
         mode: 'edit',
@@ -58,9 +82,28 @@ export function executeActionBarCommand(deps: ActionBarDispatchDeps): void {
         activeTableId: deps.activeTableId,
         record: rec,
         readOnly: deps.readOnly,
+        parentCandidates: items.map((r) => ({ id: r.id, title: r.title })),
+        descendantIds,
         onSaved: (nextTitle) => {
           deps.actionBar?.activateRecord(recId, nextTitle);
         },
+        onDelete: deps.readOnly
+          ? undefined
+          : async () => {
+            const res = await deps.runInternalDispatch(() => deps.commandBus.dispatch({
+              kind: 'record.trash',
+              targetCarnetId: deps.activeCarnetId,
+              recordIds: [rec.id],
+            }));
+            if (!res.ok) {
+              deps.pushBlockedResult(res);
+              throw new Error(res.code);
+            }
+            deps.actionBar?.deactivateRecord();
+            deps.actionBar?.clearSelection();
+            deps.pushUndoToast('workspace.element_trashed');
+            await deps.requestRefresh();
+          },
       });
     });
     return;

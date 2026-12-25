@@ -5,10 +5,9 @@
  *   Zéro import de `views`, `briques`, `templates`.
  */
 
-import type { CarnetToneId, PriorityCode, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
+import type { CarnetToneId, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { AppContextSnapshot } from '../contracts/aiPilot.ts';
-import type { FieldDefinition } from '../contracts/extensibility.ts';
 import type { FieldRegistryContract } from '../contracts/plugins.ts';
 import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
@@ -24,6 +23,7 @@ import {
   type FirstRunScreenController,
 } from '../ui-kit/firstRunScreen.ts';
 import type { HeaderOptionM1Controller } from '../ui-kit/headerOptionM1.ts';
+import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
   countActiveViewFilters,
   type ViewFiltersState,
@@ -36,13 +36,13 @@ import {
   type ViewPluginLoader,
 } from './carnetViewHost.ts';
 import {
-  createBlankCanonicalRecord,
-  extractCategoryLabelsFromSpace,
+  extractCarnetCatalogs,
   readNonEmptyStr,
   resolveEffectiveStatusFilter,
   SORT_FIELD_MAP,
 } from './rendererHelpers.ts';
 import { toHeaderSummary } from './rendererPreferences.ts';
+import { buildListViewDataPayload } from './rendererWorkspaceCycleHelpers.ts';
 import { isCarnetSpaceReadOnly } from './shellModalsBridge.ts';
 import {
   loadAndRenderRecordsBody,
@@ -65,6 +65,7 @@ export interface WorkspaceCycleDeps {
   readonly userContext: UserContext;
   readonly entitlementGate: EntitlementGate;
   readonly fieldRegistry: FieldRegistryContract<HTMLElement>;
+  readonly stack: NavigationOverlayStack;
   readonly i18nSvc: I18nContract;
   readonly nowFn: () => number;
   readonly instancePluginLoaders: ReadonlyMap<string, ViewPluginLoader>;
@@ -226,7 +227,11 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
         searchQuery: d.getSearchQuery(),
         hasFilters,
       });
-      viewHost.syncFiltersPanel(d.getFiltersState(), extractEnabledModules(activeSpace));
+      viewHost.syncFiltersPanel(
+        d.getFiltersState(),
+        extractEnabledModules(activeSpace),
+        extractCarnetCatalogs(activeSpace, d.i18nSvc).categoryOptions
+      );
       return;
     }
     teardownContent();
@@ -360,10 +365,6 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
         hiddenByDefaultsCount = totalInCarnet;
       }
       d.setTotalCount(res.page.totalCount);
-      const defaultPrio = readNonEmptyStr(activeSpace.payload?.defaultPriority, 'normale');
-      const customFields = Array.isArray(activeSpace.payload?.customFields)
-        ? (activeSpace.payload.customFields as unknown as FieldDefinition[])
-        : [];
       await viewHost.mountView({
         doc,
         hostEl: activeWorkspaceShell.bodyHostEl,
@@ -372,97 +373,33 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
         activeTableId: d.getActiveTableId(),
         readOnly,
         viewLoader: loader,
-        viewData: {
-          records: items,
+        viewData: buildListViewDataPayload({
+          doc,
+          activeSpace,
+          activeTableId: d.getActiveTableId(),
+          readOnly,
+          items,
           totalInCarnet,
           includeTrashed,
-          hasActiveFilters: hasFilters,
+          hasFilters,
           hiddenByDefaultsCount,
-          customFields,
-          categoryLabels: extractCategoryLabelsFromSpace(activeSpace),
-          onQuickCreate: (title, statusCode) => {
-            const ts = d.nowFn();
-            const rec = createBlankCanonicalRecord({
-              ownerCarnetId: activeSpace.id,
-              tableId: d.getActiveTableId(),
-              title,
-              statusCode,
-              priorityCode: defaultPrio as PriorityCode,
-              actorId: d.userContext.getActiveUser()?.userId ?? null,
-              timestampMs: ts,
-            });
-            void d.runInternalDispatch(() => d.commandBus.dispatch({
-              kind: 'record.create',
-              targetCarnetId: activeSpace.id,
-              record: rec,
-            })).then((out) => {
-              if (!out.ok) {
-                d.pushBlockedResult(out);
-                return;
-              }
-              d.pushUndoToast('workspace.element_created');
-              void d.onRequestRefresh();
-            });
-          },
-          onOpenRecord: (recordId) => {
-            const target = items.find((r) => r.id === recordId);
-            if (!target) return;
-            d.getActionBar()?.activateRecord(target.id, target.title);
-            syncSnapshot(activeSpace);
-            viewHost.openEditorModal({
-              doc,
-              mode: 'edit',
-              space: activeSpace,
-              activeTableId: d.getActiveTableId(),
-              record: target,
-              readOnly,
-              customFields,
-              parentCandidates: items.map((r) => ({ id: r.id, title: r.title })),
-            });
-          },
-          onReorderRecord: (recordId, nextRankKey) => {
-            void d.runInternalDispatch(() => d.commandBus.dispatch({
-              kind: 'record.update',
-              targetCarnetId: activeSpace.id,
-              recordId,
-              patch: { rankKey: nextRankKey, updatedAtMs: d.nowFn() },
-            })).then((out) => {
-              if (!out.ok) d.pushBlockedResult(out);
-              else void d.onRequestRefresh();
-            });
-          },
-          onRestoreRecord: (recordId) => {
-            void d.runInternalDispatch(() => d.commandBus.dispatch({
-              kind: 'record.restore',
-              targetCarnetId: activeSpace.id,
-              recordIds: [recordId],
-            })).then((out) => {
-              if (!out.ok) d.pushBlockedResult(out);
-              else void d.onRequestRefresh();
-            });
-          },
-          onPurgeRecord: (recordId) => {
-            void d.runInternalDispatch(() => d.commandBus.dispatch({
-              kind: 'record.purge',
-              targetCarnetId: activeSpace.id,
-              recordIds: [recordId],
-              confirmedDoubleCheck: true,
-            })).then((out) => {
-              if (!out.ok) d.pushBlockedResult(out);
-              else void d.onRequestRefresh();
-            });
-          },
-          onResetFilters: () => {
-            void d.uiActionBus.dispatchUiAction({ kind: 'reset_filters' });
-          },
-          onShowHiddenDefaults: () => {
-            d.applyFiltersFromPanel({ ...filters, showCompleted: true, showArchivable: true });
-            void d.onRequestRefresh();
-          },
-          onBackToCarnet: () => {
-            void d.uiActionBus.dispatchUiAction({ kind: 'apply_filters', includeTrashed: false });
-          },
-        },
+          filters,
+          viewHost,
+          commandBus: d.commandBus,
+          uiActionBus: d.uiActionBus,
+          userContext: d.userContext,
+          i18nSvc: d.i18nSvc,
+          stack: d.stack,
+          nowFn: d.nowFn,
+          isDisposed: d.isDisposed,
+          getActionBar: d.getActionBar,
+          syncSnapshot,
+          applyFiltersFromPanel: d.applyFiltersFromPanel,
+          runInternalDispatch: d.runInternalDispatch,
+          pushBlockedResult: d.pushBlockedResult,
+          pushUndoToast: d.pushUndoToast,
+          onRequestRefresh: d.onRequestRefresh,
+        }),
         isStale: () => d.isDisposed() || d.isRenderStale(seq),
       });
       if (d.isDisposed() || d.isRenderStale(seq)) return;

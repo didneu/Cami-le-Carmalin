@@ -628,3 +628,118 @@ test('Test négatif (3) : cycle mount -> interaction -> unmount -> remount -> un
     harness.cleanup();
   }
 });
+
+test('P1.2 & P2.3 — Isolation multi-conteneurs simultanés (priorites/durees) & preparerDestinationAvantTransfert', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const space = makeSpace({ id: 'c-multi', kind: 'carnet', name: 'Multi' });
+
+    // 2 montages simultanés priorites -> démonter A laisse B 100 % opérationnel
+    const boxA = harness.document.createElement('div');
+    const boxB = harness.document.createElement('div');
+    const callsB: PriorityFacetChange[] = [];
+    prioritesBriquePlugin.mount({
+      container: boxA as unknown as HTMLElement,
+      carnetId: 'c-multi',
+      space,
+      enabledModules: ['priorites'],
+      readOnly: false,
+      doc,
+      record: makeRecord({ id: 'r-a', title: 'A', priorityCode: 'faible' }),
+    });
+    prioritesBriquePlugin.mount({
+      container: boxB as unknown as HTMLElement,
+      carnetId: 'c-multi',
+      space,
+      enabledModules: ['priorites'],
+      readOnly: false,
+      doc,
+      record: makeRecord({ id: 'r-b', title: 'B', priorityCode: 'normale' }),
+      onFacetChange: (ch: PriorityFacetChange) => { callsB.push(ch); },
+    });
+    prioritesBriquePlugin.unmount(boxA as unknown as HTMLElement);
+    assert.equal(boxA.children.length, 0);
+    const selB = boxB.querySelector('select');
+    assert.ok(selB !== null);
+    selB!.value = 'urgent';
+    selB!.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(callsB.length, 1);
+    assert.equal(callsB[0].priorityCode, 'urgent');
+    prioritesBriquePlugin.unmount(boxB as unknown as HTMLElement);
+    assert.equal(boxB.children.length, 0);
+
+    // 2 montages simultanés durees -> démonter A laisse B 100 % opérationnel
+    const durA = harness.document.createElement('div');
+    const durB = harness.document.createElement('div');
+    const durCallsB: DurationFacetChange[] = [];
+    dureesBriquePlugin.mount({
+      container: durA as unknown as HTMLElement,
+      carnetId: 'c-multi',
+      space,
+      enabledModules: ['durees'],
+      readOnly: false,
+      doc,
+      record: { id: 'r-a', hlcUpdated: '', facets: { durees: { plannedMinutes: 15 } } },
+    });
+    dureesBriquePlugin.mount({
+      container: durB as unknown as HTMLElement,
+      carnetId: 'c-multi',
+      space,
+      enabledModules: ['durees'],
+      readOnly: false,
+      doc,
+      record: { id: 'r-b', hlcUpdated: '', facets: { durees: { plannedMinutes: 30 } } },
+      onFacetChange: (ch: DurationFacetChange) => { durCallsB.push(ch); },
+    });
+    dureesBriquePlugin.unmount(durA as unknown as HTMLElement);
+    assert.equal(durA.children.length, 0);
+    const inpB = durB.querySelector('input[name="actualMinutes"]');
+    assert.ok(inpB !== null);
+    inpB!.value = '45';
+    inpB!.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(durCallsB.length, 1);
+    dureesBriquePlugin.unmount(durB as unknown as HTMLElement);
+
+    // P2.3 : preparerDestinationAvantTransfert copie idempotente des priorités personnalisées
+    const srcSpace = makeSpace({
+      id: 'c-src',
+      kind: 'carnet',
+      name: 'Src',
+      payload: {
+        priorites: {
+          customPriorities: [
+            { id: 'cp-1', label: 'VIP', basePriorityCode: 'urgent', order: 1 },
+            { id: 'cp-2', label: 'Interne', basePriorityCode: 'faible', order: 2 },
+          ],
+        },
+      },
+    });
+    const destSpace = makeSpace({
+      id: 'c-dst',
+      kind: 'carnet',
+      name: 'Dst',
+      payload: {
+        priorites: {
+          customPriorities: [{ id: 'cp-1', label: 'VIP', basePriorityCode: 'urgent', order: 1 }],
+        },
+      },
+    });
+    const prep = prioritesBriquePlugin.preparerDestinationAvantTransfert(
+      [
+        makeRecord({ id: 'r1', title: 'R1', facets: { priorites: { customPriorityId: 'cp-1' } } }),
+        makeRecord({ id: 'r2', title: 'R2', facets: { priorites: { customPriorityId: 'cp-2' } } }),
+      ],
+      destSpace,
+      srcSpace
+    );
+    assert.equal(prep.addedReferenceCount, 1, 'Seul cp-2 manquant doit être copié (idempotence)');
+    assert.ok(prep.nextSpacePatch.priorites !== undefined);
+  } finally {
+    prioritesBriquePlugin.unmount();
+    dureesBriquePlugin.unmount();
+    harness.cleanup();
+  }
+});

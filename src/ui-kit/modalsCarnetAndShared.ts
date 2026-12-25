@@ -185,6 +185,7 @@ export function openCarnetSettingsModal(options: CarnetSettingsModalOptions): Mo
         else nextSet.delete(optMod.id);
         patchDraft({ enabledModuleIds: Array.from(nextSet) });
         statusAndCap.refreshConditionalSections();
+        baseTabs.refreshConditionalFields();
       },
     });
     mf.control.setAttribute('data-optional-module', optMod.id);

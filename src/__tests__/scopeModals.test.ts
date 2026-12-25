@@ -827,16 +827,12 @@ test('4.1b.9 — Modale 3 : statuts/priorités personnalisés, Brique A, rappels
       onSave: (next) => { saved = next; },
     });
 
-    // Normalisation vue 'liste' -> 'list' et priorité nullable ('none' / 'faible')
+    // Normalisation vue 'liste' -> 'list' et Zéro Trace tant que priorites/durees/recurrences sont inactifs (P1.1)
     const viewSel = modal.element.querySelector('select[name="default_view"]') as HTMLSelectElement;
     assert.equal(viewSel.value, 'list');
-    const prioSel = modal.element.querySelector('select[name="default_priority"]') as HTMLSelectElement;
-    assert.equal(prioSel.value, 'none');
-    const prioOptValues = Array.from(prioSel.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
-    assert.ok(prioOptValues.includes('none'));
-    assert.ok(prioOptValues.includes('faible'));
-    prioSel.value = 'faible';
-    prioSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.equal(modal.element.querySelector('select[name="default_priority"]'), null);
+    assert.equal(modal.element.querySelector('input[name="default_duration"]'), null);
+    assert.equal(modal.element.querySelector('input[name="hide_recurrences"]'), null);
 
     // Modules optionnels canoniques ('etats_personnalises' & 'finance', jamais 'etats'/'finances')
     assert.equal(modal.element.querySelector('[data-optional-module="etats"]'), null);
@@ -863,12 +859,21 @@ test('4.1b.9 — Modale 3 : statuts/priorités personnalisés, Brique A, rappels
     assert.equal(modal.element.querySelectorAll('[data-custom-status-id]').length, 1);
     assert.equal(modal.element.querySelectorAll('.cami-badge--status').length, 8);
 
-    // Activation Priorités -> 5 niveaux verrouillés + ajout priorité personnalisée
+    // Activation Priorités -> 5 niveaux verrouillés + sélecteur priorité par défaut (sans 'critique') + ajout priorité personnalisée
     const modPrio = modal.element.querySelector('[data-optional-module="priorites"]') as HTMLInputElement;
     modPrio.checked = true;
     modPrio.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
     assert.ok(modal.element.querySelector('[data-custom-priorities-section="true"]'));
     assert.equal(modal.element.querySelectorAll('[data-locked-priorities="true"] .cami-badge--priority').length, 5);
+    const prioSel = modal.element.querySelector('select[name="default_priority"]') as HTMLSelectElement;
+    assert.ok(prioSel !== null);
+    assert.equal(prioSel.value, 'none');
+    const prioOptValues = Array.from(prioSel.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
+    assert.ok(prioOptValues.includes('none'));
+    assert.ok(prioOptValues.includes('faible'));
+    assert.equal(prioOptValues.includes('critique'), false, "'critique' est dynamique et jamais sélectionnable en défaut");
+    prioSel.value = 'faible';
+    prioSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
     const cpInput = modal.element.querySelector('input[name="new_custom_priority_label"]') as HTMLInputElement;
     const cpBase = modal.element.querySelector('select[name="new_custom_priority_base"]') as HTMLSelectElement;
     cpInput.value = 'Client VIP';
@@ -984,7 +989,7 @@ test('4.1b.9 — Modale 3 : 3 catégories de tests négatifs (Rollback, Saisies 
     assert.equal(mInvalid.element.querySelectorAll('[data-custom-status-id]').length, 0);
 
     const cpIn2 = mInvalid.element.querySelector('input[name="new_custom_priority_label"]') as HTMLInputElement;
-    cpIn2.value = 'Urgente';
+    cpIn2.value = 'Urgent';
     (mInvalid.element.querySelector('[data-action="add-custom-priority"]') as HTMLElement).click();
     assert.equal(cpIn2.getAttribute('aria-invalid'), 'true');
     assert.equal(mInvalid.element.querySelectorAll('[data-custom-priority-id]').length, 0);

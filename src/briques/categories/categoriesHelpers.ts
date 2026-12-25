@@ -167,10 +167,72 @@ export function getCategoriesDictionaryEntries(
       sourceKind: 'brique',
       briqueId: 'categories',
       shortLabelKey: 'dictionary.brique.categories.category_ids.label',
-      shortLabelFallback: 'Catégories',
       descriptionKey: 'dictionary.brique.categories.category_ids.description',
-      descriptionFallback: "Liste des catégories associées à l'élément (multi-sélection).",
       valueType: 'multi_select',
     },
   ];
+}
+
+/**
+ * Prépare le Carnet cible avant transfert inter-Carnets :
+ * active les instances `categories` utilisées et duplique de manière idempotente
+ * les entrées du catalogue référencées par les fiches déplacées lorsqu'elles manquent.
+ */
+export function prepareCategoriesTransfer(
+  records: readonly CanonicalRecord[],
+  targetSpace: CanonicalSpace,
+  sourceSpace?: Pick<CanonicalSpace, 'payload'> | null
+): { readonly nextSpacePatch: JsonObject; readonly addedReferenceCount: number } {
+  const curEnabled = Array.isArray(targetSpace.payload?.enabledModules)
+    ? [...(targetSpace.payload.enabledModules as string[])]
+    : [];
+  const nextSpacePatch: JsonObject = {};
+  const referencedByKey = new Map<string, Set<string>>();
+
+  for (const rec of records) {
+    for (const fk of Object.keys(rec.facets ?? {})) {
+      if (fk !== 'categories' && !fk.startsWith('categories:')) continue;
+      if (!curEnabled.includes(fk)) curEnabled.push(fk);
+      const ids = readSelectedCategoryIds(rec, fk);
+      if (ids.length === 0) continue;
+      let bucket = referencedByKey.get(fk);
+      if (!bucket) {
+        bucket = new Set<string>();
+        referencedByKey.set(fk, bucket);
+      }
+      for (const id of ids) bucket.add(id);
+    }
+  }
+
+  let addedReferenceCount = 0;
+  for (const [fk, idSet] of referencedByKey.entries()) {
+    const existing = readCategoriesCatalogFromSpace(targetSpace, fk);
+    const existingIds = new Set(existing.map((c) => c.id));
+    const sourceCatalog = sourceSpace ? readCategoriesCatalogFromSpace(sourceSpace, fk) : [];
+    const sourceById = new Map(sourceCatalog.map((c) => [c.id, c]));
+    const merged: CategoryItemDef[] = [...existing];
+    let addedForKey = 0;
+
+    for (const catId of idSet) {
+      if (existingIds.has(catId)) continue;
+      existingIds.add(catId);
+      const fromSource = sourceById.get(catId);
+      const fallbackTone = VALID_TONE_IDS[merged.length % VALID_TONE_IDS.length];
+      merged.push(
+        fromSource
+          ? { id: fromSource.id, label: fromSource.label, toneId: normalizeToneId(fromSource.toneId, fallbackTone) }
+          : { id: catId, label: catId, toneId: fallbackTone }
+      );
+      addedForKey += 1;
+    }
+
+    if (addedForKey > 0) {
+      addedReferenceCount += addedForKey;
+      const patch = buildCatalogSpacePatch(targetSpace.payload?.[fk], fk, merged);
+      Object.assign(nextSpacePatch, patch);
+    }
+  }
+
+  nextSpacePatch.enabledModules = curEnabled;
+  return { nextSpacePatch, addedReferenceCount };
 }

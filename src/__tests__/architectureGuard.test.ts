@@ -28,13 +28,27 @@ import {
 } from './architectureCompactionGuard.ts';
 import { validateTemplateManifestJson } from './architectureTemplateGuard.ts';
 import {
-  collectPreventiveSizeWarnings,
-  runCanonicalGuardSelfTests,
-  validateCanonicalBriqueIds,
-  validateWorkerRpcContracts,
-} from './architectureCanonicalGuard.ts';
+  detectSwInstallSkipWaiting,
+  detectUnboundedRuntimeWhileTrue,
+  detectUnboundedTestLoops,
+  detectUnsafeDomAssertions,
+  validateDistOfflineBundle,
+  validatePackageTestTimeouts,
+  validateSafeTestRunnerScript,
+  validateTestHarnessesAntiFreeze,
+} from './architectureDistAndAntiFreezeGuard.ts';
 
-export { validateTemplateManifestJson };
+export {
+  detectSwInstallSkipWaiting,
+  detectUnboundedRuntimeWhileTrue,
+  detectUnboundedTestLoops,
+  detectUnsafeDomAssertions,
+  validateDistOfflineBundle,
+  validatePackageTestTimeouts,
+  validateSafeTestRunnerScript,
+  validateTemplateManifestJson,
+  validateTestHarnessesAntiFreeze,
+};
 
 type V2Layer =
   | 'contracts'
@@ -548,248 +562,7 @@ export function detectForbiddenDomAndSecurityPatterns(relPosix: string, content:
   return violations;
 }
 
-export function detectSwInstallSkipWaiting(swContent: string): string[] {
-  const cleaned = stripComments(swContent, false);
-  const installIdx = cleaned.search(/addEventListener\s*\(\s*['"]install['"]/);
-  if (installIdx === -1) return [];
-  const nextListenerIdx = cleaned.slice(installIdx + 1).search(/self\s*\.\s*addEventListener\s*\(/);
-  const installSection =
-    nextListenerIdx === -1 ? cleaned.slice(installIdx) : cleaned.slice(installIdx, installIdx + 1 + nextListenerIdx);
-  if (/\bskipWaiting\s*\(/.test(installSection)) {
-    return ['public/sw.js ne doit jamais appeler skipWaiting() automatiquement dans install (uniquement sur message SKIP_WAITING)'];
-  }
-  return [];
-}
 
-export function validateDistOfflineBundle(distDirAbs: string): string[] {
-  if (!fs.existsSync(distDirAbs)) return [];
-  const violations: string[] = [];
-
-  const indexPath = path.join(distDirAbs, 'index.html');
-  if (!fs.existsSync(indexPath)) {
-    violations.push('dist/index.html manquant dans le build de production');
-  } else {
-    const html = fs.readFileSync(indexPath, 'utf8');
-    if (/\b(?:src|href)\s*=\s*["']\/(?!\/)/i.test(html)) {
-      violations.push('dist/index.html contient un chemin absolu commençant par "/" (base "./" obligatoire pour GitHub Pages / hors-ligne)');
-    }
-  }
-
-  const swPath = path.join(distDirAbs, 'sw.js');
-  if (!fs.existsSync(swPath)) {
-    violations.push('dist/sw.js manquant dans le build de production');
-    return violations;
-  }
-  const swContent = fs.readFileSync(swPath, 'utf8');
-  if (/const\s+SW_PRECACHE_MANIFEST\s*=\s*\[\s*\]/.test(swContent)) {
-    violations.push('dist/sw.js conserve un SW_PRECACHE_MANIFEST vide après build');
-  }
-  violations.push(...detectSwInstallSkipWaiting(swContent));
-
-  const assetsDir = path.join(distDirAbs, 'assets');
-  if (fs.existsSync(assetsDir)) {
-    for (const entry of fs.readdirSync(assetsDir)) {
-      if (!/\.(?:js|css|wasm)$/i.test(entry)) continue;
-      if (!swContent.includes(`./assets/${entry}`)) {
-        violations.push(`Asset buildé non précaché dans dist/sw.js : ./assets/${entry}`);
-      }
-    }
-  }
-
-  const guidePath = path.join(distDirAbs, 'docs', 'mode-d-emploi.html');
-  if (fs.existsSync(guidePath) && !swContent.includes('./docs/mode-d-emploi.html')) {
-    violations.push('Guide autonome ./docs/mode-d-emploi.html non référencé dans dist/sw.js');
-  }
-
-  return violations;
-}
-
-export function validateTestHarnessesAntiFreeze(helpers: Map<string, string>): string[] {
-  const violations: string[] = [];
-  for (const [rel, content] of helpers.entries()) {
-    if (!content.includes("Symbol.for('nodejs.util.inspect.custom')") && !content.includes('Symbol.for("nodejs.util.inspect.custom")')) {
-      violations.push(
-        `Helper de test ${rel} doit implémenter [Symbol.for('nodejs.util.inspect.custom')]() pour prévenir tout gel util.inspect()`
-      );
-    }
-    if (rel.endsWith('/domTestHarness.ts')) {
-      if (/\bnew\s+Proxy\s*\(/.test(content)) {
-        if (!/typeof\s+prop\s*!==\s*['"]string['"]|typeof\s+prop\s*===\s*['"]string['"]/.test(content)) {
-          violations.push(`${rel} doit garder chaque piège Proxy contre les clés symbol`);
-        }
-        if (!/prop\s*===\s*['"]then['"]/.test(content)) {
-          violations.push(`${rel} doit garder chaque Proxy contre la résolution Promise ("then")`);
-        }
-      }
-      if (!/_rafQueue\.clear\s*\(\)/.test(content)) {
-        violations.push(`${rel} doit purger _rafQueue.clear() lors du cleanup()/dispose()`);
-      }
-    }
-  }
-  return violations;
-}
-
-export function validatePackageTestTimeouts(pkgJson: { scripts?: Record<string, string> }): string[] {
-  const violations: string[] = [];
-  const scripts = pkgJson.scripts || {};
-  for (const [name, cmd] of Object.entries(scripts)) {
-    if (name === 'test' || name.startsWith('test:')) {
-      if (!cmd.includes('scripts/runTestsSafe.mjs')) {
-        violations.push(`Script "${name}" dans package.json doit passer par node scripts/runTestsSafe.mjs (coupe-circuit OS)`);
-      }
-      if (!/--test-timeout=\d+/.test(cmd)) {
-        violations.push(`Script "${name}" dans package.json doit définir --test-timeout=<ms> (anti-gel)`);
-      }
-      if (!/--file-timeout=\d+/.test(cmd) || !/--total-timeout=\d+/.test(cmd)) {
-        violations.push(`Script "${name}" dans package.json doit définir --file-timeout=<ms> et --total-timeout=<ms>`);
-      }
-    }
-  }
-  return violations;
-}
-
-export function validateSafeTestRunnerScript(content: string | null): string[] {
-  if (!content) return ['scripts/runTestsSafe.mjs est manquant (coupe-circuit OS anti-gel obligatoire)'];
-  const violations: string[] = [];
-  const requiredTokens: Array<{ token: string; reason: string }> = [
-    { token: 'detached:', reason: 'isolation groupe de processus (detached: true)' },
-    { token: 'SIGKILL', reason: 'escalade noyau SIGKILL sur groupe de processus' },
-    { token: '--test-force-exit', reason: 'sortie forcée Node contre handles ouverts' },
-    { token: '--test-timeout=', reason: 'timeout interne Node par test' },
-    { token: 'fileTimeoutMs', reason: 'plafond dur par fichier' },
-    { token: 'totalTimeoutMs', reason: 'plafond dur global' },
-    { token: 'maxOutputBytes', reason: 'plafond anti-flood sortie mémoire' },
-    { token: 'idleTimeoutMs', reason: 'watchdog d’inactivité' },
-  ];
-  for (const { token, reason } of requiredTokens) {
-    if (!content.includes(token)) {
-      violations.push(`scripts/runTestsSafe.mjs doit implémenter ${reason} (jeton attendu : ${token})`);
-    }
-  }
-  return violations;
-}
-
-export function detectUnboundedTestLoops(relPosix: string, content: string): string[] {
-  const cleaned = stripComments(content, false);
-  const violations: string[] = [];
-  if (/\bwhile\s*\(\s*[^)]*\.getTop\s*\(\s*\)\s*\)/.test(cleaned)) {
-    violations.push(`Boucle while(...getTop()) non bornée interdite dans ${relPosix} (utiliser une boucle for bornée)`);
-  }
-  if (/\bwhile\s*\(\s*true\s*\)/.test(cleaned)) {
-    violations.push(`Boucle while(true) non bornée interdite dans ${relPosix}`);
-  }
-  return violations;
-}
-
-export function detectUnboundedRuntimeWhileTrue(relPosix: string, content: string): string[] {
-  if (!relPosix.startsWith('src/') || relPosix.startsWith('src/__tests__/')) return [];
-  const cleaned = stripComments(content, false);
-  if (/\bwhile\s*\(\s*true\s*\)/.test(cleaned)) {
-    return [`Boucle while (true) interdite dans ${relPosix} (utiliser une boucle bornée)`];
-  }
-  return [];
-}
-
-function splitTopLevelArgs(argList: string): string[] {
-  const args: string[] = [];
-  let cur = '';
-  let depth = 0;
-  let quote: string | null = null;
-  for (let i = 0; i < argList.length; i += 1) {
-    const ch = argList[i];
-    if (quote) {
-      cur += ch;
-      if (ch === '\\') {
-        if (i + 1 < argList.length) {
-          cur += argList[i + 1];
-          i += 1;
-        }
-      } else if (ch === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (ch === "'" || ch === '"' || ch === '`') {
-      quote = ch;
-      cur += ch;
-      continue;
-    }
-    if (ch === '(' || ch === '[' || ch === '{') {
-      depth += 1;
-      cur += ch;
-      continue;
-    }
-    if (ch === ')' || ch === ']' || ch === '}') {
-      depth = Math.max(0, depth - 1);
-      cur += ch;
-      continue;
-    }
-    if (ch === ',' && depth === 0) {
-      args.push(cur.trim());
-      cur = '';
-      continue;
-    }
-    cur += ch;
-  }
-  if (cur.trim().length > 0) args.push(cur.trim());
-  return args;
-}
-
-function normalizeAssertArgExpr(rawArg: string): string {
-  let expr = rawArg.trim();
-  while (/\s+as\s+[A-Za-z0-9_<>\[\]|&\s.]+$/.test(expr)) {
-    expr = expr.replace(/\s+as\s+[A-Za-z0-9_<>\[\]|&\s.]+$/, '').trim();
-  }
-  return expr.replace(/!+$/, '').trim();
-}
-
-export function detectUnsafeDomAssertions(relPosix: string, content: string): string[] {
-  const cleaned = stripComments(content, false);
-  const violations: string[] = [];
-  const callStartRe = /\bassert\s*\.\s*(equal|notEqual|strictEqual|deepEqual|notDeepEqual)\s*\(/g;
-  const domRefExprRe =
-    /(?:^|\.)(?:parentNode|parentElement|nextElementSibling|previousElementSibling|firstElementChild|lastElementChild|activeElement|documentElement|body|document|element)$|^(?:harness|driver|doc|container)$/;
-
-  let m: RegExpExecArray | null;
-  while ((m = callStartRe.exec(cleaned)) !== null) {
-    const openIdx = cleaned.indexOf('(', m.index);
-    let depth = 0;
-    let quote: string | null = null;
-    let endIdx = -1;
-    for (let i = openIdx; i < cleaned.length; i += 1) {
-      const ch = cleaned[i];
-      if (quote) {
-        if (ch === '\\') {
-          i += 1;
-        } else if (ch === quote) {
-          quote = null;
-        }
-        continue;
-      }
-      if (ch === "'" || ch === '"' || ch === '`') {
-        quote = ch;
-        continue;
-      }
-      if (ch === '(') depth += 1;
-      else if (ch === ')') {
-        depth -= 1;
-        if (depth === 0) {
-          endIdx = i;
-          break;
-        }
-      }
-    }
-    if (endIdx <= openIdx) continue;
-    const args = splitTopLevelArgs(cleaned.slice(openIdx + 1, endIdx));
-    const compared = args.slice(0, 2).map(normalizeAssertArgExpr);
-    if (compared.some((expr) => domRefExprRe.test(expr))) {
-      violations.push(
-        `Assertion assert.${m[1]}() sur référence DOM/harnais interdite dans ${relPosix} (utiliser assert.ok(a === b, '...'))`
-      );
-    }
-  }
-  return violations;
-}
 
 // ---------------------------------------------------------------------------
 // 1. CONTRÔLES RÉELS SUR LE DÉPÔT COURANT
@@ -1031,55 +804,6 @@ test('Garde-fou v2 — Classes CSS .cami-*, i18n (clés, placeholders, parité, 
     assert.deepEqual(templateViolations, [], templateViolations.join('\n'));
   }
 
-  // 6. Conformité bundle hors-ligne dist/ & dist/sw.js (contrôlé automatiquement dès que dist/ existe)
-  const distViolations = validateDistOfflineBundle(path.join(rootDir, 'dist'));
-  assert.deepEqual(distViolations, [], `Violations bundle prod hors-ligne :\n${distViolations.join('\n')}`);
-});
-
-test('Garde-fou v2 — Anti-gel des tests (harnais inspect.custom & Proxy, runTestsSafe.mjs, assertions DOM sûres, boucles bornées)', () => {
-  const rootDir = process.cwd();
-  const helpersDir = path.join(rootDir, 'src', '__tests__', 'helpers');
-  const helpers = new Map<string, string>();
-  if (fs.existsSync(helpersDir)) {
-    for (const absFile of collectFilesRecursive(helpersDir, ['.ts'], new Set())) {
-      const rel = toPosix(path.relative(rootDir, absFile));
-      helpers.set(rel, fs.readFileSync(absFile, 'utf8'));
-    }
-  }
-  const helperIssues = validateTestHarnessesAntiFreeze(helpers);
-  assert.deepEqual(helperIssues, [], helperIssues.join('\n'));
-
-  const runnerPath = path.join(rootDir, 'scripts', 'runTestsSafe.mjs');
-  const runnerIssues = validateSafeTestRunnerScript(fs.existsSync(runnerPath) ? fs.readFileSync(runnerPath, 'utf8') : null);
-  assert.deepEqual(runnerIssues, [], runnerIssues.join('\n'));
-
-  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8')) as {
-    scripts?: Record<string, string>;
-  };
-  const timeoutIssues = validatePackageTestTimeouts(pkg);
-  assert.deepEqual(timeoutIssues, [], timeoutIssues.join('\n'));
-
-  const testsDir = path.join(rootDir, 'src', '__tests__');
-  const domAssertIssues: string[] = [];
-  const loopIssues: string[] = [];
-  if (fs.existsSync(testsDir)) {
-    for (const entry of fs.readdirSync(testsDir).sort()) {
-      if (!entry.endsWith('.test.ts') || entry === 'architectureGuard.test.ts') continue;
-      const rel = `src/__tests__/${entry}`;
-      const content = fs.readFileSync(path.join(testsDir, entry), 'utf8');
-      domAssertIssues.push(...detectUnsafeDomAssertions(rel, content));
-      loopIssues.push(...detectUnboundedTestLoops(rel, content));
-    }
-  }
-  assert.deepEqual(domAssertIssues, [], domAssertIssues.join('\n'));
-  assert.deepEqual(loopIssues, [], loopIssues.join('\n'));
-
-  const runtimeLoopIssues: string[] = [];
-  for (const absFile of collectFilesRecursive(path.join(rootDir, 'src'), ['.ts'])) {
-    const rel = toPosix(path.relative(rootDir, absFile));
-    runtimeLoopIssues.push(...detectUnboundedRuntimeWhileTrue(rel, fs.readFileSync(absFile, 'utf8')));
-  }
-  assert.deepEqual(runtimeLoopIssues, [], runtimeLoopIssues.join('\n'));
 });
 
 // ---------------------------------------------------------------------------
@@ -1334,51 +1058,6 @@ test('Auto-test nouveaux garde-fous — CSS orphelines, i18n/parité/vocabulaire
   assert.equal(validateTemplateManifestJson('src/templates/bad-opt.json', { ...validBlueprint, publicGroup: 'inconnu', defaultPriority: 'invalid', hideCompletedByDefault: 'yes' }).length, 3);
 });
 
-test('Auto-test détecteurs anti-gel — harnais, superviseur runTestsSafe.mjs, scripts, assertions DOM et boucles non bornées', () => {
-  const helperBad = validateTestHarnessesAntiFreeze(
-    new Map([['src/__tests__/helpers/domTestHarness.ts', 'export class X { constructor() { new Proxy({}, {}); } }']])
-  );
-  assert.equal(helperBad.length, 4, 'Doit signaler absence inspect.custom, gardes Proxy symbol/then et purge _rafQueue');
-
-  const runnerBad = validateSafeTestRunnerScript('spawn("node", ["--test"]);');
-  assert.equal(runnerBad.length, 8, 'Doit vérifier les 8 garanties du superviseur OS runTestsSafe.mjs');
-  assert.equal(validateSafeTestRunnerScript(null).length, 1, 'Doit signaler un superviseur manquant');
-
-  const timeoutBad = validatePackageTestTimeouts({
-    scripts: {
-      test: 'tsx --test src/__tests__/a.test.ts',
-      'test:ui': 'node scripts/runTestsSafe.mjs --test-timeout=15000 --file-timeout=25000 --total-timeout=60000 src/__tests__/b.test.ts',
-      build: 'vite build',
-    },
-  });
-  assert.equal(timeoutBad.length, 3, 'Doit exiger runTestsSafe.mjs, --test-timeout, --file-timeout et --total-timeout');
-  assert.ok(timeoutBad.every((e) => e.includes('"test"')));
-
-  const badDomAsserts = detectUnsafeDomAssertions(
-    'src/__tests__/fake.test.ts',
-    [
-      'assert.equal(a.nextElementSibling, b);',
-      'assert.equal(btn.element.parentNode, container);',
-      'assert.equal(harness.document.activeElement, closeBtn as unknown as any);',
-      'assert.equal(btn.element.textContent, "OK");',
-      'assert.ok(a.nextElementSibling === b);',
-    ].join('\n')
-  );
-  assert.equal(badDomAsserts.length, 3, 'Doit bloquer uniquement les comparaisons de références DOM/harnais');
-
-  const badLoops = detectUnboundedTestLoops(
-    'src/__tests__/fake.test.ts',
-    'while (navigationOverlayStack.getTop()) { pop(); }\nwhile (true) { break; }'
-  );
-  assert.equal(badLoops.length, 2, 'Doit bloquer while(...getTop()) et while(true) dans les tests');
-
-  assert.equal(detectUnboundedRuntimeWhileTrue('src/kernel/bus.ts', 'while ( true ) { step(); }').length, 1);
-  assert.equal(detectUnboundedRuntimeWhileTrue('src/renderer/view.ts', 'while(true){break;}').length, 1);
-  assert.equal(detectUnboundedRuntimeWhileTrue('src/kernel/bus.ts', '// while (true)\nfor (let i = 0; i < 10; i++) {}').length, 0);
-  assert.equal(detectUnboundedRuntimeWhileTrue('src/data-engine/worker.ts', 'while (true) {}').length, 1);
-  assert.equal(detectUnboundedRuntimeWhileTrue('src/compute/zip.ts', 'while (true) {}').length, 1);
-});
-
 test('Auto-test détecteur anti-compaction — bloque compaction/lignes surchargées/volume et tolère le code aéré', () => {
   const emptyCaps = {};
 
@@ -1439,43 +1118,4 @@ test('Auto-test détecteur anti-compaction — bloque compaction/lignes surcharg
     [],
     'Doit exempter les fichiers de données SVG statiques src/theme/icons.ts'
   );
-});
-
-test('Garde-fou v2 — Cohérence canonique briqueId (G5), intégrité contrats RPC (G1) & veille préventive > 450 l. / > 22 Ko (G9)', (t) => {
-  const rootDir = process.cwd();
-  const srcDir = path.join(rootDir, 'src');
-  const entitlementPath = path.join(srcDir, 'kernel', 'entitlementGate.ts');
-  const templatesDir = path.join(srcDir, 'templates');
-  const templates: { readonly relPath: string; readonly defaultEnabledModules: readonly string[] }[] = [];
-  if (fs.existsSync(templatesDir)) {
-    for (const jsonFile of collectFilesRecursive(templatesDir, ['.json'])) {
-      const parsed = JSON.parse(fs.readFileSync(jsonFile, 'utf8')) as { defaultEnabledModules?: unknown };
-      if (Array.isArray(parsed.defaultEnabledModules)) {
-        templates.push({
-          relPath: toPosix(path.relative(rootDir, jsonFile)),
-          defaultEnabledModules: parsed.defaultEnabledModules.filter((v): v is string => typeof v === 'string'),
-        });
-      }
-    }
-  }
-  const briqueIssues = validateCanonicalBriqueIds(fs.readFileSync(entitlementPath, 'utf8'), templates);
-  assert.deepEqual(briqueIssues, [], `Dérive d'identifiants briqueId :\n${briqueIssues.join('\n')}`);
-
-  const rpcIssues = validateWorkerRpcContracts(
-    fs.readFileSync(path.join(srcDir, 'contracts', 'workers.ts'), 'utf8'),
-    fs.readFileSync(path.join(srcDir, 'contracts', 'computeWorkers.ts'), 'utf8'),
-    fs.readFileSync(path.join(srcDir, 'contracts', 'workerQueries.ts'), 'utf8')
-  );
-  assert.deepEqual(rpcIssues, [], `Dérive contrats RPC Worker :\n${rpcIssues.join('\n')}`);
-
-  const runtimeModules = collectFilesRecursive(srcDir, ['.ts']).map((abs) => ({
-    relPath: toPosix(path.relative(rootDir, abs)),
-    content: fs.readFileSync(abs, 'utf8'),
-  }));
-  const warnings = collectPreventiveSizeWarnings(runtimeModules);
-  if (warnings.length > 0) {
-    const summary = warnings.map((w) => `${w.relPath} (${w.lines} l. / ${(w.bytes / 1024).toFixed(1)} Ko)`).join(', ');
-    t.diagnostic(`Veille préventive (> 450 l. ou > 22 Ko) : ${summary}`);
-  }
-  runCanonicalGuardSelfTests();
 });

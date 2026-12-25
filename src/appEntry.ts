@@ -72,7 +72,9 @@ export function registerDefaultCarnet1Plugins(): void {
   registerBriquePlugin('recurrences', () => import('./briques/recurrences/index.ts').then((m) => m.default));
   registerBriquePlugin('planification-capacite', () => import('./briques/planification-capacite/index.ts').then((m) => m.default));
   registerTemplateLoader('01-carnet-echeances', () =>
-    import('./templates/01-carnet-echeances.json').then((m) => m.default as unknown as CarnetBlueprint)
+    import('./templates/01-carnet-echeances.json', { with: { type: 'json' } }).then(
+      (m) => m.default as unknown as CarnetBlueprint
+    )
   );
 }
 

@@ -25,6 +25,7 @@ import planifDefault, {
   createDefaultCapacityPlannerConfig,
   executeAutoReportOverdueBatch,
   findNextWorkingDayIso,
+  formatLocalDateIso,
   isWorkingDayIso,
   normalizeCapacityPlannerConfig,
   planAutoReportOverdueRecords,
@@ -557,6 +558,54 @@ test('Test négatif (3) : cycle mount -> update -> unmount -> remount -> unmount
   } finally {
     planificationCapaciteBriquePlugin.unmount();
     env.cleanup();
+    harness.cleanup();
+  }
+});
+
+test('P1.5 & P1.2 — formatLocalDateIso utilise la date locale et 2 montages simultanés sont isolés', () => {
+  const harness = installDomHarness();
+  try {
+    // P1.5 : formatLocalDateIso formate YYYY-MM-DD en horaire local (sans décalage toISOString UTC)
+    const localMidnight = new Date(2026, 6, 15, 0, 30, 0).getTime();
+    assert.equal(formatLocalDateIso(localMidnight), '2026-07-15');
+    const localLateNight = new Date(2026, 11, 31, 23, 45, 0).getTime();
+    assert.equal(formatLocalDateIso(localLateNight), '2026-12-31');
+
+    // P1.2 : 2 conteneurs montés simultanément -> unmount(boxA) préserve boxB
+    const doc = harness.document as unknown as Document;
+    const space = makeSpace({ id: 'c-cap-2', kind: 'carnet', name: 'Cap2' });
+    const boxA = harness.document.createElement('div');
+    const boxB = harness.document.createElement('div');
+    planificationCapaciteBriquePlugin.mount({
+      container: boxA as unknown as HTMLElement,
+      carnetId: 'c-cap-2',
+      space,
+      enabledModules: ['planification-capacite'],
+      readOnly: true,
+      todayIso: '2026-12-18',
+      records: [],
+      doc,
+    });
+    planificationCapaciteBriquePlugin.mount({
+      container: boxB as unknown as HTMLElement,
+      carnetId: 'c-cap-2',
+      space,
+      enabledModules: ['planification-capacite'],
+      readOnly: true,
+      todayIso: '2026-12-18',
+      records: [makeRecord({ id: 'r1', title: 'R1', dueLocal: '2026-12-18' })],
+      doc,
+    });
+    assert.ok(boxA.querySelector('.cami-callout-explain') !== null);
+    assert.ok(boxB.querySelector('.cami-callout-explain') !== null);
+
+    planificationCapaciteBriquePlugin.unmount(boxA as unknown as HTMLElement);
+    assert.equal(boxA.children.length, 0);
+    assert.ok(boxB.querySelector('.cami-callout-explain') !== null, 'boxB doit rester monté');
+    planificationCapaciteBriquePlugin.unmount(boxB as unknown as HTMLElement);
+    assert.equal(boxB.children.length, 0);
+  } finally {
+    planificationCapaciteBriquePlugin.unmount();
     harness.cleanup();
   }
 });

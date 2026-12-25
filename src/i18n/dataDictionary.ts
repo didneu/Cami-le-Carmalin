@@ -75,7 +75,7 @@ export const CORE_DICTIONARY_ENTRIES: readonly DataDictionaryEntry[] = [
   coreEntry('title', 'title', 'Titre', "Intitulé principal de l'élément ou du sous-élément.", 'text'),
   coreEntry('description', 'description', 'Description', "Résumé court et contexte directement visible dans l'élément.", 'long_text'),
   coreEntry('status', 'status', 'Statut', "Statut système d'avancement parmi les 8 états verrouillés.", 'status'),
-  coreEntry('priority', 'priority', 'Priorité', "Niveau de priorité de l'élément (non prioritaire ou de Faible à Super).", 'priority'),
+  coreEntry('priority', 'priority', 'Priorité', "Niveau de priorité de l'élément (non prioritaire ou de Faible à Super Critique).", 'priority'),
   coreEntry('start_local', 'start_local', 'Début', 'Date ou heure locale de début planifiée.', 'datetime'),
   coreEntry('end_local', 'end_local', 'Fin', 'Date ou heure locale de fin planifiée.', 'datetime'),
   coreEntry('due_local', 'due_local', 'Échéance', "Date ou heure locale d'échéance attendue.", 'datetime'),
@@ -118,6 +118,11 @@ function resolveTranslatedText(
   return typeof fallback === 'string' && fallback.length > 0 ? fallback : defaultLabel;
 }
 
+function normalizeBriqueBaseId(rawKey: string): string {
+  const sepIndex = rawKey.indexOf(':');
+  return sepIndex === -1 ? rawKey : rawKey.slice(0, sepIndex);
+}
+
 function isEntryVisibleInScope(
   entry: DataDictionaryEntry,
   scope: DataDictionaryScope,
@@ -129,8 +134,12 @@ function isEntryVisibleInScope(
   } else if (scope.tableId !== undefined) {
     if (entry.tableId !== null && entry.tableId !== undefined && entry.tableId !== scope.tableId) return false;
   }
-  if (entry.sourceKind === 'brique' && (!entry.briqueId || !enabledBriques.has(entry.briqueId))) {
-    return false;
+  if (entry.sourceKind === 'brique') {
+    if (!entry.briqueId) return false;
+    const baseId = normalizeBriqueBaseId(entry.briqueId);
+    if (!enabledBriques.has(entry.briqueId) && !enabledBriques.has(baseId)) {
+      return false;
+    }
   }
   return true;
 }
@@ -188,8 +197,14 @@ export function createDataDictionary(i18nService: I18nContract): DataDictionaryR
 
   function purgeBriqueEntries(carnetId: UUIDv7, briqueId: string): number {
     let purgedCount = 0;
+    const targetBase = normalizeBriqueBaseId(briqueId);
+    const isExactInstance = briqueId.includes(':');
     for (const [key, entry] of entriesByKey.entries()) {
-      if (entry.sourceKind === 'brique' && entry.carnetId === carnetId && entry.briqueId === briqueId) {
+      if (entry.sourceKind !== 'brique' || entry.carnetId !== carnetId || !entry.briqueId) continue;
+      const matches = isExactInstance
+        ? entry.briqueId === briqueId
+        : entry.briqueId === briqueId || normalizeBriqueBaseId(entry.briqueId) === targetBase;
+      if (matches) {
         entriesByKey.delete(key);
         purgedCount += 1;
       }
@@ -224,7 +239,11 @@ export function createDataDictionary(i18nService: I18nContract): DataDictionaryR
   }
 
   function listEntries(scope: DataDictionaryScope): DataDictionaryEntry[] {
-    const enabledBriques = new Set(scope.enabledBriqueIds ?? []);
+    const enabledBriques = new Set<string>();
+    for (const rawKey of scope.enabledBriqueIds ?? []) {
+      enabledBriques.add(rawKey);
+      enabledBriques.add(normalizeBriqueBaseId(rawKey));
+    }
     const matched: DataDictionaryEntry[] = [];
     for (const entry of entriesByKey.values()) {
       if (isEntryVisibleInScope(entry, scope, enabledBriques)) matched.push(entry);

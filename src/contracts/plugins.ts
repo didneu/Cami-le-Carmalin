@@ -147,7 +147,10 @@ export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly hasActiveFilters?: boolean;
   readonly hiddenByDefaultsCount?: number;
   readonly customFields?: readonly FieldDefinition[];
+  readonly statusLabels?: Readonly<Record<string, string>>;
+  readonly priorityLabels?: Readonly<Record<string, string>>;
   readonly categoryLabels?: Readonly<Record<string, string>>;
+  readonly nowMs?: number;
   readonly onQuickCreate?: (title: string, statusCode: SystemStatusCode) => void;
   readonly onOpenRecord?: (recordId: UUIDv7) => void;
   readonly onReorderRecord?: (recordId: UUIDv7, nextRankKey: string) => void;

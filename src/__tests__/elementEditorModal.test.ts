@@ -571,3 +571,52 @@ test('ElementEditorModal — CSS 6 gabarits responsive et règles @media print',
   assert.match(printCss, /\.cami-editor-accordion-btn/);
   assert.match(printCss, /\.cami-editor-footer-row/);
 });
+
+test('ElementEditorModal — P1.7 : plafond MAX_DURATION_MINUTES, troncature date_only & accordéon récurrence auto-ouvert', async () => {
+  const { harness, stack, doc } = createHarnessStack();
+  try {
+    let savedDraft: Record<string, unknown> | null = null;
+    const editor = createElementEditorModal({
+      mode: 'edit',
+      record: baseDraft({
+        timeMode: 'date_only',
+        startLocal: '2026-12-25T09:30',
+        endLocal: '2026-12-26T18:00',
+        facets: { recurrences: { rule: { frequency: 'weekly', interval: 1 } } },
+      }),
+      carnetToneId: '3',
+      enabledModules: ['durees', 'recurrences'],
+      statusOptions: STATUS_OPTIONS,
+      priorityOptions: PRIORITY_OPTIONS,
+      onSave: (draft) => {
+        savedDraft = draft as unknown as Record<string, unknown>;
+      },
+      doc,
+      stack,
+    });
+    editor.open();
+    const root = editor.modal.element;
+
+    // Accordéon récurrence auto-ouvert quand facets.recurrences est déjà présent
+    const recBtn = root.querySelector('[data-editor-section="recurrences"] .cami-editor-accordion-btn');
+    assert.equal(recBtn?.getAttribute('aria-expanded'), 'true');
+
+    // Rejet d'une durée > MAX_DURATION_MINUTES (525600)
+    setControlValue(root.querySelector('[data-editor-field="plannedMinutes"]'), '999999');
+    (root.querySelector('[data-editor-action="save"]') as HTMLButtonElement).click();
+    await flushMicrotasks();
+    assert.equal(savedDraft, null);
+    assert.equal(root.querySelector('[data-editor-field="plannedMinutes"]')?.getAttribute('aria-invalid'), 'true');
+
+    // Correction -> sauvegarde réussie et dates tronquées à YYYY-MM-DD en mode date_only
+    setControlValue(root.querySelector('[data-editor-field="plannedMinutes"]'), '60');
+    (root.querySelector('[data-editor-action="save"]') as HTMLButtonElement).click();
+    await flushMicrotasks();
+    assert.ok(savedDraft !== null);
+    assert.equal((savedDraft as { startLocal?: string }).startLocal, '2026-12-25');
+    assert.equal((savedDraft as { endLocal?: string }).endLocal, '2026-12-26');
+  } finally {
+    stack.dispose();
+    harness.cleanup();
+  }
+});

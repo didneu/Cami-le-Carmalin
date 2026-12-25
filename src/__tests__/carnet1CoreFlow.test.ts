@@ -884,3 +884,105 @@ test('Scénario E — Séparation zoom data/ui, rollback Modale 2 (125% -> 145% 
     teardownEnv(env, renderer, true);
   }
 });
+
+// ---------------------------------------------------------------------------
+// SCÉNARIO F — Assainissement 4.1b (P0.1, P0.2, P0.5, P1.3 & Arbitrage 1A)
+// ---------------------------------------------------------------------------
+test('Scénario F — P0.1 récurrences 6 gabarits, P0.2 *UtcMs, P0.5 M1 categories, P1.3 Delete & Arbitrage 1A', async () => {
+  const env = await setupRealEnv();
+  let renderer: UniversalRendererController | null = null;
+
+  try {
+    const doc = env.harness.document as unknown as Document;
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    env.userContext.upsertUser({
+      ...env.userContext.getActiveUser()!,
+      dismissedTemplateNotices: ['01-carnet-echeances'],
+    });
+    const baseCarnet = makeCarnetSpaceFromBlueprint(ownerId, 'Carnet Assaini 4.1b');
+    const enabled = Array.isArray(baseCarnet.payload.enabledModules)
+      ? (baseCarnet.payload.enabledModules as string[])
+      : [];
+    const catInstKey = enabled.find((m) => m.startsWith('categories:')) ?? `categories:${generateUuidV7()}`;
+    const carnet: CanonicalSpace = {
+      ...baseCarnet,
+      payload: {
+        ...baseCarnet.payload,
+        [catInstKey]: {
+          items: [
+            { id: 'cat-admin', label: 'Administratif', toneId: '2' },
+            { id: 'cat-perso', label: 'Personnel', toneId: '5' },
+          ],
+        },
+      },
+    };
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    renderer = createRendererForEnv(env);
+    await renderer.mount(env.root);
+    await waitUntil(() => env.root.querySelector('[data-brique-id="planification-capacite"]') !== null);
+
+    // Arbitrage 1A : seule la brique de portée Carnet (planification-capacite) est montée dans le workspace
+    assert.equal(env.root.querySelector('[data-brique-id="priorites"]'), null);
+    assert.equal(env.root.querySelector('[data-brique-id="durees"]'), null);
+    assert.equal(env.root.querySelector('[data-brique-id="categories"]'), null);
+    assert.equal(env.root.querySelector('[data-brique-id="recurrences"]'), null);
+
+    // P1.3 : le panneau Affichage & Filtres expose les catégories du Carnet
+    (env.root.querySelector('.cami-filters-trigger') as unknown as { click: () => void }).click();
+    await waitUntil(() => doc.querySelector('[data-filter-category="cat-admin"]') !== null);
+    assert.ok(doc.querySelector('[data-filter-category="cat-perso"]') !== null);
+    (doc.querySelector('.cami-filters-panel .btn-modal-close') as unknown as { click: () => void }).click();
+
+    // P0.1 + P0.2 + P0.5 : création via modale 6 gabarits avec échéance, catégorie M1 et récurrence hebdo
+    (env.root.querySelector('[data-action-id="new_element"]') as unknown as { click: () => void }).click();
+    await waitUntil(() => doc.querySelector('[data-editor-field="title"]') !== null);
+
+    setFieldValue(doc.querySelector('[data-editor-field="title"]'), 'Déclaration mensuelle', 'input');
+    setFieldValue(doc.querySelector('[data-editor-field="timeMode"]'), 'date_only', 'change');
+    setFieldValue(doc.querySelector('[data-editor-field="dueLocal"]'), '2026-12-28', 'change');
+    setFieldValue(doc.querySelector('[data-editor-field="startLocal"]'), '2026-12-27', 'change');
+    setFieldValue(doc.querySelector('[data-editor-field="endLocal"]'), '2026-12-28', 'change');
+
+    // Sélectionner la catégorie via la brique montée dans l'éditeur
+    await waitUntil(() => doc.querySelector('.cami-brique-category-toggle') !== null);
+    (doc.querySelector('.cami-brique-category-toggle') as unknown as { click: () => void }).click();
+
+    // Régler la récurrence dans la brique montée (syncDraftOnInput)
+    await waitUntil(() => doc.querySelector('select[name="frequency"]') !== null);
+    setFieldValue(doc.querySelector('select[name="frequency"]'), 'weekly', 'change');
+
+    (doc.querySelector('[data-editor-action="save"]') as unknown as { click: () => void }).click();
+    await waitUntil(() => (env.root.textContent ?? '').includes('Déclaration mensuelle'));
+
+    const createdList = await env.queryBus.queryRecords({ ownerCarnetId: carnet.id, limit: 20, offset: 0 });
+    assert.equal(createdList.page.totalCount, 1);
+    const createdRec = createdList.page.items[0];
+    // P0.2 : timestamps UTC calculés à la création
+    assert.equal(typeof createdRec.dueUtcMs, 'number');
+    assert.equal(typeof createdRec.startUtcMs, 'number');
+    assert.equal(typeof createdRec.endUtcMs, 'number');
+    // P0.1 : règle de récurrence bien persistée dans facets.recurrences
+    const recFacet = createdRec.facets.recurrences as Record<string, unknown> | undefined;
+    assert.ok(recFacet !== undefined);
+    assert.equal((recFacet?.rule as Record<string, unknown> | undefined)?.frequency, 'weekly');
+    // P0.5 : catégories persistées sous la clé canonique Option M1 avec categoryIds et sans clé nue dupliquée
+    const catFacet = createdRec.facets[catInstKey] as Record<string, unknown> | undefined;
+    assert.deepEqual(catFacet?.categoryIds, ['cat-admin']);
+    assert.equal(createdRec.facets.categories, undefined, 'Aucune clé nue categories dupliquée autorisée');
+
+    // P1.3 : ouvrir l'éditeur en mode édition -> bouton Supprimer présent -> clic met en Corbeille
+    const rowTitle = env.root.querySelector(`[data-record-id="${createdRec.id}"] [data-list-title="true"]`) as unknown as {
+      click: () => void;
+    };
+    assert.ok(rowTitle !== null);
+    rowTitle.click();
+    await waitUntil(() => doc.querySelector('[data-editor-action="delete"]') !== null);
+    (doc.querySelector('[data-editor-action="delete"]') as unknown as { click: () => void }).click();
+    await waitUntil(() => env.root.querySelector(`[data-record-id="${createdRec.id}"]`) === null);
+    const trashed = (await env.client.getRecord(createdRec.id)).record;
+    assert.equal(trashed?.statusCode, 'supprime');
+  } finally {
+    teardownEnv(env, renderer, true);
+  }
+});

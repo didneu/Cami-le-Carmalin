@@ -81,6 +81,7 @@ export interface ElementEditorModalController {
   readonly modal: ModalController;
 }
 
+const MAX_DURATION_MINUTES = 525_600;
 let editorSeq = 0;
 
 export function createElementEditorModal(
@@ -261,13 +262,23 @@ export function createElementEditorModal(
       sections.setReminderError(i18n.t('editor.error_reminder_negative'));
       ok = false;
     }
-    if (hasDurees && draft.plannedMinutes != null && (!Number.isFinite(draft.plannedMinutes) || draft.plannedMinutes < 0)) {
-      refs.plannedField?.setError(i18n.t('editor.error_duration_negative'));
-      ok = false;
+    if (hasDurees && draft.plannedMinutes != null) {
+      if (!Number.isFinite(draft.plannedMinutes) || draft.plannedMinutes < 0) {
+        refs.plannedField?.setError(i18n.t('editor.error_duration_negative'));
+        ok = false;
+      } else if (draft.plannedMinutes > MAX_DURATION_MINUTES) {
+        refs.plannedField?.setError(i18n.t('editor.error_duration_max', { max: MAX_DURATION_MINUTES }));
+        ok = false;
+      }
     }
-    if (hasDurees && draft.actualMinutes != null && (!Number.isFinite(draft.actualMinutes) || draft.actualMinutes < 0)) {
-      refs.actualField?.setError(i18n.t('editor.error_duration_negative'));
-      ok = false;
+    if (hasDurees && draft.actualMinutes != null) {
+      if (!Number.isFinite(draft.actualMinutes) || draft.actualMinutes < 0) {
+        refs.actualField?.setError(i18n.t('editor.error_duration_negative'));
+        ok = false;
+      } else if (draft.actualMinutes > MAX_DURATION_MINUTES) {
+        refs.actualField?.setError(i18n.t('editor.error_duration_max', { max: MAX_DURATION_MINUTES }));
+        ok = false;
+      }
     }
     return ok;
   };
@@ -278,6 +289,10 @@ export function createElementEditorModal(
     try {
       const payload = cloneEditorDraft(draft);
       payload.title = payload.title.trim();
+      if (payload.timeMode === 'date_only') {
+        if (payload.startLocal && payload.startLocal.length > 10) payload.startLocal = payload.startLocal.slice(0, 10);
+        if (payload.endLocal && payload.endLocal.length > 10) payload.endLocal = payload.endLocal.slice(0, 10);
+      }
       await options.onSave(payload);
       savedFlag = true;
       await modalCtrl?.close('programmatic');
