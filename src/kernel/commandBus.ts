@@ -1,6 +1,6 @@
 /**
  * @file src/kernel/commandBus.ts
- * @description Bus central de commandes transactionnel (`src/kernel/`, `ANNEXE_2 §12.2 & §12.8`) :
+ * @description Bus central de commandes transactionnel (`src/kernel/`, `ARCHITECTURE_TECHNIQUE §12.2 & §12.8`) :
  *   idempotence anti-double-soumission, rejet mécanique IA Niveau 2, verrou `READ_ONLY_CARNET`,
  *   réouverture auto ancêtres WBS (`I.6`), `preserveUpdatedAtMs` (`I.8`),
  *   `CommandBatch` atomique + rollback compensatoire, et `Undo/Redo` HLC.

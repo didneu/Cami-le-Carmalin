@@ -2,7 +2,7 @@
  * @file src/ui-kit/notifications.ts
  * @description Système unifié `NotificationStack` à 4 niveaux stricts (`info`, `undo`,
  *   `blocked` 4B persistant dédupliqué, `critical` persistant) et encart contextuel
- *   `.cami-callout-explain` en TypeScript pur + DOM natif (`REGLES_UI.md §3.4`).
+ *   `.cami-callout-explain` en TypeScript pur + DOM natif (`REGLES_UI_UX.md §3.4`).
  */
 
 import type { UiNotification } from '../contracts/commands.ts';

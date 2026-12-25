@@ -1,7 +1,7 @@
 /**
  * @file src/compute/hlc.ts
  * @description Horloge Logique Hybride (HLC) pure sans DOM avec garde-fou anti-dérive
- *   MAX_DRIFT_MS = 300 000 ms (5 min), conforme à ANNEXE_2 §12.3 & §12.8.
+ *   MAX_DRIFT_MS = 300 000 ms (5 min), conforme à ARCHITECTURE_TECHNIQUE §12.3 & §12.8.
  *   Format lexicographique triable exact :
  *   `<epoch_ms_13digits_zero_padded>-<logical_counter_4hex_lowercase>-<device_id_short>`.
  */

@@ -1,6 +1,6 @@
 /**
  * @file src/ui-kit/firstRunScreen.ts
- * @description Écran d'Accueil premier lancement (`First-Run` Option 1, <= 270 lignes, REGLES_UI.md §5.3) :
+ * @description Écran d'Accueil premier lancement (`First-Run` Option 1, <= 270 lignes, REGLES_UI_UX.md §5.3) :
  *   - Symbole marque `.cami-first-run-logo` (sans dupliquer `#brand-logo` de l'en-tête)
  *   - Titre, badge version `v<appVersion>`, message gratuit à vie 100 % hors-ligne
  *   - Profil local rapide 100 % facultatif (Nom affiché + Adresse e-mail, zéro mot de passe/PIN) + mention confidentialité

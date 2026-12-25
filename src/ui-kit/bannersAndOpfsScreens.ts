@@ -3,7 +3,7 @@
  * @description Les 3 bandeaux permanents hiérarchisés (`1 > 2 > 3` avec report MAJ PWA
  *   si modale formulaire ouverte), les 3 écrans pédagogiques de refus OPFS (Bloc A fenêtre
  *   privée + Bloc B historique/données de sites bloquées par navigateur) et `EmptyState`
- *   respectant le mode Lecture seule strict (`REGLES_UI.md §1.3 & §5.4`, `ANNEXE_2 §12.4`).
+ *   respectant le mode Lecture seule strict (`REGLES_UI_UX.md §1.3 & §5.4`, `ARCHITECTURE_TECHNIQUE §12.4`).
  */
 
 import type { PermanentBannerKind, PermanentBannerState } from '../contracts/commands.ts';

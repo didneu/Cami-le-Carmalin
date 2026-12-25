@@ -1,7 +1,7 @@
 /**
  * @file src/data-engine/sqlDriver.ts
  * @description Interface interne testable `SqlStorageDriver` du Magasin Canonique
- *   (`ANNEXE_2 §12.8`). Implémentée par `OpfsSahpoolDriver` côté navigateur (`DataWorker`)
+ *   (`ARCHITECTURE_TECHNIQUE §12.8`). Implémentée par `OpfsSahpoolDriver` côté navigateur (`DataWorker`)
  *   et par `NodeSqliteTestDriver` (`node:sqlite`) pour les tests déterministes sous Node.
  */
 

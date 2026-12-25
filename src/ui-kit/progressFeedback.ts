@@ -1,7 +1,7 @@
 /**
  * @file src/ui-kit/progressFeedback.ts
  * @description Composant UI officiel de la 10e brique socle obligatoire
- *   `progress-feedback` (`REGLES_UI.md §5.4`, `ANNEXE_2 §12.8`) :
+ *   `progress-feedback` (`REGLES_UI_UX.md §5.4`, `ARCHITECTURE_TECHNIQUE §12.8`) :
  *   seuil anti-clignotement `250 ms`, lisseur monotone `rAF` `60 fps` GPU-only
  *   (`--cami-progress-ratio`), maintien ~`250 ms` à `100 %`, transition
  *   `indeterminate -> determinate`, 2 présentations simultanées (`thin_bar` / `panel`) et WCAG.

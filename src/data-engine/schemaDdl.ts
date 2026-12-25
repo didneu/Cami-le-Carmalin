@@ -1,8 +1,8 @@
 /**
  * @file src/data-engine/schemaDdl.ts
  * @description DDL SQLite canonique exact des 5 structures fixes + `local_device_kv`
- *   du Magasin Canonique (`ANNEXE_2 §12.1`) et initialisation sécurisée avec
- *   `PRAGMA foreign_keys = OFF`, `PRAGMA quick_check` (`ANNEXE_2 §12.4`) et
+ *   du Magasin Canonique (`ARCHITECTURE_TECHNIQUE §12.1`) et initialisation sécurisée avec
+ *   `PRAGMA foreign_keys = OFF`, `PRAGMA quick_check` (`ARCHITECTURE_TECHNIQUE §12.4`) et
  *   politique de migrations `PRAGMA user_version`.
  */
 
@@ -62,7 +62,7 @@ function buildRecordsTableV2Sql(tableName: 'records' | 'records_v2', ifNotExists
 );`;
 }
 
-/** Les `9` index canoniques de la table `records` (`ANNEXE_2 §12.1`). */
+/** Les `9` index canoniques de la table `records` (`ARCHITECTURE_TECHNIQUE §12.1`). */
 export const RECORD_INDEX_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_records_carnet_kind    ON records(owner_carnet_id, kind, deleted_at);`,
   `CREATE INDEX IF NOT EXISTS idx_records_carnet_start   ON records(owner_carnet_id, deleted_at, start_utc_ms);`,
@@ -175,7 +175,7 @@ const OTHER_CANONICAL_DDL_STATEMENTS: readonly string[] = [
 ];
 
 /**
- * Liste ordonnée et exhaustive des instructions DDL canoniques v2 (`ANNEXE_2 §12.1`).
+ * Liste ordonnée et exhaustive des instructions DDL canoniques v2 (`ARCHITECTURE_TECHNIQUE §12.1`).
  * Zéro table par Carnet ni par Brique : strictement les 5 structures + `local_device_kv`.
  */
 export const CANONICAL_DDL_STATEMENTS: readonly string[] = [
@@ -251,9 +251,9 @@ export function migrateSchemaV1ToV2(driver: SqlStorageDriver): void {
 /**
  * Initialise ou migre de façon idempotente et sécurisée la base SQLite canonique :
  * 1. Désactive les clés étrangères (`PRAGMA foreign_keys = OFF`) pour tolérer
- *    l'arrivée hors ordre des deltas multi-appareils (`ANNEXE_2 §12.1`).
+ *    l'arrivée hors ordre des deltas multi-appareils (`ARCHITECTURE_TECHNIQUE §12.1`).
  * 2. Si la base n'est pas vierge, exécute `driver.quickCheck()` en priorité absolue ;
- *    en cas d'échec (`!== 'ok'`), bloque immédiatement toute écriture/migration (`ANNEXE_2 §12.4`).
+ *    en cas d'échec (`!== 'ok'`), bloque immédiatement toute écriture/migration (`ARCHITECTURE_TECHNIQUE §12.4`).
  * 3. Si une migration est requise sur une base existante, invoque `hooks?.onBeforeMigration`.
  * 4. Applique le DDL v2 (base vierge/v0) ou la migration incrémentale `1 -> 2` dans une
  *    transaction atomique, journalise `last_migration_at_ms` et valide `PRAGMA quick_check`.

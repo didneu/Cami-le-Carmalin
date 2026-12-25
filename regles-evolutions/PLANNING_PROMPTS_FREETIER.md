@@ -1,6 +1,6 @@
 # Planning d'Exécution Free Tier — Étape 4 · Sous-tranche 4.1c
 
-> **Source :** généré et actualisé le `25/12/2026` à partir de `/regles-evolutions/Nouveaux_Prompts.md` (`12` micro-prompts de code `4.1c.1A` à `4.1c.9` + `4` micro-prompts d'audit `N+1` découpés Free Tier `Prompts 13A–13D` `[Neon]`, tous livrés `100 % clé en main`).
+> **Source :** généré et actualisé le `25/12/2026` à partir de `/regles-evolutions/PROMPTS_ACTIFS.md` (`12` micro-prompts de code `4.1c.1A` à `4.1c.9` + `4` micro-prompts d'audit `N+1` découpés Free Tier `Prompts 13A–13D` `[Neon]`, tous livrés `100 % clé en main`).
 > **Versionnage :** `APP_VERSION` reste figée à **`v2.0.0.0`** pendant toute la série (aucun bump sans demande explicite).
 > **Discipline anti-compaction par défaut :** **« 1 prompt = 1 nouveau chat vierge »** après **Push GitHub** du prompt précédent. Nouveau chat vierge **100 % obligatoire** pour tout `[Neon]`, tout changement de compartiment DAG, toute scission/recette UI visuelle et **chaque micro-prompt d'audit (`13A` à `13D`)**.
 
@@ -49,7 +49,7 @@
 
 ### Jour 5 — Assainissement Validé, Consolidation Historique & Étape 6 Capitalisation (`1..M` micro-prompt(s) `[Neon]` Mode Max)
 
-- [Neon] **Prompt 13D (`N+1` Clôture)** : Implémentation des correctifs arbitrés après `13C` *(découpée automatiquement en micro-passes `13D.1..13D.M` `<= 5–6` fichiers si nécessaire)*, validations complètes (`lint`, `npm test`, `check-version`, `build`, `test:guard` sur `dist/`, Playwright si UI touchée), consolidation dans `HISTORIQUE_ETAPES_ET_AUDITS.md` (dont solde `AG-02`), suppression du rapport temporaire, resynchronisation doc & **Étape 6 Capitalisation généraliste** (porte d'arrêt règles) — *Nouveau chat vierge obligatoire (`Neon` Mode Max) ➔ Push GitHub*
+- [Neon] **Prompt 13D (`N+1` Clôture)** : Implémentation des correctifs arbitrés après `13C` *(découpée automatiquement en micro-passes `13D.1..13D.M` `<= 5–6` fichiers si nécessaire)*, validations complètes (`lint`, `npm test`, `check-version`, `build`, `test:guard` sur `dist/`, Playwright si UI touchée), consolidation dans `HISTORIQUE_ETAPES_AUDITS.md` (dont solde `AG-02`), suppression du rapport temporaire, resynchronisation doc & **Étape 6 Capitalisation généraliste** (porte d'arrêt règles) — *Nouveau chat vierge obligatoire (`Neon` Mode Max) ➔ Push GitHub*
 
 ---
 

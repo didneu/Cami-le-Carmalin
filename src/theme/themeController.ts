@@ -1,7 +1,7 @@
 /**
  * @file src/theme/themeController.ts
  * @description Contrôleur runtime des thèmes, de la densité et de l'agrandissement dissocié
- *   (REGLES_PROJET.md §3.2, REGLES_UI.md §1 & §2).
+ *   (REGLES_PROJET.md §3.2, REGLES_UI_UX.md §1 & §2).
  *   Plafond modulaire strict <= 280 lignes.
  */
 
@@ -142,7 +142,7 @@ export function applyDensity(density: DensityId, doc?: DocumentLike, persist = t
 
 /**
  * Applique les préférences de zoom dissociées sur documentElement.style via --cami-scale-data et --cami-scale-ui.
- * Invariant mécanique : interdiction absolue de toucher à transform (REGLES_UI.md §2).
+ * Invariant mécanique : interdiction absolue de toucher à transform (REGLES_UI_UX.md §2).
  */
 export function applyZoomPrefs(
   prefs: Partial<DeviceZoomPrefs>,

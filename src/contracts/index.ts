@@ -2,7 +2,7 @@
  * @file src/contracts/index.ts
  * @description Barrel unique du compartiment src/contracts/ (0 octet runtime).
  *   Exporte exclusivement des types et interfaces via `export type *`.
- *   Interdiction absolue de tout code exécutable, enum ou constante (ANNEXE_2 §12.2).
+ *   Interdiction absolue de tout code exécutable, enum ou constante (ARCHITECTURE_TECHNIQUE §12.2).
  */
 
 export type * from './core.ts';

@@ -1,6 +1,6 @@
 /**
  * @file src/ui-kit/headerOptionM1.ts
- * @description En-tête adaptatif `Option M1` (<= 420 lignes, REGLES_UI.md §5.1) :
+ * @description En-tête adaptatif `Option M1` (<= 420 lignes, REGLES_UI_UX.md §5.1) :
  *   1 ligne PC / <= 2 lignes smartphone, Logo `#brand-logo`, Menu `☰`, Cartouche `5A`
  *   (`data-carnet-tone`, liste plate <= 3 Carnets ou sections pliables `A1`/`B1`),
  *   mention `Lecture seule`, badge partage masqué en solo, pastille `Option H1` 4 états,

@@ -1,7 +1,7 @@
 /**
  * @file src/ui-kit/modal.ts
  * @description Primitive `Modal` DOM pur TypeScript (<= 300 lignes)
- *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI.md §2.6, §3.1, §3.3).
+ *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI_UX.md §2.6, §3.1, §3.3).
  *   - Badge de portée ou tampon de contexte Carnet (`Nouvel élément ▸ [Nom]`)
  *   - Croix `×` (`.btn-modal-close`, >= 44×44 px), fermeture backdrop, FocusTrap & 5C
  *   - Garde-fou anti-perte sur formulaire modifié (`dirty`) via `ConfirmDialog`

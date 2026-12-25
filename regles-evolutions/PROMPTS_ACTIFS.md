@@ -1,8 +1,8 @@
-# Nouveaux Prompts — Étape 4 · Sous-tranche 4.1c (Briques Transverses `deduplication` `9ᵉ` & `interactive-entities` `12ᵉ` + Partage Unifié Multi-Canaux)
+# Prompts Actifs — Étape 4 · Sous-tranche 4.1c (Briques Transverses `deduplication` `9ᵉ` & `interactive-entities` `12ᵉ` + Partage Unifié Multi-Canaux)
 
 > **Périmètre verrouillé (`Phase 8` de `4.1c`, `25/12/2026` — Option `10A`, `4.1c` uniquement, `100 % clé en main`) :** `12` micro-prompts de code strictement bornés (`1` compartiment DAG principal, `<= 3` fichiers applicatifs, `<= 400` l. net/prompt, `0` nouvelle dépendance npm, scission préventive de `modalsGlobalAndDevice.ts` `26 329` o soldant `AG-02` et respect absolu de l'étanchéité DAG `ui-kit`/`compute`/`briques`) + **`4` micro-prompts d'audit `N+1` découpés Free Tier (`Prompts 13A–13D`, `100 % Neon`)**, tous livrés **100 % clé en main** sans relecture d'annexes à l'exécution.
 > **Versionnage :** `APP_VERSION` reste figée à **`v2.0.0.0`** pendant toute la série (aucun bump sans demande explicite).
-> **Planning Free Tier :** voir `/regles-evolutions/.md` (discipline par défaut : **`1` prompt = `1` nouveau chat vierge** après Push GitHub).
+> **Planning Free Tier :** voir `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md` (discipline par défaut : **`1` prompt = `1` nouveau chat vierge** après Push GitHub).
 
 ---
 
@@ -19,7 +19,7 @@ OBJECTIF
 Poser les contrats TypeScript purs (`0` octet runtime) nécessaires à toute la sous-tranche `4.1c` afin que `src/compute/`, `src/ui-kit/`, `src/briques/` et `src/renderer/` partagent des types canoniques uniques sans aucune violation DAG (notamment sans aucun import de `src/ui-kit/` vers `src/compute/`).
 
 LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter `src/contracts/store.ts` (autour de `LocalDeviceSettings` et `DuplicateClassification`), `src/contracts/computeWorkers.ts` et `src/contracts/index.ts`.
 ▸ Inspecter `src/__tests__/contractsZeroRuntime.test.ts` et `src/__tests__/architectureCanonicalGuard.ts` (règles de parité RPC Worker).
 
@@ -60,7 +60,7 @@ CHECKLIST D'ACCEPTATION
 - [ ] `src/contracts/shareAndEntities.ts` créé et ré-exporté dans `src/contracts/index.ts` (`0` octet runtime).
 - [ ] `LocalDeviceSettings` et `deduplicate_analyze` / `DuplicateAnalysisResult` enrichis rétrocompatibly.
 - [ ] `npm run lint`, `npm run test:guard` et `contractsZeroRuntime.test.ts` 100 % verts.
-- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/.md §4` + message de commit GitHub.
+- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/REGLES_PROJET.md §4` + message de commit GitHub.
 ````
 
 ---
@@ -78,7 +78,7 @@ OBJECTIF
 Implémenter le moteur pur linéaire `O(N)` de dédoublonnage en 3 catégories (`exact`, `valid_distinct`, `suspect`), avec blocage anti-`O(N²)`, détection des `uid` clonés `v1`, mémoire anti-répétition `dismissedPairs`, isolation cryptographique absolue `vault_scope` Fail-Closed, `AbortSignal`, `ProgressEvent`, et le brancher paresseusement (`await import()`) dans `ComputeWorker` et `ComputeWorkerClient`.
 
 LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1 — CLÉ EN MAIN)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter `src/contracts/computeWorkers.ts`, `src/compute/compute.worker.ts` et `src/compute/computeWorkerClient.ts`.
 
 FICHIERS CIBLÉS (`<= 3` fichiers applicatifs + `1` suite de tests)
@@ -128,7 +128,7 @@ CHECKLIST D'ACCEPTATION
 - [ ] `src/compute/deduplicationEngine.ts` pur, linéaire `O(N)`, `<= 420` l., zéro `while (true)`.
 - [ ] `ComputeWorker` charge `deduplicationEngine.ts` en `await import()` paresseux ; `ComputeWorkerClient.deduplicateAnalyze()` libère la RAM (`immediate`).
 - [ ] `3` catégories, `v1SourceId`, `dismissedPairs`, `vault_scope` Fail-Closed, charge `3 000` fiches et couture `ComputeWorker` testés et verts.
-- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/.md §4` + message de commit GitHub.
+- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/REGLES_PROJET.md §4` + message de commit GitHub.
 ````
 
 ---
@@ -146,7 +146,7 @@ OBJECTIF
 Implémenter le moteur pur `src/compute/interactiveEntitiesDetector.ts` (avec sous-module frère `src/compute/vcard30Builder.ts` si dépassement préventif `> 380` l.) assurant la détection heuristique en `2` couches des entités interactives (`url`, `email`, `phone`, `address`) sur les **`6` langues** (`fr/en/nl/de/es/it`), la liste blanche URI stricte, les exclusions anti-faux-positifs, la construction d'URL de carte PC (`osm` défaut / `google_maps` / `apple_maps`) et la génération **vCard `3.0`** conforme RFC 2426 (échappement + pliage `<= 75` octets UTF-8).
 
 LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1 — CLÉ EN MAIN)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter `src/contracts/shareAndEntities.ts`.
 
 FICHIERS CIBLÉS (`<= 2` fichiers applicatifs + `1` suite de tests)
@@ -190,7 +190,7 @@ VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
 CHECKLIST D'ACCEPTATION
 - [ ] `src/compute/interactiveEntitiesDetector.ts` (+ `vcard30Builder.ts` si scindé) pur, `<= 420` l., sans DOM ni ReDoS.
 - [ ] `6` langues, exclusions anti-faux-positifs, allowlist URI, `buildMapUrl` (`osm` défaut) et vCard `3.0` `75` octets UTF-8 validés par tests.
-- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/.md §4` + message de commit GitHub.
+- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/REGLES_PROJET.md §4` + message de commit GitHub.
 ````
 
 ---
@@ -208,7 +208,7 @@ OBJECTIF
 Implémenter le moteur pur réutilisable `src/compute/shareChannels.ts` (conforme à `ShareChannelsBuilderContract` de `src/contracts/shareAndEntities.ts`) gérant le formatage textuel (`Titres + Dates` par défaut), la feuille native `navigator.share` + `canShare({ files })`, la syntaxe `sms:` multi-OS (`&body=` iOS vs `?body=` Android/PC), les canaux directs (zéro réseau social public) et le garde-fou explicite `<= 1 500` caractères URI encodés sans troncature silencieuse.
 
 LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1 — CLÉ EN MAIN)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter `src/contracts/shareAndEntities.ts`.
 
 FICHIERS CIBLÉS (`1` fichier applicatif + `1` suite de tests)
@@ -247,7 +247,7 @@ VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
 CHECKLIST D'ACCEPTATION
 - [ ] `src/compute/shareChannels.ts` pur (`<= 340` l.), implémente `ShareChannelsBuilderContract`.
 - [ ] `sms:` iOS vs Android/PC, seuil `1 500` car. sans troncature, zéro réseau public et Fail-Closed `vault_scope` vérifiés.
-- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/.md §4` + message de commit GitHub.
+- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/REGLES_PROJET.md §4` + message de commit GitHub.
 ````
 
 ---
@@ -265,7 +265,7 @@ OBJECTIF
 Ajouter l'ensemble des clés `i18n` françaises (`dedup.*`, `entities.*`, `share.*`, réglages Modale 2 carte PC & heuristique, action `Partager`) dans `src/i18n/fr.json` ainsi que les styles CSS natifs correspondants dans `src/theme/base.css` et `src/theme/print.css` (via design tokens `--cami-*` uniquement, zéro couleur en dur, zéro `scale()`), afin que tous les prompts UI suivants (`Prompts 6 à 11`) passent `npm run test:guard` sans aucune clé `t()` manquante ni classe `.cami-*` orpheline.
 
 LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1 — CLÉ EN MAIN)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter la fin de `src/i18n/fr.json`, la fin de `src/theme/base.css` et `src/theme/print.css`.
 
 FICHIERS CIBLÉS (`3` fichiers applicatifs)
@@ -292,7 +292,7 @@ CHECKLIST D'ACCEPTATION
 - [ ] Toutes les clés `dedup.*`, `entities.*`, `share.*`, `modal2.*` et `tools.*` présentes dans `src/i18n/fr.json` (zéro mot « tâche »).
 - [ ] Tous les styles CSS utilisent exclusivement `var(--cami-*)`, zéro couleur en dur, zéro `scale()`, responsive `768 px` et masquage `@media print`.
 - [ ] `npm run lint`, `npm run test:guard` et tests `i18n`/`theme` 100 % verts.
-- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/.md §4` + message de commit GitHub.
+- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/REGLES_PROJET.md §4` + message de commit GitHub.
 ````
 
 ---
@@ -311,7 +311,7 @@ OBJECTIF
 2. Scinder préventivement `src/ui-kit/modalsGlobalAndDevice.ts` (actuellement `478` l. / `26 329` o, à `295` o du plafond dur — solde **`AG-02`**) en créant `src/ui-kit/modalDeviceSettings.ts` (ré-exporté par `modalsGlobalAndDevice.ts` pour zéro régression d'imports), et y ajouter les 2 réglages appareil `local_device_kv` de `4.1c` : **Fournisseur de carte PC** (`OpenStreetMap` par défaut / Google Maps / Apple Plans) et **Détection heuristique des entités interactives** (`switch`).
 
 LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1 — CLÉ EN MAIN)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter `src/ui-kit/modalsGlobalAndDevice.ts`, `src/contracts/shareAndEntities.ts` et `src/__tests__/scopeModals.test.ts`.
 
 FICHIERS CIBLÉS (`3` fichiers applicatifs + `1` suite de tests)
@@ -357,7 +357,7 @@ CHECKLIST D'ACCEPTATION
 - [ ] `modalsGlobalAndDevice.ts` (`<= 310` l.) et `modalDeviceSettings.ts` (`<= 280` l.) tous deux largement sous `450` l. / `22 Ko` (`AG-02` soldé).
 - [ ] `src/ui-kit/shareChannelsPanel.ts` sans aucun import vers `src/compute/` (DAG strict).
 - [ ] `npm run lint`, `npm run test:guard` et tests Modale 2 / `ShareChannelsPanel` 100 % verts.
-- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/.md §4` + message de commit GitHub.
+- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/REGLES_PROJET.md §4` + message de commit GitHub.
 ````
 
 ---
@@ -375,7 +375,7 @@ OBJECTIF
 Implémenter la `9ᵉ` brique transverse obligatoire (`alwaysActive: true`, `allowMultipleInstances: false`) `src/briques/deduplication/` avec son panneau comparatif responsive `G.2` (`2` colonnes PC `>= 768 px` / vertical écarts + accordéon identiques smartphone `< 768 px`), ses `5` actions sans pré-cochage des suspects, sa fusion atomique en `1` `CommandBatch` `Undo` transférant les sous-éléments WBS et `links`, son alerte douce `.cami-callout-explain` pré-création, son interrupteur *Ré-inclure ignorées* (`dismissedDuplicatePairs`), son isolement `vault_scope` et son respect strict du mode Lecture seule.
 
 LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1 — CLÉ EN MAIN)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter `src/contracts/plugins.ts`, `src/compute/deduplicationEngine.ts` et un exemple de brique `4.1b` (ex. `src/briques/planification-capacite/index.ts`).
 
 FICHIERS CIBLÉS (`2` fichiers applicatifs + `1` suite de tests)
@@ -425,7 +425,7 @@ CHECKLIST D'ACCEPTATION
 - [ ] `src/briques/deduplication/{index,dedupComparePanel}.ts` créés (`<= 380` l. chacun), `alwaysActive: true`, zéro import croisé.
 - [ ] Fusion atomique WBS + `links` réversible en `1` `Undo` prouvée sur vraie couture `CommandBus` + `node:sqlite`.
 - [ ] `readOnly`, `vault_scope`, `dismissedDuplicatePairs`, pré-alerte création et `unmount()` `0 ms` vérifiés.
-- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/.md §4` + message de commit GitHub.
+- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/REGLES_PROJET.md §4` + message de commit GitHub.
 ````
 
 ---
@@ -446,7 +446,7 @@ Implémenter la `12ᵉ` brique transverse obligatoire (`alwaysActive: true`, `al
 - garde unique `vault_scope` Fail-Closed + nettoyage best-effort du presse-papiers au verrouillage du coffre si la fenêtre a le focus.
 
 LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1 — CLÉ EN MAIN)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter `src/compute/interactiveEntitiesDetector.ts`, `src/compute/shareChannels.ts` (`buildSmsUri`) et `src/contracts/plugins.ts`.
 
 FICHIERS CIBLÉS (`2` fichiers applicatifs + `1` suite de tests)
@@ -488,7 +488,7 @@ VÉRIFICATIONS OBLIGATOIRES (DANS CET ORDRE EXACT)
 CHECKLIST D'ACCEPTATION
 - [ ] `src/briques/interactive-entities/{index,entityActionChips}.ts` créés (`<= 340` l. chacun), `alwaysActive: true`, zéro import croisé vers `deduplication`.
 - [ ] Zéro `window.open`, zéro `innerHTML`, allowlist URI, garde `vault_scope` + nettoyage presse-papiers, vCard `3.0` révoqué au `unmount()` vérifiés.
-- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/.md §4` + message de commit GitHub.
+- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/REGLES_PROJET.md §4` + message de commit GitHub.
 ````
 
 ---
@@ -506,7 +506,7 @@ OBJECTIF
 Créer le pont dédié `src/renderer/carnetToolsAndShareBridge.ts` (évitant de surcharger `carnetViewHost.ts` `487` l. et `shellModalsBridge.ts` `22,1 Ko`), normaliser les 2 nouveaux réglages appareil `mapProvider` et `interactiveEntitiesHeuristicEnabled` dans `shellCarnetSettingsMapper.ts` (avec persistance `local_device_kv` dans Modale 2), et raccorder réellement le bouton `[ Vérifier les doublons ]` de la Modale 3 (`shellModalsBridge.ts`) vers la brique `deduplication` chargée paresseusement.
 
 LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter `src/renderer/shellCarnetSettingsMapper.ts`, `src/renderer/shellModalsBridge.ts` (lignes 160–230) et `src/renderer/carnetViewHost.ts` (`globalBriqueLoaders` / `registerBriquePlugin`).
 ▸ Inspecter `src/compute/shareChannels.ts` et `src/ui-kit/shareChannelsPanel.ts`.
 
@@ -543,7 +543,7 @@ CHECKLIST D'ACCEPTATION
 - [ ] `src/renderer/carnetToolsAndShareBridge.ts` créé (`<= 340` l.), zéro import `src/briques/` (DAG 100 % conforme).
 - [ ] `shellCarnetSettingsMapper.ts` normalise `mapProvider` (`'osm'` défaut) et `interactiveEntitiesHeuristicEnabled` (`true` défaut).
 - [ ] Bouton `[ Vérifier les doublons ]` de Modale 3 réellement câblé, `shellModalsBridge.ts <= 23,5 Ko`.
-- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/.md §4` + message de commit GitHub.
+- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/REGLES_PROJET.md §4` + message de commit GitHub.
 ````
 
 ---
@@ -563,7 +563,7 @@ Raccorder dans la coquille applicative (`src/renderer/`) :
 2. Le bouton **`Outils`** de l'en-tête Option M1 afin qu'il propose un menu contextuel accessible (cycle complet du focus clavier + `Échap` + clic extérieur) offrant **`Vérifier les doublons`** (Carnet actif ou inter-Carnets) et **`Réglages de cet appareil & Diagnostic`** (Modale 2), tout en câblant `onCheckDuplicates` de la Modale 3 sur `carnetToolsAndShareBridge`.
 
 LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1 — CLÉ EN MAIN)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter `src/renderer/workspaceViewBuilder.ts` (lignes 20–45), `src/renderer/rendererShellActions.ts` (lignes 20–175) et `src/renderer/rendererChromeMount.ts` (lignes 240–380).
 
 FICHIERS CIBLÉS (`3` fichiers applicatifs + mise à jour test ciblé)
@@ -596,7 +596,7 @@ CHECKLIST D'ACCEPTATION
 - [ ] `Partager` actif en individuel et en lot (même en `readOnly`), zéro bouton mort (`AG-03`).
 - [ ] Menu `Outils` accessible au clavier (`Échap`, retour focus) relié à `deduplication` et Modale 2.
 - [ ] Tous les modules modifiés restent sous `<= 450` l. / `<= 22 Ko`, zéro import `src/briques/`.
-- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/.md §4` + message de commit GitHub.
+- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/REGLES_PROJET.md §4` + message de commit GitHub.
 ````
 
 ---
@@ -619,7 +619,7 @@ Achever le câblage bout-en-bout de la sous-tranche `4.1c` :
 2. Enregistrer paresseusement `deduplication` et `interactive-entities` dans `src/appEntry.ts` (`() => import(...)`, `0` octet au boot) et transmettre `computeWorkerClient` à `createUniversalRenderer`.
 
 LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter `src/ui-kit/elementEditorModal.ts` (lignes 150–406), `src/ui-kit/elementEditorTypes.ts`, `src/renderer/carnetEditorAndNotice.ts` (lignes 40–100 & 200–378) et `src/appEntry.ts` (lignes 65–85 & 210–320).
 
 FICHIERS CIBLÉS (`3` fichiers applicatifs principaux + relais léger `universalRenderer.ts`/`carnetViewHost.ts` si nécessaire, maintenir chaque fichier `<= 495` l. / `<= 22 Ko`)
@@ -653,7 +653,7 @@ CHECKLIST D'ACCEPTATION
 - [ ] `deduplication` et `interactive-entities` enregistrées paresseusement (`() => import(...)`) dans `src/appEntry.ts`.
 - [ ] Pré-alerte douce doublon, `[ Partager ]` (même `readOnly`) et `interactive-entities` câblés dans la Modale d'édition avec `unmount()` `0 ms`.
 - [ ] `npm run lint`, `npm run test:guard`, tests ciblés et `npm run build` 100 % verts.
-- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/.md §4` + message de commit GitHub.
+- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/REGLES_PROJET.md §4` + message de commit GitHub.
 ````
 
 ---
@@ -671,7 +671,7 @@ OBJECTIF
 Livrer la suite d'intégration bout-en-bout sans mock de la sous-tranche `4.1c` (`src/__tests__/carnet1DedupEntitiesShareFlow.test.ts`), resynchroniser `/ARCHITECTURE_MAP.md` (`35–180` l. et `<= 16 Ko`), vérifier la suite complète + build `dist/` + `test:guard` sur `dist/`, et exécuter une recette interactive en navigateur réel Chromium Playwright (desktop `1280×800` + mobile `390×844`, `0` erreur console).
 
 LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1 — CLÉ EN MAIN)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter `src/__tests__/carnet1CoreFlow.test.ts` (modèle de référence bout-en-bout sans mock).
 
 FICHIERS CIBLÉS (`1` suite d'intégration + `/ARCHITECTURE_MAP.md`)
@@ -702,7 +702,7 @@ CHECKLIST D'ACCEPTATION
 - [ ] `carnet1DedupEntitiesShareFlow.test.ts` vert (sans mock, `3 000` fiches, `Undo`, `vault_scope`, `6` langues, `ShareChannels`).
 - [ ] `/ARCHITECTURE_MAP.md` synchronisé (`35–180` l., `<= 16 Ko`).
 - [ ] `npm run lint`, `npm test`, `npm run check-version`, `npm run build`, `npm run test:guard` sur `dist/` et recette Chromium desktop/mobile `0` erreur console.
-- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/.md §4` + message de commit GitHub.
+- [ ] `APP_VERSION` inchangée (`v2.0.0.0`), compte-rendu normé `/regles-evolutions/REGLES_PROJET.md §4` + message de commit GitHub.
 ````
 
 ---
@@ -720,7 +720,7 @@ OBJECTIF
 Réaliser exclusivement le Lot 1/3 de l'audit en lecture seule de la Sous-tranche 4.1c à partir de la grille de contrôle clé en main ci-dessous, puis créer le rapport temporaire `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1c.md` sans modifier le moindre fichier applicatif.
 
 LECTURES OBLIGATOIRES PRÉALABLES (CONTEXTE ALLÉGÉ — PROMPT CLÉ EN MAIN)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter uniquement les fichiers applicatifs et tests de ce lot : `src/contracts/{shareAndEntities,store,computeWorkers,index}.ts`, `src/compute/{deduplicationEngine,interactiveEntitiesDetector,vcard30Builder,shareChannels,compute.worker,computeWorkerClient}.ts` et les suites `src/__tests__/{contractsZeroRuntime,deduplicationEngine,computeWorker,interactiveEntitiesDetector,shareChannels}.test.ts`.
 ▸ Zéro relecture d'annexes ou de gros fichiers de règles requise (tous les invariants utiles du Lot 1/3 sont listés ci-dessous).
 
@@ -761,7 +761,7 @@ OBJECTIF
 Réaliser exclusivement le Lot 2/3 de l'audit en lecture seule de la Sous-tranche 4.1c à partir de la grille de contrôle clé en main ci-dessous, puis compléter `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1c.md` sans modifier le moindre fichier applicatif.
 
 LECTURES OBLIGATOIRES PRÉALABLES (CONTEXTE ALLÉGÉ — PROMPT CLÉ EN MAIN)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/.md` et `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1c.md` (constats du Lot 1/3).
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/MEMO_EXECUTION_COURTE.md` et `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1c.md` (constats du Lot 1/3).
 ▸ Inspecter uniquement les fichiers applicatifs et tests de ce lot : `src/i18n/fr.json`, `src/theme/{base,print}.css`, `src/ui-kit/{shareChannelsPanel,modalsGlobalAndDevice,modalDeviceSettings,elementEditorModal}.ts`, `src/briques/deduplication/*`, `src/briques/interactive-entities/*`, `src/renderer/{carnetToolsAndShareBridge,shellCarnetSettingsMapper,shellModalsBridge,workspaceViewBuilder,rendererShellActions,rendererChromeMount,carnetEditorAndNotice}.ts`, `src/appEntry.ts` et les suites `src/__tests__/{shareChannelsPanelAndModal2,scopeModals,briqueDeduplication,briqueInteractiveEntities,carnetToolsAndShareBridge,elementEditorModal,universalRenderer,appShell}.test.ts`.
 ▸ Zéro relecture d'annexes ou de gros fichiers de règles requise (tous les invariants utiles du Lot 2/3 sont listés ci-dessous).
 
@@ -798,16 +798,16 @@ OBJECTIF
 Clôturer l'inspection en lecture seule de la Sous-tranche 4.1c (audit de la suite bout-en-bout Prompt 12, recette interactive Chromium desktop/mobile, cohérence documentaire et filet de sécurité par exception), consolider tous les constats des Lots 1 à 3 dans le rapport temporaire, soumettre les options d'arbitrage et STOPPER avant toute écriture de code.
 
 LECTURES OBLIGATOIRES PRÉALABLES (CONTEXTE ALLÉGÉ + FILET TABLES DES MATIÈRES)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/.md` et intégralement `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1c.md` (Lots 1 et 2).
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/MEMO_EXECUTION_COURTE.md` et intégralement `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1c.md` (Lots 1 et 2).
 ▸ Inspecter `src/__tests__/carnet1DedupEntitiesShareFlow.test.ts` (Prompt 12).
-▸ Filet de sécurité anti-dérive (rapide, sans lecture intégrale) : parcourir uniquement les `## Table des matières` de `/regles-evolutions/REGLES_CONCEPTION_DEV.md`, `/regles-evolutions/REGLES_UI.md` et `/regles-evolutions/Plan_Etape_4_DAG_Et_Tranches.md`, et n'ouvrir une section ciblée que si un point neuf/modifié après génération concerne la Sous-tranche `4.1c`.
+▸ Filet de sécurité anti-dérive (rapide, sans lecture intégrale) : parcourir uniquement les `## Table des matières` de `/regles-evolutions/REGLES_CONCEPTION_DEV.md`, `/regles-evolutions/REGLES_UI_UX.md` et `/regles-evolutions/PLAN_ETAPE_4_DAG_TRANCHES.md`, et n'ouvrir une section ciblée que si un point neuf/modifié après génération concerne la Sous-tranche `4.1c`.
 
 GRILLE DE CONTRÔLE CLÉ EN MAIN DU LOT 3/3
 ▸ Suite d'intégration sans mock (`carnet1DedupEntitiesShareFlow.test.ts`) : vérifier les `4` parcours réels sans mock (dédoublonnage + fusion `1` `Undo` WBS/`links` + `dismissedDuplicatePairs`, charge `3 000` fiches `< 500 ms` + `vault_scope` Fail-Closed + `idlePolicy: 'immediate'`, `interactive-entities` `6` langues + Modale 2 + vCard `3.0` `<= 75` o UTF-8 + `unmount()`, `ShareChannelsPanel` individuel/lot/`readOnly` + `sms:` iOS/Android + `1 500` car. + garde `vault_scope`) et nettoyage `try ... finally`.
 ▸ Recette interactive Chromium Playwright bornée (sur `http://localhost:3000`, ne jamais lancer `npm run dev` à la main ; exécuter `timeout -k 2 10s playwright-cli close-all` AVANT et APRÈS ; encadrer chaque commande `playwright-cli` par `timeout -k 3 25s` ; utiliser `snapshot` avant clic) :
   • **Desktop `1280×800` :** ouvrir le Carnet `#1`, créer `2` éléments proches (vérifier pré-alerte douce non bloquante), ouvrir `Outils` ➔ `Vérifier les doublons` (vérifier chargement paresseux et panneau comparatif `2` colonnes), ouvrir `Partager` depuis la barre d'action fixe (aperçu `Titres + Dates`, zéro `window.open`), ouvrir Modale 2 (vérifier `Fournisseur carte PC` + `Détection heuristique`), vérifier **`0` erreur console**.
   • **Mobile `390×844` :** vérifier l'affichage empilé vertical du panneau `dedup`, le panneau `Partager`, **`0` débordement horizontal** et **`0` erreur console**.
-▸ Cohérence documentaire à contrôler : `/ARCHITECTURE_MAP.md` (`35–180` l., `<= 16 Ko`, table `§2` + en-tête métriques alignés sur `4.1c`), `/regles-evolutions/.md` (`< 35` l., `<= 3 Ko`), `/regles-evolutions/Plan_Etape_4_DAG_Et_Tranches.md` (`§2.3`) et suivi des dettes `AG-02`/`AG-03` dans `/regles-evolutions/HISTORIQUE_ETAPES_ET_AUDITS.md`.
+▸ Cohérence documentaire à contrôler : `/ARCHITECTURE_MAP.md` (`35–180` l., `<= 16 Ko`, table `§2` + en-tête métriques alignés sur `4.1c`), `/regles-evolutions/ETAT_REPRISE.md` (`< 35` l., `<= 3 Ko`), `/regles-evolutions/PLAN_ETAPE_4_DAG_TRANCHES.md` (`§2.3`) et suivi des dettes `AG-02`/`AG-03` dans `/regles-evolutions/HISTORIQUE_ETAPES_AUDITS.md`.
 
 DÉROULEMENT (ÉTAPES 1 À 4 — LECTURE SEULE STRICTEMENT)
 1. CONTRÔLES FINAUX D'INSPECTION :
@@ -839,7 +839,7 @@ OBJECTIF
 Appliquer les corrections validées suite à mon arbitrage sur `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1c.md` (arbitrage retenu : <COLLER_ARBITRAGE_RETENU>), valider l'ensemble sur `dist/`, consolider la clôture dans l'historique puis exécuter l'Étape 6 de capitalisation généraliste.
 
 LECTURES OBLIGATOIRES PRÉALABLES (CONTEXTE ALLÉGÉ — PROMPT CLÉ EN MAIN)
-▸ Lire `/regles-evolutions/.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/.md` et `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1c.md`.
+▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/MEMO_EXECUTION_COURTE.md` et `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1c.md`.
 ▸ Ouvrir uniquement les fichiers applicatifs et tests ciblés par les IDs arbitrés.
 
 COMMANDES & CLÔTURE CLÉ EN MAIN
@@ -850,19 +850,19 @@ COMMANDES & CLÔTURE CLÉ EN MAIN
   4. `timeout -k 3 60s npm run build`
   5. `timeout -k 3 45s npm run test:guard` (vérifie aussi `dist/` et `dist/sw.js`)
   6. Si UI ou câblage modifié : recette Chromium Playwright (`timeout -k 2 10s playwright-cli close-all` avant/après, `1280×800` + `390×844`, `0` erreur console).
-▸ Documents de clôture à synchroniser : `/regles-evolutions/HISTORIQUE_ETAPES_ET_AUDITS.md` (fiche `4.1c` + mise à jour `AG-02` & `AG-03`), `/ARCHITECTURE_MAP.md` (`35–180` l., `<= 16 Ko`), `/regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md` (`§1 < 90` l.), `/regles-evolutions/Plan_Etape_4_DAG_Et_Tranches.md` (`§2.3`), `/regles-evolutions/.md` (`INACTIF`, `< 35` l.) et suppression de `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1c.md`.
+▸ Documents de clôture à synchroniser : `/regles-evolutions/HISTORIQUE_ETAPES_AUDITS.md` (fiche `4.1c` + mise à jour `AG-02` & `AG-03`), `/ARCHITECTURE_MAP.md` (`35–180` l., `<= 16 Ko`), `/regles-evolutions/COCKPIT_PROJET.md` (`§1 < 90` l.), `/regles-evolutions/PLAN_ETAPE_4_DAG_TRANCHES.md` (`§2.3`), `/regles-evolutions/ETAT_REPRISE.md` (`INACTIF`, `< 35` l.) et suppression de `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1c.md`.
 
 DÉROULEMENT (ÉTAPES 5 ET 6 — 100 % NEON)
 1. EXÉCUTION EN MICRO-PASSES FREE TIER (ÉTAPE 5) :
-   • Si le périmètre arbitré dépasse 5–6 fichiers ou 2 compartiments, le découper explicitement en micro-passes courtes (`13D.1 .. 13D.M`, `<= 5–6` fichiers chacune), consigner l'avancement dans `/regles-evolutions/.md` (`STATUT: EN_COURS`), livrer un commit intermédiaire et me rendre la main pour lancer la passe suivante dans un nouveau chat vierge `Neon`.
+   • Si le périmètre arbitré dépasse 5–6 fichiers ou 2 compartiments, le découper explicitement en micro-passes courtes (`13D.1 .. 13D.M`, `<= 5–6` fichiers chacune), consigner l'avancement dans `/regles-evolutions/ETAT_REPRISE.md` (`STATUT: EN_COURS`), livrer un commit intermédiaire et me rendre la main pour lancer la passe suivante dans un nouveau chat vierge `Neon`.
    • Appliquer les correctifs et améliorations validés en respectant strictement le DAG, les plafonds (`<= 600` l. / `<= 26 Ko`) et les invariants du projet, et ajouter les tests `P0`/`P1` correspondants (`try ... finally`, zéro `assert.*Equal` sur nœuds DOM).
 2. VALIDATION FINALE & CLÔTURE (SUR LA DERNIÈRE PASSE) :
    • Exécuter les commandes de validation finale listées ci-dessus.
-   • Consolider la fiche de clôture de la Sous-tranche 4.1c (périmètre livré, arbitrages, `P0`–`P2` corrigés, mise à jour de `§7` dont `AG-02` & `AG-03`, et métriques finales) dans `/regles-evolutions/HISTORIQUE_ETAPES_ET_AUDITS.md`.
+   • Consolider la fiche de clôture de la Sous-tranche 4.1c (périmètre livré, arbitrages, `P0`–`P2` corrigés, mise à jour de `§7` dont `AG-02` & `AG-03`, et métriques finales) dans `/regles-evolutions/HISTORIQUE_ETAPES_AUDITS.md`.
    • Supprimer le fichier temporaire `/regles-evolutions/Audit_Etat_Situation_Sous_Tranche_4_1c.md` (déjà archivé dans GitHub à l'Étape 2).
-   • Resynchroniser les documents de clôture listés ci-dessus et `/regles-evolutions/.md` (`INACTIF`), puis livrer le compte-rendu normé (`/regles-evolutions/.md §4` : `Version : v2.0.0.0 (inchangée)` + rappel GitHub + message de commit prêt à copier).
+   • Resynchroniser les documents de clôture listés ci-dessus et `/regles-evolutions/ETAT_REPRISE.md` (`INACTIF`), puis livrer le compte-rendu normé (`/regles-evolutions/REGLES_PROJET.md §4` : `Version : v2.0.0.0 (inchangée)` + rappel GitHub + message de commit prêt à copier).
 3. CAPITALISATION GÉNÉRALISTE VERS LES RÈGLES & GARDE-FOUS (ÉTAPE 6 — PORTE D'ARRÊT OBLIGATOIRE) :
    • À partir des causes racines réellement rencontrées (ou proposer un mini-chat vierge `Neon` dédié si cette passe a été très chargée), analyser s'il manque un principe général permettant d'empêcher toute réapparition de la même classe d'erreur sur la suite du projet (jamais un détail ponctuel propre à un seul fichier).
-   • Appliquer la hiérarchie anti-gonflement : (1) détecteur mécanique + auto-test dans `src/__tests__/architecture*Guard*.ts` en priorité ; (2) sinon 1 à 3 phrases normatives généralistes ciblant le seul fichier canonique compétent (« Test des 3 OUI », source unique, plafonds documentaires et synchro éventuelle de `/regles-evolutions/.md`).
-   • Soumettre ces propositions motivées à mon arbitrage (ou confirmer `✅ 0 ajustement de règle nécessaire`) et STOPPER sans modifier aucun fichier de règles avant mon accord explicite (`/regles-evolutions/.md §2.0`).
+   • Appliquer la hiérarchie anti-gonflement : (1) détecteur mécanique + auto-test dans `src/__tests__/architecture*Guard*.ts` en priorité ; (2) sinon 1 à 3 phrases normatives généralistes ciblant le seul fichier canonique compétent (« Test des 3 OUI », source unique, plafonds documentaires et synchro éventuelle de `/regles-evolutions/MEMO_EXECUTION_COURTE.md`).
+   • Soumettre ces propositions motivées à mon arbitrage (ou confirmer `✅ 0 ajustement de règle nécessaire`) et STOPPER sans modifier aucun fichier de règles avant mon accord explicite (`/regles-evolutions/REGLES_PROJET.md §2.0`).
 ````

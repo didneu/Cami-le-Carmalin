@@ -1,7 +1,7 @@
 /**
  * @file src/ui-kit/actionBar.ts
  * @description Primitive ActionBar DOM pur TypeScript (<= 340 lignes)
- *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI.md §1.3, §1.4, §2.6, §5.1).
+ *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI_UX.md §1.3, §1.4, §2.6, §5.1).
  */
 
 import type { ButtonLabelMode } from '../contracts/core.ts';

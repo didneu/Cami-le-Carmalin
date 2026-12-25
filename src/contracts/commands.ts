@@ -3,7 +3,7 @@
  * @description Contrats purs (0 octet runtime) du Micro-Noyau (`src/kernel/`) :
  *   `CommandBusContract`, commandes typées `AppCommand`, pile `Undo/Redo` scopée par
  *   Carnet, notifications 4 niveaux (dont `4B`), bandeaux permanents et `ProgressBusContract`
- *   (`ANNEXE_2 §12.2 & §12.8`, `REGLES_CONCEPTION_DEV.md §2 & §4.1`).
+ *   (`ARCHITECTURE_TECHNIQUE §12.2 & §12.8`, `REGLES_CONCEPTION_DEV.md §2 & §4.1`).
  */
 
 import type {

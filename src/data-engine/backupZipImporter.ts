@@ -1,6 +1,6 @@
 /**
  * @file src/data-engine/backupZipImporter.ts
- * @description Inspecteur & importateur d'archives ouvertes `.zip` (`ANNEXE_2 §12.8`) :
+ * @description Inspecteur & importateur d'archives ouvertes `.zip` (`ARCHITECTURE_TECHNIQUE §12.8`) :
  *   valide `data/manifest.json` + `sha256_data`, délègue parsing/fusion HLC à
  *   `./backupZipMergeHelpers.ts`, supporte `'smart_merge'` / `'full_replace'`,
  *   `restoreDeletedItems`, `derived_fts` hors `vault_scope` et `AbortSignal`.

@@ -1,7 +1,7 @@
 /**
  * @file src/ui-kit/field.ts
  * @description Primitive Field DOM pur TypeScript (<= 280 lignes)
- *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI.md §2.6, §3.3, §4.2).
+ *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI_UX.md §2.6, §3.3, §4.2).
  */
 
 export type FieldControlKind =

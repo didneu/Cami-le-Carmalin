@@ -1,7 +1,7 @@
 /**
  * @file src/contracts/store.ts
  * @description Contrats purs (0 octet runtime) alignés sur les 5 structures canoniques
- *   du Magasin SQLite (`ANNEXE_2 §12.1–§12.2`), les facettes transversales, le coffre
+ *   du Magasin SQLite (`ARCHITECTURE_TECHNIQUE §12.1–§12.2`), les facettes transversales, le coffre
  *   `AES-GCM-256`, les cycles Corbeille/Archivage et l'inversion de dépendance ZIP.
  */
 
@@ -96,7 +96,7 @@ export type RecordKind =
   | 'shared_resource'
   | `tbl_${string}`;
 
-/** Entité canonique alignée colonne pour colonne sur le DDL `records` (`ANNEXE_2 §12.1`). */
+/** Entité canonique alignée colonne pour colonne sur le DDL `records` (`ARCHITECTURE_TECHNIQUE §12.1`). */
 export interface CanonicalRecord {
   readonly id: UUIDv7;
   readonly ownerCarnetId: UUIDv7 | null;
@@ -393,7 +393,7 @@ export interface AffiliationMeta {
 // 5. EXPORTS TEXTUELS, CYCLES CORBEILLE / ARCHIVAGE & CONTRAT ZIP
 // ---------------------------------------------------------------------------
 
-/** Paramétrage de l'exportation textuelle `.txt` / `[ Copier ]` (`ANNEXE_2 §12.8`). */
+/** Paramétrage de l'exportation textuelle `.txt` / `[ Copier ]` (`ARCHITECTURE_TECHNIQUE §12.8`). */
 export interface TextExportConfig {
   readonly includeTitles: boolean;
   readonly includeDates: boolean;

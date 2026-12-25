@@ -1,8 +1,8 @@
 /**
  * @file src/data-engine/diagnosticReport.ts
  * @description Générateur de rapport de diagnostic technique local strictement anonymisé
- *   (`ANNEXE_2 §12.7`), tampon circulaire des 20 dernières erreurs techniques et évaluation
- *   SQL ultra-rapide (< 1 ms) du seuil d'alerte Corbeille et médias orphelins (`ANNEXE_2 §12.6`).
+ *   (`ARCHITECTURE_TECHNIQUE §12.7`), tampon circulaire des 20 dernières erreurs techniques et évaluation
+ *   SQL ultra-rapide (< 1 ms) du seuil d'alerte Corbeille et médias orphelins (`ARCHITECTURE_TECHNIQUE §12.6`).
  *   Garantie absolue : liste blanche stricte, zéro appel réseau, zéro donnée personnelle.
  */
 
@@ -123,7 +123,7 @@ export function recordAnonymizedError(
 
 /**
  * Évalue en < 1 ms par simple agrégation SQL le volume cumulé des éléments en Corbeille
- * et des médias orphelins éligibles au nettoyage (seuil >= 50 Mo ou >= 200 éléments, ANNEXE_2 §12.6).
+ * et des médias orphelins éligibles au nettoyage (seuil >= 50 Mo ou >= 200 éléments, ARCHITECTURE_TECHNIQUE §12.6).
  * Note d'architecture : tout média attaché à un élément doit être référencé via la table `links`
  * (source_id = fiche, target_id = media_blob) afin d'être inclus dans le volume Corbeille.
  */
@@ -171,7 +171,7 @@ export function computeTrashThresholdWarning(
 }
 
 /**
- * Construit un rapport de diagnostic technique local 100 % anonymisé (`ANNEXE_2 §12.7`).
+ * Construit un rapport de diagnostic technique local 100 % anonymisé (`ARCHITECTURE_TECHNIQUE §12.7`).
  * Liste blanche stricte : uniquement versions, états de stockage, compteurs d'entités et codes d'erreur.
  * Zéro appel réseau, zéro titre, zéro nom, zéro email, zéro identifiant de Carnet ni chemin disque.
  */

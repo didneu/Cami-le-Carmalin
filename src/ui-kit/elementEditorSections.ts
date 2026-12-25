@@ -1,7 +1,7 @@
 /**
  * @file src/ui-kit/elementEditorSections.ts
  * @description Sections repliables accessibles (boutons aria-expanded + hidden)
- *   de la modale d'édition d'élément (REGLES_UI.md §6.1 / §7, strict DAG ui-kit).
+ *   de la modale d'édition d'élément (REGLES_UI_UX.md §6.1 / §7, strict DAG ui-kit).
  */
 
 import { i18n } from '../i18n/i18n.ts';

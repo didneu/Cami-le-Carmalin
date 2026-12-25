@@ -2,7 +2,7 @@
  * @file src/ui-kit/confirmDialog.ts
  * @description Primitive `ConfirmDialog` DOM pur TypeScript (<= 240 lignes)
  *   pour confirmations simples et doubles confirmations obligatoires sans jamais
- *   recourir à `window.alert()`, `window.confirm()` ni `window.open()` (REGLES_UI.md §3.2).
+ *   recourir à `window.alert()`, `window.confirm()` ni `window.open()` (REGLES_UI_UX.md §3.2).
  */
 
 import { i18n } from '../i18n/i18n.ts';

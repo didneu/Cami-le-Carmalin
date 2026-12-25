@@ -1,7 +1,7 @@
 /**
  * @file src/i18n/dataDictionary.ts
  * @description Registre central du dictionnaire de données scopé par `(carnetId, tableId?, fieldId)`
- *   (`ANNEXE_2 §12.7`).
+ *   (`ARCHITECTURE_TECHNIQUE §12.7`).
  *   - 100 % traduisible pour les champs système, briques et calculs
  *   - Préserve intacts les libellés libres utilisateur (`customLabel` / `customDescription`)
  *   - Strictement « Zéro Trace » pour toute brique inactive ou purgée

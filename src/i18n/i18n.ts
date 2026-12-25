@@ -1,7 +1,7 @@
 /**
  * @file src/i18n/i18n.ts
  * @description Service d'internationalisation paresseux (`6` langues cibles : `fr, en, nl, de, es, it`)
- *   implémentant `I18nContract` (`src/contracts/workers.ts`, ANNEXE_2 §12.7).
+ *   implémentant `I18nContract` (`src/contracts/workers.ts`, ARCHITECTURE_TECHNIQUE §12.7).
  *   - Filet de repli hors-ligne garanti sur `fr.json`
  *   - Pluriels `_zero` / `_one` / `_other`, interpolation `{{param}}` sans `undefined`
  *   - Formatage natif `Intl` (dates, nombres, montants en centimes `INTEGER`).
@@ -11,7 +11,7 @@ import type { SupportedLocale } from '../contracts/core.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import frCatalog from './fr.json' with { type: 'json' };
 
-/** Les 6 langues cibles officielles de Cami le Carmalin (`ANNEXE_2 §12.7`). */
+/** Les 6 langues cibles officielles de Cami le Carmalin (`ARCHITECTURE_TECHNIQUE §12.7`). */
 export const SUPPORTED_LOCALES: readonly SupportedLocale[] = ['fr', 'en', 'nl', 'de', 'es', 'it'];
 
 /** Langues effectivement livrées dans le build courant (seul `fr` en Étape 3). */
@@ -58,7 +58,7 @@ function isSupportedLocale(value: unknown): value is SupportedLocale {
 }
 
 /**
- * Règle `REGLES_UI.md §1.1 & §1.3` : le sélecteur de langue reste strictement absent
+ * Règle `REGLES_UI_UX.md §1.1 & §1.3` : le sélecteur de langue reste strictement absent
  * du DOM tant que plus d'une langue n'est livrée dans `AVAILABLE_LOCALES`.
  */
 export function isLanguageSelectorVisible(): boolean {

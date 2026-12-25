@@ -1,7 +1,7 @@
 /**
  * @file src/ui-kit/card.ts
  * @description Primitive Card DOM pur TypeScript (<= 200 lignes)
- *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI.md §1.2, §1.5, §2.6).
+ *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI_UX.md §1.2, §1.5, §2.6).
  *   - Surface card, liseré supérieur data-carnet-tone, états interactif, sélectionné et actif.
  *   - Vignette média lazy loading (loading="lazy", decoding="async").
  *   - Cycle mount() / unmount() strict et idempotent, détachement des écouteurs.

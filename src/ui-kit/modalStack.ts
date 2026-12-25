@@ -3,7 +3,7 @@
  * @description Pile unique partagée `NavigationOverlayStack` (<= 340 lignes) :
  *   Retour mobile/Android (5C) via `history.pushState`/`popstate` (sans altérer l'URL),
  *   empilement `z-index = 400 + index * 10`, FocusTrap clavier, Échap sommet, blocage
- *   scroll arrière-plan et raccourci `Ctrl+S`/`Cmd+S` (REGLES_UI.md §2.5, §3.1, §3.3, §5.1).
+ *   scroll arrière-plan et raccourci `Ctrl+S`/`Cmd+S` (REGLES_UI_UX.md §2.5, §3.1, §3.3, §5.1).
  */
 
 export type OverlayKind = 'modal' | 'drawer' | 'popover';

@@ -2,7 +2,7 @@
  * @file src/contracts/workers.ts
  * @description Contrats purs (0 octet runtime) de `DataWorker`, états de synchronisation
  *   et de garde OPFS, rapport de diagnostic anonymisé, enveloppes RPC corrélées et
- *   abstraction i18n (`ANNEXE_2 §12.2, §12.4, §12.7`). Ré-exporte `workerQueries.ts`
+ *   abstraction i18n (`ARCHITECTURE_TECHNIQUE §12.2, §12.4, §12.7`). Ré-exporte `workerQueries.ts`
  *   et `computeWorkers.ts`.
  */
 
@@ -63,7 +63,7 @@ export interface DeltaSyncStatus {
   readonly lastErrorCode?: string;
 }
 
-/** Causes réelles de blocage d'accès à l'OPFS (`ANNEXE_2 §12.4`). */
+/** Causes réelles de blocage d'accès à l'OPFS (`ARCHITECTURE_TECHNIQUE §12.4`). */
 export type OpfsBlockedCause =
   | 'insecure_context'
   | 'unsupported_browser'
@@ -78,7 +78,7 @@ export interface OpfsGuardState {
 }
 
 // ---------------------------------------------------------------------------
-// 2. RAPPORT DE DIAGNOSTIC TECHNIQUE ANONYMISÉ (LISTE BLANCHE ANNEXE_2 §12.7)
+// 2. RAPPORT DE DIAGNOSTIC TECHNIQUE ANONYMISÉ (LISTE BLANCHE ARCHITECTURE_TECHNIQUE §12.7)
 // ---------------------------------------------------------------------------
 
 /** Origine d'un incident technique intercepté dans le journal d'erreurs local. */
@@ -395,7 +395,7 @@ export type DataWorkerMessage = DataWorkerResponse | DataWorkerProgressNotificat
 
 /**
  * Contrat pur du service d'internationalisation et de formatage localisé
- * (`src/i18n/`, ANNEXE_2 §12.7). Zéro dépendance externe, adossé à l'API standard `Intl`.
+ * (`src/i18n/`, ARCHITECTURE_TECHNIQUE §12.7). Zéro dépendance externe, adossé à l'API standard `Intl`.
  */
 export interface I18nContract {
   getLocale(): SupportedLocale;

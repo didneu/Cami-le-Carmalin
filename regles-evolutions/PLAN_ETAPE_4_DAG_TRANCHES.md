@@ -1,7 +1,7 @@
 # Plan Opérationnel & Découpage DAG — Étape 4 (`Point 4.0` : `J` + `K` + Clôture)
 
-> **STATUT DU DOCUMENT :** `🔒 ARRÊTÉ & VIVANT` — Plan opérationnel canonique de l'Étape 4 (`Point 4.0 🔒` · `4.1a ✅` · `4.1b ✅` · suite prête : `4.1c–4.8`, cadence **Option permanente `10A`**, [`REGLES_EVOLUTIONS.md §3.1`](./REGLES_EVOLUTIONS.md)).
-> **Références canoniques :** [`HISTORIQUE_ETAPES_ET_AUDITS.md §5`](./HISTORIQUE_ETAPES_ET_AUDITS.md), [`ANNEXE_2_ARCHITECTURE_TECHNIQUE.md §12.15`](./ANNEXE_2_ARCHITECTURE_TECHNIQUE.md), [`REGLES_CONCEPTION_DEV.md §2–§6`](./REGLES_CONCEPTION_DEV.md) et [`REGLES_UI.md §7`](./REGLES_UI.md).
+> **STATUT DU DOCUMENT :** `🔒 ARRÊTÉ & VIVANT` — Plan opérationnel canonique de l'Étape 4 (`Point 4.0 🔒` · `4.1a ✅` · `4.1b ✅` · suite prête : `4.1c–4.8`, cadence **Option permanente `10A`**, [`METHODOLOGIE_EVOLUTION.md §3.1`](./METHODOLOGIE_EVOLUTION.md)).
+> **Références canoniques :** [`HISTORIQUE_ETAPES_AUDITS.md §5`](./HISTORIQUE_ETAPES_AUDITS.md), [`ARCHITECTURE_TECHNIQUE.md §12.15`](./ARCHITECTURE_TECHNIQUE.md), [`REGLES_CONCEPTION_DEV.md §2–§6`](./REGLES_CONCEPTION_DEV.md) et [`REGLES_UI_UX.md §7`](./REGLES_UI_UX.md).
 
 ---
 
@@ -28,7 +28,7 @@
 ## 1. Synthèse Consolidée du `Point 4.0` (`4.0.1`–`4.0.8`) & Matrice des Scissions Préventives (`I.13`)
 
 ### 1.1. Bilan intégral des `8` micro-sessions du `Point 4.0`
-- **`4.0.1` (`A`, `B` ✅)** : `APP_VERSION` maintenue à `v2.0.0.0` ; `/regles-evolutions/.md` vérifiée conforme ; **Option 1** Google Drive (transplantation PKCE sans secret depuis `/reference_historique_v1/`, validation `DeltaSync` d'abord sur Dossier local / Android SAF `100 %` hors-ligne, puis branchement Google Drive réel dès `4.1d`).
+- **`4.0.1` (`A`, `B` ✅)** : `APP_VERSION` maintenue à `v2.0.0.0` ; `/regles-evolutions/REGLES_PROJET.md` vérifiée conforme ; **Option 1** Google Drive (transplantation PKCE sans secret depuis `/reference_historique_v1/`, validation `DeltaSync` d'abord sur Dossier local / Android SAF `100 %` hors-ligne, puis branchement Google Drive réel dès `4.1d`).
 - **`4.0.2` (`C.1`–`C.7` ✅)** : extraction en `7` briques optionnelles (`priorites`, `categories`, `recurrences`, `durees`, `planification-capacite`, `acteurs`, `etats_personnalises`) ; `8` statuts verrouillés + ajouts libres ; `priorites` (`5` verrouillées incluant `Faible`, `Normale` défaut, `Critique` dynamique, `NULL` + ajouts libres) ; multi-instanciation `100 %` uniforme **`Option M1`** (`etats_personnalises`, `categories`) ; champs dates libres multi-vues selon Modale 2 ; Brique A avec report auto (`auto_report_respecter_capacite_jour`) ; Brique J `alwaysActive` (Tableur + Impression enrichie + HTML autonome, Google Sheets différé en Étape 5) ; **`8` vues autonomes** en Étape 4 ; **Archivage Hybride complet + Sauvegarde Globale Intégrale `.zip`** en Étape 4.
 - **`4.0.3` (`D.1`–`D.5` ✅)** : **`12ᵉ` brique `alwaysActive` `interactive-entities`** (`url`/`email`/`phone`/`address`, heuristique désactivable, OpenStreetMap défaut, allowlist URI, garde `vault_scope`, vCard `3.0`, Contact Picker Android) ; partage unifié (`shareChannels.ts` + `ShareChannelsPanel`, `<= 1 500` car. encodés) ; contrats `computed-fields` (moteur en Étape 5) ; `FieldType` `15 ➔ 19` en Étape 4 ; déchargement mémoire **`Option A`** (`unmount()` `0 ms` + `ComputeWorker` `idlePolicy` `0 ms` / `3 s`).
 - **`4.0.4` (`E.1`–`E.2` ✅)** : profils d'appareil **`Solution 2`** (`sync_device_id` toujours neuf vs `device_profile_id` + code `4` car. dans map `app_global_preferences.device_profiles[id]`, reprise 1 clic *Reprendre* vs *Copier*) ; capacité `'feature:no_ads'` (`mode !== 'trial'` en `4.1a`, retouche `src/i18n/fr.json` l. `236–237` en `4.1b`, pont publicitaire livré uniquement en `Jalon E.8`).
@@ -60,7 +60,7 @@ Conformément à [`REGLES_CONCEPTION_DEV.md §2`](./REGLES_CONCEPTION_DEV.md) (s
 La `Tranche 4.1` est scindée en **`4` sous-tranches séquentielles, compilables et auditables individuellement** (`8` à `11` micro-prompts chacune, `1` compartiment DAG et `1–3` fichiers par prompt, discipline `1 prompt = 1 nouveau chat vierge`, rédaction des prompts `1` sous-tranche à la fois selon l'**Option permanente `10A`**).
 
 ### 2.1. Sous-tranche `4.1a` — Fondation Données, Migration SQLite `1 ➔ 2`, CRDT Différentiel, Calculs Purs & Micro-Noyau `#1` — **`✅ CLÔTURÉE & ASSAINIE (21/12/2026)`**
-*Statut : livrée et assainie (`Prompt 14` Audit `N+1` `Option A + 1A–4A`, `30/30` suites · `237/237` tests — bilan complet dans [`HISTORIQUE_ETAPES_ET_AUDITS.md §5.2`](./HISTORIQUE_ETAPES_ET_AUDITS.md)).*
+*Statut : livrée et assainie (`Prompt 14` Audit `N+1` `Option A + 1A–4A`, `30/30` suites · `237/237` tests — bilan complet dans [`HISTORIQUE_ETAPES_AUDITS.md §5.2`](./HISTORIQUE_ETAPES_AUDITS.md)).*
 
 | Lot | Compartiment DAG | Périmètre & fichiers exacts (`<= 3` fichiers applicatifs) | Vérification ciblée | Modèle IA |
 | :--- | :--- | :--- | :--- | :--- |
@@ -76,7 +76,7 @@ La `Tranche 4.1` est scindée en **`4` sous-tranches séquentielles, compilables
 | **`Prompt 10`** | Audit `N+1` | **Audit complet `4.1a` en 5 étapes `[Neon]`** (chat vierge obligatoire, contrôle migration `1 ➔ 2`, CRDT différentiel, `EntitlementGate`, `CommandBus`, plafonds `<= 600` l. & zéro compaction). | `lint` + `npm test` + `build` | **`Neon`** |
 
 ### 2.2. Sous-tranche `4.1b` — Carnet `#1` Utilisable : Template, Notice HTML, `5` Briques `#1`, Vue Liste, Modale `6` Gabarits & `Affichage & Filtres` — **`✅ CLÔTURÉE & ASSAINIE (25/12/2026)`**
-*Statut : livrée et assainie (`Prompt 14` Audit `N+1` `Option A + 1A–4A`, `39/39` suites · `305/305` tests, recette Chromium desktop + mobile `0` erreur — bilan complet dans [`HISTORIQUE_ETAPES_ET_AUDITS.md §5.3`](./HISTORIQUE_ETAPES_ET_AUDITS.md)).*
+*Statut : livrée et assainie (`Prompt 14` Audit `N+1` `Option A + 1A–4A`, `39/39` suites · `305/305` tests, recette Chromium desktop + mobile `0` erreur — bilan complet dans [`HISTORIQUE_ETAPES_AUDITS.md §5.3`](./HISTORIQUE_ETAPES_AUDITS.md)).*
 
 | Lot | Compartiment DAG | Périmètre & fichiers exacts (`<= 3` fichiers applicatifs) | Vérification ciblée | Modèle IA |
 | :--- | :--- | :--- | :--- | :--- |
@@ -217,7 +217,7 @@ Toutes les tranches ci-dessous respectent l'**Option permanente `10A`** (prompts
 
 ### 4.2. Volumétrie globale estimative & Répartition Free Tier (`Option 10A`)
 - **Total Étape 4 :** **`12` tranches/sous-tranches** (`4.1a` à `4.8`), **`98` micro-prompts de code** (`7` à `11` par sous-tranche) + **`12` audits `Prompt N+1` `[Neon]`** + **`1` audit global `Prompt N+2` `[Neon]`** (soit **`111` exécutions unitaires** en chat vierge, calibrées sur `4–6` prompts/j en jours critiques/UI et `6–8` prompts/j en jours standards).
-- **Discipline `Option 10A` :** `/regles-evolutions/.md` et `/regles-evolutions/.md` ne sont rédigés **qu'une seule sous-tranche à la fois** (`4.1a ✅`, `4.1b ✅` ➔ suivante : **`4.1c`** ou tranche choisie).
+- **Discipline `Option 10A` :** `/regles-evolutions/PROMPTS_ACTIFS.md` et `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md` ne sont rédigés **qu'une seule sous-tranche à la fois** (`4.1a ✅`, `4.1b ✅` ➔ suivante : **`4.1c`** ou tranche choisie).
 
 ### 4.3. Ressources externes (`Phase 7`) & Prochaine Porte d'Entrée (`4.1c`)
 - **`4.1a` (`✅`), `4.1b` (`✅`), `4.1c`, `4.2`, `4.3a`, `4.3b`, `4.6`, `4.7`, `4.8` :** `100 %` internes (`0` ressource externe ni nouvelle dépendance npm).

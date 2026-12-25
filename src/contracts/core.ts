@@ -1,7 +1,7 @@
 /**
  * @file src/contracts/core.ts
  * @description Types primitifs et énumérations littérales pures (0 octet runtime)
- *   du socle « Cami le Carmalin » (ANNEXE_2 §12.1–§12.2, REGLES_CONCEPTION_DEV.md §2–§4).
+ *   du socle « Cami le Carmalin » (ARCHITECTURE_TECHNIQUE §12.1–§12.2, REGLES_CONCEPTION_DEV.md §2–§4).
  *   Contient exclusivement des déclarations `export type` et `export interface`.
  */
 

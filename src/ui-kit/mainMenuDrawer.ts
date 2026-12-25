@@ -1,6 +1,6 @@
 /**
  * @file src/ui-kit/mainMenuDrawer.ts
- * @description Tiroir latéral gauche Menu Principal ☰ (<= 240 lignes, REGLES_UI.md §5.1) :
+ * @description Tiroir latéral gauche Menu Principal ☰ (<= 240 lignes, REGLES_UI_UX.md §5.1) :
  *   - Enregistré dans `NavigationOverlayStack` (`kind: 'drawer'`) pour Échap, backdrop et Retour Android `5C`
  *   - Contenu exact à 6 entrées (zéro bouton grisé, zéro mot « Santé »)
  *   - Lien Guide `<a href="./docs/mode-d-emploi.html" target="_blank" rel="noopener noreferrer">`

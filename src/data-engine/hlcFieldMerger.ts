@@ -3,7 +3,7 @@
  * @description Moteur pur de fusion CRDT champ par champ par `HLC` (Niveau 1 colonnes cœur,
  *   Niveau 2 `facets.<brique>.<prop>` et `spaces.payload.<map>.<entryKey>` sur les 4 maps
  *   `LEVEL2_MERGEABLE_SPACE_MAPS`), patch différentiel canonique (`computeDifferentialPatch`),
- *   « Unknown-Field Pass-Through » et concaténation texte long `Option B` (`ANNEXE_2 §12.3`).
+ *   « Unknown-Field Pass-Through » et concaténation texte long `Option B` (`ARCHITECTURE_TECHNIQUE §12.3`).
  */
 
 import type { HlcTimestamp, JsonObject, JsonValue } from '../contracts/core.ts';

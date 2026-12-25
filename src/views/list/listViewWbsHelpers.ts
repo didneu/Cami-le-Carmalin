@@ -3,7 +3,7 @@
  * @description Helpers purs sans DOM pour la Vue Liste WBS (sous-tranche 4.1b.8) :
  *   arborescence déterministe triée par `rankKey` avec garde anti-cycle `parentId`,
  *   calcul de clé fractionnaire `rank_key` voisine et résolution stricte des 5 états
- *   vides `G.3` (`REGLES_UI.md §6.2 & §7`).
+ *   vides `G.3` (`REGLES_UI_UX.md §6.2 & §7`).
  */
 
 import type { PriorityCode } from '../../contracts/core.ts';
@@ -231,7 +231,7 @@ export function computeReorderRankKey(
 }
 
 /**
- * Résout strictement les 5 états vides distincts `G.3` (`REGLES_UI.md §7`).
+ * Résout strictement les 5 états vides distincts `G.3` (`REGLES_UI_UX.md §7`).
  * `trash_empty` reste prioritaire et n'est jamais confondu avec `filtered_empty`.
  */
 export function resolveListEmptyStateKind(params: ListEmptyStateParams): ListEmptyStateKind | null {

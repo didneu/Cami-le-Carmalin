@@ -1,6 +1,6 @@
 /**
  * @file src/data-engine/opfsGuards.ts
- * @description Garde-fous OPFS et coordination multi-onglets (`ANNEXE_2 §12.4`) :
+ * @description Garde-fous OPFS et coordination multi-onglets (`ARCHITECTURE_TECHNIQUE §12.4`) :
  *   - détection sans mode RAM volatil des 3 causes de refus propre OPFS ;
  *   - demande défensive de persistance `navigator.storage.persist()` ;
  *   - élection de leader via `navigator.locks` (`cami_v2_opfs_leader`)
@@ -109,7 +109,7 @@ function isOpfsBusMessage(value: unknown): value is OpfsBusMessage {
 }
 
 /**
- * Détecte sans mode RAM volatil les 3 cas de refus propre OPFS (`ANNEXE_2 §12.4`) :
+ * Détecte sans mode RAM volatil les 3 cas de refus propre OPFS (`ARCHITECTURE_TECHNIQUE §12.4`) :
  * `!isSecureContext` -> `'insecure_context'`, absence de `getDirectory` -> `'unsupported_browser'`,
  * échec test OPFS -> `'storage_refused'`, sinon `'ready'`.
  */

@@ -629,10 +629,10 @@ test('Garde-fou v2 — Plafonds de volumétrie (index.html < 150, modules <= 600
 
   const docCeilings: Array<{ rel: string; min?: number; max?: number; maxBytes: number }> = [
     { rel: 'regles-evolutions/REGLES_PROJET.md', max: 260, maxBytes: 28 * 1024 },
-    { rel: 'regles-evolutions/REGLES_EVOLUTIONS.md', max: 300, maxBytes: 28 * 1024 },
-    { rel: 'regles-evolutions/REGLE_EXECUTION_COURTE.md', maxBytes: 12 * 1024 },
+    { rel: 'regles-evolutions/METHODOLOGIE_EVOLUTION.md', max: 300, maxBytes: 28 * 1024 },
+    { rel: 'regles-evolutions/MEMO_EXECUTION_COURTE.md', maxBytes: 12 * 1024 },
     { rel: 'ARCHITECTURE_MAP.md', min: 35, max: 181, maxBytes: 16 * 1024 },
-    { rel: 'regles-evolutions/REPRISE_TRAVAIL.md', max: 35, maxBytes: 3 * 1024 },
+    { rel: 'regles-evolutions/ETAT_REPRISE.md', max: 35, maxBytes: 3 * 1024 },
   ];
   for (const { rel, min, max, maxBytes } of docCeilings) {
     const abs = path.join(rootDir, rel);
@@ -653,11 +653,11 @@ test('Garde-fou v2 — Plafonds de volumétrie (index.html < 150, modules <= 600
     );
   }
 
-  const masterPath = path.join(rootDir, 'regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md');
+  const masterPath = path.join(rootDir, 'regles-evolutions/COCKPIT_PROJET.md');
   const masterLines = fs.readFileSync(masterPath, 'utf8').split('\n');
   const idxSec1 = masterLines.findIndex((l) => l.startsWith('## 1. '));
   const idxSec2 = masterLines.findIndex((l) => l.startsWith('## 2. '));
-  assert.equal(idxSec1 > 0 && idxSec2 > idxSec1, true, 'Reflexion_Generalisation_Agendas_Universels.md doit contenir ## 1. et ## 2.');
+  assert.equal(idxSec1 > 0 && idxSec2 > idxSec1, true, 'COCKPIT_PROJET.md doit contenir ## 1. et ## 2.');
   assert.equal(idxSec2 < 120, true, `Tête avant ## 2. doit rester < 120 lignes (actuel : ${idxSec2})`);
   assert.equal(idxSec2 - idxSec1 < 90, true, `Bloc Exécutif §1 doit rester < 90 lignes (actuel : ${idxSec2 - idxSec1})`);
 });
@@ -694,22 +694,22 @@ test('Garde-fou v2 — Tables des matières enrichies, source unique SAF (§5.1)
   const reglesDir = path.join(rootDir, 'regles-evolutions');
   const tocExempt = new Set([
     'REGLES_PROJET.md',
-    'REGLES_EVOLUTIONS.md',
-    'REGLE_EXECUTION_COURTE.md',
-    'REGLE_SYSTEME_AI_STUDIO.md',
-    'REPRISE_TRAVAIL.md',
-    'Nouveaux_Prompts.md',
+    'METHODOLOGIE_EVOLUTION.md',
+    'MEMO_EXECUTION_COURTE.md',
+    'INSTRUCTIONS_SYSTEME_AI_STUDIO.md',
+    'ETAT_REPRISE.md',
+    'PROMPTS_ACTIFS.md',
     'Audit_Global_Prompts.md',
-    'Planning_Execution_Prompts_FreeTier.md',
+    'PLANNING_PROMPTS_FREETIER.md',
   ]);
 
   for (const movedFile of [
     'REGLES_PROJET.md',
-    'REGLE_EXECUTION_COURTE.md',
-    'REGLE_SYSTEME_AI_STUDIO.md',
-    'REPRISE_TRAVAIL.md',
-    'Nouveaux_Prompts.md',
-    'Planning_Execution_Prompts_FreeTier.md',
+    'MEMO_EXECUTION_COURTE.md',
+    'INSTRUCTIONS_SYSTEME_AI_STUDIO.md',
+    'ETAT_REPRISE.md',
+    'PROMPTS_ACTIFS.md',
+    'PLANNING_PROMPTS_FREETIER.md',
   ]) {
     assert.equal(
       fs.existsSync(path.join(rootDir, movedFile)),
@@ -717,11 +717,11 @@ test('Garde-fou v2 — Tables des matières enrichies, source unique SAF (§5.1)
       `${movedFile} doit résider dans regles-evolutions/ (pas à la racine)`
     );
   }
-  if (fs.existsSync(path.join(reglesDir, 'Nouveaux_Prompts.md'))) {
+  if (fs.existsSync(path.join(reglesDir, 'PROMPTS_ACTIFS.md'))) {
     assert.equal(
-      fs.existsSync(path.join(reglesDir, 'Planning_Execution_Prompts_FreeTier.md')),
+      fs.existsSync(path.join(reglesDir, 'PLANNING_PROMPTS_FREETIER.md')),
       true,
-      'Planning_Execution_Prompts_FreeTier.md doit se trouver dans regles-evolutions/ avec Nouveaux_Prompts.md'
+      'PLANNING_PROMPTS_FREETIER.md doit se trouver dans regles-evolutions/ avec PROMPTS_ACTIFS.md'
     );
   }
 
@@ -731,11 +731,11 @@ test('Garde-fou v2 — Tables des matières enrichies, source unique SAF (§5.1)
       (f) =>
         f.endsWith('.md') &&
         !tocExempt.has(f) &&
-        !f.endsWith('-Nouveaux_Prompts.md') &&
-        !f.endsWith('-Planning_Execution_Prompts_FreeTier.md')
+        !f.endsWith('-PROMPTS_ACTIFS.md') &&
+        !f.endsWith('-PLANNING_PROMPTS_FREETIER.md')
     );
   assert.ok(mdFiles.includes('REGLES_CONCEPTION_DEV.md'), 'REGLES_CONCEPTION_DEV.md doit être contrôlé');
-  assert.ok(mdFiles.includes('REGLES_UI.md'), 'REGLES_UI.md doit être contrôlé');
+  assert.ok(mdFiles.includes('REGLES_UI_UX.md'), 'REGLES_UI_UX.md doit être contrôlé');
 
   for (const fileName of mdFiles) {
     const content = fs.readFileSync(path.join(reglesDir, fileName), 'utf8');

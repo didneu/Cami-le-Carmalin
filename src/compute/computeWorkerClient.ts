@@ -1,6 +1,6 @@
 /**
  * @file src/compute/computeWorkerClient.ts
- * @description Client RPC paresseux côté thread principal pour `ComputeWorker` (`ANNEXE_2 §5 & §12.8`) :
+ * @description Client RPC paresseux côté thread principal pour `ComputeWorker` (`ARCHITECTURE_TECHNIQUE §5 & §12.8`) :
  *   - invariant strict `0 Mo` RAM au repos (zéro instanciation au constructeur, spawn au 1er appel) ;
  *   - arrêt automatique après inactivité (`Option A` : `'immediate'` `0 ms` ou `'interactive'` `DEFAULT_COMPUTE_IDLE_TERMINATE_MS = 3_000`) et respawn propre ;
  *   - corrélation `UUIDv7`, watchdog (`30 000 ms` par défaut -> `COMPUTE_WORKER_TIMEOUT`),

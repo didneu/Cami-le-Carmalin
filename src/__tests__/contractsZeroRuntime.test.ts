@@ -1,7 +1,7 @@
 /**
  * @file src/__tests__/contractsZeroRuntime.test.ts
  * @description Test automatisé garantissant l'invariant strict « src/contracts/ = 0 octet runtime » :
- *   1. Présence exhaustive des 10 fichiers canoniques du compartiment (`ANNEXE_2 §10 & §12.2`).
+ *   1. Présence exhaustive des 10 fichiers canoniques du compartiment (`ARCHITECTURE_TECHNIQUE §10 & §12.2`).
  *   2. Contrôle statique : zéro enum, class, function, const, let, var, et zéro import sans type.
  *   3. Compilation esbuild de src/contracts/index.ts et aiPilot.ts produisant un bundle vide (0 instruction exécutable).
  */

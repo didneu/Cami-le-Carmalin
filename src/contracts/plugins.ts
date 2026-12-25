@@ -2,7 +2,7 @@
  * @file src/contracts/plugins.ts
  * @description Contrats purs (0 octet runtime) des commandes transverses de plugins :
  *   `BriquePlugin`, `ViewPlugin`, `CarnetBlueprint`, `CarnetInstanceConfig` et
- *   `FieldRegistryContract` (`ANNEXE_2 §12.2`, `REGLES_CONCEPTION_DEV.md §4.2–§4.3`).
+ *   `FieldRegistryContract` (`ARCHITECTURE_TECHNIQUE §12.2`, `REGLES_CONCEPTION_DEV.md §4.2–§4.3`).
  */
 
 import type {

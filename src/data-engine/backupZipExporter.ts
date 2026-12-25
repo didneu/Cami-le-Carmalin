@@ -1,6 +1,6 @@
 /**
  * @file src/data-engine/backupZipExporter.ts
- * @description Exportateur d'archives ouvertes `.zip` double couche (`ANNEXE_2 §12.8`) :
+ * @description Exportateur d'archives ouvertes `.zip` double couche (`ARCHITECTURE_TECHNIQUE §12.8`) :
  *   `LISEZ-MOI.txt`, `data/*.jsonl` + `data/manifest.json` (`sha256_data` Web Crypto, zéro
  *   `local_device_kv`) et délégation de la couche `lecture_humaine/*.csv` à `backupZipCsvHelpers.ts`.
  */
@@ -170,7 +170,7 @@ function checkAbort(
   throw err;
 }
 
-/** Exporte la base canonique en archive `.zip` double couche conforme à `ANNEXE_2 §12.8`. */
+/** Exporte la base canonique en archive `.zip` double couche conforme à `ARCHITECTURE_TECHNIQUE §12.8`. */
 export async function exportCanonicalBackupZip(
   driver: SqlStorageDriver,
   zipCodec: ZipCodecContract,

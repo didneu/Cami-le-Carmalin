@@ -1,7 +1,7 @@
 /**
  * @file src/ui-kit/button.ts
  * @description Primitive Button DOM pur TypeScript (<= 220 lignes)
- *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI.md §2.4, §2.6).
+ *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI_UX.md §2.4, §2.6).
  *   - Style 3D biseauté WCAG AA (zéro couleur en dur, zéro scale(), zéro innerHTML non échappé)
  *   - Variantes : neutral, primary, success, danger, ghost, icon-only
  *   - Contrôle d'affichage ButtonLabelMode (icon_text, icon_only, text_only)

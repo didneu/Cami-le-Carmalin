@@ -1,6 +1,6 @@
 /**
  * @file src/data-engine/dataWorkerClient.ts
- * @description Client RPC typé côté thread principal pour `DataWorker` (`ANNEXE_2 §12.8`) :
+ * @description Client RPC typé côté thread principal pour `DataWorker` (`ARCHITECTURE_TECHNIQUE §12.8`) :
  *   corrélation `UUIDv7`, watchdog configurable (`15 000 ms` par défaut -> `'DATA_WORKER_TIMEOUT'`),
  *   annulation `AbortSignal`, flux `ProgressEvent`, hook `onWorkerError` (`crashGuard.ts`)
  *   et arrêt propre `terminate()` rejetant toute requête en vol sans fuite mémoire.

@@ -15,14 +15,14 @@
   - 2.4. Impression & Exports HTML autonomes / Tableurs — *Portée : format papier, orientation, marges, contenu imprimable et tableur par défaut*
   - 2.5. Stockage, Synchronisation & Sécurité — *Portée : dossier racine Drive/SAF, rotation `.zip`, fréquence synchro et itérations de chiffrement*
   - 2.6. Règles Métier & Généralisation aux Carnets Universels (`56` modèles / `E.1` à `E.7`) — *Portée : devise, calcul d'intérêts, barème kilométrique et report automatique des éléments échus*
-- **3. Plan d'Intégration, Stockage Cible & Respect des Plafonds** — *`[Transversal]` Portée : rattachement modale Paramètres, ventilation vers `spaces` (configuration du Carnet & `app_global_preferences`, `ANNEXE_2 §2`) et normalisation défensive*
+- **3. Plan d'Intégration, Stockage Cible & Respect des Plafonds** — *`[Transversal]` Portée : rattachement modale Paramètres, ventilation vers `spaces` (configuration du Carnet & `app_global_preferences`, `ARCHITECTURE_TECHNIQUE §2`) et normalisation défensive*
 
 ---
 
 ## 1. Synthèse des Bénéfices Métier & Techniques
 
 1. **Portabilité intégrale multi-appareils :** Lors du partage, de l'export ou de la synchronisation d'un Carnet *(ex-agenda)* sur smartphone, tablette ou PC via Google Drive, OneDrive ou SAF Android, tous les réglages opérationnels (vue de démarrage, format d'impression, filtres d'ouverture) suivent désormais le Carnet dans `spaces` plutôt que d'être confinés au `localStorage` du navigateur d'origine.
-2. **Spécialisation par archétype (`56` Carnets, [`ANNEXE_1 §1`](./ANNEXE_1_SPECIFICATIONS_FONCTIONNELLES.md)) :** Un Carnet « Chantiers / Projets », « Vacances entre amis », « Livre des comptes » ou « RDV clientèle » adopte ses valeurs par défaut adaptées (durée de créneau, vue d'ouverture, devise, quotas de médias).
+2. **Spécialisation par archétype (`56` Carnets, [`SPECIFICATIONS_FONCTIONNELLES §1`](./SPECIFICATIONS_FONCTIONNELLES.md)) :** Un Carnet « Chantiers / Projets », « Vacances entre amis », « Livre des comptes » ou « RDV clientèle » adopte ses valeurs par défaut adaptées (durée de créneau, vue d'ouverture, devise, quotas de médias).
 3. **Sécurité et intégrité :** Les paramètres font partie du schéma validé et normalisé (`/reference_historique_v1/src/domain/filtersSearchAndSort.ts` en `v1` et `spaces` — configuration du Carnet & `app_global_preferences` — en cible `v2`), évitant les pertes de préférences lors du vidage des caches navigateur.
 
 ---

@@ -631,7 +631,7 @@ test('OPFS Blocked Screens (3 causes + Bloc A/B Firefox/Chromium/Safari + réess
     }
     assert.equal(retries, 4);
 
-    // EmptyState en mode écriture vs Lecture seule strict (REGLES_UI.md §1.3 & §5.4)
+    // EmptyState en mode écriture vs Lecture seule strict (REGLES_UI_UX.md §1.3 & §5.4)
     let createdCount = 0;
     const emptyEditable = createEmptyState({
       title: 'Aucun élément dans ce Carnet pour l\'instant',

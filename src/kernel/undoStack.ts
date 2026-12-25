@@ -1,7 +1,7 @@
 /**
  * @file src/kernel/undoStack.ts
  * @description Pile `Undo / Redo` en RAM scopée par Carnet du Micro-Noyau (`src/kernel/`)
- *   conforme `ANNEXE_2 §12.8` & `REGLES_CONCEPTION_DEV.md §2` :
+ *   conforme `ARCHITECTURE_TECHNIQUE §12.8` & `REGLES_CONCEPTION_DEV.md §2` :
  *   - plafond `MAX_UNDO_PER_CARNET = 30` actions par Carnet ;
  *   - plafond global RAM `MAX_UNDO_GLOBAL_RAM = 60` (éviction des transactions les plus
  *     anciennes selon `createdAtMs` sur les Carnets les moins récents, en préservant le Carnet courant) ;

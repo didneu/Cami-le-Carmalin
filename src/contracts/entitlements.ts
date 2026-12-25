@@ -2,7 +2,7 @@
  * @file src/contracts/entitlements.ts
  * @description Contrats purs (0 octet runtime) de la 7e Prise Jour 1 :
  *   Distribution par Étages, capacités déclaratives, quotas et licences hors-ligne
- *   signées Ed25519 (`ANNEXE_2 §10, §11 & §12.2`, `REGLES_CONCEPTION_DEV.md §5.2`).
+ *   signées Ed25519 (`ARCHITECTURE_TECHNIQUE §10, §11 & §12.2`, `REGLES_CONCEPTION_DEV.md §5.2`).
  *   Le code métier teste uniquement des `CapabilityId`, jamais un nom commercial d'étage.
  */
 

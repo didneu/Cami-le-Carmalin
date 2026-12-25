@@ -2,7 +2,7 @@
  * @file src/compute/rankKey.ts
  * @description Indexation fractionnaire (`rank_key`) pure sans DOM en alphabet base-62 ASCII
  *   strictement triable en ordre binaire SQLite (`0-9A-Za-z`), avec détection et
- *   rééquilibrage local limité aux frères dès que `key.length > 64` (ANNEXE_2 §12.3 & §12.8).
+ *   rééquilibrage local limité aux frères dès que `key.length > 64` (ARCHITECTURE_TECHNIQUE §12.3 & §12.8).
  */
 
 import type { UUIDv7 } from '../contracts/core.ts';

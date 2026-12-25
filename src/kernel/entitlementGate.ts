@@ -1,7 +1,7 @@
 /**
  * @file src/kernel/entitlementGate.ts
  * @description Contrôleur centralisé de capacités atomiques du Micro-Noyau (`src/kernel/`)
- *   conforme `ANNEXE_2 §11`, `REGLES_CONCEPTION_DEV.md §5.2` et arbitrages `I.5`/`E.2` :
+ *   conforme `ARCHITECTURE_TECHNIQUE §11`, `REGLES_CONCEPTION_DEV.md §5.2` et arbitrages `I.5`/`E.2` :
  *   mode neutre `dev_unrestricted`, résolution tolérante des templates (`'01-carnet-echeances'` <-> `'template:1'`),
  *   support `Option M1` (`parseBriqueModuleKey`), règle publicitaire `E.2` (`'feature:no_ads'`)
  *   et garantie « Zéro prise d'otage » (`isCarnetReadOnlyByEntitlement`).

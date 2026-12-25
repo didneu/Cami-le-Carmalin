@@ -1,7 +1,7 @@
 /**
  * @file src/renderer/templateRegistry.ts
  * @description Registre déclaratif et constructeur de Carnets à partir de manifestes d'archétypes
- *   conforme F.1–F.4, Option M1 et ANNEXE_2 §12.2.
+ *   conforme F.1–F.4, Option M1 et ARCHITECTURE_TECHNIQUE §12.2.
  *   Découplé de tout import statique vers src/templates/ pour respecter le graphe DAG v2.
  */
 

@@ -2,7 +2,7 @@
  * @file src/contracts/aiPilot.ts
  * @description Contrats purs (0 octet runtime) de la 9e Prise Extensible Jour 1 :
  *   pilotage IA optionnel « Parler à Cami » (`Arbitrage n°29`, `REGLES_CONCEPTION_DEV.md §4.4`,
- *   `ANNEXE_2 §10`). Bus déclaratifs `QueryBusContract` et `UiActionBusContract`,
+ *   `ARCHITECTURE_TECHNIQUE §10`). Bus déclaratifs `QueryBusContract` et `UiActionBusContract`,
  *   instantané `AppContextSnapshot`, adaptateur agnostique `AiProviderAdapter`,
  *   configuration chiffrée `AiUserConfig` / `EncryptedApiKeyEnvelope` et contrat paresseux `AiPilotContract`.
  */
@@ -241,7 +241,7 @@ export interface AiUserConfig {
   readonly unknownFields?: UnknownFieldsBag;
 }
 
-/** Forme structurelle minimale d'un conteneur DOM compatible Worker (`ANNEXE_2 §12.2`). */
+/** Forme structurelle minimale d'un conteneur DOM compatible Worker (`ARCHITECTURE_TECHNIQUE §12.2`). */
 export interface AiDomContainerLike {
   readonly nodeType: number;
   readonly isConnected: boolean;

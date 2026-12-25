@@ -1,11 +1,11 @@
 # Mémo d'Exécution Courte — Phase 9 (« Cami le Carmalin »)
 
-> **Usage (Profil Exécution rapide `~24 Ko`) :** Ce mémo synthétise les invariants actifs à respecter lors de l'**exécution d'un prompt déjà cadré (`Phase 9`)**, en complément de `/regles-evolutions/REPRISE_TRAVAIL.md` et `/ARCHITECTURE_MAP.md`. Il ne remplace pas les sources canoniques (`/regles-evolutions/REGLES_PROJET.md`, `REGLES_EVOLUTIONS.md`, `REGLES_CONCEPTION_DEV.md`, `REGLES_UI.md`) qui prévalent toujours et s'ouvrent sur sections ciblées uniquement selon le prompt.
+> **Usage (Profil Exécution rapide `~24 Ko`) :** Ce mémo synthétise les invariants actifs à respecter lors de l'**exécution d'un prompt déjà cadré (`Phase 9`)**, en complément de `/regles-evolutions/ETAT_REPRISE.md` et `/ARCHITECTURE_MAP.md`. Il ne remplace pas les sources canoniques (`/regles-evolutions/REGLES_PROJET.md`, `METHODOLOGIE_EVOLUTION.md`, `REGLES_CONCEPTION_DEV.md`, `REGLES_UI_UX.md`) qui prévalent toujours et s'ouvrent sur sections ciblées uniquement selon le prompt.
 
 ---
 
 ## 1. Démarrage, Gouvernance & Versionnage
-- **Lectures de démarrage (Profil Exécution — Prompts `100 % clé en main`) :** lire `/regles-evolutions/REPRISE_TRAVAIL.md` (si `STATUT: EN_COURS`, reprendre directement à l'étape `[>]`), `/ARCHITECTURE_MAP.md`, le présent mémo et les seuls fichiers ciblés ; les prompts étant livrés `100 % clé en main`, ne relire aucune annexe ni gros fichier de règles sauf mention explicite ou doute réel.
+- **Lectures de démarrage (Profil Exécution — Prompts `100 % clé en main`) :** lire `/regles-evolutions/ETAT_REPRISE.md` (si `STATUT: EN_COURS`, reprendre directement à l'étape `[>]`), `/ARCHITECTURE_MAP.md`, le présent mémo et les seuls fichiers ciblés ; les prompts étant livrés `100 % clé en main`, ne relire aucune annexe ni gros fichier de règles sauf mention explicite ou doute réel.
 - **Intangibilité :** ne jamais modifier les fichiers de règles ni `metadata.json` `"name"` (`"Cami le Carmalin"`) sans accord explicite.
 - **Versionnage (`/regles-evolutions/REGLES_PROJET.md §4`) :** **ne jamais incrémenter `APP_VERSION`** sauf demande explicite de l'utilisateur.
 - **Devoir d'alerte :** en cas d'ambiguïté bloquante ou contradiction avec un invariant, stopper et exposer 1–3 options avant de coder.
@@ -16,8 +16,8 @@
 - **Commandes bornées :** encadrer toute commande shell/Playwright par `timeout -k 3 <N>s` (`lint` `45 s`, `build` `60 s`, sous-suite `<= 45 s`, `npm test` `130 s`, commande `playwright-cli` `20–25 s`).
 - **Tests supervisés :** lancer tous les tests via `npm run test:*` (`scripts/runTestsSafe.mjs`, jamais `node --test` nu).
 - **Simulations propres :** exécuter `timeout -k 2 10 playwright-cli close-all` avant et après (ou sur erreur), utiliser `snapshot` avant clic, et **zéro serveur vivant en arrière-plan** entre commandes.
-- **Triple verrou anti-acharnement :** (1) isoler immédiatement le seul fichier/test fautif (`--test-name-pattern`) ; (2) pré-diagnostiquer la cause exacte avant toute 2ᵉ tentative ; (3) **STOP absolu après max `2` essais identiques OU max `3` cycles correction ➔ relance** (même si l'erreur évolue) ➔ checkpoint `/regles-evolutions/REPRISE_TRAVAIL.md` + diagnostic factuel + 2 pistes.
-- **Micro-passes & progression visible :** découper tout chantier `> 6` fichiers en micro-passes courtes avec checkpoint `/regles-evolutions/REPRISE_TRAVAIL.md` ; avant chaque commande de test/simulation, écrire **1 seule ligne brève** : `▶ <Lot/Test> — <repère bref> (max <N>s)`.
+- **Triple verrou anti-acharnement :** (1) isoler immédiatement le seul fichier/test fautif (`--test-name-pattern`) ; (2) pré-diagnostiquer la cause exacte avant toute 2ᵉ tentative ; (3) **STOP absolu après max `2` essais identiques OU max `3` cycles correction ➔ relance** (même si l'erreur évolue) ➔ checkpoint `/regles-evolutions/ETAT_REPRISE.md` + diagnostic factuel + 2 pistes.
+- **Micro-passes & progression visible :** découper tout chantier `> 6` fichiers en micro-passes courtes avec checkpoint `/regles-evolutions/ETAT_REPRISE.md` ; avant chaque commande de test/simulation, écrire **1 seule ligne brève** : `▶ <Lot/Test> — <repère bref> (max <N>s)`.
 
 ---
 
@@ -68,4 +68,4 @@
   1. Étape intermédiaire : `npm run lint` ➔ `npm run test:guard` ➔ sous-suite ciblée (`test:domain` / `test:storage` / `test:kernel` / `test:ui`).
   2. Fin de lot : `npm run lint` ➔ `npm test` ➔ `npm run check-version` ➔ `npm run build` ➔ `npm run test:guard` sur `dist/` (+ recette interactive Chromium desktop + mobile avec `>= 1` parcours bout-en-bout réel et `0` erreur console si UI ou câblage modifié).
   3. Tests négatifs (`3` catégories : annulation/rollback, saisies invalides/doublons, cycle ouvrir/fermer/rouvrir + `unmount()`/`revokeObjectURL`/`AbortSignal`) ; jamais `assert.*Equal` sur nœuds DOM/objets circulaires ; nettoyage dans `try ... finally`.
-- **Clôture :** synchroniser `/ARCHITECTURE_MAP.md` (table **et** en-tête métriques) et `/regles-evolutions/REPRISE_TRAVAIL.md`, puis livrer le compte-rendu normé (`Version : v<ACTUELLE> (inchangée)`, modifications, vérifications, **rappel GitHub + message de commit prêt à copier**).
+- **Clôture :** synchroniser `/ARCHITECTURE_MAP.md` (table **et** en-tête métriques) et `/regles-evolutions/ETAT_REPRISE.md`, puis livrer le compte-rendu normé (`Version : v<ACTUELLE> (inchangée)`, modifications, vérifications, **rappel GitHub + message de commit prêt à copier**).

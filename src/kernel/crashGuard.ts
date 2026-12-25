@@ -1,6 +1,6 @@
 /**
  * @file src/kernel/crashGuard.ts
- * @description Filet anti-crash global du Micro-Noyau (`src/kernel/`, `ANNEXE_2 §12.7–§12.8`) :
+ * @description Filet anti-crash global du Micro-Noyau (`src/kernel/`, `ARCHITECTURE_TECHNIQUE §12.7–§12.8`) :
  *   - Interception globale `window.error` & `unhandledrejection`
  *   - Ring buffer FIFO borné à 20 entrées `AnonymizedErrorLogEntry` strictement sanitisées
  *   - 1 seul redémarrage automatique max par Worker (`data_worker` / `compute_worker`)

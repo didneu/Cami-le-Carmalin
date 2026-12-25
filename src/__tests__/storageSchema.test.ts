@@ -88,7 +88,7 @@ test('DDL canonique — crée strictement les 5 structures + local_device_kv, to
     assert.equal(driver.getUserVersion(), 2);
     assert.equal(driver.quickCheck(), 'ok');
 
-    // PRAGMA foreign_keys = OFF exigé par ANNEXE_2 §12.1
+    // PRAGMA foreign_keys = OFF exigé par ARCHITECTURE_TECHNIQUE §12.1
     const fkRow = driver.queryOne<{ foreign_keys: number }>('PRAGMA foreign_keys;');
     assert.equal(fkRow?.foreign_keys, 0);
 
@@ -125,7 +125,7 @@ test('DDL canonique — crée strictement les 5 structures + local_device_kv, to
       'Zéro table par Carnet ou par Brique : strictement les 5 structures + local_device_kv'
     );
 
-    // Vérification exhaustive des 20 index explicites de ANNEXE_2 §12.1
+    // Vérification exhaustive des 20 index explicites de ARCHITECTURE_TECHNIQUE §12.1
     const indexRows = driver.query<{ name: string }>(
       `SELECT name FROM sqlite_master
        WHERE type = 'index' AND name NOT LIKE 'sqlite_%'

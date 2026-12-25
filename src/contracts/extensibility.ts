@@ -2,7 +2,7 @@
  * @file src/contracts/extensibility.ts
  * @description Contrats purs (0 octet runtime) des Prises Extensibles Jour 1
  *   (prises 1 à 6, 8e prise Multi-Utilisateurs, DataDictionary et micro-prises
- *   Carnets bases relationnelles multitables — ANNEXE_2 §10 & §12.2).
+ *   Carnets bases relationnelles multitables — ARCHITECTURE_TECHNIQUE §10 & §12.2).
  */
 
 import type {

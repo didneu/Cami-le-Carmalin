@@ -1,7 +1,7 @@
 /**
  * @file src/ui-kit/badge.ts
  * @description Primitive Badge DOM pur TypeScript (<= 180 lignes, 0 multi-instructions)
- *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI.md §2.4, §2.6).
+ *   du socle UI-Kit de « Cami le Carmalin » (REGLES_UI_UX.md §2.4, §2.6).
  */
 
 import type {

@@ -76,7 +76,7 @@ test('i18n fr.json — Vocabulaire métier strict, libellés verrouillés et pla
   assert.equal(i18n.t('priority.critique'), 'Critique');
   assert.equal(i18n.t('priority.super'), 'Super Critique');
 
-  // Textes verbatim E.2 (alignés REGLES_UI.md §5.3 — arbitrage 3A)
+  // Textes verbatim E.2 (alignés REGLES_UI_UX.md §5.3 — arbitrage 3A)
   assert.equal(
     i18n.t('firstRun.welcome_subtitle'),
     'Organisez tous vos Carnets personnels et professionnels : gratuit à vie sur la base essentielle (sans compte imposé), utilisable hors ligne ou synchronisé, et évolutif selon vos besoins.'
