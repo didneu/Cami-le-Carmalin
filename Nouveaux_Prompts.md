@@ -2,7 +2,7 @@
 
 > **Périmètre verrouillé (Phase 8 de `4.1b`, 21/12/2026 — Option `10A`, `4.1b` uniquement) :** `13` micro-prompts de code strictement bornés (`1` compartiment DAG principal, `<= 3` fichiers applicatifs `+1` scission préventive autorisée, `<= 400` l. net/prompt, `0` nouvelle dépendance npm) couvrant l'intégralité des lots `4.1b.1` à `4.1b.11` (avec subdivisions propres `4.1b.1 ➔ 1A/1B` et `4.1b.10 ➔ 10A/10B`, scissions préventives des 3 fichiers legacy `modalsCarnetAndShared.ts`, `universalRenderer.ts` et `shellModalsBridge.ts` avec abaissement du cliquet anti-compaction, et alignement strict sur les garde-fous DAG réels) + **`Prompt 14 (N+1)`** d'audit complet, sauvegarde de l'état des lieux et assainissement de la sous-tranche `4.1b`.
 > **Versionnage :** `APP_VERSION` reste figée à **`v2.0.0.0`** sur toute la série (aucun bump sans demande explicite).
-> **Planning Free Tier :** voir `/regles-evolutions/Planning_Execution_Prompts_FreeTier.md` (discipline par défaut : **1 prompt = 1 nouveau chat vierge** après Push GitHub).
+> **Planning Free Tier :** voir `/Planning_Execution_Prompts_FreeTier.md` (discipline par défaut : **1 prompt = 1 nouveau chat vierge** après Push GitHub).
 
 ---
 

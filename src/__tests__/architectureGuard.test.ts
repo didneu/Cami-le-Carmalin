@@ -627,20 +627,30 @@ test('Garde-fou v2 — Plafonds de volumétrie (index.html < 150, modules <= 600
     }
   }
 
-  const docCeilings: Array<{ rel: string; min?: number; max: number }> = [
-    { rel: 'REGLES_PROJET.md', max: 260 },
-    { rel: 'regles-evolutions/REGLES_EVOLUTIONS.md', max: 300 },
-    { rel: 'ARCHITECTURE_MAP.md', min: 35, max: 181 },
-    { rel: 'REPRISE_TRAVAIL.md', max: 35 },
+  const docCeilings: Array<{ rel: string; min?: number; max?: number; maxBytes: number }> = [
+    { rel: 'REGLES_PROJET.md', max: 260, maxBytes: 28 * 1024 },
+    { rel: 'regles-evolutions/REGLES_EVOLUTIONS.md', max: 300, maxBytes: 28 * 1024 },
+    { rel: 'REGLE_EXECUTION_COURTE.md', maxBytes: 12 * 1024 },
+    { rel: 'ARCHITECTURE_MAP.md', min: 35, max: 181, maxBytes: 16 * 1024 },
+    { rel: 'REPRISE_TRAVAIL.md', max: 35, maxBytes: 3 * 1024 },
   ];
-  for (const { rel, min, max } of docCeilings) {
+  for (const { rel, min, max, maxBytes } of docCeilings) {
     const abs = path.join(rootDir, rel);
     assert.equal(fs.existsSync(abs), true, `Fichier requis manquant : ${rel}`);
-    const lines = fs.readFileSync(abs, 'utf8').split('\n').length;
+    const content = fs.readFileSync(abs, 'utf8');
+    const lines = content.split('\n').length;
+    const bytes = Buffer.byteLength(content, 'utf8');
     if (min !== undefined) {
       assert.equal(lines >= min, true, `${rel} doit compter au moins ${min} lignes (actuel : ${lines})`);
     }
-    assert.equal(lines < max, true, `${rel} doit rester < ${max} lignes (actuel : ${lines})`);
+    if (max !== undefined) {
+      assert.equal(lines < max, true, `${rel} doit rester < ${max} lignes (actuel : ${lines})`);
+    }
+    assert.equal(
+      bytes <= maxBytes,
+      true,
+      `${rel} dépasse le plafond de ${(maxBytes / 1024).toFixed(0)} Ko (actuel : ${(bytes / 1024).toFixed(1)} Ko)`
+    );
   }
 
   const masterPath = path.join(rootDir, 'regles-evolutions/Reflexion_Generalisation_Agendas_Universels.md');
@@ -684,10 +694,21 @@ test('Garde-fou v2 — Tables des matières enrichies, source unique SAF (§5.1)
   const reglesDir = path.join(rootDir, 'regles-evolutions');
   const tocExempt = new Set([
     'REGLES_EVOLUTIONS.md',
-    'Resume_Suivi_Global_Projet.md',
     'Nouveaux_Prompts.md',
-    'Planning_Execution_Prompts_FreeTier.md',
   ]);
+
+  assert.equal(
+    fs.existsSync(path.join(reglesDir, 'Planning_Execution_Prompts_FreeTier.md')),
+    false,
+    'Planning_Execution_Prompts_FreeTier.md doit résider dans le même dossier que /Nouveaux_Prompts.md (racine), jamais dans regles-evolutions/'
+  );
+  if (fs.existsSync(path.join(rootDir, 'Nouveaux_Prompts.md'))) {
+    assert.equal(
+      fs.existsSync(path.join(rootDir, 'Planning_Execution_Prompts_FreeTier.md')),
+      true,
+      'Planning_Execution_Prompts_FreeTier.md doit se trouver dans le même dossier que /Nouveaux_Prompts.md'
+    );
+  }
 
   const mdFiles = fs
     .readdirSync(reglesDir)

@@ -354,6 +354,88 @@ export function collectPreventiveSizeWarnings(
   return warnings.sort((a, b) => b.bytes - a.bytes || b.lines - a.lines);
 }
 
+/**
+ * Strippe les commentaires JS/TS tout en conservant le nombre de lignes pour des diagnostics précis.
+ */
+function stripCommentsPreserveLines(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+    .replace(/\/\/[^\n]*/g, '');
+}
+
+/**
+ * Détecte tout `confirmedDoubleCheck: true` codé en dur sans confirmation `ConfirmDialog({ doubleConfirm: true })`
+ * avérée dans le même bloc (ou callback validé de modale `onDeleteCarnet` / `onConfirm*` dans `src/renderer/`).
+ */
+export function detectUnsafeConfirmedDoubleCheck(relPath: string, content: string): string[] {
+  const violations: string[] = [];
+  const cleaned = stripCommentsPreserveLines(content);
+  const lines = cleaned.split(/\r?\n/);
+  const isRendererBridge = relPath.startsWith('src/renderer/');
+
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!/\bconfirmedDoubleCheck\s*:\s*true\b/.test(lines[i])) continue;
+    const windowStart = Math.max(0, i - 35);
+    const prevBlock = lines.slice(windowStart, i + 1).join('\n');
+    const hasInlineDoubleConfirm =
+      /\bopenConfirmDialog\s*\(/.test(prevBlock) && /\bdoubleConfirm\s*:\s*true\b/.test(prevBlock);
+    const hasValidatedRendererCallback =
+      isRendererBridge &&
+      /\b(?:onDeleteCarnet|onConfirm[A-Z]\w*)\s*:\s*(?:async\s*)?\(/.test(
+        lines.slice(Math.max(0, i - 10), i + 1).join('\n')
+      );
+
+    if (!hasInlineDoubleConfirm && !hasValidatedRendererCallback) {
+      violations.push(
+        `${relPath}:${i + 1} : confirmedDoubleCheck: true interdit sans openConfirmDialog({ doubleConfirm: true }) avéré (A3)`
+      );
+    }
+  }
+  return violations;
+}
+
+/**
+ * Détecte les classes CSS héritées v1 mortes (`btn-action`, `btn-action-primary`, etc.) dans `src/`.
+ */
+export function detectLegacyDeadButtonClasses(relPath: string, content: string): string[] {
+  const violations: string[] = [];
+  const cleaned = stripCommentsPreserveLines(content);
+  const lines = cleaned.split(/\r?\n/);
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].match(/['"`][^'"`]*\b(btn-action(?:-[a-z0-9-]+)?)\b[^'"`]*['"`]/i);
+    if (m) {
+      violations.push(
+        `${relPath}:${i + 1} : classe héritée v1 morte "${m[1]}" interdite (utiliser src/ui-kit/button.ts et .cami-btn*)`
+      );
+    }
+  }
+  return violations;
+}
+
+/**
+ * Détecte toute troncature UTC `toISOString().slice(0, 10)` (ou `substring`/`split('T')[0]`)
+ * dans `src/briques/` ou `src/views/` (la date civile locale YYYY-MM-DD est obligatoire).
+ */
+export function detectUtcDateSliceInUiOrBriques(relPath: string, content: string): string[] {
+  if (!relPath.startsWith('src/briques/') && !relPath.startsWith('src/views/')) return [];
+  const violations: string[] = [];
+  const cleaned = stripCommentsPreserveLines(content);
+  const lines = cleaned.split(/\r?\n/);
+
+  for (let i = 0; i < lines.length; i += 1) {
+    if (
+      /\.toISOString\s*\(\s*\)\s*\.\s*(?:slice|substring)\s*\(\s*0\s*,\s*10\s*\)/.test(lines[i]) ||
+      /\.toISOString\s*\(\s*\)\s*\.\s*split\s*\(\s*['"`]T['"`]\s*\)\s*\[\s*0\s*\]/.test(lines[i])
+    ) {
+      violations.push(
+        `${relPath}:${i + 1} : troncature UTC toISOString() interdite dans briques/vues (utiliser une date civile locale YYYY-MM-DD)`
+      );
+    }
+  }
+  return violations;
+}
+
 /** Auto-tests synthétiques prouvant le déclenchement effectif des détecteurs canoniques. */
 export function runCanonicalGuardSelfTests(): void {
   // 1. Détection alias interdit & brique inconnue (G5)
@@ -399,4 +481,60 @@ export function runCanonicalGuardSelfTests(): void {
   assert.equal(warnings.length, 2, 'Doit signaler uniquement les modules > 450 l. ou > 22 Ko hors SVG');
   assert.equal(warnings[0]?.relPath, 'src/data-engine/heavy.ts');
   assert.equal(warnings[1]?.relPath, 'src/compute/tall.ts');
+
+  // 4. Détection contournement confirmedDoubleCheck: true sans ConfirmDialog doubleConfirm (A3)
+  assert.equal(
+    detectUnsafeConfirmedDoubleCheck(
+      'src/views/list/index.ts',
+      "await bus.dispatch({ kind: 'record.purge', confirmedDoubleCheck: true });"
+    ).length,
+    1,
+    'Doit bloquer confirmedDoubleCheck: true nu'
+  );
+  assert.equal(
+    detectUnsafeConfirmedDoubleCheck(
+      'src/renderer/x.ts',
+      "const ok = await openConfirmDialog({ title: 'X', message: 'Y' });\nif (ok) bus.dispatch({ kind: 'record.purge', confirmedDoubleCheck: true });"
+    ).length,
+    1,
+    'Doit bloquer openConfirmDialog sans doubleConfirm: true'
+  );
+  assert.equal(
+    detectUnsafeConfirmedDoubleCheck(
+      'src/renderer/x.ts',
+      "const ok = await openConfirmDialog({ title: 'X', doubleConfirm: true });\nif (ok) bus.dispatch({ kind: 'record.purge', confirmedDoubleCheck: true });"
+    ).length,
+    0,
+    'Doit autoriser confirmedDoubleCheck: true après openConfirmDialog({ doubleConfirm: true })'
+  );
+
+  // 5. Détection classes mortes héritées v1 btn-action*
+  assert.equal(
+    detectLegacyDeadButtonClasses('src/ui-kit/demo.ts', "btn.className = 'btn-action btn-action-primary';").length,
+    1,
+    'Doit bloquer btn-action / btn-action-primary'
+  );
+  assert.equal(
+    detectLegacyDeadButtonClasses('src/ui-kit/demo.ts', "btn.className = 'cami-btn cami-btn-primary';").length,
+    0,
+    'Doit autoriser .cami-btn*'
+  );
+
+  // 6. Détection troncature UTC toISOString().slice(0, 10) dans briques et vues
+  assert.equal(
+    detectUtcDateSliceInUiOrBriques('src/briques/planification-capacite/index.ts', 'const d = new Date().toISOString().slice(0, 10);').length,
+    1,
+    'Doit bloquer toISOString().slice(0, 10) dans src/briques/'
+  );
+  assert.equal(
+    detectUtcDateSliceInUiOrBriques('src/views/list/index.ts', "const d = now.toISOString().split('T')[0];").length,
+    1,
+    'Doit bloquer toISOString().split("T")[0] dans src/views/'
+  );
+  assert.equal(
+    detectUtcDateSliceInUiOrBriques('src/compute/hlc.ts', 'const d = new Date().toISOString().slice(0, 10);').length,
+    0,
+    'Ne doit cibler que src/briques/ et src/views/'
+  );
 }
+

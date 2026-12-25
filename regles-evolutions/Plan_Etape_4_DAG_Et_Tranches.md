@@ -1,8 +1,7 @@
 # Plan Opérationnel & Découpage DAG — Étape 4 (`Point 4.0` : `J` + `K` + Clôture)
 
-> **STATUT DU DOCUMENT :** `🔒 ARRÊTÉ & CLÔTURÉ (20/12/2026)` — Livrable canonique de la **Session `4.0.8`** clôturant le **`Point 4.0` (`4.0.1` ➔ `4.0.8`)** avant l'entrée en **`Phase 8`** (rédaction des prompts `1` sous-tranche à la fois selon l'**Option permanente `10A`**, [`REGLES_EVOLUTIONS.md §3.1`](./REGLES_EVOLUTIONS.md)).
-> **Périmètre strict :** `100 %` planification & architecture (`0` modification de `src/`, `APP_VERSION v2.0.0.0` inchangée, `0` modification des fichiers de règles).
-> **Références canoniques :** [`Strategie_Reimplantation_FromScratch_Mere_Declarative.md §4.5`](./Strategie_Reimplantation_FromScratch_Mere_Declarative.md), [`ANNEXE_2_ARCHITECTURE_TECHNIQUE.md §12.15`](./ANNEXE_2_ARCHITECTURE_TECHNIQUE.md), [`REGLES_CONCEPTION_DEV.md §2–§6`](./REGLES_CONCEPTION_DEV.md), [`REGLES_UI.md §7`](./REGLES_UI.md) et [`Suivi_Session_4_0_7_Angles_Morts.md`](./Suivi_Session_4_0_7_Angles_Morts.md).
+> **STATUT DU DOCUMENT :** `🔒 ARRÊTÉ & VIVANT` — Plan opérationnel canonique de l'Étape 4 (`Point 4.0 🔒` · `4.1a ✅` · `4.1b ✅` · suite prête : `4.1c–4.8`, cadence **Option permanente `10A`**, [`REGLES_EVOLUTIONS.md §3.1`](./REGLES_EVOLUTIONS.md)).
+> **Références canoniques :** [`HISTORIQUE_ETAPES_ET_AUDITS.md §5`](./HISTORIQUE_ETAPES_ET_AUDITS.md), [`ANNEXE_2_ARCHITECTURE_TECHNIQUE.md §12.15`](./ANNEXE_2_ARCHITECTURE_TECHNIQUE.md), [`REGLES_CONCEPTION_DEV.md §2–§6`](./REGLES_CONCEPTION_DEV.md) et [`REGLES_UI.md §7`](./REGLES_UI.md).
 
 ---
 
@@ -60,8 +59,8 @@ Conformément à [`REGLES_CONCEPTION_DEV.md §2`](./REGLES_CONCEPTION_DEV.md) (s
 
 La `Tranche 4.1` est scindée en **`4` sous-tranches séquentielles, compilables et auditables individuellement** (`8` à `11` micro-prompts chacune, `1` compartiment DAG et `1–3` fichiers par prompt, discipline `1 prompt = 1 nouveau chat vierge`, rédaction des prompts `1` sous-tranche à la fois selon l'**Option permanente `10A`**).
 
-### 2.1. Sous-tranche `4.1a` — Fondation Données, Migration SQLite `1 ➔ 2`, CRDT Différentiel, Calculs Purs & Micro-Noyau `#1` (`9` prompts + `Prompt 10` Audit `N+1`)
-*Objectif : poser 100 % des contrats, moteurs purs, schéma `v2`, CRDT différentiel et noyau requis par l'Étape 4 avant toute nouvelle UI.*
+### 2.1. Sous-tranche `4.1a` — Fondation Données, Migration SQLite `1 ➔ 2`, CRDT Différentiel, Calculs Purs & Micro-Noyau `#1` — **`✅ CLÔTURÉE & ASSAINIE (21/12/2026)`**
+*Statut : livrée et assainie (`Prompt 14` Audit `N+1` `Option A + 1A–4A`, `30/30` suites · `237/237` tests — bilan complet dans [`HISTORIQUE_ETAPES_ET_AUDITS.md §5.2`](./HISTORIQUE_ETAPES_ET_AUDITS.md)).*
 
 | Lot | Compartiment DAG | Périmètre & fichiers exacts (`<= 3` fichiers applicatifs) | Vérification ciblée | Modèle IA |
 | :--- | :--- | :--- | :--- | :--- |
@@ -76,8 +75,8 @@ La `Tranche 4.1` est scindée en **`4` sous-tranches séquentielles, compilables
 | **`4.1a.9`** | `src/kernel/` + `src/__tests__/` | `src/kernel/reminderScheduler.ts` (`I.8` : unique `setTimeout` sans polling, `NotificationStack` `[ Ouvrir ]`/`[ Reporter ]`/`[ Marquer vu ]`, Web `Notification` opt-in sans titre `vault_scope`, `dismissedAtMs`/`snoozedUntilMs` `preserveUpdatedAtMs`, `local_device_kv` `90` j occurrences virtuelles) + relais `queryAndUiBus.ts` + alignement `validateTemplateManifestJson` sur `CarnetBlueprint` dans `architectureGuard.test.ts` (`F.1`) + mise à jour `kernelFoundation.test.ts`. | `lint` + `npm test` | **`Helium`** |
 | **`Prompt 10`** | Audit `N+1` | **Audit complet `4.1a` en 5 étapes `[Neon]`** (chat vierge obligatoire, contrôle migration `1 ➔ 2`, CRDT différentiel, `EntitlementGate`, `CommandBus`, plafonds `<= 600` l. & zéro compaction). | `lint` + `npm test` + `build` | **`Neon`** |
 
-### 2.2. Sous-tranche `4.1b` — Carnet `#1` Utilisable : Template, Notice HTML, `5` Briques `#1`, Vue Liste, Modale `6` Gabarits & `Affichage & Filtres` (`11` prompts + `Prompt 12` Audit `N+1`)
-*Objectif : rendre le Carnet `#1` (*Carnet d'échéances*) pleinement utilisable au quotidien en local avec ses `5` briques pré-cochées, sa vue Liste, sa modale `6` gabarits et son panneau `Affichage & Filtres`.*
+### 2.2. Sous-tranche `4.1b` — Carnet `#1` Utilisable : Template, Notice HTML, `5` Briques `#1`, Vue Liste, Modale `6` Gabarits & `Affichage & Filtres` — **`✅ CLÔTURÉE & ASSAINIE (25/12/2026)`**
+*Statut : livrée et assainie (`Prompt 14` Audit `N+1` `Option A + 1A–4A`, `39/39` suites · `305/305` tests, recette Chromium desktop + mobile `0` erreur — bilan complet dans [`HISTORIQUE_ETAPES_ET_AUDITS.md §5.3`](./HISTORIQUE_ETAPES_ET_AUDITS.md)).*
 
 | Lot | Compartiment DAG | Périmètre & fichiers exacts (`<= 3` fichiers applicatifs) | Vérification ciblée | Modèle IA |
 | :--- | :--- | :--- | :--- | :--- |
@@ -174,7 +173,7 @@ Toutes les tranches ci-dessous respectent l'**Option permanente `10A`** (prompts
 
 ### 3.5. Tranche `4.6` — Passerelle Universelle `.ics` RFC 5545 Obligatoire (`100 % VEVENT + VALARM` + Import `.ics` Entrant) (`7` prompts + `Prompt 8` Audit `N+1`)
 - **Prérequis DAG :** `4.1c` (`shareChannels.ts` / `ShareChannelsPanel`, `deduplication`), `4.3b` (`2` Annuaires Email).
-- **Arbitrage tranché (`Strategie §4.5 K` & `Inventaire Groupe 4, pt 5`) :** l'**import `.ics` entrant** (invitations par mail, convocations, billets) avec prévisualisation et dédoublonnage par `icsUid` (`I.11`) est **intégré dès `4.6`** (`+1` seul micro-prompt pur grâce aux briques `dateTimeMath` et `deduplication` déjà en place, bouclant le cycle Export ⇄ Import `.ics` dès l'Étape 4).
+- **Arbitrage tranché (`Point 4.0` — Session `4.0.8`) :** l'**import `.ics` entrant** (invitations par mail, convocations, billets) avec prévisualisation et dédoublonnage par `icsUid` (`I.11`) est **intégré dès `4.6`** (`+1` seul micro-prompt pur grâce aux briques `dateTimeMath` et `deduplication` déjà en place, bouclant le cycle Export ⇄ Import `.ics` dès l'Étape 4).
 - **Contenu & découpage prévu (`7` micro-prompts : `1×Neon`, `3×Helium`, `2×Hydrogen`, `1×Flash`) :**
   1. `src/compute/calendarTransferGateway.ts` (`100 % VEVENT` + blocs `VALARM` pour rappels multiples multi-mois, **zéro `VTODO` / zéro Google Tasks**, `UID` déterministe `facets.core.icsUid || '<id>@cami-le-carmalin.local'`, `DTSTAMP` UTC, `SEQUENCE` monotone, pliage RFC 5545 `75` octets UTF-8) ;
   2. `src/compute/icsParser.ts` (parseur RFC 5545 pur sans dépendance lourde : `VEVENT`, `DTSTART`/`DTEND`/`TZID`, `VALARM`, `RRULE` standard, `UID`, `SUMMARY`/`DESCRIPTION`, détection doublon/mise à jour via `icsUid` & `deduplication`) ;
@@ -218,10 +217,10 @@ Toutes les tranches ci-dessous respectent l'**Option permanente `10A`** (prompts
 
 ### 4.2. Volumétrie globale estimative & Répartition Free Tier (`Option 10A`)
 - **Total Étape 4 :** **`12` tranches/sous-tranches** (`4.1a` à `4.8`), **`98` micro-prompts de code** (`7` à `11` par sous-tranche) + **`12` audits `Prompt N+1` `[Neon]`** + **`1` audit global `Prompt N+2` `[Neon]`** (soit **`111` exécutions unitaires** en chat vierge, calibrées sur `4–6` prompts/j en jours critiques/UI et `6–8` prompts/j en jours standards).
-- **Discipline `Option 10A` :** `Nouveaux_Prompts.md` et `/regles-evolutions/Planning_Execution_Prompts_FreeTier.md` ne sont rédigés **qu'une seule sous-tranche à la fois**, en commençant par **`4.1a`**.
+- **Discipline `Option 10A` :** `/Nouveaux_Prompts.md` et `/Planning_Execution_Prompts_FreeTier.md` ne sont rédigés **qu'une seule sous-tranche à la fois** (`4.1a ✅`, `4.1b ✅` ➔ suivante : **`4.1c`** ou tranche choisie).
 
-### 4.3. Ressources externes (`Phase 7`) & Prérequis de lancement `4.1a`
-- **`4.1a`, `4.1b`, `4.1c`, `4.2`, `4.3a`, `4.3b`, `4.6`, `4.7`, `4.8` :** `100 %` internes (`0` ressource externe ni nouvelle dépendance npm).
+### 4.3. Ressources externes (`Phase 7`) & Prochaine Porte d'Entrée (`4.1c`)
+- **`4.1a` (`✅`), `4.1b` (`✅`), `4.1c`, `4.2`, `4.3a`, `4.3b`, `4.6`, `4.7`, `4.8` :** `100 %` internes (`0` ressource externe ni nouvelle dépendance npm).
 - **`4.1d` (Google Drive) :** `MockSafFs` et `MockSyncTransport` couvrent `100 %` des tests automatisés hors-ligne ; le connecteur réel reprend le flux PKCE sans secret de `/reference_historique_v1/` (passage de l'écran de consentement OAuth Google Cloud de *Test* `7` j vers **Production** requis uniquement avant diffusion grand public).
 - **`4.4` (Brique J Tableur) :** dépendances `xlsx` / `papaparse` vérifiées et confinées en `await import()` paresseux dans `ComputeWorker` (`0` octet au boot).
-- **Porte d'entrée immédiate après Push GitHub de clôture `Point 4.0` :** ouvrir un **nouveau chat vierge (`Neon` ou `Helium`)** pour la **`Phase 8` de la sous-tranche `4.1a`** (génération de `Nouveaux_Prompts.md` + `Planning_Execution_Prompts_FreeTier.md` pour `4.1a.1`–`4.1a.9` + `Prompt 10` Audit `N+1`).
+- **Prochaine porte d'entrée opérationnelle :** ouvrir un **nouveau chat vierge (`Neon` ou `Helium`)** pour la **`Phase 8` de la sous-tranche `4.1c`** (`deduplication` + `interactive-entities` + Partage unifié — `8` prompts + `Prompt 9` Audit `N+1`).

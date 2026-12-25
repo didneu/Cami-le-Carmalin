@@ -11,6 +11,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   collectPreventiveSizeWarnings,
+  detectLegacyDeadButtonClasses,
+  detectUnsafeConfirmedDoubleCheck,
+  detectUtcDateSliceInUiOrBriques,
   runCanonicalGuardSelfTests,
   validateCanonicalBriqueIds,
   validateWorkerRpcContracts,
@@ -146,6 +149,15 @@ test('Garde-fou v2 — Cohérence canonique briqueId (G5), intégrité contrats 
     const summary = warnings.map((w) => `${w.relPath} (${w.lines} l. / ${(w.bytes / 1024).toFixed(1)} Ko)`).join(', ');
     t.diagnostic(`Veille préventive (> 450 l. ou > 22 Ko) : ${summary}`);
   }
+
+  const microGuardIssues: string[] = [];
+  for (const mod of runtimeModules) {
+    microGuardIssues.push(...detectUnsafeConfirmedDoubleCheck(mod.relPath, mod.content));
+    microGuardIssues.push(...detectLegacyDeadButtonClasses(mod.relPath, mod.content));
+    microGuardIssues.push(...detectUtcDateSliceInUiOrBriques(mod.relPath, mod.content));
+  }
+  assert.deepEqual(microGuardIssues, [], `Violations micro-détecteurs mécaniques :\n${microGuardIssues.join('\n')}`);
+
   runCanonicalGuardSelfTests();
 });
 
