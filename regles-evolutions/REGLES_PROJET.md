@@ -27,7 +27,7 @@
 ## 2. Rôle, Gouvernance, Exécution Maîtrisée & Plafonds Architecturaux
 
 ### 2.0. Méta-gouvernance, intangibilité et source unique de vérité
-- **Intangibilité :** interdiction formelle de créer, modifier, reformuler ou supprimer une règle dans les fichiers de règles (`/regles-evolutions/REGLES_PROJET.md`, `/regles-evolutions/MEMO_EXECUTION_COURTE.md`, `/regles-evolutions/INSTRUCTIONS_SYSTEME_AI_STUDIO.md`, `/regles-evolutions/REGLES_*.md`, `/regles-evolutions/GABARITS_AUDITS.md`) sans ordre direct ou validation écrite préalable du développeur. En cas d'ajustement utile, proposer d'abord et suspendre toute édition.
+- **Intangibilité :** interdiction formelle de créer, modifier, reformuler ou supprimer une règle dans les fichiers de règles (`/regles-evolutions/REGLES_PROJET.md`, `/regles-evolutions/METHODOLOGIE_EVOLUTION.md`, `/regles-evolutions/MEMO_EXECUTION_COURTE.md`, `/regles-evolutions/INSTRUCTIONS_SYSTEME_AI_STUDIO.md`, `/regles-evolutions/REGLES_*.md`, `/regles-evolutions/GABARITS_AUDITS.md`) sans ordre direct ou validation écrite préalable du développeur. En cas d'ajustement utile, proposer d'abord et suspendre toute édition.
 - **Source unique de vérité (zéro duplication) :** chaque règle réside une seule fois dans son fichier canonique :
   1. `/regles-evolutions/REGLES_PROJET.md` : invariants permanents du dépôt, gouvernance, plafonds, rétrocompatibilité, versionnage et déploiement ;
   2. `/regles-evolutions/METHODOLOGIE_EVOLUTION.md` : méthodologie du Pipeline en 10 Phases, profils de lecture, « Test des 3 OUI » et calibrage ;

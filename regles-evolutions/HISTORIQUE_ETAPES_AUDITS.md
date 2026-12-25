@@ -44,7 +44,7 @@
 - **Phases achevées :**
   - **`1A` :** duplication Remix et nouveau dépôt GitHub dédié.
   - **`1B` :** archivage intégral de l'ancien `src/` (`84` fichiers) et de l'ancien `index.html` dans `/reference_historique_v1/` ; création de la coquille neuve **TypeScript pur + DOM natif (`0` framework) + CSS natif (`0` Tailwind)** (`index.html < 150` l., `src/appEntry.ts`).
-  - **`1C` :** bascule de `/REGLES_PROJET.md`, `/ARCHITECTURE_MAP.md` et pose du garde-fou mécanique `src/__tests__/architectureGuard.test.ts` (DAG `6` compartiments, plafonds modulaires, zéro import `/reference_historique_v1/`).
+  - **`1C` :** bascule de `/REGLES_PROJET.md` *(depuis déplacé dans `/regles-evolutions/REGLES_PROJET.md`)*, `/ARCHITECTURE_MAP.md` et pose du garde-fou mécanique `src/__tests__/architectureGuard.test.ts` (DAG `6` compartiments, plafonds modulaires, zéro import `/reference_historique_v1/`).
   - **`1D` (`1D.1`–`1D.3`) :** toilettage documentaire complet et adoption du dossier externe v2 `'Cami-le-Carmalin'` (préservant en lecture seule `'Mes-agendas_autonomes'` pour la migration `v1 ➔ v2`).
 
 ---

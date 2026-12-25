@@ -1,7 +1,7 @@
 # Plan Opérationnel & Découpage DAG — Étape 4 (`Point 4.0` : `J` + `K` + Clôture)
 
 > **STATUT DU DOCUMENT :** `🔒 ARRÊTÉ & VIVANT` — Plan opérationnel canonique de l'Étape 4 (`Point 4.0 🔒` · `4.1a ✅` · `4.1b ✅` · suite prête : `4.1c–4.8`, cadence **Option permanente `10A`**, [`METHODOLOGIE_EVOLUTION.md §3.1`](./METHODOLOGIE_EVOLUTION.md)).
-> **Références canoniques :** [`HISTORIQUE_ETAPES_AUDITS.md §5`](./HISTORIQUE_ETAPES_AUDITS.md), [`ARCHITECTURE_TECHNIQUE.md §12.15`](./ARCHITECTURE_TECHNIQUE.md), [`REGLES_CONCEPTION_DEV.md §2–§6`](./REGLES_CONCEPTION_DEV.md) et [`REGLES_UI_UX.md §7`](./REGLES_UI_UX.md).
+> **Références canoniques :** [`HISTORIQUE_ETAPES_AUDITS.md §5`](./HISTORIQUE_ETAPES_AUDITS.md), [`ARCHITECTURE_TECHNIQUE.md §12.8 (point 15)`](./ARCHITECTURE_TECHNIQUE.md), [`REGLES_CONCEPTION_DEV.md §2–§6`](./REGLES_CONCEPTION_DEV.md) et [`REGLES_UI_UX.md §7`](./REGLES_UI_UX.md).
 
 ---
 
