@@ -1034,3 +1034,113 @@ test('4.1b.9 — Modale 3 : 3 catégories de tests négatifs (Rollback, Saisies 
     harness.cleanup();
   }
 });
+
+test('4.1c.4 — Modale 2 : Entités & Cartes (mapProvider, heuristique), Annuler & erreur onSave() A4', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+
+    // 1. Nouveaux champs : valeurs par défaut (openstreetmap + true) et sauvegarde modifiée (google + false)
+    let savedSettings: LocalDeviceSettings | null = null;
+    const mEdit = openDeviceSettingsModal({
+      settings: sampleDeviceSettings(false),
+      diagnosticReport: sampleDiagReport(),
+      doc,
+      stack,
+      onSave: (next) => {
+        savedSettings = next;
+      },
+    });
+    assert.ok(mEdit.element.querySelector('[data-entities-section="true"]'));
+    const mapSel = mEdit.element.querySelector('select[name="map_provider"]') as HTMLSelectElement;
+    const heurSwitch = mEdit.element.querySelector('input[name="interactive_entities_heuristic"]') as HTMLInputElement;
+    assert.equal(mapSel.value, 'openstreetmap');
+    assert.equal(heurSwitch.checked, true);
+
+    mapSel.value = 'google';
+    mapSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    heurSwitch.checked = false;
+    heurSwitch.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    (mEdit.element.querySelector('[data-action="save-device-settings"]') as HTMLElement).click();
+    await flushMicrotasks();
+
+    assert.equal((savedSettings as LocalDeviceSettings | null)?.mapProvider, 'google');
+    assert.equal((savedSettings as LocalDeviceSettings | null)?.interactiveEntitiesHeuristicEnabled, false);
+
+    // 2. Annuler après modification de mapProvider & heuristique -> zéro onSave et données initiales intactes
+    const original = sampleDeviceSettings(false);
+    let cancelSaveCalls = 0;
+    const mCancel = openDeviceSettingsModal({
+      settings: original,
+      diagnosticReport: sampleDiagReport(),
+      doc,
+      stack,
+      onSave: () => {
+        cancelSaveCalls += 1;
+      },
+    });
+    const mapCancel = mCancel.element.querySelector('select[name="map_provider"]') as HTMLSelectElement;
+    mapCancel.value = 'apple';
+    mapCancel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const heurCancel = mCancel.element.querySelector('input[name="interactive_entities_heuristic"]') as HTMLInputElement;
+    heurCancel.checked = false;
+    heurCancel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+
+    const cancelBtn = Array.from(mCancel.element.querySelectorAll('.cami-modal-actions button')).find(
+      (b) => b.textContent?.trim() === 'Annuler'
+    ) as unknown as HTMLElement;
+    cancelBtn.click();
+    (doc.querySelector('[data-confirm-action="confirm"]') as unknown as HTMLElement).click();
+    await flushMicrotasks();
+
+    assert.equal(mCancel.isOpen(), false);
+    assert.equal(cancelSaveCalls, 0);
+    assert.equal(original.mapProvider, undefined);
+    assert.equal(original.interactiveEntitiesHeuristicEnabled, undefined);
+
+    // 3. Transaction A4 : rejet onSave() garde la modale ouverte, affiche erreur, puis déverrouille
+    let saveAttempts = 0;
+    let shouldFail = true;
+    let rejectTrigger!: () => void;
+    const mErr = openDeviceSettingsModal({
+      settings: sampleDeviceSettings(false),
+      diagnosticReport: sampleDiagReport(),
+      doc,
+      stack,
+      onSave: () => {
+        saveAttempts += 1;
+        if (shouldFail) {
+          return new Promise<void>((_res, rej) => {
+            rejectTrigger = () => rej(new Error('Échec écriture locale'));
+          });
+        }
+      },
+    });
+    const saveBtn = mErr.element.querySelector('[data-action="save-device-settings"]') as HTMLButtonElement;
+    saveBtn.click();
+    saveBtn.click();
+    assert.equal(saveAttempts, 1, 'Verrou inFlight doit bloquer le double-clic');
+    assert.equal(saveBtn.disabled, true);
+
+    rejectTrigger();
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    assert.equal(mErr.isOpen(), true, 'Erreur onSave() ne doit pas fermer la modale');
+    assert.equal(saveBtn.disabled, false, 'Bouton Enregistrer réactivé après erreur');
+    const errEl = mErr.element.querySelector('[data-save-error="true"]') as HTMLElement;
+    assert.equal(errEl.hasAttribute('hidden'), false);
+    assert.equal(errEl.textContent, 'Échec écriture locale');
+
+    // Nouvelle tentative réussie après erreur
+    shouldFail = false;
+    saveBtn.click();
+    await flushMicrotasks();
+    assert.equal(saveAttempts, 2);
+    assert.equal(mErr.isOpen(), false);
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
