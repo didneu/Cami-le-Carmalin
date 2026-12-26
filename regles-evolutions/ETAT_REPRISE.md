@@ -1,4 +1,4 @@
 # Point de Reprise Automatique (Anti-Interruption)
 
-- **STATUT :** `INACTIF` *(Dernière opération terminée : allègement des règles de génération de prompts et d'audits pour économie de contexte prioritaire — retrait « 100 % clé en main » et « Lisibilité humaine prioritaire », retour au court prompt d'audit unique, nombre minimal de micro-prompts et écriture bornée `<= 25 Ko` — `v2.0.0.0` inchangée)*
-- **PROCHAINE ÉTAPE PRÊTE :** `Phase 8` — régénérer les prompts courts de la sous-tranche **`4.1c`** dans un nouveau chat vierge (`Neon`), puis lancer la `Phase 9`.
+- **STATUT :** `INACTIF` *(Dernière opération terminée : `Phase 8` — régénération complète au format court allégé de `PROMPTS_ACTIFS.md` et `PLANNING_PROMPTS_FREETIER.md` pour la sous-tranche **`4.1c`** : `8` prompts de code courts incluant la scission `AG-02` et la recette Chromium + `1` seul court `Prompt 9 (N+1)` unique `[Neon]`, `COCKPIT_PROJET.md §1` synchronisé — `v2.0.0.0` inchangée)*
+- **PROCHAINE ÉTAPE PRÊTE :** `Phase 9` sous-tranche **`4.1c`** — exécuter le **`Prompt 1 [Neon]`** (`4.1c.1` : Contrats dédup + `deduplicationEngine` `O(N)` & `ComputeWorker`) dans un nouveau chat vierge.

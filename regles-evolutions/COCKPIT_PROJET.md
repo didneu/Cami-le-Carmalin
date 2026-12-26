@@ -27,7 +27,7 @@
   - **Étape 4 — Sous-tranche `4.1a` (`✅ CLÔTURÉE & ASSAINIE`, `21/12/2026`) :** fondation données, migration SQLite `1 ➔ 2`, CRDT différentiel Niveau 2, moteurs purs/récurrences, `EntitlementGate`, `CommandBus`, `ReminderScheduler` (`30/30` suites · `237/237` tests).
   - **Étape 4 — Sous-tranche `4.1b` (`✅ CLÔTURÉE & ASSAINIE`, `25/12/2026`) :** Carnet `#1` utilisable localement (template `01-carnet-echeances.json`, notice HTML précachée, `5` briques `#1`, Vue Liste WBS, Modale `6` gabarits, `Affichage & Filtres` + Zoom dissocié — **`39/39` suites · `305/305` tests**, recette Chromium desktop + mobile `0` erreur).
   - **Gouvernance (`25–26/12/2026`) :** allègement en `2` profils de lecture à **économie de contexte prioritaire** (`/regles-evolutions/MEMO_EXECUTION_COURTE.md`), `3` micro-détecteurs mécaniques, prompts courts en nombre minimal équilibré (retrait « 100 % clé en main » et « Lisibilité humaine prioritaire »), retour aux `3` courts prompts d'audit uniques (`GABARITS_AUDITS.md`), écriture bornée `<= 25 Ko` en Phase 8, registre [`HISTORIQUE_ETAPES_AUDITS.md`](./HISTORIQUE_ETAPES_AUDITS.md) et centralisation complète dans `/regles-evolutions/`.
-- **Prochaine action opérationnelle :** régénérer les prompts de la sous-tranche **`4.1c`** au format court dans un nouveau chat vierge (`Phase 8`), puis exécuter la `Phase 9` (`4.1c`).
+- **Prochaine action opérationnelle :** `Phase 8` de la sous-tranche **`4.1c` prête (`26/12/2026`)** — `8` prompts de code courts + `1` court `Prompt 9 (N+1)` unique `[Neon]` régénérés dans [`PROMPTS_ACTIFS.md`](./PROMPTS_ACTIFS.md) et [`PLANNING_PROMPTS_FREETIER.md`](./PLANNING_PROMPTS_FREETIER.md) (`AG-02` inclus) ; lancer la **`Phase 9`** (`Prompt 1 [Neon]` dans un nouveau chat vierge).
 
 ---
 
