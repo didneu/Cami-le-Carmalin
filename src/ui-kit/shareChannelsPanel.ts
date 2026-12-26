@@ -160,6 +160,7 @@ export function createShareChannelsPanel(options: ShareChannelsPanelOptions): Sh
   const content = mkEl(doc, 'div', 'cami-share-panel') as HTMLDivElement;
   const footer = mkEl(doc, 'div', 'cami-share-footer') as HTMLDivElement;
   const cleanups: Array<() => void> = [];
+  const channelCleanups: Array<() => void> = [];
   const btns: ButtonController[] = [];
 
   let previewEl: HTMLPreElement | null = null;
@@ -183,6 +184,7 @@ export function createShareChannelsPanel(options: ShareChannelsPanelOptions): Sh
 
   const clearButtons = (): void => {
     while (btns.length > 0) btns.pop()?.unmount();
+    while (channelCleanups.length > 0) channelCleanups.pop()?.();
   };
 
   const disposeTree = (): void => {
@@ -291,7 +293,7 @@ export function createShareChannelsPanel(options: ShareChannelsPanelOptions): Sh
       a.textContent = label;
       const fn = (): void => options.onChannelSelect?.(plan.channel, plan);
       a.addEventListener('click', fn);
-      cleanups.push(() => a.removeEventListener('click', fn));
+      channelCleanups.push(() => a.removeEventListener('click', fn));
       host.appendChild(a);
       return;
     }

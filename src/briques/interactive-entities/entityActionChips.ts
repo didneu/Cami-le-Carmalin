@@ -214,13 +214,21 @@ function toVCard(entities: readonly DetectedInteractiveEntity[], fallbackName?: 
   };
 }
 
-function makeBtn(doc: Document, label: string, action: string, onClick: () => void | Promise<void>): HTMLElement {
+function makeBtn(
+  doc: Document,
+  label: string,
+  action: string,
+  onClick: () => void | Promise<void>,
+  cleanups: Array<() => void>
+): HTMLElement {
   const btn = mkEl(doc, 'button', 'cami-entity-action-btn', label);
   btn.setAttribute('type', 'button');
   btn.setAttribute('data-entity-action', action);
-  btn.addEventListener('click', () => {
+  const onBtnClick = (): void => {
     void onClick();
-  });
+  };
+  btn.addEventListener('click', onBtnClick);
+  cleanups.push(() => btn.removeEventListener('click', onBtnClick));
   return btn;
 }
 
@@ -290,18 +298,24 @@ export function renderEntityActionChips(
         }
         list.appendChild(
           track(
-            makeBtn(doc, i18nSvc.t('entities.action_copy'), 'copy', async () => {
-              let ok = false;
-              if (clip?.writeText) {
-                try {
-                  await clip.writeText(e.normalized);
-                  ok = true;
-                } catch {
-                  ok = false;
+            makeBtn(
+              doc,
+              i18nSvc.t('entities.action_copy'),
+              'copy',
+              async () => {
+                let ok = false;
+                if (clip?.writeText) {
+                  try {
+                    await clip.writeText(e.normalized);
+                    ok = true;
+                  } catch {
+                    ok = false;
+                  }
                 }
-              }
-              options.onCopy?.(e.normalized, ok);
-            })
+                options.onCopy?.(e.normalized, ok);
+              },
+              cleanups
+            )
           )
         );
         group.appendChild(list);
@@ -311,22 +325,52 @@ export function renderEntityActionChips(
       const contact = options.vcardContact ?? toVCard(entities, options.contactName);
       if (entities.length > 0 || options.vcardContact) {
         const util = mkEl(doc, 'div', 'cami-entity-list');
-        util.appendChild(track(makeBtn(doc, i18nSvc.t('entities.action_vcard'), 'vcard', () => {
-          vcard.exportContact(contact);
-        })));
+        util.appendChild(
+          track(
+            makeBtn(
+              doc,
+              i18nSvc.t('entities.action_vcard'),
+              'vcard',
+              () => {
+                vcard.exportContact(contact);
+              },
+              cleanups
+            )
+          )
+        );
         if (!options.readOnly && options.onAddToDirectory) {
-          util.appendChild(track(makeBtn(doc, i18nSvc.t('entities.action_add_directory'), 'add_directory', () => {
-            return options.onAddToDirectory?.(contact);
-          })));
+          util.appendChild(
+            track(
+              makeBtn(
+                doc,
+                i18nSvc.t('entities.action_add_directory'),
+                'add_directory',
+                () => {
+                  return options.onAddToDirectory?.(contact);
+                },
+                cleanups
+              )
+            )
+          );
         }
         rootEl.appendChild(util);
       }
 
       if (!options.readOnly && options.showContactPicker && options.onPickContact) {
         const row = mkEl(doc, 'div', 'cami-entity-list');
-        row.appendChild(track(makeBtn(doc, i18nSvc.t('entities.action_pick_contact'), 'pick_contact', () => {
-          return options.onPickContact?.();
-        })));
+        row.appendChild(
+          track(
+            makeBtn(
+              doc,
+              i18nSvc.t('entities.action_pick_contact'),
+              'pick_contact',
+              () => {
+                return options.onPickContact?.();
+              },
+              cleanups
+            )
+          )
+        );
         rootEl.appendChild(row);
       } else if (!options.readOnly && options.showContactPickerUnavailableNote) {
         const note = mkEl(doc, 'p', 'cami-entity-picker-note', i18nSvc.t('entities.contact_picker_unavailable'));

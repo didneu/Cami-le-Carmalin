@@ -44,6 +44,21 @@ export interface MergeDuplicatePairInput extends DedupActionOptions {
   readonly labelKey?: string;
 }
 
+export interface MergeDuplicatePairsBatchInput extends DedupActionOptions {
+  readonly carnetId: UUIDv7;
+  readonly pairs: readonly DuplicateAnalysisResult[];
+  readonly allRecords: readonly CanonicalRecord[];
+  readonly allLinks: readonly CanonicalLink[];
+  readonly batchId?: UUIDv7;
+  readonly labelKey?: string;
+}
+
+export interface MergeDuplicatePairsBatchResult {
+  readonly result: CommandExecutionResult;
+  readonly absorbedIds: readonly UUIDv7[];
+  readonly updatedSurvivors: ReadonlyMap<UUIDv7, CanonicalRecord>;
+}
+
 export interface NearDuplicateCandidate {
   readonly record: CanonicalRecord;
   readonly result: DuplicateAnalysisResult;
@@ -297,6 +312,35 @@ export function buildMergeDuplicateBatch(input: MergeDuplicatePairInput): Comman
   };
 }
 
+/** Construit le `CanonicalSpace` mis à jour avec une paire ignorée supplémentaire. */
+export function buildSpaceWithDismissedPair(
+  space: CanonicalSpace,
+  recordIdA: UUIDv7,
+  recordIdB: UUIDv7,
+  nowMs?: number
+): { readonly space: CanonicalSpace; readonly alreadyDismissed: boolean } {
+  const [minId, maxId] = recordIdA < recordIdB ? [recordIdA, recordIdB] : [recordIdB, recordIdA];
+  const currentMap = readDismissedMap(space);
+  const key = buildPairKey(minId, maxId);
+  if (key in currentMap) {
+    return { space, alreadyDismissed: true };
+  }
+  const nextMap: Record<string, DismissedDuplicatePair> = {
+    ...currentMap,
+    [key]: { recordIdA: minId, recordIdB: maxId, dismissedAtMs: nowMs ?? Date.now() },
+  };
+  return {
+    alreadyDismissed: false,
+    space: {
+      ...structuredClone(space),
+      payload: {
+        ...structuredClone(space.payload ?? {}),
+        dismissedDuplicatePairs: nextMap as unknown as JsonObject,
+      },
+    },
+  };
+}
+
 /** Action 1 (`Tout conserver`) : mémorise la paire dans `space.payload.dismissedDuplicatePairs`. */
 export async function keepBothDuplicatePair(
   commandBus: CommandBusContract,
@@ -306,29 +350,17 @@ export async function keepBothDuplicatePair(
   opts: DedupActionOptions = {}
 ): Promise<CommandExecutionResult> {
   if (!recordIdA || !recordIdB || recordIdA === recordIdB) return errorResult();
-  const [minId, maxId] = recordIdA < recordIdB ? [recordIdA, recordIdB] : [recordIdB, recordIdA];
-  const currentMap = readDismissedMap(space);
-  const key = buildPairKey(minId, maxId);
-  if (key in currentMap) {
+  const built = buildSpaceWithDismissedPair(space, recordIdA, recordIdB, opts.nowMs);
+  if (built.alreadyDismissed) {
     return { ok: true, affectedIds: [space.id] };
   }
-  const nextMap: Record<string, DismissedDuplicatePair> = {
-    ...currentMap,
-    [key]: { recordIdA: minId, recordIdB: maxId, dismissedAtMs: opts.nowMs ?? Date.now() },
-  };
   return commandBus.dispatch({
     kind: 'space.upsert',
     targetCarnetId: space.kind === 'carnet' ? space.id : null,
     actorKind: opts.actorKind,
     actorUserId: opts.actorUserId,
     idempotencyToken: opts.idempotencyToken,
-    space: {
-      ...structuredClone(space),
-      payload: {
-        ...structuredClone(space.payload ?? {}),
-        dismissedDuplicatePairs: nextMap as unknown as JsonObject,
-      },
-    },
+    space: built.space,
   });
 }
 
@@ -351,6 +383,33 @@ export async function keepOnlyOneDuplicate(
   });
 }
 
+function applyPatchToRecordLocal(
+  rec: CanonicalRecord,
+  patch: Partial<CanonicalRecord>
+): CanonicalRecord {
+  const nextFacets = { ...rec.facets };
+  if (patch.facets && isPlainObject(patch.facets)) {
+    for (const [k, v] of Object.entries(patch.facets)) {
+      if (isPlainObject(v) && isPlainObject(nextFacets[k])) {
+        nextFacets[k] = { ...(nextFacets[k] as JsonObject), ...v };
+      } else if (v !== undefined) {
+        nextFacets[k] = v;
+      }
+    }
+  }
+  return { ...rec, ...patch, facets: nextFacets };
+}
+
+/** Applique localement la fusion `absorbed -> survivor` pour synchroniser l'état UI en mémoire. */
+export function computeMergedSurvivorLocal(
+  survivor: CanonicalRecord,
+  absorbed: CanonicalRecord,
+  recordsById: ReadonlyMap<UUIDv7, CanonicalRecord>
+): CanonicalRecord {
+  const patch = buildComplementaryPatch(survivor, absorbed, recordsById);
+  return Object.keys(patch).length > 0 ? applyPatchToRecordLocal(survivor, patch) : survivor;
+}
+
 /** Action 3 (`Fusionner`) : transfert WBS + `links` + champs complémentaires en `1` `Undo`. */
 export async function mergeDuplicatePair(
   commandBus: CommandBusContract,
@@ -358,6 +417,82 @@ export async function mergeDuplicatePair(
 ): Promise<CommandExecutionResult> {
   const batch = buildMergeDuplicateBatch(input);
   return batch ? commandBus.dispatchBatch(batch) : errorResult();
+}
+
+/** Action 3bis (lot) : fusionne plusieurs paires en `1` seul `CommandBatch` (`1` seul `Undo`), sans réutiliser un élément déjà absorbé. */
+export async function mergeDuplicatePairsBatch(
+  commandBus: CommandBusContract,
+  input: MergeDuplicatePairsBatchInput
+): Promise<MergeDuplicatePairsBatchResult> {
+  const workingRecords = new Map<UUIDv7, CanonicalRecord>(
+    input.allRecords.map((r) => [r.id, r])
+  );
+  let workingLinks: CanonicalLink[] = [...input.allLinks];
+  const absorbedIds = new Set<UUIDv7>();
+  const updatedSurvivors = new Map<UUIDv7, CanonicalRecord>();
+  const allCommands: AppCommand[] = [];
+
+  for (const pair of input.pairs) {
+    if (absorbedIds.has(pair.recordIdA) || absorbedIds.has(pair.recordIdB)) continue;
+    const survivor = workingRecords.get(pair.recordIdA);
+    const absorbed = workingRecords.get(pair.recordIdB);
+    if (!survivor || !absorbed) continue;
+
+    const singleBatch = buildMergeDuplicateBatch({
+      carnetId: input.carnetId,
+      survivor,
+      absorbed,
+      allRecords: Array.from(workingRecords.values()),
+      allLinks: workingLinks,
+      nowMs: input.nowMs,
+    });
+    if (!singleBatch) continue;
+
+    allCommands.push(...singleBatch.commands);
+    absorbedIds.add(absorbed.id);
+    const nextSurvivor = computeMergedSurvivorLocal(survivor, absorbed, workingRecords);
+    workingRecords.set(survivor.id, nextSurvivor);
+    updatedSurvivors.set(survivor.id, nextSurvivor);
+    workingRecords.delete(absorbed.id);
+
+    for (const [id, rec] of workingRecords.entries()) {
+      if (rec.parentId === absorbed.id) {
+        workingRecords.set(id, { ...rec, parentId: survivor.id });
+      }
+    }
+    const deletedLinkIds = new Set(
+      singleBatch.commands
+        .filter((c): c is Extract<AppCommand, { kind: 'link.delete' }> => c.kind === 'link.delete')
+        .map((c) => c.linkId)
+    );
+    const addedLinks = singleBatch.commands
+      .filter((c): c is Extract<AppCommand, { kind: 'link.upsert' }> => c.kind === 'link.upsert')
+      .map((c) => c.link);
+    workingLinks = [
+      ...workingLinks.filter((l) => !deletedLinkIds.has(l.id)),
+      ...addedLinks,
+    ];
+  }
+
+  if (allCommands.length === 0) {
+    return { result: errorResult(), absorbedIds: [], updatedSurvivors };
+  }
+
+  const batch: CommandBatch = {
+    batchId: input.batchId ?? generateUuidV7(input.nowMs),
+    carnetId: input.carnetId,
+    labelKey: input.labelKey ?? 'dedup.merge_done',
+    actorKind: input.actorKind,
+    actorUserId: input.actorUserId,
+    idempotencyToken: input.idempotencyToken,
+    commands: allCommands,
+  };
+  const result = await commandBus.dispatchBatch(batch);
+  return {
+    result,
+    absorbedIds: result.ok ? Array.from(absorbedIds) : [],
+    updatedSurvivors: result.ok ? updatedSurvivors : new Map(),
+  };
 }
 
 /** Action 4 (`Relier`) : crée un lien `relationType: 'related'` idempotent. */

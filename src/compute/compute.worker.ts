@@ -353,7 +353,7 @@ export function createComputeWorkerController(
               source: 'compute_worker',
               presentation: 'thin_bar',
               phaseMode: 'determinate',
-              labelKey: 'progress.indeterminate',
+              labelKey: 'dedup.analyzing',
               percent,
               cancellable: true,
               done,

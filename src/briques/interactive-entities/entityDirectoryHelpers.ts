@@ -149,11 +149,23 @@ export async function pickContactFromDevice(
   }
 }
 
-function readFacetText(rec: CanonicalRecord, key: string): string {
-  const facet = rec.facets[rec.kind];
-  if (!isPlainObject(facet)) return '';
-  const val = facet[key];
-  return typeof val === 'string' ? val.trim() : '';
+function readFacetText(rec: CanonicalRecord, keys: readonly string[]): string {
+  const candidates = [rec.facets.annuaire, rec.facets[rec.kind]];
+  for (const facet of candidates) {
+    if (!isPlainObject(facet)) continue;
+    for (const key of keys) {
+      const val = facet[key];
+      if (typeof val === 'string' && val.trim().length > 0) return val.trim();
+    }
+  }
+  return '';
+}
+
+function splitPersonName(fullName: string): { firstName?: string; lastName?: string } {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return {};
+  if (parts.length === 1) return { firstName: parts[0] };
+  return { firstName: parts[0], lastName: parts.slice(1).join(' ') };
 }
 
 /** Anti-doublon Annuaire (`ownerCarnetId: null`) via `QueryBus` sans import croisé. */
@@ -181,8 +193,10 @@ export async function findDirectoryDuplicates(
     });
     for (const rec of res.page.items) {
       if (rec.ownerCarnetId !== null || rec.deletedAt !== null) continue;
-      const rEmail = readFacetText(rec, 'email').toLowerCase();
-      const rPhone = extractDigits(readFacetText(rec, 'phone') || readFacetText(rec, 'mobile'));
+      const rEmail = readFacetText(rec, ['email', 'primaryEmail', 'genericEmail']).toLowerCase();
+      const rPhone = extractDigits(
+        readFacetText(rec, ['phone', 'mobile', 'primaryMobile', 'switchboardPhone'])
+      );
       const rName = normalizeLabel(rec.title);
       if (
         (email && email === rEmail) ||
@@ -245,8 +259,9 @@ export async function addContactToDirectory(params: {
   const nowMs = params.nowMs ?? Date.now();
   const kind = c.kind ?? 'person_physical';
   const hlc = createHlcClock('entities-dir', () => nowMs).tick();
+  const nameParts = kind === 'person_physical' ? splitPersonName(fullName) : {};
   const facetData = {
-    ...(kind === 'person_legal' ? { legalName: fullName } : {}),
+    ...(kind === 'person_legal' ? { legalName: fullName } : nameParts),
     ...(c.email ? { email: c.email.trim() } : {}),
     ...(c.phone ? { phone: c.phone.trim() } : {}),
     ...(kind === 'person_legal' && c.website ? { website: c.website.trim() } : {}),
@@ -272,10 +287,10 @@ export async function addContactToDirectory(params: {
     reminders: [],
     statusCode: 'nouveau',
     priorityCode: null,
-    facets: { [kind]: facetData },
+    facets: { annuaire: facetData },
     fieldHlc: {
       title: hlc,
-      [`facets.${kind}`]: hlc,
+      'facets.annuaire': hlc,
     },
     vaultScope: null,
     encryptedPayload: null,

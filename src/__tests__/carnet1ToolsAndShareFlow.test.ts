@@ -349,6 +349,34 @@ test('4.1c.8 — Chargement paresseux 0 o au boot + pré-alerte doublon créatio
     (env.harness.document.querySelector('[data-confirm-action="confirm"]') as unknown as HTMLButtonElement).click();
     await waitUntil('modale fermée', () => env.harness.document.querySelector('.cami-editor-modal') === null);
     assert.equal(env.harness.document.querySelector('[data-dedup-near-callout="true"]'), null);
+
+    // P0.1 : avec 2 doublons déjà présents dans le Carnet, un titre sans rapport ne doit PAS déclencher de pré-alerte
+    const existingDup = makeRecord(space.id, 'Facture EDF 2026', '2026-05-10', '', 500);
+    assert.equal(
+      (await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: space.id, record: existingDup })).ok,
+      true
+    );
+    const newBtn2 = env.root.querySelector('[data-action-id="new_element"]') as HTMLButtonElement | null;
+    assert.ok(newBtn2);
+    newBtn2.click();
+    await waitUntil('modale création 2 ouverte', () => env.harness.document.querySelector('.cami-editor-modal') !== null);
+    const titleInput2 = env.harness.document.querySelector('[data-editor-field="title"]') as HTMLInputElement | null;
+    assert.ok(titleInput2);
+    setInputValue(titleInput2, 'Achat pain boulangerie complètement distinct');
+    await flush(80);
+    assert.equal(
+      env.harness.document.querySelector('[data-dedup-near-callout="true"]'),
+      null,
+      'P0.1 : aucun faux positif pré-alerte ne doit apparaître sur un titre sans rapport'
+    );
+    const closeBtn2 = env.harness.document.querySelector('[data-editor-action="cancel"]') as HTMLButtonElement | null;
+    closeBtn2?.click();
+    await waitUntil(
+      'confirmation abandon 2 affichée',
+      () => env.harness.document.querySelector('[data-confirm-action="confirm"]') !== null
+    );
+    (env.harness.document.querySelector('[data-confirm-action="confirm"]') as unknown as HTMLButtonElement).click();
+    await waitUntil('modale 2 fermée', () => env.harness.document.querySelector('.cami-editor-modal') === null);
     await flush(30);
   } finally {
     renderer?.unmount();

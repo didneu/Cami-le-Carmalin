@@ -13,7 +13,6 @@ import type { BriquePlugin } from '../contracts/plugins.ts';
 import type { InteractiveEntityKind, MapProviderId } from '../contracts/shareAndEntities.ts';
 import type { CanonicalRecord, CanonicalSpace, DismissedDuplicatePair } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
-import { analyzeDuplicates } from '../compute/deduplicationEngine.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { ProgressBus } from '../kernel/progressBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
@@ -64,6 +63,17 @@ export interface EditorEntitiesMountContext {
   readonly getBriqueLoader: (briqueId: string) => EditorBriqueLoaderFn | undefined;
   readonly readEntityPreferences?: () => Promise<EditorEntityPrefs>;
   readonly buildPreviewRecord: (draft: ElementEditorDraft) => CanonicalRecord;
+}
+
+function isPlainObj(value: unknown): value is JsonObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isSpaceVaultEncrypted(space: CanonicalSpace): boolean {
+  if (typeof space.payload?.vaultScope === 'string' && space.payload.vaultScope.trim().length > 0) {
+    return true;
+  }
+  return isPlainObj(space.payload?.vault_keys) || isPlainObj(space.payload?.vaultKeys);
 }
 
 export function buildDraftPreviewRecord(
@@ -170,12 +180,16 @@ export function checkEditorNearDuplicates(
 ): (() => void) | undefined {
   slot.replaceChildren();
   if (draft.title.trim().length < 2) return undefined;
+  if (isSpaceVaultEncrypted(ctx.space)) return undefined;
   const loader = ctx.getBriqueLoader('deduplication');
   if (!loader) return undefined;
   const abort = new AbortController();
   void (async () => {
-    await loader();
+    const [, engine] = await Promise.all([loader(), import('../compute/deduplicationEngine.ts')]);
     if (abort.signal.aborted || ctx.isDisposed()) return;
+    const draftId = '__draft_near_dup__';
+    const preview = ctx.buildPreviewRecord(draft);
+    if (preview.vaultScope !== null || preview.encryptedPayload !== null) return;
     const res = await ctx.queryBus.queryRecords({
       ownerCarnetId: ctx.space.id,
       includeArchived: false,
@@ -184,9 +198,8 @@ export function checkEditorNearDuplicates(
       offset: 0,
     });
     if (abort.signal.aborted || ctx.isDisposed()) return;
-    const draftId = '__draft_near_dup__';
     const draftRec: CanonicalRecord = {
-      ...ctx.buildPreviewRecord(draft),
+      ...preview,
       id: draftId,
       deletedAt: null,
       encryptedPayload: null,
@@ -194,18 +207,22 @@ export function checkEditorNearDuplicates(
     const scoped = [
       draftRec,
       ...res.page.items.filter(
-        (r) => r.deletedAt === null && r.encryptedPayload === null && r.vaultScope === draftRec.vaultScope
+        (r) => r.deletedAt === null && r.encryptedPayload === null && r.vaultScope === null
       ),
     ];
     if (scoped.length < 2) return;
-    const matches = analyzeDuplicates({
+    const matches = engine.analyzeDuplicates({
       records: scoped,
       carnetId: ctx.space.id,
       dismissedPairs: readDismissedPairs(ctx.space),
       includeDismissed: false,
       signal: abort.signal,
     });
-    const hit = matches.find((m) => m.classification !== 'valid_distinct');
+    const hit = matches.find(
+      (m) =>
+        m.classification !== 'valid_distinct' &&
+        (m.recordIdA === draftId || m.recordIdB === draftId)
+    );
     if (!hit || abort.signal.aborted || ctx.isDisposed()) return;
     const otherId = hit.recordIdA === draftId ? hit.recordIdB : hit.recordIdA;
     const other = res.page.items.find((r) => r.id === otherId);

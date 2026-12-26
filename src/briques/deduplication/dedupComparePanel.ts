@@ -256,7 +256,6 @@ export function renderDedupComparePanel(
   root.setAttribute('aria-label', i18nSvc.t('dedup.panel_title'));
 
   const toolbar = mkEl(doc, 'div', 'cami-dedup-toolbar');
-  toolbar.appendChild(mkEl(doc, 'h3', 'cami-dedup-group-title', i18nSvc.t('dedup.panel_title')));
 
   const toggleLabel = mkEl(doc, 'label');
   const toggleInput = mkEl(doc, 'input') as HTMLInputElement;

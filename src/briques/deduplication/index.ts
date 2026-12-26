@@ -32,22 +32,27 @@ import {
   type DedupPairAction,
 } from './dedupComparePanel.ts';
 import {
+  buildSpaceWithDismissedPair,
+  computeMergedSurvivorLocal,
   isPlainObject,
   keepBothDuplicatePair,
   keepOnlyOneDuplicate,
   linkDuplicatePair,
   mergeDuplicatePair,
+  mergeDuplicatePairsBatch,
   readDismissedPairs,
   type NearDuplicateCandidate,
 } from './dedupMergeHelpers.ts';
 
 export {
   buildMergeDuplicateBatch,
+  buildSpaceWithDismissedPair,
   findNearDuplicateCandidates,
   keepBothDuplicatePair,
   keepOnlyOneDuplicate,
   linkDuplicatePair,
   mergeDuplicatePair,
+  mergeDuplicatePairsBatch,
 } from './dedupMergeHelpers.ts';
 export type {
   DedupActionOptions,
@@ -228,13 +233,37 @@ async function mountDedup(ctx: DeduplicationMountContext): Promise<void> {
   };
   activeSessions.set(container, session);
 
-  const records = ctx.records ?? [];
-  const links = ctx.links ?? [];
-  const recordsById = new Map<UUIDv7, CanonicalRecord>(records.map((r) => [r.id, r]));
-  const dismissedPairs = readDismissedPairs(ctx.space);
-  const isVaultScoped = isSpaceVaultScoped(ctx.space, records);
+  let currentSpace: CanonicalSpace = ctx.space;
+  let currentRecords: CanonicalRecord[] = [...(ctx.records ?? [])];
+  let currentLinks: CanonicalLink[] = [...(ctx.links ?? [])];
+  const recordsById = new Map<UUIDv7, CanonicalRecord>(currentRecords.map((r) => [r.id, r]));
+  const dismissedPairs = readDismissedPairs(currentSpace);
+  const isVaultScoped = isSpaceVaultScoped(currentSpace, currentRecords);
   let includeDismissed = ctx.includeDismissed === true;
   let duplicates: readonly DuplicateAnalysisResult[] = [];
+
+  const loadLinksForRecordIds = async (recordIds: readonly UUIDv7[]): Promise<void> => {
+    if (!ctx.queryBus || recordIds.length === 0) return;
+    const linksMap = new Map<string, CanonicalLink>(currentLinks.map((l) => [l.id, l]));
+    for (const recordId of recordIds) {
+      if (abortController.signal.aborted) break;
+      const found = await ctx.queryBus.queryLinks({
+        recordId,
+        direction: 'both',
+        scopeCarnetId: ctx.carnetId,
+      });
+      for (const link of found) linksMap.set(link.id, link);
+    }
+    currentLinks = Array.from(linksMap.values());
+  };
+
+  const removeResolvedRecordIds = (removedIds: ReadonlySet<UUIDv7>): void => {
+    for (const id of removedIds) recordsById.delete(id);
+    currentRecords = currentRecords.filter((r) => !removedIds.has(r.id));
+    duplicates = duplicates.filter(
+      (d) => !removedIds.has(d.recordIdA) && !removedIds.has(d.recordIdB)
+    );
+  };
 
   const render = (analyzing: boolean): void => {
     if (abortController.signal.aborted) return;
@@ -262,50 +291,72 @@ async function mountDedup(ctx: DeduplicationMountContext): Promise<void> {
           if (!recA || !recB) return false;
           let res: CommandExecutionResult;
           if (action === 'keep_both') {
-            res = await keepBothDuplicatePair(ctx.commandBus, ctx.space, recA.id, recB.id);
+            res = await keepBothDuplicatePair(ctx.commandBus, currentSpace, recA.id, recB.id);
             if (res.ok) {
+              currentSpace = buildSpaceWithDismissedPair(currentSpace, recA.id, recB.id).space;
               const key = buildDuplicatePairKey(recA.id, recB.id);
               duplicates = duplicates.map((d) =>
                 buildDuplicatePairKey(d.recordIdA, d.recordIdB) === key ? { ...d, dismissed: true } : d
               );
+              render(false);
             }
           } else if (action === 'keep_a') {
             res = await keepOnlyOneDuplicate(ctx.commandBus, ctx.carnetId, recB.id);
+            if (res.ok) {
+              removeResolvedRecordIds(new Set([recB.id]));
+              render(false);
+            }
           } else if (action === 'keep_b') {
             res = await keepOnlyOneDuplicate(ctx.commandBus, ctx.carnetId, recA.id);
+            if (res.ok) {
+              removeResolvedRecordIds(new Set([recA.id]));
+              render(false);
+            }
           } else if (action === 'merge_a') {
+            await loadLinksForRecordIds([recA.id, recB.id]);
             res = await mergeDuplicatePair(ctx.commandBus, {
               carnetId: ctx.carnetId,
               survivor: recA,
               absorbed: recB,
-              allRecords: records,
-              allLinks: links,
+              allRecords: currentRecords,
+              allLinks: currentLinks,
             });
+            if (res.ok) {
+              const nextSurv = computeMergedSurvivorLocal(recA, recB, recordsById);
+              recordsById.set(recA.id, nextSurv);
+              currentRecords = currentRecords.map((r) => (r.id === recA.id ? nextSurv : r));
+              removeResolvedRecordIds(new Set([recB.id]));
+              render(false);
+            }
           } else {
-            res = await linkDuplicatePair(ctx.commandBus, ctx.carnetId, recA.id, recB.id, links);
+            await loadLinksForRecordIds([recA.id, recB.id]);
+            res = await linkDuplicatePair(ctx.commandBus, ctx.carnetId, recA.id, recB.id, currentLinks);
           }
           ctx.onActionComplete?.(res, action);
           return res.ok;
         },
         onBatchMerge: async (pairs) => {
           if (ctx.readOnly || !ctx.commandBus || pairs.length === 0) return false;
-          let allOk = true;
-          for (const pair of pairs) {
-            if (abortController.signal.aborted) break;
-            const recA = recordsById.get(pair.recordIdA);
-            const recB = recordsById.get(pair.recordIdB);
-            if (!recA || !recB) continue;
-            const res = await mergeDuplicatePair(ctx.commandBus, {
-              carnetId: ctx.carnetId,
-              survivor: recA,
-              absorbed: recB,
-              allRecords: records,
-              allLinks: links,
-            });
-            ctx.onActionComplete?.(res, 'batch_merge');
-            if (!res.ok) allOk = false;
+          const involvedIds = Array.from(
+            new Set(pairs.flatMap((p) => [p.recordIdA, p.recordIdB]))
+          );
+          await loadLinksForRecordIds(involvedIds);
+          const batchRes = await mergeDuplicatePairsBatch(ctx.commandBus, {
+            carnetId: ctx.carnetId,
+            pairs,
+            allRecords: currentRecords,
+            allLinks: currentLinks,
+          });
+          if (batchRes.result.ok && batchRes.absorbedIds.length > 0) {
+            for (const [id, nextRec] of batchRes.updatedSurvivors.entries()) {
+              recordsById.set(id, nextRec);
+            }
+            currentRecords = currentRecords.map((r) => batchRes.updatedSurvivors.get(r.id) ?? r);
+            removeResolvedRecordIds(new Set(batchRes.absorbedIds));
+            render(false);
           }
-          return allOk;
+          ctx.onActionComplete?.(batchRes.result, 'batch_merge');
+          return batchRes.result.ok;
         },
       },
     });
@@ -313,8 +364,15 @@ async function mountDedup(ctx: DeduplicationMountContext): Promise<void> {
 
   render(true);
   try {
-    duplicates = await runAnalysis(ctx, records, dismissedPairs, abortController.signal);
+    duplicates = await runAnalysis(ctx, currentRecords, dismissedPairs, abortController.signal);
     if (abortController.signal.aborted) return;
+    if (ctx.links === undefined && duplicates.length > 0) {
+      const candidateIds = Array.from(
+        new Set(duplicates.flatMap((d) => [d.recordIdA, d.recordIdB]))
+      );
+      await loadLinksForRecordIds(candidateIds);
+      if (abortController.signal.aborted) return;
+    }
     ctx.onAnalysisComplete?.(duplicates);
     render(false);
   } catch {

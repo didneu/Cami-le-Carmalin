@@ -1,6 +1,6 @@
 # Plan Opérationnel & Découpage DAG — Étape 4 (`Point 4.0` : `J` + `K` + Clôture)
 
-> **STATUT DU DOCUMENT :** `🔒 ARRÊTÉ & VIVANT` — Plan opérationnel canonique de l'Étape 4 (`Point 4.0 🔒` · `4.1a ✅` · `4.1b ✅` · suite prête : `4.1c–4.8`, cadence **Option permanente `10A`**, [`METHODOLOGIE_EVOLUTION.md §3.1`](./METHODOLOGIE_EVOLUTION.md)).
+> **STATUT DU DOCUMENT :** `🔒 ARRÊTÉ & VIVANT` — Plan opérationnel canonique de l'Étape 4 (`Point 4.0 🔒` · `4.1a ✅` · `4.1b ✅` · `4.1c ✅` · suite prête : `4.1d–4.8`, cadence **Option permanente `10A`**, [`METHODOLOGIE_EVOLUTION.md §3.1`](./METHODOLOGIE_EVOLUTION.md)).
 > **Références canoniques :** [`HISTORIQUE_ETAPES_AUDITS.md §5`](./HISTORIQUE_ETAPES_AUDITS.md), [`ARCHITECTURE_TECHNIQUE.md §12.8 (point 15)`](./ARCHITECTURE_TECHNIQUE.md), [`REGLES_CONCEPTION_DEV.md §2–§6`](./REGLES_CONCEPTION_DEV.md) et [`REGLES_UI_UX.md §7`](./REGLES_UI_UX.md).
 
 ---
@@ -13,7 +13,7 @@
 - **2. Point `J` — Découpage DAG Détaillé de la `Tranche 4.1` en `4` Sous-Tranches Autonomes (`4.1a` à `4.1d`)** — *`[Transversal]` Portée : découpage lot par lot sans cycle de la Tranche `4.1`, compartiments DAG, fichiers exacts, tests ciblés et modèles IA Free Tier*
   - 2.1. Sous-tranche `4.1a` — Fondation Données, Migration SQLite `1 ➔ 2`, CRDT Différentiel, Calculs Purs & Micro-Noyau `#1` — **`✅ CLÔTURÉE & ASSAINIE (21/12/2026)`**
   - 2.2. Sous-tranche `4.1b` — Carnet `#1` Utilisable : Template, Notice HTML, `5` Briques `#1`, Vue Liste, Modale `6` Gabarits & `Affichage & Filtres` — **`✅ CLÔTURÉE & ASSAINIE (25/12/2026)`**
-  - 2.3. Sous-tranche `4.1c` — Briques Transverses `deduplication` (`9ᵉ`) & `interactive-entities` (`12ᵉ`) + Partage Unifié (`Phase 8 à régénérer au format court` : `~7–8` prompts + `1` court `Prompt N+1` unique)
+  - 2.3. Sous-tranche `4.1c` — Briques Transverses `deduplication` (`9ᵉ`) & `interactive-entities` (`12ᵉ`) + Partage Unifié — **`✅ CLÔTURÉE & ASSAINIE (26/12/2026)`**
   - 2.4. Sous-tranche `4.1d` — `DeltaSync` (Dossier Local / Android SAF ➔ Google Drive Résilient) & Profils d'Appareil `Solution 2` (`8–9` lots + `1` court `Prompt N+1` unique)
 - **3. Point `K` — Planification Complète des Tranches `4.2` à `4.8` & Clôture Globale Étape 4** — *Portée : ordonnancement DAG, dépendances, arbitrages tranchés (`Zéro Trace`, migration `v1` + bilan, import `.ics` entrant en `4.6`, `3` vues génériques `4.7`, Archivage Hybride `4.8`), sous-tranches et courts audits uniques `N+1` / `N+2`*
   - 3.1. Tranche `4.2` — Multi-instanciation uniforme `Option M1-Multi-instance`, Brique E `États personnalisés` & Modèle canonique de test « Zéro Trace » (`~5–7` prompts + court `Prompt N+1` unique)
@@ -23,10 +23,10 @@
   - 3.5. Tranche `4.6` — Passerelle Universelle `.ics` RFC 5545 Obligatoire (`100 % VEVENT + VALARM` + Import `.ics` Entrant) (`~5–7` prompts + court `Prompt N+1` unique)
   - 3.6. Tranche `4.7` — `3` Vues Génériques Supplémentaires (`kanban`, `gallery`, `table` — `10ᵉ` Vue `TableViewPlugin`) (`C.5`, `~5–7` prompts + court `Prompt N+1` unique)
   - 3.7. Tranche `4.8` — Brique Transverse d'Archivage Hybride Complet (`archivage`, `alwaysActive`) & Clôture Globale Étape 4 (`C.7`, `~5–7` prompts + court `Prompt N+1` unique + court `Prompt N+2` unique)
-- **4. Graphe de Dépendances Global, Volumétrie Free Tier, Ressources `Phase 7` & Porte d'Entrée `4.1c`** — *Portée : carte macro des `12` tranches/sous-tranches exécutables de l'Étape 4, prérequis externes et ordre de lancement immédiat*
+- **4. Graphe de Dépendances Global, Volumétrie Free Tier, Ressources `Phase 7` & Porte d'Entrée `4.1d`** — *Portée : carte macro des `12` tranches/sous-tranches exécutables de l'Étape 4, prérequis externes et ordre de lancement immédiat*
   - 4.1. Ordre séquentiel recommandé & dépendances DAG
   - 4.2. Volumétrie globale estimative & Répartition Free Tier (`Option 10A`)
-  - 4.3. Ressources externes (`Phase 7`) & Prochaine Porte d'Entrée (`4.1c`)
+  - 4.3. Ressources externes (`Phase 7`) & Prochaine Porte d'Entrée (`4.1d`)
 
 ---
 
@@ -98,8 +98,8 @@ La `Tranche 4.1` est scindée en **`4` sous-tranches séquentielles, compilables
 | **`4.1b.11`** | `src/__tests__/` | Tests d'intégration bout-en-bout Carnet `#1` (`carnet1CoreFlow.test.ts` : création depuis blueprint `#1`, CRUD + WBS + propagation + récurrences + Brique A report auto + filtres `3` voies + `5` états vides + `unmount()` `0 ms` + séparation `--cami-scale-data`/`--cami-scale-ui`) + recette navigateur réel Chromium (desktop + mobile, `0` erreur console). | `lint` + `npm test` + `build` + Playwright | **`Helium`** |
 | **`Prompt 14`** | Audit `N+1` | **Audit complet `4.1b` en `6` étapes (`GABARITS_AUDITS.md`) `[Neon]`** *(clôturé le `25/12/2026` : revue UI/CSS/`i18n`/A11y/recette navigateur réel, verrouillage du premier jalon quotidien utilisable)*. | `lint` + `npm test` + `build` + Playwright | **`Neon`** |
 
-### 2.3. Sous-tranche `4.1c` — Briques Transverses `deduplication` (`9ᵉ`) & `interactive-entities` (`12ᵉ`) + Partage Unifié (`Phase 8 à régénérer au format court` : `~7–8` prompts + `1` court `Prompt N+1` unique)
-*Objectif : livrer les deux briques transverses obligatoires `alwaysActive` et le socle réutilisable de partage multi-canaux avant la synchronisation et les tranches `4.3–4.6`, en incluant la scission préventive `modalsGlobalAndDevice.ts ➔ modalDeviceSettings.ts` (`AG-02`). À régénérer au format court (`~7–8` prompts de code + `1` seul court `Prompt N+1` unique `[Neon]`).*
+### 2.3. Sous-tranche `4.1c` — Briques Transverses `deduplication` (`9ᵉ`) & `interactive-entities` (`12ᵉ`) + Partage Unifié — **`✅ CLÔTURÉE & ASSAINIE (26/12/2026)`**
+*Statut : livrée et assainie (`Prompts 1`–`8` + `Prompt 9` Audit `N+1` `Option A`, `46/46` suites · `349/349` tests, `AG-02` soldé, recette Chromium `1280×800` + `390×844` `0` erreur — bilan complet dans [`HISTORIQUE_ETAPES_AUDITS.md §5.4`](./HISTORIQUE_ETAPES_AUDITS.md)).*
 
 | Lot | Compartiment DAG | Périmètre & fichiers exacts (`1–4` fichiers applicatifs) | Vérification ciblée | Modèle IA |
 | :--- | :--- | :--- | :--- | :--- |
@@ -111,7 +111,7 @@ La `Tranche 4.1` est scindée en **`4` sous-tranches séquentielles, compilables
 | **`4.1c.6`** | `src/i18n/` + `src/theme/` | Clés `src/i18n/fr.json` (`dedup.*`, `entities.*`, `share.*`) + styles `src/theme/base.css` (panneau comparatif `G.2`, puces d'actions entités interactives, `ShareChannelsPanel`, `print.css` masquant les boutons d'action). | `lint` + `test:guard` | **`Flash`** |
 | **`4.1c.7`** | `src/renderer/` + `src/ui-kit/` | Câblage `carnetViewHost.ts` + menu `Outils` / Modale 3 (*Vérifier les doublons*), Modale 2 (scission `modalDeviceSettings.ts`, fournisseur carte PC + interrupteur détection heuristique dans `local_device_kv`) et intégration `ShareChannelsPanel` dans `ActionBar` / Modale d'édition. | `lint` + `test:ui` | **`Hydrogen`** |
 | **`4.1c.8`** | `src/__tests__/` | Suites complètes `deduplication.test.ts` (charge `3 000` fiches `O(N)`, `3` catégories, fusion `1` `Undo`, `vault_scope`), `interactiveEntitiesAndShare.test.ts` (`6` langues téléphones/adresses, faux positifs, vCard `3.0`, `sms:` iOS/Android, seuil `1 500` car., `vault_scope`) + recette navigateur réel. | `lint` + `npm test` + Playwright | **`Helium`** |
-| **`Prompt N+1`** | Audit `N+1` | **Court `Prompt N+1` unique `4.1c` en `6` étapes (`GABARITS_AUDITS.md`) `[Neon]`** (zéro import croisé entre briques, allowlist URI, anti-ReDoS, `vault_scope` Fail-Closed, solde `AG-02`). | `lint` + `npm test` + `build` + Playwright | **`Neon`** |
+| **`Prompt 9`** | Audit `N+1` | **Court `Prompt N+1` unique `4.1c` en `6` étapes (`GABARITS_AUDITS.md`) `[Neon]`** *(clôturé le `26/12/2026` : zéro import croisé entre briques, allowlist URI, anti-ReDoS `6` langues, `vault_scope` Fail-Closed, couture `facets.annuaire`, lot `1` `Undo`, solde `AG-02`)*. | `lint` + `npm test` + `build` + Playwright | **`Neon`** |
 
 ### 2.4. Sous-tranche `4.1d` — `DeltaSync` (Dossier Local / Android SAF ➔ Google Drive Résilient) & Profils d'Appareil `Solution 2` (`8–9` lots + `1` court `Prompt N+1` unique)
 *Objectif : activer la synchronisation différentielle bi-appareils dans l'ordre validé en `4.0.1` (`Option 1` : Dossier local / SAF d'abord, puis Google Drive réel) avec reprise de profil d'appareil `Solution 2` (`4.0.4`).*
@@ -202,7 +202,7 @@ Toutes les tranches ci-dessous respectent l'**Option permanente `10A`** (prompts
 
 ---
 
-## 4. Graphe de Dépendances Global, Volumétrie Free Tier, Ressources `Phase 7` & Porte d'Entrée `4.1c`
+## 4. Graphe de Dépendances Global, Volumétrie Free Tier, Ressources `Phase 7` & Porte d'Entrée `4.1d`
 
 ### 4.1. Ordre séquentiel recommandé & dépendances DAG
 ```text
@@ -222,10 +222,10 @@ Toutes les tranches ci-dessous respectent l'**Option permanente `10A`** (prompts
 
 ### 4.2. Volumétrie globale estimative & Répartition Free Tier (`Option 10A`)
 - **Total Étape 4 (estimation économique) :** **`12` tranches/sous-tranches** (`4.1a` à `4.8`), en minimisant le nombre de prompts courts (`1–4` fichiers / `<= 500–600` l., `~5–9` prompts de code par tranche à partir de `4.1c`), complétés chacun par **`1` seul court `Prompt N+1` unique `[Neon]`** (`GABARITS_AUDITS.md`) et **`1` seul court `Prompt N+2` unique `[Neon]`** en clôture d'Étape 4. Chaque session reste calibrée en chat vierge sur `4–6` prompts/j en jours critiques/UI et `6–8` prompts/j en jours standards.
-- **Discipline `Option 10A` :** `/regles-evolutions/PROMPTS_ACTIFS.md` et `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md` ne sont rédigés **qu'une seule sous-tranche à la fois** (`4.1a ✅`, `4.1b ✅` ➔ suivante : **`4.1c`** ou tranche choisie).
+- **Discipline `Option 10A` :** `/regles-evolutions/PROMPTS_ACTIFS.md` et `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md` ne sont rédigés **qu'une seule sous-tranche à la fois** (`4.1a ✅`, `4.1b ✅`, `4.1c ✅` ➔ suivante : **`4.1d`** ou tranche choisie).
 
-### 4.3. Ressources externes (`Phase 7`) & Prochaine Porte d'Entrée (`4.1c`)
-- **`4.1a` (`✅`), `4.1b` (`✅`), `4.1c`, `4.2`, `4.3a`, `4.3b`, `4.6`, `4.7`, `4.8` :** `100 %` internes (`0` ressource externe ni nouvelle dépendance npm).
+### 4.3. Ressources externes (`Phase 7`) & Prochaine Porte d'Entrée (`4.1d`)
+- **`4.1a` (`✅`), `4.1b` (`✅`), `4.1c` (`✅`), `4.2`, `4.3a`, `4.3b`, `4.6`, `4.7`, `4.8` :** `100 %` internes (`0` ressource externe ni nouvelle dépendance npm).
 - **`4.1d` (Google Drive) :** `MockSafFs` et `MockSyncTransport` couvrent `100 %` des tests automatisés hors-ligne ; le connecteur réel reprend le flux PKCE sans secret de `/reference_historique_v1/` (passage de l'écran de consentement OAuth Google Cloud de *Test* `7` j vers **Production** requis uniquement avant diffusion grand public).
 - **`4.4` (Brique J Tableur) :** dépendances `xlsx` / `papaparse` vérifiées et confinées en `await import()` paresseux dans `ComputeWorker` (`0` octet au boot).
-- **Prochaine porte d'entrée opérationnelle (`Phase 8` à régénérer au format court) :** ouvrir un **nouveau chat vierge (`Neon`)** pour régénérer `/regles-evolutions/PROMPTS_ACTIFS.md` de **`4.1c`** au format court (`~7–8` prompts + `1` court `Prompt N+1` unique), puis lancer la `Phase 9`.
+- **Prochaine porte d'entrée opérationnelle (`Phase 8` au format court) :** ouvrir un **nouveau chat vierge (`Neon`)** pour rédiger `/regles-evolutions/PROMPTS_ACTIFS.md` de **`4.1d`** (`DeltaSync` Local/SAF ➔ Google Drive Résilient & Profils `Solution 2`, ou `4.2` selon priorité) au format court (`~8–9` prompts + `1` court `Prompt N+1` unique), puis lancer la `Phase 9`.

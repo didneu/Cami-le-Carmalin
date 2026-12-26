@@ -26,6 +26,7 @@ import dedupDefault, {
   keepOnlyOneDuplicate,
   linkDuplicatePair,
   mergeDuplicatePair,
+  mergeDuplicatePairsBatch,
   renderDedupComparePanel,
   renderNearDuplicateCallout,
 } from '../briques/deduplication/index.ts';
@@ -603,6 +604,91 @@ test('isolement vault_scope, pré-alerte douce, ComputeWorkerClient injecté, Pr
     assert.equal(c3.childNodes.length, 0);
   } finally {
     deduplicationBriquePlugin.unmount();
+    harness.cleanup();
+  }
+});
+
+test('P1.2 — keep_both séquentiels sans écrasement, re-rendu UI et fusion par lot en 1 seul Undo', async () => {
+  const harness = installDomHarness();
+  const env = await createRealEnv();
+  try {
+    const space = makeSpace({ id: 'carnet-dedup-p12', name: 'P1.2' });
+    await env.bus.dispatch({ kind: 'space.upsert', space });
+
+    const r1 = makeRecord({ id: 'p12-a1', ownerCarnetId: space.id, title: 'Facture Eau', dueLocal: '2026-08-01' });
+    const r2 = makeRecord({ id: 'p12-a2', ownerCarnetId: space.id, title: 'Facture Eau', dueLocal: '2026-08-01' });
+    const r3 = makeRecord({ id: 'p12-b1', ownerCarnetId: space.id, title: 'Contrôle Technique Auto', dueLocal: '2026-11-15' });
+    const r4 = makeRecord({ id: 'p12-b2', ownerCarnetId: space.id, title: 'Contrôle Technique Auto', dueLocal: '2026-11-15' });
+    for (const r of [r1, r2, r3, r4]) {
+      assert.equal((await env.bus.dispatch({ kind: 'record.create', targetCarnetId: space.id, record: r })).ok, true);
+    }
+
+    // 1. Deux clics séquentiels keep_both dans la même session doivent conserver LES 2 paires ignorées + rafraîchir l'UI
+    const host = harness.document.createElement('div') as unknown as HTMLElement;
+    await deduplicationBriquePlugin.mount({
+      carnetId: space.id,
+      space,
+      container: host,
+      readOnly: false,
+      enabledModules: [],
+      records: [r1, r2, r3, r4],
+      links: [],
+      commandBus: env.bus,
+      doc: harness.document as unknown as Document,
+    });
+    await flushMicrotasks();
+    assert.equal(host.querySelectorAll('.cami-dedup-pair').length, 2);
+
+    (host.querySelector('[data-dedup-action="keep_both"]') as unknown as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(host.querySelectorAll('.cami-dedup-pair').length, 1, 'Paire 1 masquée immédiatement après keep_both');
+
+    (host.querySelector('[data-dedup-action="keep_both"]') as unknown as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(host.querySelectorAll('.cami-dedup-pair').length, 0, 'Paire 2 masquée immédiatement après keep_both');
+
+    const storedSpace = await env.client.getSpace(space.id);
+    const dismissedObj = storedSpace.space?.payload?.dismissedDuplicatePairs as Record<string, unknown> | undefined;
+    assert.equal(
+      Object.keys(dismissedObj ?? {}).length,
+      2,
+      'Les 2 paires keep_both doivent être préservées dans dismissedDuplicatePairs'
+    );
+    deduplicationBriquePlugin.unmount(host);
+
+    // 2. Fusion par lot de 2 paires -> 1 seul Undo restaure les 4 fiches intactes
+    const batchRes = await mergeDuplicatePairsBatch(env.bus, {
+      carnetId: space.id,
+      pairs: [
+        { recordIdA: r1.id, recordIdB: r2.id, classification: 'exact', similarityScore: 1, reason: 'identical_title_and_dates' },
+        { recordIdA: r3.id, recordIdB: r4.id, classification: 'exact', similarityScore: 1, reason: 'identical_title_and_dates' },
+      ],
+      allRecords: [r1, r2, r3, r4],
+      allLinks: [],
+    });
+    assert.equal(batchRes.result.ok, true);
+    assert.equal(batchRes.absorbedIds.length, 2);
+    const activeAfterBatch = await env.client.queryRecords({
+      ownerCarnetId: space.id,
+      includeArchived: false,
+      includeTrashed: false,
+      limit: 20,
+      offset: 0,
+    });
+    assert.equal(activeAfterBatch.page.items.length, 2);
+
+    assert.equal((await env.bus.undo(space.id)).ok, true);
+    const activeAfterSingleUndo = await env.client.queryRecords({
+      ownerCarnetId: space.id,
+      includeArchived: false,
+      includeTrashed: false,
+      limit: 20,
+      offset: 0,
+    });
+    assert.equal(activeAfterSingleUndo.page.items.length, 4, '1 seul Undo doit restaurer toutes les fiches du lot');
+  } finally {
+    deduplicationBriquePlugin.unmount();
+    env.cleanup();
     harness.cleanup();
   }
 });

@@ -23,6 +23,7 @@ import {
   detectUnboundedRuntimeWhileTrue,
   detectUnboundedTestLoops,
   detectUnsafeDomAssertions,
+  validateDistLazyComputeEngines,
   validateDistOfflineBundle,
   validatePackageTestTimeouts,
   validateSafeTestRunnerScript,
@@ -51,11 +52,14 @@ function collectFilesRecursive(
   return results.sort();
 }
 
-test('Garde-fou v2 — Conformité prod hors-ligne dist/ & précache récursif docs/**/*.html (P0.4)', () => {
+test('Garde-fou v2 — Conformité prod hors-ligne dist/, précache docs/**/*.html (P0.4) & chunks paresseux', () => {
   const rootDir = process.cwd();
   const distDir = path.join(rootDir, 'dist');
   const distViolations = validateDistOfflineBundle(distDir);
   assert.deepEqual(distViolations, [], `Violations bundle prod hors-ligne :\n${distViolations.join('\n')}`);
+
+  const lazyViolations = validateDistLazyComputeEngines(distDir);
+  assert.deepEqual(lazyViolations, [], `Violations moteurs paresseux dist/ :\n${lazyViolations.join('\n')}`);
 
   if (fs.existsSync(distDir)) {
     const swContent = fs.readFileSync(path.join(distDir, 'sw.js'), 'utf8');
@@ -220,6 +224,21 @@ test('Auto-test détecteurs anti-gel & dist/ — harnais, superviseur, assertion
       missingNoticeErrs.some((e) => e.includes('./docs/notices/01-carnet-echeances.html')),
       'Doit signaler toute notice HTML sous dist/docs/ absente du précache dist/sw.js'
     );
+
+    // Auto-test garde-fou chunks paresseux (deduplicationEngine & recurrenceEngine hors boot index-*.js)
+    const assetsDir = path.join(tmpDist, 'assets');
+    fs.mkdirSync(assetsDir, { recursive: true });
+    fs.writeFileSync(path.join(assetsDir, 'deduplicationEngine-ABC123.js'), 'export const m = "identical_title_and_dates";');
+    fs.writeFileSync(
+      path.join(assetsDir, 'index-BOOT01.js'),
+      'import { m } from "./deduplicationEngine-ABC123.js"; const r = ["max_occurrences", "after_duration"]; console.log(m, r);'
+    );
+    const badLazyErrs = validateDistLazyComputeEngines(tmpDist);
+    assert.equal(badLazyErrs.length, 3, 'Doit signaler import statique, chunk manquant et moteur inliné dans index-*.js');
+
+    fs.writeFileSync(path.join(assetsDir, 'recurrenceEngine-DEF456.js'), 'export const r = ["max_occurrences", "after_duration"];');
+    fs.writeFileSync(path.join(assetsDir, 'index-BOOT01.js'), 'console.log("clean boot");');
+    assert.deepEqual(validateDistLazyComputeEngines(tmpDist), [], 'Un boot propre avec chunks paresseux dédiés doit passer');
   } finally {
     fs.rmSync(tmpDist, { recursive: true, force: true });
   }

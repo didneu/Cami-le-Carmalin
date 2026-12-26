@@ -610,4 +610,42 @@ test('interactive-entities : anti-doublon Annuaire via QueryBus et création Com
   assert.equal(createdRec.ownerCarnetId, null);
   assert.equal(createdRec.kind, 'person_physical');
   assert.equal(createdRec.title, 'Marc Leroy');
+  const annuaireFacet = createdRec.facets.annuaire as Record<string, unknown> | undefined;
+  assert.ok(annuaireFacet, 'La fiche créée doit écrire dans la facette canonique facets.annuaire');
+  assert.equal(annuaireFacet.firstName, 'Marc');
+  assert.equal(annuaireFacet.lastName, 'Leroy');
+  assert.equal(annuaireFacet.email, 'marc@example.com');
+  assert.equal(annuaireFacet.phone, '+33699887766');
+
+  // Couture Modale 4 (facets.annuaire) -> anti-doublon par e-mail et téléphone
+  const modale4Contact: CanonicalRecord = {
+    ...createdRec,
+    id: 'dir-modale4-1',
+    title: 'Claire Martin',
+    facets: {
+      annuaire: {
+        firstName: 'Claire',
+        lastName: 'Martin',
+        email: 'claire.modale4@example.fr',
+        phone: '+33 6 55 44 33 22',
+      },
+    },
+  };
+  const modale4QueryBus = {
+    queryRecords: async () => ({
+      page: { items: [modale4Contact], hasMore: false, nextOffset: null },
+      dictionary: {},
+    }),
+  } as unknown as QueryBusContract;
+  const dupByModale4Email = await findDirectoryDuplicates(modale4QueryBus, {
+    fullName: 'Autre Nom',
+    email: 'CLAIRE.MODALE4@example.fr',
+  });
+  assert.equal(dupByModale4Email.length, 1);
+  assert.equal(dupByModale4Email[0].id, 'dir-modale4-1');
+  const dupByModale4Phone = await findDirectoryDuplicates(modale4QueryBus, {
+    fullName: 'Autre Nom',
+    phone: '+33655443322',
+  });
+  assert.equal(dupByModale4Phone.length, 1);
 });

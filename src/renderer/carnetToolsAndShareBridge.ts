@@ -10,7 +10,7 @@ import type { UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { BriqueMountContext, BriquePlugin } from '../contracts/plugins.ts';
 import type { MapProviderId } from '../contracts/shareAndEntities.ts';
-import type { CanonicalLink, CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
+import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import type { ComputeWorkerClient } from '../compute/computeWorkerClient.ts';
 import {
@@ -42,7 +42,6 @@ const TOOLS_POPOVER_ID = 'cami-tools-menu-popover';
 const DEDUP_MODAL_ID = 'cami-modal-deduplication-assistant';
 const DEDUP_PAGE_LIMIT = 80;
 const MAX_DEDUP_PAGES = 100;
-const MAX_LINK_FETCH_RECORDS = 200;
 
 export interface EntityDevicePreferences {
   readonly mapProvider: MapProviderId;
@@ -143,30 +142,6 @@ async function loadAllCarnetRecords(
   }
 
   return all;
-}
-
-async function loadCarnetLinks(
-  queryBus: QueryBus,
-  carnetId: UUIDv7,
-  records: readonly CanonicalRecord[],
-  signal: AbortSignal
-): Promise<CanonicalLink[]> {
-  const linksMap = new Map<string, CanonicalLink>();
-  const slice = records.slice(0, MAX_LINK_FETCH_RECORDS);
-
-  for (const rec of slice) {
-    if (signal.aborted) break;
-    const found = await queryBus.queryLinks({
-      recordId: rec.id,
-      direction: 'both',
-      scopeCarnetId: carnetId,
-    });
-    for (const link of found) {
-      linksMap.set(link.id, link);
-    }
-  }
-
-  return Array.from(linksMap.values());
 }
 
 function resolveShareNavigator(
@@ -378,12 +353,6 @@ export function createCarnetToolsAndShareBridge(
       return null;
     }
 
-    const links = await loadCarnetLinks(options.queryBus, space.id, records, abortController.signal);
-    if (abortController.signal.aborted || isInactive() || !modal.isOpen()) {
-      safeUnmountBrique(plugin, hostEl);
-      return null;
-    }
-
     mountedPlugin = plugin;
     const mountCtx = {
       carnetId: space.id,
@@ -397,7 +366,6 @@ export function createCarnetToolsAndShareBridge(
       uiActionBus: options.uiActionBus,
       signal: abortController.signal,
       records,
-      links,
       computeWorkerClient: options.computeWorkerClient,
       doc,
       i18n: i18nSvc,
@@ -408,6 +376,8 @@ export function createCarnetToolsAndShareBridge(
         }
         if (action === 'merge_a' || action === 'batch_merge') {
           options.onNotifyInfo?.('dedup.merge_done');
+        } else if (action === 'keep_a' || action === 'keep_b') {
+          options.onNotifyInfo?.('dedup.keep_done');
         } else if (action === 'keep_both') {
           options.onNotifyInfo?.('dedup.dismiss_done');
         } else if (action === 'link') {

@@ -128,7 +128,6 @@ export function isInteractiveEntitiesVaultScoped(input: {
   readonly explicitVaultScoped?: boolean;
   readonly space?: CanonicalSpace | null;
   readonly record?: CanonicalRecord | null;
-  readonly lockedVaultScopes?: readonly string[];
 }): boolean {
   if (input.explicitVaultScoped === true) return true;
   const recScope = input.record?.vaultScope;
@@ -268,7 +267,6 @@ function mountEntities(ctx: InteractiveEntitiesMountContext): void {
     explicitVaultScoped: ctx.isVaultScoped,
     space: ctx.space,
     record: ctx.record,
-    lockedVaultScopes: ctx.lockedVaultScopes,
   });
   const mode = ctx.mode ?? 'read';
   const mapProvider = ctx.mapProvider ?? 'openstreetmap';

@@ -91,6 +91,59 @@ export function validateDistOfflineBundle(distDirAbs: string): string[] {
   return violations;
 }
 
+const LAZY_COMPUTE_ENGINES: ReadonlyArray<{
+  readonly name: string;
+  readonly chunkRe: RegExp;
+  readonly staticImportRe: RegExp;
+  readonly inlinedMarkers: readonly string[];
+}> = [
+  {
+    name: 'deduplicationEngine',
+    chunkRe: /^deduplicationEngine-[A-Za-z0-9_-]+\.js$/,
+    staticImportRe: /\b(?:from|import)\s*["']\.\/deduplicationEngine-[^"']+\.js["']/,
+    inlinedMarkers: ['identical_title_and_dates'],
+  },
+  {
+    name: 'recurrenceEngine',
+    chunkRe: /^recurrenceEngine-[A-Za-z0-9_-]+\.js$/,
+    staticImportRe: /\b(?:from|import)\s*["']\.\/recurrenceEngine-[^"']+\.js["']/,
+    inlinedMarkers: ['max_occurrences', 'after_duration'],
+  },
+];
+
+export function validateDistLazyComputeEngines(distDirAbs: string): string[] {
+  if (!fs.existsSync(distDirAbs)) return [];
+  const assetsDir = path.join(distDirAbs, 'assets');
+  if (!fs.existsSync(assetsDir)) return [];
+
+  const entries = fs.readdirSync(assetsDir);
+  const bootEntry = entries.find((entry) => /^index-[A-Za-z0-9_-]+\.js$/.test(entry));
+  if (!bootEntry) return [];
+
+  const bootContent = fs.readFileSync(path.join(assetsDir, bootEntry), 'utf8');
+  const violations: string[] = [];
+
+  for (const engine of LAZY_COMPUTE_ENGINES) {
+    if (!entries.some((entry) => engine.chunkRe.test(entry))) {
+      violations.push(
+        `Moteur paresseux ${engine.name} absent des chunks dédiés dist/assets/ (risque de fusion statique dans le bundle boot)`
+      );
+    }
+    if (engine.staticImportRe.test(bootContent)) {
+      violations.push(
+        `Le chunk boot dist/assets/${bootEntry} importe statiquement le moteur paresseux ${engine.name} (import() dynamique obligatoire)`
+      );
+    }
+    if (engine.inlinedMarkers.every((marker) => bootContent.includes(marker))) {
+      violations.push(
+        `Le chunk boot dist/assets/${bootEntry} embarque (inlined) le moteur paresseux ${engine.name} (import() dynamique obligatoire)`
+      );
+    }
+  }
+
+  return violations;
+}
+
 export function validateTestHarnessesAntiFreeze(helpers: Map<string, string>): string[] {
   const violations: string[] = [];
   for (const [rel, content] of helpers.entries()) {
