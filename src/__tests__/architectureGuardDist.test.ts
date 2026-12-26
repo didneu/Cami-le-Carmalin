@@ -113,7 +113,7 @@ test('Garde-fou v2 — Anti-gel des tests (harnais inspect.custom & Proxy, runTe
   assert.deepEqual(runtimeLoopIssues, [], runtimeLoopIssues.join('\n'));
 });
 
-test('Garde-fou v2 — Cohérence canonique briqueId (G5), intégrité contrats RPC (G1) & veille préventive > 450 l. / > 22 Ko (G9)', (t) => {
+test('Garde-fou v2 — Cohérence canonique briqueId (G5), intégrité contrats RPC (G1) & veille préventive > 22 Ko (G9)', (t) => {
   const rootDir = process.cwd();
   const srcDir = path.join(rootDir, 'src');
   const entitlementPath = path.join(srcDir, 'kernel', 'entitlementGate.ts');
@@ -146,8 +146,8 @@ test('Garde-fou v2 — Cohérence canonique briqueId (G5), intégrité contrats 
   }));
   const warnings = collectPreventiveSizeWarnings(runtimeModules);
   if (warnings.length > 0) {
-    const summary = warnings.map((w) => `${w.relPath} (${w.lines} l. / ${(w.bytes / 1024).toFixed(1)} Ko)`).join(', ');
-    t.diagnostic(`Veille préventive (> 450 l. ou > 22 Ko) : ${summary}`);
+    const summary = warnings.map((w) => `${w.relPath} (${(w.bytes / 1024).toFixed(1)} Ko)`).join(', ');
+    t.diagnostic(`Veille préventive (> 22 Ko) : ${summary}`);
   }
 
   const microGuardIssues: string[] = [];

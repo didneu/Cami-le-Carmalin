@@ -654,3 +654,138 @@ test('ComputeWorker Option A — idlePolicy immediate vs interactive & expandRec
     bridge.client.dispose();
   }
 });
+
+test('ComputeWorker — couture réelle analyzeDeduplication (import() paresseux, idlePolicy immediate, ProgressEvent, AbortSignal)', async () => {
+  const workerSource = readFileSync(resolve(process.cwd(), 'src/compute/compute.worker.ts'), 'utf8');
+  assert.equal(
+    /^\s*import\s+.*deduplicationEngine/m.test(workerSource),
+    false,
+    'compute.worker.ts ne doit contenir aucun import statique de deduplicationEngine.ts'
+  );
+  assert.match(workerSource, /await\s+import\(\s*['"]\.\/deduplicationEngine\.ts['"]\s*\)/);
+
+  const bridge = createComputeStructuredCloneBridge({
+    clientOptions: { idleTerminateMs: 500 },
+  });
+  const progressEvents: ProgressEvent[] = [];
+  const offProgress = bridge.client.onProgress((ev) => progressEvents.push(ev));
+
+  const baseRecord = (idSuffix: string, overrides: Partial<CanonicalRecord>): CanonicalRecord => ({
+    id: `01950000-0000-7000-8000-${idSuffix}`,
+    ownerCarnetId: '01950000-0000-7000-8000-0000000000aa',
+    parentId: null,
+    kind: 'element',
+    rankKey: `a${idSuffix}`,
+    title: 'Titre',
+    timeMode: 'floating',
+    startLocal: null,
+    endLocal: null,
+    startTz: 'Europe/Paris',
+    endTz: 'Europe/Paris',
+    startUtcMs: null,
+    endUtcMs: null,
+    dueLocal: null,
+    dueUtcMs: null,
+    reminders: [],
+    statusCode: 'active',
+    priorityCode: 'normale',
+    facets: {},
+    fieldHlc: {},
+    vaultScope: null,
+    encryptedPayload: null,
+    schemaVersion: 2,
+    createdBy: null,
+    updatedBy: null,
+    createdAtMs: 1_780_272_000_000,
+    updatedAtMs: 1_780_272_000_000,
+    hlcUpdated: '1780272000000-0000-dev1',
+    archivedAtMs: null,
+    archivePackId: null,
+    sealedHash: null,
+    recurrenceOriginKey: null,
+    trashedAtMs: null,
+    deletedAt: null,
+    ...overrides,
+  });
+
+  const rExactA = baseRecord('000000000301', { title: 'Facture eau', dueLocal: '2026-07-10' });
+  const rExactB = baseRecord('000000000302', { title: 'Facture eau', dueLocal: '2026-07-10' });
+  const rCloneA = baseRecord('000000000303', {
+    title: 'Voyage train',
+    dueLocal: '2026-08-01',
+    facets: { core: { v1SourceId: 'v1-clone-77' } },
+  });
+  const rCloneB = baseRecord('000000000304', {
+    title: 'Hôtel réservation',
+    dueLocal: '2026-08-03',
+    facets: { core: { v1SourceId: 'v1-clone-77' } },
+  });
+  const rVaultA = baseRecord('000000000305', {
+    title: 'Facture eau',
+    dueLocal: '2026-07-10',
+    vaultScope: 'vault-secret',
+  });
+  const rVaultB = baseRecord('000000000306', {
+    title: 'Facture eau',
+    dueLocal: '2026-07-10',
+    vaultScope: 'vault-secret',
+  });
+
+  try {
+    // 1. Appel réel via structuredClone() : idlePolicy 'immediate' par défaut (arrêt instantané 0 ms)
+    const resp = await bridge.client.analyzeDeduplication({
+      records: [rExactA, rExactB, rCloneA, rCloneB, rVaultA, rVaultB],
+      dismissedPairs: [{ recordIdA: rExactA.id, recordIdB: rExactB.id, dismissedAtMs: 1_780_272_100_000 }],
+      includeDismissed: true,
+      lockedVaultScopes: ['vault-secret'],
+    });
+
+    assert.equal(resp.ok, true);
+    assert.equal(resp.kind, 'deduplicate_analyze');
+    assert.equal(resp.duplicates.length, 2);
+
+    const exactPair = resp.duplicates.find((d) => d.recordIdA === rExactA.id && d.recordIdB === rExactB.id);
+    assert.ok(exactPair);
+    assert.equal(exactPair.classification, 'exact');
+    assert.equal(exactPair.dismissed, true);
+
+    const clonePair = resp.duplicates.find((d) => d.recordIdA === rCloneA.id && d.recordIdB === rCloneB.id);
+    assert.ok(clonePair);
+    assert.equal(clonePair.classification, 'valid_distinct');
+    assert.equal(clonePair.clonedV1Uid, true);
+
+    // Preuve idlePolicy: 'immediate' appliquée par défaut + ProgressEvent final émis
+    assert.equal(bridge.client.isRunning(), false);
+    assert.equal(bridge.client.getSpawnCount(), 1);
+    assert.equal(bridge.getStats().terminatedPortCount, 1);
+
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(progressEvents.length >= 1);
+    assert.equal(progressEvents[progressEvents.length - 1].source, 'compute_worker');
+    assert.equal(progressEvents[progressEvents.length - 1].done, true);
+    assert.equal(progressEvents[progressEvents.length - 1].percent, 100);
+
+    // 2. AbortSignal pré-annulé : rejet propre sans spawn
+    const aborted = new AbortController();
+    aborted.abort();
+    await assert.rejects(
+      () => bridge.client.analyzeDeduplication({ records: [rExactA, rExactB] }, { signal: aborted.signal }),
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === COMPUTE_WORKER_ABORTED_CODE
+    );
+    assert.equal(bridge.client.getSpawnCount(), 1);
+
+    // 3. Entrée invalide -> INVALID_DEDUPLICATION_INPUT
+    await assert.rejects(
+      () =>
+        bridge.client.analyzeDeduplication({
+          records: null as unknown as readonly CanonicalRecord[],
+        }),
+      (err: unknown) => err instanceof ComputeWorkerRpcError && err.code === 'INVALID_DEDUPLICATION_INPUT'
+    );
+    assert.equal(bridge.client.isRunning(), false);
+  } finally {
+    offProgress();
+    bridge.client.dispose();
+  }
+});
+

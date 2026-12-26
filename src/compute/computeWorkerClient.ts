@@ -73,6 +73,7 @@ export type ComputeWorkerResultFor<K extends ComputeWorkerRequest['kind']> = Ext
 >;
 
 export type EvaluateRollupParams = Omit<ComputeWorkerRequestPayload<'rollup_evaluate'>, 'kind'>;
+export type AnalyzeDeduplicationParams = Omit<ComputeWorkerRequestPayload<'deduplicate_analyze'>, 'kind'>;
 
 export class ComputeWorkerRpcError extends Error {
   readonly code: string;
@@ -297,6 +298,20 @@ export class ComputeWorkerClient {
     options?: ComputeWorkerCallOptions
   ): Promise<ComputeWorkerResultFor<'expand_recurrences'>> {
     return this.request({ kind: 'expand_recurrences', input }, options);
+  }
+
+  /**
+   * Analyse les doublons d'un lot de fiches en `O(N)` dans `ComputeWorker`
+   * (`idlePolicy: 'immediate'` par défaut pour libération RAM immédiate).
+   */
+  analyzeDeduplication(
+    params: AnalyzeDeduplicationParams,
+    options?: ComputeWorkerCallOptions
+  ): Promise<ComputeWorkerResultFor<'deduplicate_analyze'>> {
+    return this.request(
+      { kind: 'deduplicate_analyze', ...params },
+      { ...options, idlePolicy: options?.idlePolicy ?? 'immediate' }
+    );
   }
 
   /** S'abonne au flux de `ProgressEvent` émis par `ComputeWorker` et retourne la fonction de désabonnement. */

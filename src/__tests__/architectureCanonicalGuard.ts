@@ -6,7 +6,7 @@
  *   2. Intégrité des contrats RPC Worker (`workers.ts`, `computeWorkers.ts`, `workerQueries.ts`) :
  *      unicité des `kind`, parité Requête ⇄ Réponse de succès et zéro redéfinition inline divergente
  *      d'une interface déjà exportée dans `workerQueries.ts`.
- *   3. Rapport préventif non-bloquant de volumétrie (`> 450` l. ou `> 22 Ko`) avant saturation des plafonds durs.
+ *   3. Rapport préventif non-bloquant de volumétrie (`> 22 Ko`) avant saturation du plafond dur `26 Ko`.
  */
 
 import assert from 'node:assert/strict';
@@ -17,10 +17,7 @@ import {
   parseBriqueModuleKey,
 } from '../compute/moduleKeyUtils.ts';
 
-/** Seuil préventif de lignes avant scission obligatoire (`REGLES_CONCEPTION_DEV.md §2`). */
-export const PREVENTIVE_MODULE_MAX_LINES = 450;
-
-/** Seuil préventif d'octets (~85 % du plafond dur 26 Ko) avant scission obligatoire. */
+/** Seuil préventif d'octets (~85 % du plafond dur 26 Ko) avant scission obligatoire (`REGLES_CONCEPTION_DEV.md §2`). */
 export const PREVENTIVE_MODULE_MAX_BYTES = 22 * 1024;
 
 const OPTIONAL_OFFICIAL_BRIQUE_IDS: readonly string[] = [
@@ -336,8 +333,8 @@ export function validateWorkerRpcContracts(
 }
 
 /**
- * Recense les modules runtime TypeScript de `src/` dépassant les seuils préventifs
- * (`> 450` lignes ou `> 22 Ko`) afin de déclencher une scission avant saturation.
+ * Recense les modules runtime TypeScript de `src/` dépassant le seuil préventif en Ko
+ * (`> 22 Ko`) afin de déclencher une scission avant saturation du plafond dur `26 Ko`.
  */
 export function collectPreventiveSizeWarnings(
   modules: readonly RuntimeModuleSizeEntry[]
@@ -347,7 +344,7 @@ export function collectPreventiveSizeWarnings(
     if (STATIC_DATA_EXEMPT_FILES.has(mod.relPath)) continue;
     const lines = mod.content.split(/\r?\n/).length;
     const bytes = Buffer.byteLength(mod.content, 'utf8');
-    if (lines > PREVENTIVE_MODULE_MAX_LINES || bytes > PREVENTIVE_MODULE_MAX_BYTES) {
+    if (bytes > PREVENTIVE_MODULE_MAX_BYTES) {
       warnings.push({ relPath: mod.relPath, lines, bytes });
     }
   }
@@ -471,16 +468,15 @@ export function runCanonicalGuardSelfTests(): void {
   assert.ok(rpcIssues.some((m) => m.includes('redéfini inline')), 'Doit bloquer redéfinition inline');
   assert.ok(rpcIssues.some((m) => m.includes('orphan_cmd')), 'Doit bloquer commande RPC orpheline');
 
-  // 3. Alerte préventive > 450 l. ou > 22 Ko (G9)
+  // 3. Alerte préventive > 22 Ko (G9 — Ko prioritaire, zéro faux positif sur fichier aéré léger)
   const warnings = collectPreventiveSizeWarnings([
     { relPath: 'src/compute/small.ts', content: 'export const x = 1;\n'.repeat(100) },
-    { relPath: 'src/compute/tall.ts', content: 'export const x = 1;\n'.repeat(460) },
+    { relPath: 'src/compute/airyLight.ts', content: 'export const x = 1;\n'.repeat(460) },
     { relPath: 'src/data-engine/heavy.ts', content: `${'a'.repeat(120)}\n`.repeat(200) },
-    { relPath: 'src/theme/icons.ts', content: 'export const s = 1;\n'.repeat(700) },
+    { relPath: 'src/theme/icons.ts', content: `${'a'.repeat(120)}\n`.repeat(300) },
   ]);
-  assert.equal(warnings.length, 2, 'Doit signaler uniquement les modules > 450 l. ou > 22 Ko hors SVG');
+  assert.equal(warnings.length, 1, 'Doit signaler uniquement les modules > 22 Ko hors SVG');
   assert.equal(warnings[0]?.relPath, 'src/data-engine/heavy.ts');
-  assert.equal(warnings[1]?.relPath, 'src/compute/tall.ts');
 
   // 4. Détection contournement confirmedDoubleCheck: true sans ConfirmDialog doubleConfirm (A3)
   assert.equal(

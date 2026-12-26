@@ -24,7 +24,7 @@
 ## 3. Chirurgie du Code, DAG & Plafonds
 - **Stack verrouillée :** TypeScript pur strict (`tsconfig.json` + `tsconfig.worker.json`), DOM natif (`0` framework UI), CSS natif (`src/theme/`, zéro Tailwind), zéro dépendance superflue, zéro raccourci (`// le reste ici`).
 - **DAG étanche (`6` compartiments) :** `contracts` (`0` o) ➔ `data-engine` / `compute` (unidirectionnel `data-engine ➔ compute` uniquement pour utilitaires purs autorisés) ➔ `kernel` (`< 15 %`, aveugle aux Briques/Templates) & `theme`/`ui-kit`/`i18n` ➔ `renderer` ➔ `views` (`import()`, zéro croisé) & `briques` (`import()`, zéro croisé) & `templates` (JSON pur) ➔ `appEntry.ts`. Zéro import `/reference_historique_v1/`.
-- **Plafonds & anti-compaction :** modules applicatifs `150–400` l. aérées, **scission préventive dès `450` l. ou `22 Ko`** (dérogation `+1` sous-module frère cohérent sans cycle, avec mise à jour `/ARCHITECTURE_MAP.md`), plafond dur `<= 600` l. et `<= 26 Ko`. **Jamais compacter** (1 instruction/ligne, 1 propriété/ligne, largeur cible `<= 120` car.).
+- **Plafonds (Ko prioritaire) & anti-compaction :** modules applicatifs aérés **cible `<= 18–20 Ko`**, **scission préventive dès `22 Ko`** (dérogation `+1` sous-module frère cohérent sans cycle, avec mise à jour `/ARCHITECTURE_MAP.md`), plafond dur **`<= 26 Ko`** (filet anti-gonflement `<= 800` l. ; aucun objectif serré en lignes). **Jamais compacter** (1 instruction/ligne, 1 propriété/ligne, largeur cible `<= 120` car.).
 
 ---
 
@@ -62,4 +62,4 @@
   1. Étape intermédiaire : `npm run lint` ➔ `npm run test:guard` ➔ sous-suite ciblée (`test:domain` / `test:storage` / `test:kernel` / `test:ui`).
   2. Fin de lot : `npm run lint` ➔ `npm test` ➔ `npm run check-version` ➔ `npm run build` ➔ `npm run test:guard` sur `dist/` (+ recette interactive Chromium desktop + mobile avec `>= 1` parcours bout-en-bout réel et `0` erreur console si UI ou câblage modifié).
   3. Tests négatifs (`3` catégories : annulation/rollback, saisies invalides/doublons, cycle ouvrir/fermer/rouvrir + `unmount()`/`revokeObjectURL`/`AbortSignal`) ; jamais `assert.*Equal` sur nœuds DOM/objets circulaires ; nettoyage dans `try ... finally`.
-- **Clôture :** synchroniser `/ARCHITECTURE_MAP.md` (table **et** en-tête métriques) et `/regles-evolutions/ETAT_REPRISE.md`, puis livrer le compte-rendu normé (`Version : v<ACTUELLE> (inchangée)`, modifications, vérifications, **rappel GitHub + message de commit prêt à copier**).
+- **Clôture :** synchroniser `/ARCHITECTURE_MAP.md` (table à chaque lot ; métriques d'en-tête et `%` exact Micro-Noyau uniquement en fin de sous-tranche / `Prompt N+1`, `< 15 %` étant vérifié par `test:guard`) et `/regles-evolutions/ETAT_REPRISE.md`, puis livrer le compte-rendu normé (`Version : v<ACTUELLE> (inchangée)`, modifications, vérifications, **rappel GitHub + message de commit prêt à copier**).

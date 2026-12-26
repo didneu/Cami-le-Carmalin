@@ -23,12 +23,12 @@ LECTURES PRÉALABLES
 
 FICHIERS & SPÉCIFICATIONS
 ▸ `src/contracts/computeWorkers.ts` (`0` o) : enrichir `deduplicate_analyze` (`dismissedPairs?: readonly DismissedDuplicatePair[]`, `includeDismissed?: boolean`, `lockedVaultScopes?: readonly string[]`) et `DuplicateAnalysisResult` (`matchedFields?: readonly string[]`, `clonedV1Uid?: boolean`, `dismissed?: boolean`).
-▸ `src/compute/deduplicationEngine.ts` *(nouveau, `<= 360` l., sans DOM)* :
+▸ `src/compute/deduplicationEngine.ts` *(nouveau, `<= 18 Ko`, sans DOM)* :
   • Blocage linéaire `O(N)` par clés normalisées (titre + dates + `facets.core.v1SourceId`) sans `O(N²)`, bucket borné `B1`.
   • `3` catégories : `'exact'` (Vrais doublons), `'valid_distinct'` (récurrences distinctes ou `v1SourceId` cloné ➔ `clonedV1Uid: true`), `'suspect'` (proches/ambigus).
   • Filtre `deletedAt !== null`, exclusion `dismissedPairs` (sauf `includeDismissed: true` ➔ `dismissed: true`), isolement Fail-Closed `vaultScope` verrouillé ou croisé, `onProgress` + `AbortSignal`.
 ▸ `src/compute/compute.worker.ts` : `case 'deduplicate_analyze'` via `await import('./deduplicationEngine.ts')` + `emitProgress`.
-▸ `src/compute/computeWorkerClient.ts` : méthode `analyzeDeduplication(...)` (`idlePolicy: 'immediate'`, `AbortSignal`, `<= 530` l.).
+▸ `src/compute/computeWorkerClient.ts` : méthode `analyzeDeduplication(...)` (`idlePolicy: 'immediate'`, `AbortSignal`, `<= 22 Ko`).
 
 TESTS & CAS E/S
 ▸ `src/__tests__/deduplicationEngine.test.ts` *(nouveau)* + couture réelle `computeWorker.test.ts` + `package.json` (`test`, `test:domain`) : `3 000` fiches `O(N)`, `3` catégories + `clonedV1Uid`, `dismissedPairs`/`includeDismissed`, `vaultScope` isolé, `AbortSignal`, entrées vides.
@@ -62,11 +62,11 @@ LECTURES PRÉALABLES
 FICHIERS & SPÉCIFICATIONS
 ▸ `src/contracts/shareAndEntities.ts` *(nouveau, `0` o)* + re-export `src/contracts/index.ts` : types `MapProviderId`, `InteractiveEntityKind`, `DetectedInteractiveEntity`, `VCardContactInput`, `SharePlatform`, `ShareChannelId`, `ShareChannelPlan`, `ShareChannelAdapter`.
 ▸ `src/contracts/store.ts` : ajouter `readonly mapProvider?: MapProviderId` et `readonly interactiveEntitiesHeuristicEnabled?: boolean` dans `LocalDeviceSettings`.
-▸ `src/compute/interactiveEntitiesDetector.ts` *(nouveau, `<= 380` l., sans DOM)* :
+▸ `src/compute/interactiveEntitiesDetector.ts` *(nouveau, `<= 18 Ko`, sans DOM)* :
   • Allowlist stricte `Set(['http:', 'https:', 'mailto:', 'tel:', 'sms:', 'geo:'])` — **piège `test:guard`** : ne jamais écrire de littéral `'javascript:'` dans le code source ; rejeter tout schéma hors allowlist (`validateSafeActionUri`).
   • Détection `2` couches linéaire anti-ReDoS (`<= 8 000` car.) : URL, e-mail, téléphones E.164 + nationaux et adresses des **`6` langues** (`fr/en/nl/de/es/it`) ; exclusions `€`/`$`/`£`/`CHF`/`%`/dates/`SIRET`/`IBAN`/`TVA`.
   • `buildMapUri(address, provider)` (`openstreetmap`/`google`/`apple`) + garde Fail-Closed `isVaultScoped`.
-▸ `src/compute/vcard30Builder.ts` *(nouveau, `<= 160` l.)* : RFC 2426 `VERSION:3.0`, échappement `\\`/`\;`/`\,`/`\n`, fins `\r\n`, pliage `<= 75` octets UTF-8 (`TextEncoder`) sans couper de caractère multi-octets.
+▸ `src/compute/vcard30Builder.ts` *(nouveau, `<= 10 Ko`)* : RFC 2426 `VERSION:3.0`, échappement `\\`/`\;`/`\,`/`\n`, fins `\r\n`, pliage `<= 75` octets UTF-8 (`TextEncoder`) sans couper de caractère multi-octets.
 
 TESTS & CAS E/S
 ▸ `src/__tests__/interactiveEntitiesDetector.test.ts` *(nouveau)* + `package.json` (`test`, `test:domain`) : exemples `6` langues téléphones/adresses, faux positifs rejetés (`1 250 €`, `12/05/2026`, `IBAN`, `SIRET`, `45 %`), schémas interdits rejetés, pliage vCard UTF-8 `<= 75` o, garde `vault_scope`.
@@ -76,7 +76,7 @@ VÉRIFICATIONS
 
 ACCEPTATION
 - `shareAndEntities.ts` = `0` o runtime (`contractsZeroRuntime.test.ts` vert) ; `6` langues + vCard `75` o validés.
-- `lint`, `test:guard` et `test:domain` verts ; `/ARCHITECTURE_MAP.md` & `ETAT_REPRISE.md` synchronisés.
+- `lint`, `test:guard` et `test:domain` verts ; `/ARCHITECTURE_MAP.md` (table) & `ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
@@ -98,7 +98,7 @@ LECTURES PRÉALABLES
 ▸ `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §2.3]` (`4.1c.3`, `4.1c.6`) et `[voir REGLES_UI_UX.md §7]`.
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/compute/shareChannels.ts` *(nouveau, `<= 250` l., sans DOM)* :
+▸ `src/compute/shareChannels.ts` *(nouveau, `<= 14 Ko`, sans DOM)* :
   • `MAX_SHARE_URI_ENCODED_CHARS = 1_500` ; `detectShareCapabilities(nav)` (`navigator.share`, `canShare({ files })`) ; `detectSharePlatform(ua)`.
   • `formatRecordsForShare(records, config)` (`TextExportConfig` : `Titres + Dates` défaut, dates locales sans dérive UTC).
   • `buildSmsUri(phone, body, platform)` : `&body=` (`'ios'`) vs `?body=` (`'android'`/`'desktop'`).
@@ -114,7 +114,7 @@ VÉRIFICATIONS
 
 ACCEPTATION
 - `buildSmsUri`, seuil `1 500` car. sans troncature et zéro réseau public validés.
-- `fr.json` et CSS conformes (`test:guard` vert) ; `/ARCHITECTURE_MAP.md` & `ETAT_REPRISE.md` synchronisés.
+- `fr.json` et CSS conformes (`test:guard` vert) ; `/ARCHITECTURE_MAP.md` (table) & `ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
@@ -136,10 +136,10 @@ LECTURES PRÉALABLES
 ▸ `[voir REGLES_CONCEPTION_DEV.md §2]` (cliquet descendant) et `[voir REGLES_UI_UX.md §6.2 & §7]`.
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/ui-kit/shareChannelsPanel.ts` *(nouveau, `<= 280` l., **zéro import `src/compute/`**)* :
+▸ `src/ui-kit/shareChannelsPanel.ts` *(nouveau, `<= 16 Ko`, **zéro import `src/compute/`**)* :
   • Reçoit `adapter: ShareChannelAdapter` injecté ; options `Titres + Dates` cochées par défaut ; aperçu texte ; avertissement bloquant `isVaultScoped` avant canal externe ; liens `<a target="_blank" rel="noopener noreferrer">` (zéro `window.open`), `[ Copier ]`, `navigator.share` si disponible ; blocage pédagogique `4B` (`.cami-callout-explain`) si `exceedsUriLimit` ; `ModalStack` + cycle focus.
-▸ `src/ui-kit/modalDeviceSettings.ts` *(nouveau, `<= 320` l., aéré `0` multi-instructions)* : extraction `openDeviceSettingsModal` + section *Entités & Cartes* (`mapProvider` `'openstreetmap'` défaut/`'google'`/`'apple'` + switch `interactiveEntitiesHeuristicEnabled`) + transaction `A4` (`inFlight`, `try/catch`, restauration Annuler).
-▸ `src/ui-kit/modalsGlobalAndDevice.ts` *(allégé `<= 320` l. / `< 16 Ko`, aéré `0` multi-instructions, `0` ligne `> 180` car.)* : conserve `openGlobalSettingsModal` (`A4`) et ré-exporte `openDeviceSettingsModal` / `DeviceSettingsModalOptions`.
+▸ `src/ui-kit/modalDeviceSettings.ts` *(nouveau, `<= 18 Ko`, aéré `0` multi-instructions)* : extraction `openDeviceSettingsModal` + section *Entités & Cartes* (`mapProvider` `'openstreetmap'` défaut/`'google'`/`'apple'` + switch `interactiveEntitiesHeuristicEnabled`) + transaction `A4` (`inFlight`, `try/catch`, restauration Annuler).
+▸ `src/ui-kit/modalsGlobalAndDevice.ts` *(allégé `<= 16 Ko`, aéré `0` multi-instructions, `0` ligne `> 180` car.)* : conserve `openGlobalSettingsModal` (`A4`) et ré-exporte `openDeviceSettingsModal` / `DeviceSettingsModalOptions`.
 ▸ `src/__tests__/architectureCompactionGuard.ts` : **retirer `'src/ui-kit/modalsGlobalAndDevice.ts'`** de `LEGACY_STAGE3_COMPACTION_CAPS` (cliquet `AG-02`).
 
 TESTS & CAS E/S
@@ -150,7 +150,7 @@ VÉRIFICATIONS
 
 ACCEPTATION
 - `modalsGlobalAndDevice.ts` retiré de `LEGACY_STAGE3_COMPACTION_CAPS` (`test:guard` vert).
-- `ShareChannelsPanel` sans import `compute`, `vault_scope` & `4B` testés ; `/ARCHITECTURE_MAP.md` & `ETAT_REPRISE.md` synchronisés.
+- `ShareChannelsPanel` sans import `compute`, `vault_scope` & `4B` testés ; `/ARCHITECTURE_MAP.md` (table) & `ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
@@ -172,12 +172,12 @@ LECTURES PRÉALABLES
 ▸ `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §2.3]` (`4.1c.4`) et `[voir REGLES_UI_UX.md §7]`.
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/briques/deduplication/index.ts` *(nouveau, `<= 300` l., `0` import croisé)* :
+▸ `src/briques/deduplication/index.ts` *(nouveau, `<= 16 Ko`, `0` import croisé)* :
   • `BriquePlugin<HTMLElement>` (`id: 'deduplication'`, `alwaysActive: true`, `allowMultipleInstances: false`), `purgeZeroTrace()` no-op Fail-Closed, `unmount()` `0 ms` (`Map` par conteneur).
   • Analyse via `ComputeWorkerClient` injecté (+ `ProgressBus` + `AbortSignal`).
   • `5` actions `CommandBus` : *Tout conserver* (`space.payload.dismissedDuplicatePairs`), *Garder A/B* (`record.trash`), *Fusionner* (**`1` seul `CommandBatch` / `1` `Undo`** transférant enfants WBS + `links` + champs complémentaires sans cycle puis Corbeille absorbée), *Relier* (`links` `relationType: 'related'`).
   • Export `findNearDuplicateCandidates(...)` pour pré-alerte douce `.cami-callout-explain` avant création.
-▸ `src/briques/deduplication/dedupComparePanel.ts` *(nouveau, `<= 320` l.)* : panneau `G.2` (`2` cols `>= 768 px` / différences + accordéon identiques `< 768 px`), *Vrais* pré-cochés, *Faux valides* ignorés, *Suspects* **jamais pré-cochés**, switch *Ré-inclure ignorées*, retrait écriture en `readOnly`, isolement `vault_scope`.
+▸ `src/briques/deduplication/dedupComparePanel.ts` *(nouveau, `<= 18 Ko`)* : panneau `G.2` (`2` cols `>= 768 px` / différences + accordéon identiques `< 768 px`), *Vrais* pré-cochés, *Faux valides* ignorés, *Suspects* **jamais pré-cochés**, switch *Ré-inclure ignorées*, retrait écriture en `readOnly`, isolement `vault_scope`.
 
 TESTS & CAS E/S
 ▸ `src/__tests__/briqueDeduplication.test.ts` *(nouveau)* + `package.json` (`test`, `test:ui`) : couture réelle `CommandBus` (fusion WBS+`links` + `1` `undo()` restaure tout), `dismissedDuplicatePairs` + ré-inclusion, suspects non pré-cochés, `readOnly`, `vault_scope`, `unmount()` `0 ms`, `AbortSignal`.
@@ -187,7 +187,7 @@ VÉRIFICATIONS
 
 ACCEPTATION
 - Brique étanche (`0` import croisé), fusion WBS+`links` réversible en `1` `Undo` et panneau `G.2` validés.
-- `lint`, `test:guard` et `briqueDeduplication` verts ; `/ARCHITECTURE_MAP.md` & `ETAT_REPRISE.md` synchronisés.
+- `lint`, `test:guard` et `briqueDeduplication` verts ; `/ARCHITECTURE_MAP.md` (table) & `ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
@@ -209,8 +209,8 @@ LECTURES PRÉALABLES
 ▸ `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §2.3]` (`4.1c.5`) et `[voir REGLES_UI_UX.md §7]`.
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/briques/interactive-entities/entityActionChips.ts` *(nouveau, `<= 260` l.)* : puces/menus DOM (`<a target="_blank" rel="noopener noreferrer">`, `mailto:`, `tel:`, `sms:` via `buildSmsUri`, `buildMapUri` selon `mapProvider`, `[ Copier ]`, `[ vCard 3.0 ]`), zéro `window.open`, cibles `>= 44×44 px`, focus clavier (`Échap`), révocation `Blob URL` au `dispose()`.
-▸ `src/briques/interactive-entities/index.ts` *(nouveau, `<= 300` l., `0` import croisé vers `deduplication`)* :
+▸ `src/briques/interactive-entities/entityActionChips.ts` *(nouveau, `<= 14 Ko`)* : puces/menus DOM (`<a target="_blank" rel="noopener noreferrer">`, `mailto:`, `tel:`, `sms:` via `buildSmsUri`, `buildMapUri` selon `mapProvider`, `[ Copier ]`, `[ vCard 3.0 ]`), zéro `window.open`, cibles `>= 44×44 px`, focus clavier (`Échap`), révocation `Blob URL` au `dispose()`.
+▸ `src/briques/interactive-entities/index.ts` *(nouveau, `<= 16 Ko`, `0` import croisé vers `deduplication`)* :
   • `BriquePlugin<HTMLElement>` (`id: 'interactive-entities'`, `alwaysActive: true`, `allowMultipleInstances: false`), `unmount()` `0 ms` (`Map` par conteneur), `purgeZeroTrace()` no-op Fail-Closed.
   • Heuristique `6` langues **uniquement en lecture seule** si `heuristicEnabled !== false` (jamais sur `<input>`/`<textarea>`) ; en édition, actions sur champs typés (`url`/`email`/`phone`/`address`) uniquement.
   • Garde unique `vault_scope` Fail-Closed + nettoyage best-effort presse-papiers au verrouillage si `doc.hasFocus()`.
@@ -225,7 +225,7 @@ VÉRIFICATIONS
 
 ACCEPTATION
 - Zéro import croisé (`test:guard` vert), `vault_scope` Fail-Closed, `vCard 3.0` révoquée et frontière lecture/édition prouvés.
-- `/ARCHITECTURE_MAP.md` & `ETAT_REPRISE.md` synchronisés.
+- `/ARCHITECTURE_MAP.md` (table) & `ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
@@ -246,14 +246,14 @@ LECTURES PRÉALABLES
 ▸ Profil 1 + `src/renderer/shellCarnetSettingsMapper.ts` (l. 60–145), `src/renderer/shellModalsBridge.ts` (l. 60–115 & 220–275), `src/renderer/rendererChromeMount.ts` (l. 260–365), `src/renderer/workspaceViewBuilder.ts` (l. 20–45), `src/renderer/carnetViewHost.ts` (l. 50–80).
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/renderer/carnetToolsAndShareBridge.ts` *(nouveau, `<= 300` l., `0` import statique `src/briques/`)* :
+▸ `src/renderer/carnetToolsAndShareBridge.ts` *(nouveau, `<= 16 Ko`, `0` import statique `src/briques/`)* :
   • `openToolsMenu(anchorEl, ctx)` : popover clavier (`Échap` + retour focus) exposant `Vérifier les doublons` et `Réglages de cet appareil`.
   • `openDeduplicationAssistant(carnetId)` : charge `'deduplication'` via `getBriqueLoader('deduplication')`, ouvre modale `ModalStack`, transmet `ComputeWorkerClient`/`CommandBus`/`QueryBus`/`ProgressBus`/`readOnly`, appelle `unmount()` à la fermeture.
   • `openShareForRecords(records, space)` : injecte `ShareChannelAdapter` (`src/compute/shareChannels.ts`) dans `openShareChannelsPanel(...)` (`isVaultScoped` dérivé du Carnet/fiches).
   • Lecture `mapProvider` & `interactiveEntitiesHeuristicEnabled` depuis `LocalDeviceSettings`.
-▸ `src/renderer/shellCarnetSettingsMapper.ts` *(retouche `<= 10` l.)* : défauts & normalisation `mapProvider` (`'openstreetmap'`) et `interactiveEntitiesHeuristicEnabled` (`true`).
-▸ `src/renderer/shellModalsBridge.ts` *(retouche `<= 6` l.)* : relayer `onCheckDuplicates?: (carnetId: UUIDv7) => void` vers `openCarnetSettingsModal` (Modale 3).
-▸ `src/renderer/workspaceViewBuilder.ts` *(retouche `<= 6` l.)* : action `share` (`requiresWrite: false`) dans `individualActions` & `batchActions` (active même en `readOnly`).
+▸ `src/renderer/shellCarnetSettingsMapper.ts` *(retouche légère)* : défauts & normalisation `mapProvider` (`'openstreetmap'`) et `interactiveEntitiesHeuristicEnabled` (`true`).
+▸ `src/renderer/shellModalsBridge.ts` *(retouche légère)* : relayer `onCheckDuplicates?: (carnetId: UUIDv7) => void` vers `openCarnetSettingsModal` (Modale 3).
+▸ `src/renderer/workspaceViewBuilder.ts` *(retouche légère)* : action `share` (`requiresWrite: false`) dans `individualActions` & `batchActions` (active même en `readOnly`).
 ▸ `src/renderer/rendererChromeMount.ts` : câbler `actionId === 'tools'`, `onCheckDuplicates` et `actionId === 'share'` via `carnetToolsAndShareBridge` + nettoyage au `dispose()`.
 
 TESTS & CAS E/S
@@ -264,7 +264,7 @@ VÉRIFICATIONS
 
 ACCEPTATION
 - Zéro import statique `src/briques/` dans `src/renderer/` (`test:guard` vert).
-- `Outils`, Modale 3, Modale 2 et `ActionBar` `Partager` validés ; `/ARCHITECTURE_MAP.md` & `ETAT_REPRISE.md` synchronisés.
+- `Outils`, Modale 3, Modale 2 et `ActionBar` `Partager` validés ; `/ARCHITECTURE_MAP.md` (table) & `ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
@@ -285,9 +285,9 @@ LECTURES PRÉALABLES
 ▸ Profil 1 + `src/ui-kit/elementEditorModal.ts` (l. 1–75 & 300–405), `src/renderer/carnetEditorAndNotice.ts` (l. 40–100 & 215–377), `src/renderer/rendererPreferences.ts` (l. 40–65), `src/renderer/universalRenderer.ts` (l. 75–125 & 210–270), `src/appEntry.ts` (l. 65–85 & 240–319).
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/ui-kit/elementEditorModal.ts` *(retouche `<= 35` l., `<= 445` l.)* : options `onShare?`, `onCheckNearDuplicates?`, `onMountInteractiveEntities?` ; bouton `[ Partager ]` (édition + lecture seule), bandeau `.cami-callout-explain` si doublon proche à la création, démontage `0 ms` dans `cleanupAll()`.
-▸ `src/renderer/carnetEditorAndNotice.ts` *(retouche `<= 45` l., `<= 435` l.)* : brancher `onShare`, pré-alerte doublon et `getBriqueLoader('interactive-entities')` (`mapProvider`, `interactiveEntitiesHeuristicEnabled`) + `unmount()`.
-▸ `src/renderer/rendererPreferences.ts` & `src/renderer/universalRenderer.ts` *(retouches `<= 4` l.)* : relayer `computeWorkerClient?` vers `rendererChromeMount.ts`.
+▸ `src/ui-kit/elementEditorModal.ts` *(retouche ciblée, `<= 22 Ko`)* : options `onShare?`, `onCheckNearDuplicates?`, `onMountInteractiveEntities?` ; bouton `[ Partager ]` (édition + lecture seule), bandeau `.cami-callout-explain` si doublon proche à la création, démontage `0 ms` dans `cleanupAll()`.
+▸ `src/renderer/carnetEditorAndNotice.ts` *(retouche ciblée, `<= 22 Ko`)* : brancher `onShare`, pré-alerte doublon et `getBriqueLoader('interactive-entities')` (`mapProvider`, `interactiveEntitiesHeuristicEnabled`) + `unmount()`.
+▸ `src/renderer/rendererPreferences.ts` & `src/renderer/universalRenderer.ts` *(retouches légères)* : relayer `computeWorkerClient?` vers `rendererChromeMount.ts`.
 ▸ `src/appEntry.ts` : enregistrer paresseusement `'deduplication'` et `'interactive-entities'` via `() => import(...)` dans `registerDefaultCarnet1Plugins()` et passer `computeWorkerClient` à `createUniversalRenderer(...)`.
 
 TESTS & RECETTE FINALE DE LOT

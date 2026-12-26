@@ -8,6 +8,7 @@
 import type { JsonObject, JsonValue, UUIDv7 } from './core.ts';
 import type {
   CanonicalRecord,
+  DismissedDuplicatePair,
   DuplicateClassification,
   VaultEnvelope,
   ZipExtractedEntry,
@@ -28,6 +29,9 @@ export interface DuplicateAnalysisResult {
   readonly classification: DuplicateClassification;
   readonly similarityScore: number;
   readonly reason: string;
+  readonly matchedFields?: readonly string[];
+  readonly clonedV1Uid?: boolean;
+  readonly dismissed?: boolean;
 }
 
 /** Requête RPC émise par le thread principal vers `ComputeWorker`. */
@@ -37,6 +41,9 @@ export type ComputeWorkerRequest =
       readonly kind: 'deduplicate_analyze';
       readonly records: readonly CanonicalRecord[];
       readonly carnetId?: UUIDv7 | null;
+      readonly dismissedPairs?: readonly DismissedDuplicatePair[];
+      readonly includeDismissed?: boolean;
+      readonly lockedVaultScopes?: readonly string[];
     }
   | {
       readonly requestId: string;

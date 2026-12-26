@@ -339,7 +339,56 @@ export function createComputeWorkerController(
           };
         }
 
-        case 'deduplicate_analyze':
+        case 'deduplicate_analyze': {
+          if (!Array.isArray(request.records)) {
+            throw new ComputeWorkerCodedError(
+              'INVALID_DEDUPLICATION_INPUT',
+              'Tableau records invalide pour deduplicate_analyze.'
+            );
+          }
+          let lastPercent = -1;
+          const emitDedupProgress = (percent: number, done: boolean, errorCode?: string): void => {
+            emitProgress({
+              operationId: request.requestId,
+              source: 'compute_worker',
+              presentation: 'thin_bar',
+              phaseMode: 'determinate',
+              labelKey: 'progress.indeterminate',
+              percent,
+              cancellable: true,
+              done,
+              ...(errorCode ? { errorCode } : {}),
+            });
+          };
+          try {
+            const { analyzeDuplicates } = await import('./deduplicationEngine.ts');
+            const duplicates = analyzeDuplicates({
+              records: request.records,
+              carnetId: request.carnetId,
+              dismissedPairs: request.dismissedPairs,
+              includeDismissed: request.includeDismissed,
+              lockedVaultScopes: request.lockedVaultScopes,
+              onProgress: (progress) => {
+                if (progress.percent < 100 && progress.percent !== lastPercent) {
+                  lastPercent = progress.percent;
+                  emitDedupProgress(progress.percent, false);
+                }
+              },
+            });
+            emitDedupProgress(100, true);
+            return {
+              requestId: request.requestId,
+              kind: 'deduplicate_analyze',
+              ok: true,
+              duplicates,
+            };
+          } catch (err) {
+            const errResp = toErrorResponse(request.requestId, err);
+            emitDedupProgress(Math.max(0, lastPercent), true, errResp.code);
+            return errResp;
+          }
+        }
+
         case 'vault_encrypt':
         case 'vault_decrypt':
         case 'license_verify_ed25519':

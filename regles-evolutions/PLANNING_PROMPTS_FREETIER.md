@@ -10,7 +10,7 @@
 
 ### Jour 1 — Contrats, Moteurs Purs, `i18n`/CSS, `ShareChannelsPanel` & Scission Modale 2 (`AG-02`) (`4` prompts : `1×Neon`, `1×Helium`, `2×Hydrogen`)
 
-- [ ] [Neon] **Prompt 1 (`4.1c.1`)** : Contrats `ComputeWorker` + Moteur `O(N)` `deduplicationEngine.ts` (`3` catégories, `v1SourceId`, `vault_scope` Fail-Closed, `3 000` fiches) & câblage `ComputeWorker` — *Nouveau chat vierge obligatoire (`Neon` Mode Max) ➔ `lint` + `test:guard` + `test:domain` ➔ Push GitHub*
+- [x] [Neon] **Prompt 1 (`4.1c.1`)** : Contrats `ComputeWorker` + Moteur `O(N)` `deduplicationEngine.ts` (`3` catégories, `v1SourceId`, `vault_scope` Fail-Closed, `3 000` fiches) & câblage `ComputeWorker` — *Nouveau chat vierge obligatoire (`Neon` Mode Max) ➔ `lint` + `test:guard` + `test:domain` ➔ Push GitHub*
 - [ ] [Helium] **Prompt 2 (`4.1c.2`)** : Contrats `shareAndEntities.ts` (`0` o) + Détecteur `6` langues anti-faux-positifs + Allowlist URI + Générateur `vCard 3.0` (`75` octets UTF-8) — *Nouveau chat vierge ➔ `lint` + `test:guard` + `test:domain` ➔ Push GitHub*
 - [ ] [Hydrogen] **Prompt 3 (`4.1c.3`)** : Moteur partage `shareChannels.ts` (`sms:` iOS `&body=` vs Android/PC `?body=`, seuil `1 500` car. sans troncature) + Socle `i18n` (`fr.json`) & CSS (`base.css`/`print.css`) — *Nouveau chat vierge ➔ `lint` + `test:guard` + `test:domain` + `i18nAndDictionary` ➔ Push GitHub*
 - [ ] [Hydrogen] **Prompt 4 (`4.1c.4`)** : `ShareChannelsPanel` (zéro import `compute`, garde `vault_scope`) & Scission préventive `modalsGlobalAndDevice.ts ➔ modalDeviceSettings.ts` (`AG-02`, retrait `LEGACY_STAGE3_COMPACTION_CAPS`, réglages carte PC & heuristique) — *Nouveau chat vierge ➔ `lint` + `test:guard` + `shareChannelsPanel` + `scopeModals` ➔ Push GitHub*

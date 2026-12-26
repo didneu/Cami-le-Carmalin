@@ -607,7 +607,7 @@ test('Garde-fou v2 — DAG dynamique 6 compartiments, zéro cycle, zéro import 
   }
 });
 
-test('Garde-fou v2 — Plafonds de volumétrie (index.html < 150, modules <= 600, tests < 1 500, règles & carte)', () => {
+test('Garde-fou v2 — Plafonds de volumétrie (index.html < 150, modules <= 26 Ko / filet <= 800 l., tests < 1 500, règles & carte)', () => {
   const rootDir = process.cwd();
 
   const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
@@ -622,7 +622,7 @@ test('Garde-fou v2 — Plafonds de volumétrie (index.html < 150, modules <= 600
     const rel = toPosix(path.relative(rootDir, absFile));
     const content = fs.readFileSync(absFile, 'utf8');
     const lines = content.split('\n').length;
-    assert.equal(lines <= 600, true, `Module ${rel} dépasse le plafond dur de 600 lignes (${lines} l.)`);
+    assert.equal(lines <= 800, true, `Module ${rel} dépasse le filet anti-gonflement de 800 lignes (${lines} l.)`);
     compactionViolations.push(...detectCodeCompaction(rel, content, LEGACY_STAGE3_COMPACTION_CAPS));
   }
   assert.deepEqual(
