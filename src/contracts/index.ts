@@ -15,3 +15,4 @@ export type * from './workerQueries.ts';
 export type * from './computeWorkers.ts';
 export type * from './workers.ts';
 export type * from './aiPilot.ts';
+export type * from './shareAndEntities.ts';

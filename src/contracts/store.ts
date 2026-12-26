@@ -27,6 +27,7 @@ import type {
   UUIDv7,
   UnknownFieldsBag,
 } from './core.ts';
+import type { MapProviderId } from './shareAndEntities.ts';
 
 // ---------------------------------------------------------------------------
 // 1. SÉCURITÉ, COFFRE-FORT AES-GCM-256 & RÉCUPÉRATION ADMINISTRATEUR
@@ -290,6 +291,8 @@ export interface LocalDeviceSettings {
   readonly devTierSim: 'gratuit' | 'plus' | 'complet' | 'expert' | null;
   readonly trashSnoozeUntilMs: number | null;
   readonly sensorConsents: Record<string, boolean>;
+  readonly mapProvider?: MapProviderId;
+  readonly interactiveEntitiesHeuristicEnabled?: boolean;
 }
 
 /** Profil d'appareil nommé (`Solution 2`, map `app_global_preferences.payload.device_profiles`). */

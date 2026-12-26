@@ -21,6 +21,7 @@ const EXPECTED_CONTRACT_FILES = [
   'extensibility.ts',
   'index.ts',
   'plugins.ts',
+  'shareAndEntities.ts',
   'store.ts',
   'workerQueries.ts',
   'workers.ts',
@@ -39,7 +40,7 @@ function stripCommentsAndStrings(content: string): string {
   return cleaned;
 }
 
-test('src/contracts/ — Les 11 fichiers attendus existent et composent le compartiment', () => {
+test('src/contracts/ — Les 12 fichiers attendus existent et composent le compartiment', () => {
   const contractsDir = path.join(process.cwd(), 'src/contracts');
   assert.ok(fs.existsSync(contractsDir), 'Le dossier src/contracts doit exister');
 
@@ -51,7 +52,7 @@ test('src/contracts/ — Les 11 fichiers attendus existent et composent le compa
   assert.deepEqual(
     actualFiles,
     [...EXPECTED_CONTRACT_FILES].sort(),
-    `src/contracts/ doit contenir exactement les 11 fichiers prévus (trouvé : ${actualFiles.join(', ')})`
+    `src/contracts/ doit contenir exactement les 12 fichiers prévus (trouvé : ${actualFiles.join(', ')})`
   );
 });
 
@@ -96,8 +97,8 @@ test('src/contracts/ — Invariant 0 octet runtime (aucun enum, class, function,
   );
 });
 
-test('src/contracts/ — Compilation esbuild de src/contracts/index.ts et aiPilot.ts produit un bundle vide (0 instruction exécutable)', () => {
-  for (const relEntry of ['src/contracts/index.ts', 'src/contracts/aiPilot.ts']) {
+test('src/contracts/ — Compilation esbuild de src/contracts/index.ts, aiPilot.ts et shareAndEntities.ts produit un bundle vide (0 instruction exécutable)', () => {
+  for (const relEntry of ['src/contracts/index.ts', 'src/contracts/aiPilot.ts', 'src/contracts/shareAndEntities.ts']) {
     const entryPath = path.join(process.cwd(), relEntry);
     assert.ok(fs.existsSync(entryPath), `${relEntry} doit exister`);
 
