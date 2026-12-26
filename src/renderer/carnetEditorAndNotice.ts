@@ -26,6 +26,12 @@ import {
 import type { ModalController } from '../ui-kit/modal.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
+  buildDraftPreviewRecord,
+  checkEditorNearDuplicates,
+  mountEditorInteractiveEntities,
+  type EditorEntityPrefs,
+} from './carnetEditorToolsHelpers.ts';
+import {
   createBlankCanonicalRecord,
   draftToFacets,
   extractCarnetCatalogs,
@@ -34,6 +40,8 @@ import {
   recordToEditorDraft,
 } from './rendererHelpers.ts';
 import { loadTemplateBlueprint, openTemplateFirstOpenNoticeModal } from './templateRegistry.ts';
+
+export type { EditorEntityPrefs } from './carnetEditorToolsHelpers.ts';
 
 export type BriqueLoaderFn = () => Promise<BriquePlugin<HTMLElement>>;
 
@@ -55,6 +63,7 @@ export interface CarnetEditorOpenParams {
   readonly links?: readonly ElementLinkSummary[];
   readonly onEvaluateCapacity?: (dateLocal: string | null) => ElementEditorCapacityNotice | null;
   readonly onOpenLinkedRecord?: (recordId: string) => void;
+  readonly onShare?: (records: readonly CanonicalRecord[], space: CanonicalSpace) => void;
   readonly onSaved?: (title: string, mode: 'create' | 'edit') => void;
   readonly onDelete?: () => Promise<void>;
 }
@@ -88,6 +97,8 @@ export interface EditorAndNoticeDeps {
   readonly onSavedToast: (titleKey: string) => void;
   readonly onRequestRefresh: () => Promise<void>;
   readonly runInternalDispatch: <T>(fn: () => Promise<T>) => Promise<T>;
+  readonly onShareRecords?: (records: readonly CanonicalRecord[], space: CanonicalSpace) => void;
+  readonly readEntityPreferences?: () => Promise<EditorEntityPrefs>;
 }
 
 function createEmptyEditorDraft(space: CanonicalSpace): ElementEditorDraft {
@@ -242,6 +253,21 @@ export function openCarnetEditorModal(
     }
     : undefined;
 
+  const shareHandler = params.onShare ?? deps.onShareRecords;
+  const customFieldDefs = params.customFields ?? catalogs.customFields;
+  const buildPreview = (draft: ElementEditorDraft): CanonicalRecord =>
+    buildDraftPreviewRecord(
+      {
+        space: params.space,
+        activeTableId: params.activeTableId,
+        record: params.record,
+        enabledModules,
+        userContext: deps.userContext,
+        nowFn: deps.nowFn,
+      },
+      draft
+    );
+
   const ctrl = createElementEditorModal({
     mode: params.mode,
     record: initialDraft,
@@ -251,13 +277,55 @@ export function openCarnetEditorModal(
     readOnly: params.readOnly,
     statusOptions: catalogs.statusOptions,
     priorityOptions: catalogs.priorityOptions,
-    customFields: params.customFields ?? catalogs.customFields,
+    customFields: customFieldDefs,
     parentCandidates: params.parentCandidates,
     descendantIds: params.descendantIds,
     categoryOptions: params.categoryOptions ?? catalogs.categoryOptions,
     links: params.links,
     onEvaluateCapacity: params.onEvaluateCapacity,
     onOpenLinkedRecord: params.onOpenLinkedRecord,
+    onShare: shareHandler && params.mode === 'edit'
+      ? (draft) => {
+        shareHandler([buildPreview(draft)], params.space);
+      }
+      : undefined,
+    onCheckNearDuplicates: params.mode === 'create' && !params.readOnly
+      ? (draft, slot) => checkEditorNearDuplicates(
+        {
+          doc: params.doc,
+          space: params.space,
+          queryBus: deps.queryBus,
+          i18nSvc: deps.i18nSvc,
+          isDisposed: deps.isDisposed,
+          getBriqueLoader: deps.getBriqueLoader,
+          buildPreviewRecord: buildPreview,
+        },
+        draft,
+        slot
+      )
+      : undefined,
+    onMountInteractiveEntities: (slot, draft, readOnly) => mountEditorInteractiveEntities(
+      {
+        doc: params.doc,
+        mode: params.mode,
+        space: params.space,
+        record: params.record,
+        enabledModules,
+        customFieldDefs,
+        commandBus: deps.commandBus,
+        queryBus: deps.queryBus,
+        progressBus: deps.progressBus,
+        uiActionBus: deps.uiActionBus,
+        i18nSvc: deps.i18nSvc,
+        isDisposed: deps.isDisposed,
+        getBriqueLoader: deps.getBriqueLoader,
+        readEntityPreferences: deps.readEntityPreferences,
+        buildPreviewRecord: buildPreview,
+      },
+      slot,
+      draft,
+      readOnly
+    ),
     fieldRegistry: deps.fieldRegistry,
     doc: params.doc,
     stack: deps.stack,

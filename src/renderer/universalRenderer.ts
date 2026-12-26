@@ -54,6 +54,7 @@ import {
   registerRendererUiHandlers,
 } from './rendererShellActions.ts';
 import { createWorkspaceCycleController } from './rendererWorkspaceCycle.ts';
+import type { CarnetToolsAndShareBridgeController } from './carnetToolsAndShareBridge.ts';
 import type { ShellModalsBridgeController } from './shellModalsBridge.ts';
 
 export {
@@ -118,6 +119,7 @@ export function createUniversalRenderer(
   let notifications: NotificationStackController | null = null;
   let menuDrawer: MainMenuDrawerController | null = null;
   let bridge: ShellModalsBridgeController | null = null;
+  let toolsBridge: CarnetToolsAndShareBridgeController | null = null;
   let viewHost: CarnetViewHostController | null = null;
   const cleanups: Array<() => void> = [];
 
@@ -301,6 +303,7 @@ export function createUniversalRenderer(
       isSmallScreen: options.isSmallScreen, bannersOverride: options.banners,
       urlApi: options.urlApi, dataPort: options.dataPort, commandBus, queryBus, uiActionBus,
       progressBus, userContext, entitlementGate, crashGuard: options.crashGuard,
+      computeWorkerClient: options.computeWorkerClient,
       fieldRegistry, stack, i18nSvc, nowFn, isDisposed: () => disposed,
       getDevMode: () => devMode,
       setDevMode: (v) => { devMode = v; },
@@ -326,6 +329,7 @@ export function createUniversalRenderer(
     ownsBanners = chrome.ownsBanners;
     notifications = chrome.notifications;
     bridge = chrome.bridge;
+    toolsBridge = chrome.toolsBridge;
     viewHost = chrome.viewHost;
     menuDrawer = chrome.menuDrawer;
     header = chrome.header;
@@ -401,6 +405,7 @@ export function createUniversalRenderer(
       ownsBanners,
       menuDrawer,
       bridge,
+      toolsBridge,
       shellEl,
     });
     actionBar = null;
@@ -411,6 +416,7 @@ export function createUniversalRenderer(
     ownsBanners = false;
     menuDrawer = null;
     bridge = null;
+    toolsBridge = null;
     shellEl = null;
     mainViewportEl = null;
     doc = null;

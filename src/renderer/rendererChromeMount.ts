@@ -8,8 +8,9 @@
 import type { UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { FieldRegistryContract } from '../contracts/plugins.ts';
-import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
+import type { CanonicalRecord, CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
+import type { ComputeWorkerClient } from '../compute/computeWorkerClient.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { CrashGuardController } from '../kernel/crashGuard.ts';
 import type { EntitlementGate } from '../kernel/entitlementGate.ts';
@@ -43,6 +44,10 @@ import {
   type ProgressFeedbackController,
 } from '../ui-kit/progressFeedback.ts';
 import {
+  createCarnetToolsAndShareBridge,
+  type CarnetToolsAndShareBridgeController,
+} from './carnetToolsAndShareBridge.ts';
+import {
   createCarnetViewHost,
   type CarnetViewHostController,
 } from './carnetViewHost.ts';
@@ -74,6 +79,7 @@ export interface BuildShellChromeParams {
   readonly userContext: UserContext;
   readonly entitlementGate: EntitlementGate;
   readonly crashGuard: Pick<CrashGuardController, 'getRecentErrors'>;
+  readonly computeWorkerClient?: Pick<ComputeWorkerClient, 'analyzeDeduplication'>;
   readonly fieldRegistry: FieldRegistryContract<HTMLElement>;
   readonly stack: NavigationOverlayStack;
   readonly i18nSvc: I18nContract;
@@ -105,6 +111,7 @@ export interface BuiltShellChrome {
   readonly ownsBanners: boolean;
   readonly notifications: NotificationStackController;
   readonly bridge: ShellModalsBridgeController;
+  readonly toolsBridge: CarnetToolsAndShareBridgeController;
   readonly viewHost: CarnetViewHostController;
   readonly menuDrawer: MainMenuDrawerController;
   readonly header: HeaderOptionM1Controller;
@@ -147,6 +154,32 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     },
   });
 
+  const toolsBridge = createCarnetToolsAndShareBridge({
+    doc: p.doc,
+    win: p.win,
+    commandBus: p.commandBus,
+    queryBus: p.queryBus,
+    uiActionBus: p.uiActionBus,
+    progressBus: p.progressBus,
+    userContext: p.userContext,
+    entitlementGate: p.entitlementGate,
+    stack: p.stack,
+    i18nSvc: p.i18nSvc,
+    getBridge: () => bridge,
+    computeWorkerClient: p.computeWorkerClient,
+    onRequestRefresh: p.onRequestRefresh,
+    onNotifyInfo: (titleKey) => {
+      notifications.push({
+        id: `tools-${p.nowFn()}`,
+        level: 'info',
+        titleKey,
+        persistent: false,
+      });
+    },
+    onBlockedResult: p.pushBlockedResult,
+    isDisposed: p.isDisposed,
+  });
+
   bridge = createShellModalsBridge({
     dataPort: p.dataPort,
     commandBus: p.commandBus,
@@ -182,6 +215,9 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
       if (p.getActiveCarnetId() === deletedId) p.clearActiveCarnetId();
       await p.onRequestRefresh();
     },
+    onCheckDuplicates: (carnetId) => {
+      void toolsBridge.openDeduplicationAssistant(carnetId);
+    },
   });
 
   const viewHost = createCarnetViewHost({
@@ -196,6 +232,7 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     i18nSvc: p.i18nSvc,
     nowFn: p.nowFn,
     getBridge: () => bridge,
+    getToolsBridge: () => toolsBridge,
     onBlockedResult: p.pushBlockedResult,
     onSavedToast: p.pushUndoToast,
     onZoomPersisted: (prefs) => {
@@ -300,7 +337,14 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
       } else if (actionId === 'display_filters') {
         viewHost.openFiltersPanel();
       } else if (actionId === 'tools') {
-        void bridge?.openDeviceModal();
+        const triggerEl = (
+          header?.element.querySelector('[data-action-id="tools"]') ??
+          p.doc.activeElement
+        ) as HTMLElement | null;
+        toolsBridge.openToolsMenu(triggerEl, {
+          carnetId: p.getActiveCarnetId(),
+          readOnly: p.getReadOnly(),
+        });
       }
     },
   });
@@ -334,6 +378,20 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
       const carnetId = p.getActiveCarnetId();
       const space = p.getLastActiveSpace();
       if (!carnetId || !space) return;
+      if (actionId === 'share') {
+        const targetIds = barState.activeRecordId
+          ? [barState.activeRecordId]
+          : Array.from(barState.selectedIds);
+        if (targetIds.length === 0) return;
+        void Promise.all(targetIds.map((id) => p.queryBus.getRecord(id))).then((loaded) => {
+          if (p.isDisposed()) return;
+          const records = loaded.filter((rec): rec is CanonicalRecord => rec !== null);
+          if (records.length > 0) {
+            toolsBridge.openShareForRecords(records, space);
+          }
+        });
+        return;
+      }
       executeActionBarCommand({
         doc: p.doc,
         activeCarnetId: carnetId,
@@ -371,6 +429,7 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     ownsBanners,
     notifications,
     bridge,
+    toolsBridge,
     viewHost,
     menuDrawer,
     header,
@@ -389,8 +448,10 @@ export function disposeShellChrome(chrome: {
   readonly ownsBanners: boolean;
   readonly menuDrawer: MainMenuDrawerController | null;
   readonly bridge: ShellModalsBridgeController | null;
+  readonly toolsBridge?: CarnetToolsAndShareBridgeController | null;
   readonly shellEl: HTMLElement | null;
 }): void {
+  chrome.toolsBridge?.dispose();
   chrome.actionBar?.unmount();
   chrome.notifications?.unmount();
   chrome.progressUi?.unmount();

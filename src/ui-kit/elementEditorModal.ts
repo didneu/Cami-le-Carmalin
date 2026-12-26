@@ -68,6 +68,16 @@ export interface ElementEditorModalOptions {
   readonly onEvaluateCapacity?: (dateLocal: string | null) => ElementEditorCapacityNotice | null;
   readonly onMountBriqueSection?: ElementEditorBriqueMounter;
   readonly onOpenLinkedRecord?: (recordId: string) => void;
+  readonly onShare?: (draft: ElementEditorDraft) => void;
+  readonly onCheckNearDuplicates?: (
+    draft: ElementEditorDraft,
+    container: HTMLElement
+  ) => void | (() => void) | Promise<void | (() => void)>;
+  readonly onMountInteractiveEntities?: (
+    container: HTMLElement,
+    draft: ElementEditorDraft,
+    readOnly: boolean
+  ) => void | (() => void) | Promise<void | (() => void)>;
   readonly onClose?: (reason: OverlayCloseReason) => void;
   readonly doc?: Document;
   readonly stack?: NavigationOverlayStack;
@@ -99,7 +109,12 @@ export function createElementEditorModal(
   const mountedButtons: ButtonController[] = [];
   let savedFlag = false;
   let savingFlag = false;
+  let disposed = false;
   let modalCtrl: ModalController | null = null;
+  let nearDupTimer: ReturnType<typeof setTimeout> | null = null;
+  let nearDupCleanup: (() => void) | null = null;
+  let nearDupSeq = 0;
+  let entitiesCleanup: (() => void) | null = null;
 
   const isDirty = (): boolean => !readOnly && !savedFlag && JSON.stringify(draft) !== initialSnapshot;
 
@@ -203,7 +218,79 @@ export function createElementEditorModal(
   updateCapacity();
   essential.appendChild(grid);
   essential.appendChild(capacityEl);
+
+  let nearDupSlot: HTMLElement | null = null;
+  if (options.mode === 'create' && !readOnly && options.onCheckNearDuplicates) {
+    nearDupSlot = mkEl(activeDoc, 'div', 'cami-editor-brique-host');
+    nearDupSlot.setAttribute('data-editor-callout', 'near-duplicates');
+    essential.appendChild(nearDupSlot);
+
+    const runNearDupCheck = (): void => {
+      if (disposed || !nearDupSlot || !options.onCheckNearDuplicates) return;
+      const seq = ++nearDupSeq;
+      if (nearDupCleanup) {
+        nearDupCleanup();
+        nearDupCleanup = null;
+      }
+      const res = options.onCheckNearDuplicates(cloneEditorDraft(draft), nearDupSlot);
+      if (typeof res === 'function') {
+        if (disposed || seq !== nearDupSeq) res();
+        else nearDupCleanup = res;
+      } else if (res && typeof (res as Promise<void | (() => void)>).then === 'function') {
+        void (res as Promise<void | (() => void)>).then((cleanup) => {
+          if (typeof cleanup !== 'function') return;
+          if (disposed || seq !== nearDupSeq) cleanup();
+          else nearDupCleanup = cleanup;
+        }).catch(() => {
+          /* ignore async near-duplicate check error */
+        });
+      }
+    };
+
+    const scheduleNearDupCheck = (): void => {
+      if (disposed) return;
+      if (nearDupTimer !== null) clearTimeout(nearDupTimer);
+      nearDupTimer = setTimeout(() => {
+        nearDupTimer = null;
+        runNearDupCheck();
+      }, 120);
+    };
+
+    grid.addEventListener('input', scheduleNearDupCheck);
+    grid.addEventListener('change', scheduleNearDupCheck);
+    cleanups.push(() => {
+      grid.removeEventListener('input', scheduleNearDupCheck);
+      grid.removeEventListener('change', scheduleNearDupCheck);
+    });
+    if (draft.title.trim().length > 0) runNearDupCheck();
+  }
+
   mainCol.appendChild(essential);
+
+  let entitiesSlot: HTMLElement | null = null;
+  if (options.onMountInteractiveEntities) {
+    entitiesSlot = mkEl(activeDoc, 'div', 'cami-editor-brique-host');
+    entitiesSlot.setAttribute('data-editor-entities-host', 'true');
+    mainCol.appendChild(entitiesSlot);
+
+    const mountRes = options.onMountInteractiveEntities(
+      entitiesSlot,
+      cloneEditorDraft(draft),
+      readOnly
+    );
+    if (typeof mountRes === 'function') {
+      entitiesCleanup = mountRes;
+    } else if (mountRes && typeof (mountRes as Promise<void | (() => void)>).then === 'function') {
+      void (mountRes as Promise<void | (() => void)>).then((cleanup) => {
+        if (typeof cleanup !== 'function') return;
+        if (disposed) cleanup();
+        else entitiesCleanup = cleanup;
+      }).catch(() => {
+        /* ignore async interactive entities mount error */
+      });
+    }
+  }
+
   mainCol.appendChild(saveErrorEl);
 
   const sections = buildEditorSections({
@@ -305,10 +392,11 @@ export function createElementEditorModal(
   };
 
   const footer = mkEl(activeDoc, 'div', 'cami-editor-footer-row') as HTMLDivElement;
-  if (!readOnly) {
+  const hasFooter = !readOnly || Boolean(options.onShare);
+  if (hasFooter) {
     const left = mkEl(activeDoc, 'div', 'cami-editor-footer-left');
     const right = mkEl(activeDoc, 'div', 'cami-editor-footer-right');
-    if (options.mode === 'edit' && options.onDelete) {
+    if (!readOnly && options.mode === 'edit' && options.onDelete) {
       const delBtn = createButton({
         label: i18n.t('editor.delete_button'),
         variant: 'danger',
@@ -320,32 +408,59 @@ export function createElementEditorModal(
       delBtn.mount(left);
       mountedButtons.push(delBtn);
     }
-    const cancelBtn = createButton({
-      label: i18n.t('action.cancel'),
-      variant: 'neutral',
-      doc: activeDoc,
-      onClick: () => void modalCtrl?.close('close_button'),
-    });
-    cancelBtn.element.setAttribute('data-editor-action', 'cancel');
-    cancelBtn.mount(right);
-    mountedButtons.push(cancelBtn);
-    const saveBtn = createButton({
-      label: i18n.t('action.save'),
-      variant: 'primary',
-      doc: activeDoc,
-      onClick: () => void handleSave(),
-    });
-    saveBtn.element.setAttribute('data-editor-action', 'save');
-    saveBtn.mount(right);
-    mountedButtons.push(saveBtn);
+    if (options.onShare) {
+      const shareBtn = createButton({
+        label: i18n.t('action.share'),
+        variant: 'neutral',
+        doc: activeDoc,
+        onClick: () => options.onShare?.(cloneEditorDraft(draft)),
+      });
+      shareBtn.element.setAttribute('data-editor-action', 'share');
+      shareBtn.mount(left);
+      mountedButtons.push(shareBtn);
+    }
+    if (!readOnly) {
+      const cancelBtn = createButton({
+        label: i18n.t('action.cancel'),
+        variant: 'neutral',
+        doc: activeDoc,
+        onClick: () => void modalCtrl?.close('close_button'),
+      });
+      cancelBtn.element.setAttribute('data-editor-action', 'cancel');
+      cancelBtn.mount(right);
+      mountedButtons.push(cancelBtn);
+      const saveBtn = createButton({
+        label: i18n.t('action.save'),
+        variant: 'primary',
+        doc: activeDoc,
+        onClick: () => void handleSave(),
+      });
+      saveBtn.element.setAttribute('data-editor-action', 'save');
+      saveBtn.mount(right);
+      mountedButtons.push(saveBtn);
+    }
     footer.appendChild(left);
     footer.appendChild(right);
   }
 
-  let disposed = false;
   const cleanupAll = (): void => {
     if (disposed) return;
     disposed = true;
+    nearDupSeq += 1;
+    if (nearDupTimer !== null) {
+      clearTimeout(nearDupTimer);
+      nearDupTimer = null;
+    }
+    if (nearDupCleanup) {
+      nearDupCleanup();
+      nearDupCleanup = null;
+    }
+    nearDupSlot?.replaceChildren();
+    if (entitiesCleanup) {
+      entitiesCleanup();
+      entitiesCleanup = null;
+    }
+    entitiesSlot?.replaceChildren();
     clearTzRow();
     sections.dispose();
     while (mountedButtons.length > 0) mountedButtons.pop()?.unmount();
@@ -368,7 +483,7 @@ export function createElementEditorModal(
     title: i18n.t(titleKey),
     contextStamp,
     content: formRoot,
-    footer: readOnly ? undefined : footer,
+    footer: hasFooter ? footer : undefined,
     className: 'cami-editor-modal',
     toneId: options.carnetToneId,
     isFormModal: !readOnly,

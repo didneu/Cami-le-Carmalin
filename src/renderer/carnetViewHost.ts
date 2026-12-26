@@ -76,6 +76,11 @@ export function getRegisteredViewPluginLoader(viewId: string): ViewPluginLoader 
   return globalViewLoaders.get(normalizeViewId(viewId));
 }
 
+export function getRegisteredBriquePluginLoader(briqueId: string): BriquePluginLoader | undefined {
+  const parsed = parseBriqueModuleKey(briqueId.trim());
+  return parsed.isValid ? globalBriqueLoaders.get(parsed.briqueId) : undefined;
+}
+
 export interface CarnetViewHostOptions {
   readonly dataPort: ShellModalsDataPort;
   readonly commandBus: CommandBus;
@@ -88,6 +93,13 @@ export interface CarnetViewHostOptions {
   readonly i18nSvc: I18nContract;
   readonly nowFn: () => number;
   readonly getBridge: () => ShellModalsBridgeController | null;
+  readonly getToolsBridge?: () => {
+    openShareForRecords(records: readonly CanonicalRecord[], space: CanonicalSpace | null): unknown;
+    readEntityDevicePreferences(): Promise<{
+      readonly mapProvider: 'openstreetmap' | 'google' | 'apple';
+      readonly interactiveEntitiesHeuristicEnabled: boolean;
+    }>;
+  } | null;
   readonly onBlockedResult: (res: CommandExecutionResult) => void;
   readonly onSavedToast: (titleKey: string) => void;
   readonly onZoomPersisted: (prefs: DeviceZoomPrefs) => void;
@@ -437,6 +449,16 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     onSavedToast: options.onSavedToast,
     onRequestRefresh: options.onRequestRefresh,
     runInternalDispatch: options.runInternalDispatch,
+    onShareRecords: (records, space) => {
+      options.getToolsBridge?.()?.openShareForRecords(records, space);
+    },
+    readEntityPreferences: async () => {
+      const tb = options.getToolsBridge?.();
+      if (!tb) {
+        return { mapProvider: 'openstreetmap', interactiveEntitiesHeuristicEnabled: true };
+      }
+      return tb.readEntityDevicePreferences();
+    },
   };
 
   return {

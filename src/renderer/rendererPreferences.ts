@@ -12,6 +12,7 @@ import type { UserProfile } from '../contracts/extensibility.ts';
 import type { FieldRegistryContract } from '../contracts/plugins.ts';
 import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
+import type { ComputeWorkerClient } from '../compute/computeWorkerClient.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { CrashGuardController } from '../kernel/crashGuard.ts';
@@ -48,6 +49,7 @@ export interface UniversalRendererOptions {
   readonly entitlementGate: EntitlementGate;
   readonly crashGuard: Pick<CrashGuardController, 'getRecentErrors'>;
   readonly fieldRegistry?: FieldRegistryContract<HTMLElement>;
+  readonly computeWorkerClient?: Pick<ComputeWorkerClient, 'analyzeDeduplication'>;
   readonly aiPilotLoader?: AiPilotLoader;
   readonly appVersion?: string;
   readonly schemaVersion?: number;

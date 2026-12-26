@@ -8,6 +8,7 @@ import type {
   PriorityCode, ReminderAnchor, ReminderRelativeUnit, SystemStatusCode, UUIDv7,
 } from '../contracts/core.ts';
 import type { CarnetAccessRule, FieldDefinition } from '../contracts/extensibility.ts';
+import type { MapProviderId } from '../contracts/shareAndEntities.ts';
 import type { CanonicalRecord, CanonicalSpace, LocalDeviceSettings, SpaceKind } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { buildBriqueInstanceKey, isMultiInstanceBrique, parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
@@ -66,6 +67,8 @@ export function createDefaultDeviceSettings(activeUserId: UUIDv7 | null = null):
     buttonLabelMode: 'icon_text', showUnsecuredBadge: true,
     calendarMonthPrefs: { heightMode: 'adaptive_week', maxItemsPerCell: 4 },
     devMode: false, devTierSim: null, trashSnoozeUntilMs: null, sensorConsents: {},
+    mapProvider: 'openstreetmap',
+    interactiveEntitiesHeuristicEnabled: true,
   };
 }
 
@@ -129,6 +132,8 @@ export function normalizeDeviceSettings(raw: unknown, activeUserId: UUIDv7 | nul
     },
     devMode: readBool(raw.devMode, false), devTierSim: sim,
     trashSnoozeUntilMs: typeof raw.trashSnoozeUntilMs === 'number' ? raw.trashSnoozeUntilMs : null, sensorConsents: sensors,
+    mapProvider: oneOf(raw.mapProvider, ['openstreetmap', 'google', 'apple'] as const, 'openstreetmap') as MapProviderId,
+    interactiveEntitiesHeuristicEnabled: readBool(raw.interactiveEntitiesHeuristicEnabled, true),
   };
 }
 

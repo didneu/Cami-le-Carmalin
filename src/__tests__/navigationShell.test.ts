@@ -23,6 +23,11 @@ import { createNavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import { createHeaderOptionM1, type HeaderCarnetSummary } from '../ui-kit/headerOptionM1.ts';
 import { createMainMenuDrawer } from '../ui-kit/mainMenuDrawer.ts';
 import { createFirstRunScreen, type FirstRunProfileDraft } from '../ui-kit/firstRunScreen.ts';
+import type { BriquePlugin } from '../contracts/plugins.ts';
+import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
+import { i18n as defaultI18n } from '../i18n/i18n.ts';
+import { createCarnetToolsAndShareBridge } from '../renderer/carnetToolsAndShareBridge.ts';
+import type { ShellModalsBridgeController } from '../renderer/shellModalsBridge.ts';
 
 const SAMPLE_CARNETS: HeaderCarnetSummary[] = [
   { id: 'c1', name: 'Maison', iconId: '1B', toneId: '1', categoryId: 'perso', categoryLabel: 'Personnel', visibility: 'private' },
@@ -497,3 +502,201 @@ test('firstRunScreen Option 1 — Profil local rapide facultatif, confidentialit
     harness.cleanup();
   }
 });
+
+test('carnetToolsAndShareBridge (4.1c.7) — Popover Outils clavier Échap + retour focus, dedup paresseux + unmount, Partage coffre-fort et préférences Modale 2', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const win = harness.window as unknown as Window;
+    const stack = createNavigationOverlayStack({ win, doc });
+    const i18nSvc = defaultI18n;
+
+    const anchor = doc.createElement('button');
+    anchor.setAttribute('data-action-id', 'tools');
+    doc.body.appendChild(anchor);
+    let anchorFocusCount = 0;
+    const origFocus = anchor.focus.bind(anchor);
+    anchor.focus = () => {
+      anchorFocusCount += 1;
+      origFocus();
+    };
+
+    const carnetSpace: CanonicalSpace = {
+      id: '01900000-0000-7000-8000-000000000101',
+      kind: 'carnet',
+      name: 'Carnet Outils',
+      templateId: null,
+      payload: {
+        categoryId: null, iconId: '1B', toneId: '2', timeMode: 'none', defaultViewId: 'liste',
+        enabledModules: [], hideCompletedByDefault: false, hideArchivableByDefault: false,
+        hideRecurrencesByDefault: false, customFields: [], savedViews: [],
+        access: { visibility: 'private', ownerUserId: 'u1', acl: {} },
+        trashPolicy: { autoPurgeDays: null, warnMediaThresholdMb: 50, warnItemsThreshold: 200 },
+        archivePolicy: { includeArchivesInSearchByDefault: false, autoSuggestAfterDays: null, coldMediaOffloadEnabled: false, requireSealForProbativeRecords: false },
+        settings: {},
+      },
+      fieldHlc: {}, schemaVersion: 1, hlcUpdated: '', deletedAt: null,
+    };
+    const vaultSpace: CanonicalSpace = {
+      ...carnetSpace,
+      id: '01900000-0000-7000-8000-000000000102',
+      name: 'Coffre Perso',
+      payload: { ...carnetSpace.payload, encrypted: true },
+    };
+    const sampleRec: CanonicalRecord = {
+      id: '01900000-0000-7000-8000-000000000201',
+      ownerCarnetId: carnetSpace.id,
+      parentId: null,
+      kind: 'element',
+      rankKey: 'n',
+      title: 'Facture EDF',
+      timeMode: 'none',
+      startLocal: null, endLocal: null, startTz: null, endTz: null,
+      startUtcMs: null, endUtcMs: null, dueLocal: null, dueUtcMs: null,
+      reminders: [],
+      statusCode: 'active',
+      priorityCode: 'normale',
+      facets: { notes: { text: 'À régler avant vendredi' } },
+      fieldHlc: {},
+      vaultScope: null, encryptedPayload: null,
+      schemaVersion: 1, createdBy: 'u1', updatedBy: 'u1',
+      createdAtMs: 1000, updatedAtMs: 1000, hlcUpdated: '',
+      archivedAtMs: null, archivePackId: null, sealedHash: null,
+      recurrenceOriginKey: null, trashedAtMs: null, deletedAt: null,
+    };
+
+    let openDeviceModalCalls = 0;
+    let dedupLoaderCalls = 0;
+    let dedupMountCalls = 0;
+    let dedupUnmountCalls = 0;
+    let customMapProvider: 'openstreetmap' | 'google' | 'apple' = 'openstreetmap';
+    let customHeuristic = true;
+
+    const fakeBridge = {
+      openDeviceModal: async () => {
+        openDeviceModalCalls += 1;
+        return {} as never;
+      },
+      readDeviceSettings: async () => ({
+        density: 'normal',
+        buttonLabelMode: 'icon_text',
+        showUnsecuredBadge: true,
+        zoomPrefs: { globalScale: 1, perView: {} },
+        calendarMonthPrefs: { heightMode: 'adaptive_week', maxItemsPerCell: 4 },
+        devMode: false,
+        mapProvider: customMapProvider,
+        interactiveEntitiesHeuristicEnabled: customHeuristic,
+      }),
+    } as unknown as ShellModalsBridgeController;
+
+    const fakeQueryBus = {
+      getSpace: async (id: string) => (id === carnetSpace.id ? carnetSpace : null),
+      queryRecords: async () => ({
+        page: { items: [sampleRec], totalCount: 1, limit: 80, offset: 0, hasMore: false },
+      }),
+      queryLinks: async () => [],
+    } as never;
+
+    let lastDedupContainer: HTMLElement | null = null;
+    const toolsBridge = createCarnetToolsAndShareBridge({
+      doc,
+      win,
+      commandBus: {} as never,
+      queryBus: fakeQueryBus,
+      uiActionBus: {} as never,
+      progressBus: {} as never,
+      userContext: { canWriteCarnet: () => true } as never,
+      entitlementGate: { isCarnetReadOnlyByEntitlement: () => false } as never,
+      stack,
+      i18nSvc,
+      getBridge: () => fakeBridge,
+      getBriqueLoader: (briqueId) => {
+        if (briqueId !== 'deduplication') return undefined;
+        return async () => {
+          dedupLoaderCalls += 1;
+          const plugin: BriquePlugin<HTMLElement> = {
+            id: 'deduplication',
+            labelKey: 'dedup.panel_title',
+            descriptionKey: 'dedup.panel_subtitle',
+            iconId: '1B',
+            mount(ctx) {
+              dedupMountCalls += 1;
+              lastDedupContainer = ctx.container;
+              const marker = doc.createElement('div');
+              marker.setAttribute('data-fake-dedup-mounted', 'true');
+              ctx.container.appendChild(marker);
+            },
+            unmount() {
+              dedupUnmountCalls += 1;
+              lastDedupContainer?.replaceChildren();
+            },
+            detecterUsageDansDonnees: () => null,
+            preparerDestinationAvantTransfert: () => ({ nextSpacePatch: {}, addedReferenceCount: 0 }),
+            purgeZeroTrace: async () => {},
+          };
+          return plugin;
+        };
+      },
+      shareNavigator: null,
+    });
+
+    // 1. Ouverture popover Outils -> fermeture clavier Échap -> retour focus sur le déclencheur
+    toolsBridge.openToolsMenu(anchor, { carnetId: carnetSpace.id });
+    assert.ok(doc.querySelector('[data-tools-popover="true"]'));
+    assert.ok(doc.querySelector('[data-tools-action="check-duplicates"]'));
+    assert.ok(doc.querySelector('[data-tools-action="device-settings"]'));
+    doc.dispatchEvent(new MockEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }) as unknown as Event);
+    assert.equal(doc.querySelector('[data-tools-popover="true"]'), null, 'Échap doit fermer le popover Outils');
+    assert.ok(anchorFocusCount >= 1, 'Le focus doit revenir sur le déclencheur Outils');
+
+    // 2. Clic "Réglages de cet appareil" ferme le popover et ouvre Modale 2
+    toolsBridge.openToolsMenu(anchor, { carnetId: carnetSpace.id });
+    (doc.querySelector('[data-tools-action="device-settings"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(doc.querySelector('[data-tools-popover="true"]'), null);
+    assert.equal(openDeviceModalCalls, 1);
+
+    // 3. Clic "Vérifier les doublons" charge paresseusement 'deduplication', monte la modale et appelle unmount() à la fermeture
+    toolsBridge.openToolsMenu(anchor, { carnetId: carnetSpace.id });
+    (doc.querySelector('[data-tools-action="check-duplicates"]') as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(dedupLoaderCalls, 1);
+    assert.equal(dedupMountCalls, 1);
+    assert.ok(doc.querySelector('[data-fake-dedup-mounted="true"]'));
+    (doc.querySelector('[data-action="close-dedup-modal"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(dedupUnmountCalls, 1, 'unmount() doit être appelé exactement 1 fois à la fermeture');
+    assert.equal(doc.querySelector('[data-dedup-modal-host="true"]'), null);
+
+    // 4. Partage standard vs espace coffre-fort (avertissement bloquant tant que non confirmé)
+    const sharePanel = toolsBridge.openShareForRecords([sampleRec], carnetSpace);
+    assert.ok((doc.querySelector('[data-share-preview="true"]')?.textContent ?? '').includes('Facture EDF'));
+    assert.equal(doc.querySelector('[data-share-vault-warning="true"]'), null);
+    await sharePanel.close('programmatic');
+
+    const vaultPanel = toolsBridge.openShareForRecords([sampleRec], vaultSpace);
+    assert.ok(doc.querySelector('[data-share-vault-warning="true"]'), 'Un Carnet coffre-fort doit afficher l avertissement bloquant');
+    await vaultPanel.close('programmatic');
+
+    // 5. Lecture des préférences entités/cartes Modale 2
+    assert.deepEqual(await toolsBridge.readEntityDevicePreferences(), {
+      mapProvider: 'openstreetmap',
+      interactiveEntitiesHeuristicEnabled: true,
+    });
+    customMapProvider = 'apple';
+    customHeuristic = false;
+    assert.deepEqual(await toolsBridge.readEntityDevicePreferences(), {
+      mapProvider: 'apple',
+      interactiveEntitiesHeuristicEnabled: false,
+    });
+
+    // 6. Nettoyage dispose() sans fuite DOM
+    toolsBridge.openToolsMenu(anchor, { carnetId: carnetSpace.id });
+    toolsBridge.dispose();
+    assert.equal(doc.querySelector('[data-tools-popover="true"]'), null);
+    assert.equal(stack.getTop(), null);
+  } finally {
+    harness.cleanup();
+  }
+});
+

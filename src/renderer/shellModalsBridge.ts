@@ -74,6 +74,7 @@ export interface ShellModalsBridgeOptions {
   readonly onAfterRestore?: () => void | Promise<void>;
   readonly onReloadView?: () => void | Promise<void>;
   readonly onCarnetDeleted?: (deletedCarnetId: UUIDv7) => void | Promise<void>;
+  readonly onCheckDuplicates?: (carnetId: UUIDv7) => void;
   readonly appVersion?: string;
   readonly schemaVersion?: number;
   readonly doc?: Document;
@@ -208,6 +209,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     const modal = openCarnetSettingsModal({
       carnet: spaceToCarnetSettings(space, readOnly), readOnly, devMode: settings.devMode, categories,
       doc: getDoc(), stack, i18n: i18nSvc, onClose: () => untrack(modal),
+      onCheckDuplicates: options.onCheckDuplicates,
       onSave: async (next) => {
         const res = await commandBus.dispatch({
           kind: 'space.upsert', targetCarnetId: space.id,

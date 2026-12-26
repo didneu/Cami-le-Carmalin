@@ -71,6 +71,8 @@ export function registerDefaultCarnet1Plugins(): void {
   registerBriquePlugin('categories', () => import('./briques/categories/index.ts').then((m) => m.default));
   registerBriquePlugin('recurrences', () => import('./briques/recurrences/index.ts').then((m) => m.default));
   registerBriquePlugin('planification-capacite', () => import('./briques/planification-capacite/index.ts').then((m) => m.default));
+  registerBriquePlugin('deduplication', () => import('./briques/deduplication/index.ts').then((m) => m.default));
+  registerBriquePlugin('interactive-entities', () => import('./briques/interactive-entities/index.ts').then((m) => m.default));
   registerTemplateLoader('01-carnet-echeances', () =>
     import('./templates/01-carnet-echeances.json', { with: { type: 'json' } }).then(
       (m) => m.default as unknown as CarnetBlueprint
@@ -294,6 +296,7 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
   });
   renderer = createUniversalRenderer({
     dataPort: rendererDataPort, commandBus, queryBus, uiActionBus, progressBus, userContext, entitlementGate, crashGuard,
+    computeWorkerClient,
     banners: pwaController.banners, appVersion: APP_VERSION, doc, win, isSmallScreen: options?.isSmallScreen,
   });
   const cleanupAll = (): void => {

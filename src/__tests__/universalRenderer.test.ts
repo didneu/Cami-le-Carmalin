@@ -27,6 +27,7 @@ import {
   registerViewPlugin,
   type UniversalRendererController,
 } from '../renderer/universalRenderer.ts';
+import { deduplicationBriquePlugin } from '../briques/deduplication/index.ts';
 import { installDomHarness, MockEvent, type DomHarnessInstance } from './helpers/domTestHarness.ts';
 import { createNodeSqliteTestDriver, type NodeSqliteTestDriver } from './helpers/nodeSqliteTestDriver.ts';
 
@@ -1050,3 +1051,141 @@ test('4.1b.10A négatifs — annulation modale 6 gabarits, réponses obsolètes 
     env.harness.cleanup();
   }
 });
+
+test('Lot 4.1c.7 — Pont Outils & Modale 3 -> deduplication (+ unmount), ActionBar Partager normal/readOnly et persistance Modale 2', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const c1 = makeCarnetSpace(generateUuidV7(1000), 'Maison', { ownerUserId: ownerId });
+    const recA = makeElementRecord(c1.id, 'Révision chaudière', 1100);
+    const recB = makeElementRecord(c1.id, 'Révision chaudière', 1200);
+    await env.client.upsertSpace(c1);
+    await env.client.upsertRecord(recA);
+    await env.client.upsertRecord(recB);
+
+    let dedupMountCount = 0;
+    let dedupUnmountCount = 0;
+    registerBriquePlugin('deduplication', async () => ({
+      ...deduplicationBriquePlugin,
+      async mount(ctx) {
+        dedupMountCount += 1;
+        await deduplicationBriquePlugin.mount(ctx);
+      },
+      unmount() {
+        dedupUnmountCount += 1;
+        deduplicationBriquePlugin.unmount();
+      },
+    }));
+
+    renderer = createUniversalRenderer({
+      dataPort: env.client, commandBus: env.commandBus, queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus, progressBus: env.progressBus, userContext: env.userContext,
+      entitlementGate: env.entitlementGate, crashGuard: env.crashGuard,
+      doc: env.harness.document as unknown as Document, win: env.harness.window as unknown as Window,
+    });
+    await renderer.mount(env.root);
+
+    // (1) Popover Outils -> fermeture Échap -> ouverture Vérifier les doublons -> montage réel deduplication + unmount()
+    const toolsBtn = env.root.querySelector('[data-action-id="tools"]') as HTMLElement | null;
+    assert.ok(toolsBtn !== null, 'Le bouton Outils doit être présent dans le ruban');
+    toolsBtn.click();
+    assert.ok(env.harness.document.querySelector('[data-tools-popover="true"]') !== null);
+    env.harness.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(env.harness.document.querySelector('[data-tools-popover="true"]'), null);
+
+    toolsBtn.click();
+    (env.harness.document.querySelector('[data-tools-action="check-duplicates"]') as any).click();
+    await waitUntil(() => env.harness.document.querySelector('[data-dedup-modal-host="true"] [data-dedup-panel="true"]') !== null);
+    assert.equal(dedupMountCount, 1);
+    (env.harness.document.querySelector('[data-action="close-dedup-modal"]') as any).click();
+    await waitUntil(() => env.harness.document.querySelector('[data-dedup-modal-host="true"]') === null);
+    assert.equal(dedupUnmountCount, 1, 'Fermeture modale deduplication doit appeler unmount() exactement une fois');
+
+    // (2) Modale 3 (Onglet Actions) -> Vérifier les doublons -> ouvre la même modale deduplication + unmount()
+    const bridge = renderer.getBridge()!;
+    const m3 = await bridge.openCarnetModal(c1.id);
+    assert.ok(m3 !== null);
+    const actionsTabBtn = env.harness.document.querySelector('[data-tab-id="actions"]') as any;
+    actionsTabBtn?.click();
+    (env.harness.document.querySelector('[data-action="check-duplicates"]') as any).click();
+    await waitUntil(() => env.harness.document.querySelector('[data-dedup-modal-host="true"] [data-dedup-panel="true"]') !== null);
+    assert.equal(dedupMountCount, 2);
+    (env.harness.document.querySelector('[data-action="close-dedup-modal"]') as any).click();
+    await waitUntil(() => env.harness.document.querySelector('[data-dedup-modal-host="true"]') === null);
+    assert.equal(dedupUnmountCount, 2);
+    await m3.close('programmatic');
+
+    // (3) ActionBar Partager (mode normal) -> ouvre ShareChannelsPanel avec l'élément sélectionné
+    const firstTrigger = env.root.querySelector('.cami-card-trigger') as HTMLElement | null;
+    assert.ok(firstTrigger !== null);
+    firstTrigger.click();
+    const shareBtn = env.root.querySelector('[data-action-id="share"]') as HTMLElement | null;
+    assert.ok(shareBtn !== null, 'Le bouton Partager doit apparaître dans FixedContextActionBar');
+    shareBtn.click();
+    await waitUntil(() => env.harness.document.querySelector('.cami-share-panel [data-share-preview="true"]') !== null);
+    const previewTxt = env.harness.document.querySelector('[data-share-preview="true"]')?.textContent ?? '';
+    assert.equal(previewTxt.includes('Révision chaudière'), true);
+    (env.harness.document.querySelector('[data-action="close-share-panel"]') as any)?.click();
+    await waitUntil(() => env.harness.document.querySelector('.cami-share-panel') === null);
+    (env.root.querySelector('[data-action-id="close-active"]') as HTMLElement | null)?.click();
+
+    // (4) Modale 2 : persistance mapProvider + interactiveEntitiesHeuristicEnabled dans local_device_kv
+    const m2 = await bridge.openDeviceModal();
+    const mapSel = env.harness.document.querySelector('select[name="map_provider"]') as any;
+    const heurChk = env.harness.document.querySelector('input[name="interactive_entities_heuristic"]') as any;
+    assert.ok(mapSel !== null && heurChk !== null, 'Les contrôles Modale 2 Entités & Cartes doivent être rendus');
+    assert.equal(mapSel.value, 'openstreetmap');
+    assert.equal(heurChk.checked, true);
+    mapSel.value = 'google';
+    mapSel.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    heurChk.checked = false;
+    heurChk.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    (env.harness.document.querySelector('[data-action="save-device-settings"]') as any).click();
+    await waitUntil(() => !m2.isOpen());
+    const persistedKv = await env.client.getDeviceKv('device_settings') as Record<string, unknown> | undefined;
+    assert.equal(persistedKv?.mapProvider, 'google');
+    assert.equal(persistedKv?.interactiveEntitiesHeuristicEnabled, false);
+    const readBack = await bridge.readDeviceSettings();
+    assert.equal(readBack.mapProvider, 'google');
+    assert.equal(readBack.interactiveEntitiesHeuristicEnabled, false);
+
+    // (5) Mode readOnly : ActionBar conserve Partager (requiresWrite: false) et retire toute écriture
+    const stdUser = createDefaultSoloAdminProfile({
+      userId: generateUuidV7(9000), displayName: 'Lecteur', role: 'standard', defaultPublicCarnetAccess: 'read',
+    });
+    const publicCarnet = makeCarnetSpace(generateUuidV7(9100), 'Public Lecture', { visibility: 'public', ownerUserId: ownerId });
+    await env.client.upsertSpace(publicCarnet);
+    await env.client.upsertRecord(makeElementRecord(publicCarnet.id, 'Note consultable', 1300));
+    env.userContext.setUsers([stdUser], stdUser.userId);
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: publicCarnet.id });
+    assert.equal(env.root.querySelector('.cami-workspace')?.getAttribute('data-readonly'), 'true');
+    const roCard = env.root.querySelector('[data-record-id]') as HTMLElement | null;
+    assert.ok(roCard !== null);
+    roCard.click();
+    assert.ok(env.root.querySelector('[data-action-id="share"]') !== null, 'Partager doit rester actif en readOnly');
+    assert.equal(env.root.querySelector('[data-action-id="edit"]'), null);
+    assert.equal(env.root.querySelector('[data-action-id="duplicate"]'), null);
+    assert.equal(env.root.querySelector('[data-action-id="archive"]'), null);
+    assert.equal(env.root.querySelector('[data-action-id="delete"]'), null);
+    (env.root.querySelector('[data-action-id="share"]') as HTMLElement).click();
+    await waitUntil(() => env.harness.document.querySelector('.cami-share-panel [data-share-preview="true"]') !== null);
+    assert.equal(
+      (env.harness.document.querySelector('[data-share-preview="true"]')?.textContent ?? '').includes('Note consultable'),
+      true
+    );
+    renderer.unmount();
+    assert.equal(env.harness.document.querySelector('.cami-share-panel'), null, 'unmount() doit fermer le panneau Partager actif');
+  } finally {
+    renderer?.unmount();
+    clearOverlayStack();
+    clearRegisteredViewPlugins();
+    clearRegisteredBriquePlugins();
+    env.crashGuard.dispose();
+    env.progressBus.dispose();
+    env.client.terminate();
+    env.driver.close();
+    env.harness.cleanup();
+  }
+});
+
