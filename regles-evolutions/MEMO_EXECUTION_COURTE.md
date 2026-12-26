@@ -5,7 +5,7 @@
 ---
 
 ## 1. Démarrage, Gouvernance & Versionnage
-- **Lectures de démarrage (Profil Exécution — Prompts `100 % clé en main`) :** lire `/regles-evolutions/ETAT_REPRISE.md` (si `STATUT: EN_COURS`, reprendre directement à l'étape `[>]`), `/ARCHITECTURE_MAP.md`, le présent mémo et les seuls fichiers ciblés ; les prompts étant livrés `100 % clé en main`, ne relire aucune annexe ni gros fichier de règles sauf mention explicite ou doute réel.
+- **Lectures de démarrage (Profil Exécution — Économie de contexte prioritaire) :** lire `/regles-evolutions/ETAT_REPRISE.md` (si `STATUT: EN_COURS`, reprendre directement à l'étape `[>]`), `/ARCHITECTURE_MAP.md`, le présent mémo et les seuls fichiers ciblés ; si le prompt cite un pointeur `[voir FICHIER §X.Y]`, lire uniquement cette section par `grep` + fenêtre `StartLine`/`EndLine` (jamais un gros fichier de règles ou d'annexe en entier).
 - **Intangibilité :** ne jamais modifier les fichiers de règles ni `metadata.json` `"name"` (`"Cami le Carmalin"`) sans accord explicite.
 - **Versionnage (`/regles-evolutions/REGLES_PROJET.md §4`) :** **ne jamais incrémenter `APP_VERSION`** sauf demande explicite de l'utilisateur.
 - **Devoir d'alerte :** en cas d'ambiguïté bloquante ou contradiction avec un invariant, stopper et exposer 1–3 options avant de coder.

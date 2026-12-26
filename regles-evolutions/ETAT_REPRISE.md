@@ -1,4 +1,4 @@
 # Point de Reprise Automatique (Anti-Interruption)
 
-- **STATUT :** `INACTIF` *(Dernière opération terminée : 26 améliorations des règles, de la documentation Markdown/HTML et des garde-fous mécaniques appliquées avec lisibilité humaine prioritaire — `v2.0.0.0` inchangée)*
-- **PROCHAINE ÉTAPE PRÊTE :** `Phase 9` — exécuter le **`Prompt 1` (`4.1c.1A`) `[Flash]`** de `/regles-evolutions/PROMPTS_ACTIFS.md` dans un nouveau chat vierge.
+- **STATUT :** `INACTIF` *(Dernière opération terminée : allègement des règles de génération de prompts et d'audits pour économie de contexte prioritaire — retrait « 100 % clé en main » et « Lisibilité humaine prioritaire », retour au court prompt d'audit unique, nombre minimal de micro-prompts et écriture bornée `<= 25 Ko` — `v2.0.0.0` inchangée)*
+- **PROCHAINE ÉTAPE PRÊTE :** `Phase 8` — régénérer les prompts courts de la sous-tranche **`4.1c`** dans un nouveau chat vierge (`Neon`), puis lancer la `Phase 9`.
