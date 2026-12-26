@@ -514,7 +514,7 @@ test('Modale 3 (Carnet) — 5 onglets, cases indépendantes, 8 Statuts, 12 briqu
     assert.equal(roModal.isOpen(), false);
     assert.equal(harness.document.querySelector('.cami-modal'), null);
 
-    // 2. Mode normal (devMode: false) -> 10 briques obligatoires strictement masquées du DOM
+    // 2. Mode normal (devMode: false) -> 12 briques socles strictement masquées du DOM
     let deletedId: string | null = null;
     const modal = openCarnetSettingsModal({
       carnet: sampleCarnet(false),

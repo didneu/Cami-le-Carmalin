@@ -5,33 +5,62 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Guide de démarrage v2 — Cami le Carmalin (v2.0.0.0)</title>
   <style>
-    :root {
+    :root,
+    html[data-doc-theme="dark"] {
+      color-scheme: dark;
       --bg: #0b1120;
-      --surface: #131d31;
-      --surface-card: #1c2942;
-      --border: #2a3b5c;
-      --text: #f1f5f9;
-      --text-muted: #94a3b8;
+      --surface: #172033;
+      --surface-card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --text-muted: #cbd5e1;
       --accent: #38bdf8;
-      --accent-soft: rgba(56, 189, 248, 0.12);
-      --accent-strong: #0284c7;
+      --accent-soft: rgba(56, 189, 248, 0.14);
       --code-bg: #070d18;
       --tag-bg: #1e3a5f;
       --tag-text: #bae6fd;
     }
     html[data-doc-theme="light"] {
+      color-scheme: light;
       --bg: #f8fafc;
       --surface: #ffffff;
       --surface-card: #f1f5f9;
       --border: #cbd5e1;
       --text: #0f172a;
-      --text-muted: #475569;
-      --accent: #0284c7;
-      --accent-soft: rgba(2, 132, 199, 0.1);
-      --accent-strong: #0369a1;
+      --text-muted: #334155;
+      --accent: #1d4ed8;
+      --accent-soft: rgba(29, 78, 216, 0.1);
       --code-bg: #e2e8f0;
-      --tag-bg: #e0f2fe;
-      --tag-text: #0369a1;
+      --tag-bg: #dbeafe;
+      --tag-text: #1e40af;
+    }
+    html[data-doc-theme="forest"] {
+      color-scheme: dark;
+      --bg: #0d1a16;
+      --surface: #142620;
+      --surface-card: #1c332b;
+      --border: #2b473c;
+      --text: #f0f7f4;
+      --text-muted: #c6ddd3;
+      --accent: #34d399;
+      --accent-soft: rgba(52, 211, 153, 0.14);
+      --code-bg: #08120e;
+      --tag-bg: #1f3d33;
+      --tag-text: #a7f3d0;
+    }
+    html[data-doc-theme="leger"] {
+      color-scheme: light;
+      --bg: #dfe5ee;
+      --surface: #edf1f7;
+      --surface-card: #e2e8f0;
+      --border: #b9c4d4;
+      --text: #0f172a;
+      --text-muted: #1e293b;
+      --accent: #1d4ed8;
+      --accent-soft: rgba(29, 78, 216, 0.1);
+      --code-bg: #d3e0f2;
+      --tag-bg: #d3e0f2;
+      --tag-text: #1e3a8a;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -70,19 +99,22 @@
       color: var(--tag-text);
       font-weight: 600;
     }
-    .theme-toggle-btn {
+    .theme-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+    .theme-select {
       background: var(--surface-card);
       border: 1px solid var(--border);
       color: var(--text);
-      padding: 6px 14px;
+      padding: 6px 10px;
       border-radius: 6px;
       cursor: pointer;
       font-size: 0.85rem;
       font-weight: 500;
-      transition: background 0.15s ease;
-    }
-    .theme-toggle-btn:hover {
-      background: var(--border);
     }
     main.doc-content {
       max-width: 860px;
@@ -206,6 +238,22 @@
       border-top: 1px solid var(--border);
       padding-top: 18px;
     }
+    @media print {
+      @page { size: A4; margin: 15mm; }
+      body { background: #ffffff !important; color: #000000 !important; font-size: 10pt; line-height: 1.4; padding: 0; }
+      .theme-switcher { display: none !important; }
+      .doc-intro, nav.doc-toc, section.doc-section, .info-card, .callout {
+        background: #ffffff !important;
+        color: #000000 !important;
+        border: 1px solid #d1d5db !important;
+        page-break-inside: avoid;
+      }
+      .brand-title, h1, h2, h3, .doc-toc a, .doc-intro p, .info-card p, footer.doc-footer {
+        color: #000000 !important;
+      }
+      h1, h2, h3 { page-break-after: avoid; }
+      code { background: #f1f5f9 !important; color: #0f172a !important; }
+    }
   </style>
 </head>
 <body>
@@ -214,9 +262,15 @@
       <span>Cami le Carmalin</span>
       <span class="badge-v2">v2.0.0.0</span>
     </div>
-    <button type="button" class="theme-toggle-btn" id="themeToggleBtn" aria-label="Basculer le thème">
-      Bascule Clair / Sombre
-    </button>
+    <label class="theme-switcher" for="themeSelect">
+      <span>Thème</span>
+      <select class="theme-select" id="themeSelect" aria-label="Choisir le thème d'affichage">
+        <option value="dark">Sombre</option>
+        <option value="light">Clair</option>
+        <option value="forest">Forêt</option>
+        <option value="leger">Léger</option>
+      </select>
+    </label>
   </header>
 
   <main class="doc-content">
@@ -280,7 +334,7 @@
         <li><strong>Sombre :</strong> Contraste reposant pour les environnements peu éclairés.</li>
         <li><strong>Clair :</strong> Rendu papier lumineux pour la bureautique diurne.</li>
         <li><strong>Forêt :</strong> Tonalités végétales douces et contrastées.</li>
-        <li><strong>Léger :</strong> Teintes pastel apaisantes réduisant la fatigue oculaire.</li>
+        <li><strong>Léger :</strong> Fonds pierre et lin tempérés, sans blanc éblouissant, conçus pour réduire la fatigue oculaire en lecture prolongée.</li>
       </ul>
       <p><strong>Agrandissement dissocié :</strong> Vous pouvez agrandir indépendamment l'échelle des données (50 % à 200 %) sans déformer les barres d'outils et menus (75 % à 150 %). Utilisez le raccourci clavier universel <code>Ctrl + 0</code> (ou <code>Cmd + 0</code>) pour rétablir immédiatement le zoom neutre à 100 %.</p>
     </section>
@@ -312,8 +366,8 @@
       <h2>6. Sécurité locale &amp; Confidentialité</h2>
       <p>Votre sécurité repose sur le principe de la souveraineté numérique :</p>
       <ul>
-        <li><strong>Verrouillage local :</strong> Protégez l'accès à l'interface contre les regards indiscrets sur un appareil partagé.</li>
-        <li><strong>Chiffrement fort :</strong> Vos données sensibles peuvent être chiffrées localement avant tout transfert ou sauvegarde.</li>
+        <li><strong>Stockage 100 % local :</strong> Vos Carnets résident sur votre appareil sans aucun envoi automatique ni suivi publicitaire.</li>
+        <li><strong>Chiffrement et verrouillage évolutifs :</strong> Le socle est conçu pour activer progressivement le chiffrement fort par Carnet sensible (coffre AES-GCM-256) et le verrouillage complet au démarrage au fil des jalons de l'application.</li>
         <li><strong>Zéro fuite :</strong> Aucun identifiant, mot de passe ou donnée personnelle n'est transmis à un tiers.</li>
       </ul>
     </section>
@@ -326,12 +380,22 @@
   <script>
     (function() {
       var docEl = document.documentElement;
-      var btn = document.getElementById('themeToggleBtn');
-      if (!btn) return;
-      btn.addEventListener('click', function() {
-        var current = docEl.getAttribute('data-doc-theme') || 'dark';
-        var next = current === 'dark' ? 'light' : 'dark';
-        docEl.setAttribute('data-doc-theme', next);
+      var select = document.getElementById('themeSelect');
+      var allowed = ['dark', 'light', 'forest', 'leger'];
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var requested = params.get('theme');
+        if (requested && allowed.indexOf(requested) !== -1) {
+          docEl.setAttribute('data-doc-theme', requested);
+        }
+      } catch (e) {}
+      if (!select) return;
+      select.value = docEl.getAttribute('data-doc-theme') || 'dark';
+      select.addEventListener('change', function() {
+        var next = select.value;
+        if (allowed.indexOf(next) !== -1) {
+          docEl.setAttribute('data-doc-theme', next);
+        }
       });
     })();
   </script>

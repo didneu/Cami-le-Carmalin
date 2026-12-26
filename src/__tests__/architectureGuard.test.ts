@@ -37,15 +37,28 @@ import {
   validateSafeTestRunnerScript,
   validateTestHarnessesAntiFreeze,
 } from './architectureDistAndAntiFreezeGuard.ts';
+import {
+  DEFAULT_KERNEL_MAX_RATIO,
+  runDocGuardSelfTests,
+  validateKernelSizeRatio,
+  validateMarkdownRelativeLinks,
+  validateMarkdownTocSync,
+  validateStandaloneDocsHtml,
+} from './architectureDocGuard.ts';
 
 export {
   detectSwInstallSkipWaiting,
   detectUnboundedRuntimeWhileTrue,
   detectUnboundedTestLoops,
   detectUnsafeDomAssertions,
+  runDocGuardSelfTests,
   validateDistOfflineBundle,
+  validateKernelSizeRatio,
+  validateMarkdownRelativeLinks,
+  validateMarkdownTocSync,
   validatePackageTestTimeouts,
   validateSafeTestRunnerScript,
+  validateStandaloneDocsHtml,
   validateTemplateManifestJson,
   validateTestHarnessesAntiFreeze,
 };
@@ -842,6 +855,49 @@ test('Garde-fou v2 — Classes CSS .cami-*, i18n (clés, placeholders, parité, 
 
 });
 
+test('Garde-fou v2 — Liens Markdown relatifs, synchro Tables des matières, ratio Micro-Noyau < 15 % & guides HTML autonomes', () => {
+  const rootDir = process.cwd();
+  const reglesDir = path.join(rootDir, 'regles-evolutions');
+
+  // 1. Liens relatifs Markdown sur README.md, ARCHITECTURE_MAP.md et regles-evolutions/*.md
+  const reglesMdFiles = fs
+    .readdirSync(reglesDir)
+    .filter((f) => f.endsWith('.md'))
+    .sort()
+    .map((f) => `regles-evolutions/${f}`);
+  const allMdPaths = ['README.md', 'ARCHITECTURE_MAP.md', ...reglesMdFiles];
+  const brokenLinks = validateMarkdownRelativeLinks(rootDir, allMdPaths);
+  assert.deepEqual(brokenLinks, [], `Liens Markdown cassés détectés :\n${brokenLinks.join('\n')}`);
+
+  // 2. Synchronisation bidirectionnelle Tables des matières <-> sections ## N.
+  const tocViolations: string[] = [];
+  for (const relMd of reglesMdFiles) {
+    const content = fs.readFileSync(path.join(rootDir, relMd), 'utf8');
+    tocViolations.push(...validateMarkdownTocSync(relMd, content));
+  }
+  assert.deepEqual(tocViolations, [], `Tables des matières désynchronisées :\n${tocViolations.join('\n')}`);
+
+  // 3. Ratio Micro-Noyau strictement < 15 % du volume runtime src/
+  const runtimeModules = new Map<string, string>();
+  for (const absFile of collectFilesRecursive(path.join(rootDir, 'src'), ['.ts'])) {
+    const rel = toPosix(path.relative(rootDir, absFile));
+    runtimeModules.set(rel, fs.readFileSync(absFile, 'utf8'));
+  }
+  const kernelRatio = validateKernelSizeRatio(runtimeModules, DEFAULT_KERNEL_MAX_RATIO);
+  assert.deepEqual(kernelRatio.violations, [], kernelRatio.violations.join('\n'));
+
+  // 4. Conformité des guides et notices HTML autonomes (public/docs/**/*.html)
+  const docsDir = path.join(rootDir, 'public', 'docs');
+  const docsHtmlMap = new Map<string, string>();
+  for (const absHtml of collectFilesRecursive(docsDir, ['.html'], new Set())) {
+    const rel = toPosix(path.relative(rootDir, absHtml));
+    docsHtmlMap.set(rel, fs.readFileSync(absHtml, 'utf8'));
+  }
+  assert.ok(docsHtmlMap.size >= 2, 'public/docs/ doit contenir au moins le mode d’emploi et la notice Carnet #1');
+  const htmlViolations = validateStandaloneDocsHtml(docsHtmlMap);
+  assert.deepEqual(htmlViolations, [], `Violations guides HTML autonomes :\n${htmlViolations.join('\n')}`);
+});
+
 // ---------------------------------------------------------------------------
 // 2. AUTO-TESTS UNITAIRES SYNTHÉTIQUES DES DÉTECTEURS
 // ---------------------------------------------------------------------------
@@ -897,19 +953,20 @@ test('Auto-test détecteur DAG — détecte cycles (statique/dynamique), imports
     new Map([
       [
         'src/data-engine/store.ts',
-        "import { uuidv7 } from '../compute/uuidv7.ts';\nimport { hlc } from '../compute/hlc.ts';\nimport { rankKey } from '../compute/rankKey.ts';\nimport { zip } from '../compute/zipEngine.ts';\nimport { parseKey } from '../compute/moduleKeyUtils.ts';",
+        "import { uuidv7 } from '../compute/uuidv7.ts';\nimport { hlc } from '../compute/hlc.ts';\nimport { rankKey } from '../compute/rankKey.ts';\nimport { zip } from '../compute/zipEngine.ts';\nimport { parseKey } from '../compute/moduleKeyUtils.ts';\nimport { matchQuery } from '../compute/searchQueryMatcher.ts';",
       ],
       ['src/compute/uuidv7.ts', 'export const uuidv7 = () => "";'],
       ['src/compute/hlc.ts', 'export const hlc = () => "";'],
       ['src/compute/rankKey.ts', 'export const rankKey = () => "";'],
       ['src/compute/zipEngine.ts', 'export const zip = () => {};'],
       ['src/compute/moduleKeyUtils.ts', 'export const parseKey = () => ({});'],
+      ['src/compute/searchQueryMatcher.ts', 'export const matchQuery = () => true;'],
     ])
   );
   assert.deepEqual(
     dataEngineAllowedCompute,
     [],
-    'data-engine doit pouvoir importer uuidv7.ts, hlc.ts, rankKey.ts, zipEngine.ts et moduleKeyUtils.ts sans violation'
+    'data-engine doit pouvoir importer uuidv7.ts, hlc.ts, rankKey.ts, zipEngine.ts, moduleKeyUtils.ts et searchQueryMatcher.ts sans violation'
   );
 
   const dataEngineForbiddenCompute = analyzeImportGraph(
@@ -1154,4 +1211,8 @@ test('Auto-test détecteur anti-compaction — bloque compaction/lignes surcharg
     [],
     'Doit exempter les fichiers de données SVG statiques src/theme/icons.ts'
   );
+});
+
+test('Auto-test garde-fous documentaires, ratio Micro-Noyau & guides HTML autonomes', () => {
+  runDocGuardSelfTests();
 });

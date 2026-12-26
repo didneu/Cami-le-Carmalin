@@ -6,160 +6,49 @@
   <title>Notice — Carnet d'échéances (#1) · Cami le Carmalin</title>
   <style>
     :root, html[data-doc-theme="light"] {
-      --doc-bg: #f8fafc;
-      --doc-surface: #ffffff;
-      --doc-card: #f1f5f9;
-      --doc-border: #cbd5e1;
-      --doc-text: #0f172a;
-      --doc-muted: #475569;
-      --doc-accent: #0284c7;
-      --doc-accent-soft: rgba(2, 132, 199, 0.08);
-      --doc-tag-bg: #e0f2fe;
-      --doc-tag-text: #0369a1;
+      --doc-bg: #f8fafc; --doc-surface: #ffffff; --doc-card: #f1f5f9;
+      --doc-border: #cbd5e1; --doc-text: #0f172a; --doc-muted: #334155;
+      --doc-accent: #1d4ed8; --doc-tag-bg: #dbeafe; --doc-tag-text: #1e40af;
     }
     html[data-doc-theme="dark"] {
-      --doc-bg: #0b1120;
-      --doc-surface: #131d31;
-      --doc-card: #1c2942;
-      --doc-border: #2a3b5c;
-      --doc-text: #f1f5f9;
-      --doc-muted: #94a3b8;
-      --doc-accent: #38bdf8;
-      --doc-accent-soft: rgba(56, 189, 248, 0.12);
-      --doc-tag-bg: #1e3a5f;
-      --doc-tag-text: #bae6fd;
+      --doc-bg: #0b1120; --doc-surface: #172033; --doc-card: #1e293b;
+      --doc-border: #334155; --doc-text: #f8fafc; --doc-muted: #cbd5e1;
+      --doc-accent: #38bdf8; --doc-tag-bg: #1e3a5f; --doc-tag-text: #bae6fd;
     }
     html[data-doc-theme="forest"] {
-      --doc-bg: #08140e;
-      --doc-surface: #0f231a;
-      --doc-card: #173327;
-      --doc-border: #1e4534;
-      --doc-text: #ecfdf5;
-      --doc-muted: #86efac;
-      --doc-accent: #10b981;
-      --doc-accent-soft: rgba(16, 185, 129, 0.12);
-      --doc-tag-bg: #143e2e;
-      --doc-tag-text: #a7f3d0;
+      --doc-bg: #0d1a16; --doc-surface: #142620; --doc-card: #1c332b;
+      --doc-border: #2b473c; --doc-text: #f0f7f4; --doc-muted: #c6ddd3;
+      --doc-accent: #34d399; --doc-tag-bg: #1f3d33; --doc-tag-text: #a7f3d0;
     }
     html[data-doc-theme="leger"] {
-      --doc-bg: #dfe5ee;
-      --doc-surface: #edf1f7;
-      --doc-card: #e2e8f0;
-      --doc-border: #b9c4d4;
-      --doc-text: #0f172a;
-      --doc-muted: #334155;
-      --doc-accent: #1d4ed8;
-      --doc-accent-soft: rgba(29, 78, 216, 0.1);
-      --doc-tag-bg: #dbeafe;
-      --doc-tag-text: #1e40af;
+      --doc-bg: #dfe5ee; --doc-surface: #edf1f7; --doc-card: #e2e8f0;
+      --doc-border: #b9c4d4; --doc-text: #0f172a; --doc-muted: #1e293b;
+      --doc-accent: #1d4ed8; --doc-tag-bg: #d3e0f2; --doc-tag-text: #1e3a8a;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background-color: var(--doc-bg);
-      color: var(--doc-text);
-      line-height: 1.6;
-      font-size: 15px;
-      padding: 0 16px 48px;
-    }
-    .doc-container {
-      max-width: 820px;
-      margin: 0 auto;
-    }
-    header.doc-header {
-      padding: 24px 0 16px;
-      border-bottom: 1px solid var(--doc-border);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 24px;
-    }
-    .doc-badge {
-      display: inline-block;
-      font-size: 0.75rem;
-      padding: 3px 10px;
-      border-radius: 9999px;
-      background-color: var(--doc-tag-bg);
-      color: var(--doc-tag-text);
-      font-weight: 700;
-      letter-spacing: 0.02em;
-    }
-    .doc-hero {
-      background: var(--doc-surface);
-      border: 1px solid var(--doc-border);
-      border-radius: 12px;
-      padding: 24px;
-      margin-bottom: 24px;
-    }
-    .doc-hero h1 {
-      font-size: 1.5rem;
-      color: var(--doc-accent);
-      margin-bottom: 8px;
-    }
-    .doc-hero p {
-      color: var(--doc-muted);
-      font-size: 0.98rem;
-    }
-    .doc-section {
-      background: var(--doc-surface);
-      border: 1px solid var(--doc-border);
-      border-radius: 10px;
-      padding: 20px 24px;
-      margin-bottom: 18px;
-    }
-    .doc-section h2 {
-      font-size: 1.2rem;
-      color: var(--doc-text);
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .doc-section p {
-      margin-bottom: 10px;
-      color: var(--doc-text);
-    }
-    .doc-section ul, .doc-section ol {
-      margin-left: 20px;
-      margin-bottom: 10px;
-    }
-    .doc-section li {
-      margin-bottom: 6px;
-    }
-    .doc-card-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 12px;
-      margin-top: 12px;
-    }
-    .doc-mini-card {
-      background: var(--doc-card);
-      border: 1px solid var(--doc-border);
-      border-radius: 8px;
-      padding: 12px 14px;
-    }
-    .doc-mini-card h3 {
-      font-size: 0.95rem;
-      color: var(--doc-accent);
-      margin-bottom: 4px;
-    }
-    .doc-mini-card p {
-      font-size: 0.88rem;
-      color: var(--doc-muted);
-      margin-bottom: 0;
-    }
-    footer.doc-footer {
-      text-align: center;
-      padding-top: 24px;
-      color: var(--doc-muted);
-      font-size: 0.82rem;
-      border-top: 1px solid var(--doc-border);
-    }
+    body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--doc-bg); color: var(--doc-text); line-height: 1.6; font-size: 15px; padding: 0 16px 48px; }
+    .doc-container { max-width: 820px; margin: 0 auto; }
+    header.doc-header { padding: 24px 0 16px; border-bottom: 1px solid var(--doc-border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
+    .doc-badge { display: inline-block; font-size: 0.75rem; padding: 3px 10px; border-radius: 9999px; background: var(--doc-tag-bg); color: var(--doc-tag-text); font-weight: 700; letter-spacing: 0.02em; }
+    .doc-hero { background: var(--doc-surface); border: 1px solid var(--doc-border); border-radius: 12px; padding: 24px; margin-bottom: 24px; }
+    .doc-hero h1 { font-size: 1.5rem; color: var(--doc-accent); margin-bottom: 8px; }
+    .doc-hero p { color: var(--doc-muted); font-size: 0.98rem; }
+    .doc-section { background: var(--doc-surface); border: 1px solid var(--doc-border); border-radius: 10px; padding: 20px 24px; margin-bottom: 18px; }
+    .doc-section h2 { font-size: 1.2rem; color: var(--doc-text); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+    .doc-section p { margin-bottom: 10px; color: var(--doc-text); }
+    .doc-section ul, .doc-section ol { margin-left: 20px; margin-bottom: 10px; }
+    .doc-section li { margin-bottom: 6px; }
+    .doc-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+    .doc-mini-card { background: var(--doc-card); border: 1px solid var(--doc-border); border-radius: 8px; padding: 12px 14px; }
+    .doc-mini-card h3 { font-size: 0.95rem; color: var(--doc-accent); margin-bottom: 4px; }
+    .doc-mini-card p { font-size: 0.88rem; color: var(--doc-muted); margin-bottom: 0; }
+    .doc-header-meta { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--doc-muted); }
+    .doc-theme-select { background: var(--doc-card); border: 1px solid var(--doc-border); color: var(--doc-text); padding: 4px 8px; border-radius: 6px; font-size: 0.82rem; cursor: pointer; }
+    footer.doc-footer { text-align: center; padding-top: 24px; color: var(--doc-muted); font-size: 0.82rem; border-top: 1px solid var(--doc-border); }
     @media print {
       @page { size: A4; margin: 15mm; }
       body { background: #ffffff !important; color: #000000 !important; font-size: 10pt; line-height: 1.4; padding: 0; }
+      .doc-theme-select { display: none !important; }
       .doc-hero, .doc-section, .doc-mini-card { border: 1px solid #d1d5db !important; background: #ffffff !important; color: #000000 !important; page-break-inside: avoid; }
       h1, h2, h3 { page-break-after: avoid; color: #000000 !important; }
       footer.doc-footer { border-top: 1px solid #d1d5db; }
@@ -172,8 +61,14 @@
       <div>
         <span class="doc-badge">Modèle #1 Déclaratif</span>
       </div>
-      <div style="font-size: 0.85rem; color: var(--doc-muted);">
-        Notice autonome · Hors-ligne
+      <div class="doc-header-meta">
+        <span>Notice autonome · Hors-ligne</span>
+        <select class="doc-theme-select" id="docThemeSelect" aria-label="Choisir le thème d'affichage">
+          <option value="light">Clair</option>
+          <option value="dark">Sombre</option>
+          <option value="forest">Forêt</option>
+          <option value="leger">Léger</option>
+        </select>
       </div>
     </header>
 
@@ -226,10 +121,10 @@
     <section class="doc-section">
       <h2>4. Vues &amp; raccourcis utiles</h2>
       <ul>
-        <li><strong>Vue Liste :</strong> Affichage chronologique dense ou aéré avec tri personnalisable et filtres par statut.</li>
-        <li><strong>Vues Calendriers :</strong> Visualisation temporelle adaptée à votre horizon (Jour, Semaine, Mois, Année).</li>
-        <li><strong>Affichage &amp; Filtres :</strong> Masquage immédiat des éléments terminés ou archivables pour préserver un espace de travail lisible.</li>
-        <li><strong>Corbeille :</strong> Rétention sécurisée et réversible de 30 jours avant suppression définitive, avec restauration en un clic.</li>
+        <li><strong>Vue Liste (active) :</strong> Affichage hiérarchique dense ou aéré avec tri personnalisable, glisser-déposer et filtres par statut.</li>
+        <li><strong>Vues complémentaires progressives :</strong> Vues Calendriers (Jour, Semaine, Mois, Année) puis Kanban, Galerie et Tableau ajoutées au fil des mises à jour.</li>
+        <li><strong>Affichage &amp; Filtres :</strong> Masquage indépendant des éléments terminés ou archivables et réglage rapide du zoom.</li>
+        <li><strong>Corbeille :</strong> Rétention sécurisée et réversible avec restauration en un clic et double confirmation avant suppression définitive.</li>
       </ul>
     </section>
 
@@ -246,14 +141,18 @@
 
   <script>
     (function() {
+      var allowed = ['dark', 'forest', 'light', 'leger'];
+      var docEl = document.documentElement;
       try {
-        var params = new URLSearchParams(window.location.search);
-        var theme = params.get('theme');
-        var allowed = ['dark', 'forest', 'light', 'leger'];
-        if (theme && allowed.indexOf(theme) !== -1) {
-          document.documentElement.setAttribute('data-doc-theme', theme);
-        }
+        var theme = new URLSearchParams(window.location.search).get('theme');
+        if (theme && allowed.indexOf(theme) !== -1) docEl.setAttribute('data-doc-theme', theme);
       } catch (e) {}
+      var select = document.getElementById('docThemeSelect');
+      if (!select) return;
+      select.value = docEl.getAttribute('data-doc-theme') || 'light';
+      select.addEventListener('change', function() {
+        if (allowed.indexOf(select.value) !== -1) docEl.setAttribute('data-doc-theme', select.value);
+      });
     })();
   </script>
 </body>

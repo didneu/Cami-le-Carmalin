@@ -8,38 +8,40 @@
 ## Table des matières
 
 - **1. Synthèse des Bénéfices Métier & Techniques** — *Portée : portabilité multi-appareils dans `spaces` (configuration du Carnet & `app_global_preferences`), spécialisation par archétype et intégrité de schéma*
-- **2. Inventaire Exhaustif par Domaine Fonctionnel** — *Portée : les 26 réglages historiquement codés en dur ou en stockage navigateur local et leur clé cible*
+- **2. Inventaire Exhaustif par Domaine Fonctionnel** — *Portée : les 31 réglages (32 clés) historiquement codés en dur ou en stockage navigateur local et leur clé cible*
   - 2.1. Création d'éléments & Valeurs par défaut — *Portée : priorité, statut, responsable, durée prévue et limites/résolution des médias*
   - 2.2. Vues, Navigation & Démarrage — *Portée : vue initiale, masquage terminés/récurrences, glisser-déposer et dépliage WBS*
   - 2.3. Gestion Temporelle & Calendriers — *Portée : plage horaire de journée, pas des créneaux et capacité journalière*
   - 2.4. Impression & Exports HTML autonomes / Tableurs — *Portée : format papier, orientation, marges, contenu imprimable et tableur par défaut*
   - 2.5. Stockage, Synchronisation & Sécurité — *Portée : dossier racine Drive/SAF, rotation `.zip`, fréquence synchro et itérations de chiffrement*
-  - 2.6. Règles Métier & Généralisation aux Carnets Universels (`56` modèles / `E.1` à `E.7`) — *Portée : devise, calcul d'intérêts, barème kilométrique et report automatique des éléments échus*
-- **3. Plan d'Intégration, Stockage Cible & Respect des Plafonds** — *`[Transversal]` Portée : rattachement modale Paramètres, ventilation vers `spaces` (configuration du Carnet & `app_global_preferences`, `ARCHITECTURE_TECHNIQUE §2`) et normalisation défensive*
+  - 2.6. Règles Métier & Généralisation aux Carnets Universels (`58` modèles / `E.1` à `E.8`) — *Portée : devise, calcul d'intérêts, barème kilométrique et report automatique des éléments échus*
+- **3. Plan d'Intégration, Stockage Cible (4 Portées) & Respect des Plafonds** — *`[Transversal]` Portée : rattachement modale Paramètres, ventilation vers `spaces` (configuration du Carnet & `app_global_preferences`, `ARCHITECTURE_TECHNIQUE §2`) et normalisation défensive*
 
 ---
 
 ## 1. Synthèse des Bénéfices Métier & Techniques
 
 1. **Portabilité intégrale multi-appareils :** Lors du partage, de l'export ou de la synchronisation d'un Carnet *(ex-agenda)* sur smartphone, tablette ou PC via Google Drive, OneDrive ou SAF Android, tous les réglages opérationnels (vue de démarrage, format d'impression, filtres d'ouverture) suivent désormais le Carnet dans `spaces` plutôt que d'être confinés au `localStorage` du navigateur d'origine.
-2. **Spécialisation par archétype (`56` Carnets, [`SPECIFICATIONS_FONCTIONNELLES §1`](./SPECIFICATIONS_FONCTIONNELLES.md)) :** Un Carnet « Chantiers / Projets », « Vacances entre amis », « Livre des comptes » ou « RDV clientèle » adopte ses valeurs par défaut adaptées (durée de créneau, vue d'ouverture, devise, quotas de médias).
+2. **Spécialisation par archétype (`58` Carnets, [`SPECIFICATIONS_FONCTIONNELLES §1`](./SPECIFICATIONS_FONCTIONNELLES.md)) :** Un Carnet « Chantiers / Projets », « Vacances entre amis », « Livre des comptes » ou « RDV clientèle » adopte ses valeurs par défaut adaptées (durée de créneau, vue d'ouverture, devise, quotas de médias).
 3. **Sécurité et intégrité :** Les paramètres font partie du schéma validé et normalisé (`/reference_historique_v1/src/domain/filtersSearchAndSort.ts` en `v1` et `spaces` — configuration du Carnet & `app_global_preferences` — en cible `v2`), évitant les pertes de préférences lors du vidage des caches navigateur.
 
 ---
 
 ## 2. Inventaire Exhaustif par Domaine Fonctionnel
 
+> **Correspondance des noms de clés (`v1 snake_case` ➔ `v2 TypeScript camelCase`) :** les tableaux ci-dessous conservent les noms conceptuels historiques en `snake_case` pour faciliter la reprise `v1 ➔ v2` (`carnet1LegacyMigrator.ts`). Dans le code TypeScript `v2` (`src/renderer/shellCarnetSettingsMapper.ts` et `src/contracts/store.ts`), ces réglages sont persistés en `camelCase` dans `spaces.payload` (par exemple : `defaultPriority`, `defaultStatus`, `defaultDurationMinutes`, `maxMediaPerElement`, `maxMediaFileSizeMb`, `defaultViewId`, `hideCompletedByDefault`, `hideArchivableByDefault`, `hideRecurrencesByDefault`, `dayStartHour`, `dayEndHour`, `slotStepMinutes`, `printPaperFormat`, `printOrientation`, `printMarginsMm`, `defaultSpreadsheetFormat`, `rootFolderName`, `maxLocalBackups`, `syncHeartbeatSeconds`, `currencySymbol`, `currencyPosition`, `autoReportOverdueToToday`).
+
 ### 2.1. Création d'éléments & Valeurs par défaut
 
-| Élément à découpler | Origine historique (`/reference_historique_v1/...`) | Valeur historique codée en dur | Clé cible proposée dans `Parametres` (`spaces`) | Valeur par défaut & Bénéfice de paramétrage |
+| Élément à découpler | Origine historique (`/reference_historique_v1/...`) | Valeur historique codée en dur | Clé cible conceptuelle (`v2` TypeScript) | Valeur par défaut & Bénéfice de paramétrage |
 | :--- | :--- | :--- | :--- | :--- |
-| **Priorité par défaut** | `src/ui/modals/elementEditorAndMediaModal.ts` (l. 2058) | `'Normale'` | `default_element_priorite` | `'Normale'`. Permet aux agendas critiques ou d'urgences de créer des éléments directement en `Important` ou `Urgent`. |
-| **Statut par défaut** | `src/ui/modals/elementEditorAndMediaModal.ts` (l. 2060) | `'Activé'` (`'Nouveau'` au micro) | `default_element_statut` | `'Activé'` (`'Nouveau'` en dictée vocale ; `'Active'` migré sans perte). |
-| **Responsable par défaut** | `src/ui/modals/elementEditorAndMediaModal.ts` (l. 2039) | `personnes[0].id` (`1`) | `default_responsable_id` | `1` (« Utilisateur »). Permet d'assigner automatiquement un acteur précis lors de la création d'éléments sur un poste dédié. |
-| **Durée prévue par défaut** | `src/ui/modals/elementEditorAndMediaModal.ts` (l. 2065) | `0 min` | `default_duree_prevue_minutes` | `0` (ou créneau configurable : 15, 30, 60 min pour les agendas de rendez-vous ou consultations). |
-| **Plafond maximal de médias** | `src/domain/referenceTablesAndSchema.ts` (l. 41) | `3` (`MAX_MEDIA_ITEMS`) | `max_medias_par_element` | `3` (extensible à 5, 8 ou 10 pour le suivi de chantiers, inventaires ou fiches techniques). |
-| **Poids maximal de fichier média** | `src/ui/modals/elementEditorAndMediaModal.ts` (l. 1380 & 1396) | Audio `4.5 Mo`, Image/PDF `15 Mo` | `max_media_file_size_mo` | `15` Mo. Permet de brider les tailles pour économiser la RAM mobile ou d'autoriser des documents plus lourds. |
-| **Résolution des vignettes d'images** | `src/ui/modals/elementEditorAndMediaModal.ts` (l. 1302) | `320 px` max | `media_thumbnail_resolution` | `320` px. Permet d'arbitrer entre netteté visuelle et compacité du fichier d'agenda. |
+| **Priorité par défaut** | `src/ui/modals/elementEditorAndMediaModal.ts` (l. 2058) | `'Normale'` | `default_element_priorite` (`defaultPriority`) | En base SQLite (`records.priority_code`), la valeur par défaut neutre est `NULL` (*Non prioritaire*) ; le Template `#1` applique `'normale'` dès que la brique `priorites` est active. Permet aux Carnets d'urgences de créer directement en `Important` ou `Urgent`. |
+| **Statut par défaut** | `src/ui/modals/elementEditorAndMediaModal.ts` (l. 2060) | `'Activé'` (`'Nouveau'` au micro) | `default_element_statut` (`defaultStatus`) | `'Activé'` (`'active'` en code, `'Nouveau'` en dictée vocale ; l'ancien libellé `'Active'` est migré sans perte). |
+| **Responsable par défaut** | `src/ui/modals/elementEditorAndMediaModal.ts` (l. 2039) | `personnes[0].id` (`1`) | `default_responsable_id` (`UUIDv7 \| null`) | En `v2`, référence nullable par identifiant `UUIDv7` vers les `2` Annuaires partagés (`null` par défaut ; l'ancien entier `1` est converti lors de la migration `v1 ➔ v2`). |
+| **Durée prévue par défaut** | `src/ui/modals/elementEditorAndMediaModal.ts` (l. 2065) | `0 min` | `default_duree_prevue_minutes` (`defaultDurationMinutes`) | `0` ou `30` min selon le gabarit de Carnet (configurable : 15, 30, 60 min pour les Carnets de rendez-vous ou consultations). |
+| **Plafond maximal de médias** | `src/domain/referenceTablesAndSchema.ts` (l. 41) | `3` (`MAX_MEDIA_ITEMS`) | `max_medias_par_element` (`maxMediaPerElement`) | `3` à `10` selon l'archétype (extensible pour le suivi de chantiers, inventaires ou fiches techniques). |
+| **Poids maximal de fichier média** | `src/ui/modals/elementEditorAndMediaModal.ts` (l. 1380 & 1396) | Audio `4.5 Mo`, Image/PDF `15 Mo` | `max_media_file_size_mo` (`maxMediaFileSizeMb`) | Plafond dur **`25 Mo`** en `v2` avec alerte douce au-delà de **`10 Mo`** (aligné avec `REGLES_CONCEPTION_DEV.md §3` et `ARCHITECTURE_TECHNIQUE.md §12.8`). Permet de brider plus bas pour économiser la mémoire mobile. |
+| **Résolution des vignettes d'images** | `src/ui/modals/elementEditorAndMediaModal.ts` (l. 1302) | `320 px` max | `media_thumbnail_resolution` | `320` px. Permet d'arbitrer entre netteté visuelle et compacité de l'espace de stockage. |
 
 ---
 
@@ -109,6 +111,6 @@
   1. **Portée Application globale** *(synchronisée multi-appareils — `spaces`, `kind = 'app_global_preferences'`)* ➔ **Modale « Préférences générales & Synchronisation »** : thème actif, personnalisations `Lot E.2.2`, dossier racine Drive/SAF (`'Cami-le-Carmalin'`), heartbeat de synchro, rotation `.zip` (`cami_v2_backup_*.zip`) et itérations PBKDF2 (`§2.5`).
   2. **Portée Appareil courant** *(locale à cet appareil, jamais écrasée par un autre format d'écran lors d'une synchro)* ➔ **Modale « Réglages de cet appareil & Diagnostic »** : densité tactile/affichage (smartphone/tablette/PC), agrandissement dissocié, affichage des libellés, connexion dossier local/SAF propre à cet appareil, consentements capteurs par appareil et mini-écran *État technique & Diagnostic local*.
   3. **Portée Carnet actif** *(`spaces`, `kind = 'carnet'`)* ➔ **Modale « Réglages du Carnet »** : valeurs par défaut d'élément (`§2.1`), vues/démarrage (`§2.2`, dont `hide_completed_par_defaut` et `hide_archivable_par_defaut` indépendants), plages horaires (`§2.3`), mise en page d'impression/export (`§2.4`), options métier (`§2.6`), 8 Statuts système et `Sélection de modules`.
-  4. **Portée Transversale partagée** *(`spaces`, `kind = 'shared_catalog'` + `records` `owner_carnet_id IS NULL`)* ➔ **Modales « Référentiels partagés »** : Annuaire des personnes (avec `email` en dur) et tables/listes partagées inter-Carnets.
+  4. **Portée Transversale partagée** *(`spaces`, `kind = 'shared_catalog'` + `records` `owner_carnet_id IS NULL`)* ➔ **Modale « Référentiels partagés »** : les **`2` Annuaires partagés** (*Personnes physiques* et *Personnes morales*, avec champ `email` en dur), le futur onglet *Ressources partagées* (`Étape 5`) ainsi que les listes, rôles et tables partagées inter-Carnets.
 - **Normalisation défensive & Ventilation `v1 ➔ v2` :**
   Chaque paramètre dispose d'un parseur défensif (transplanté depuis `/reference_historique_v1/src/domain/filtersSearchAndSort.ts` vers `src/data-engine/`). Lors de la reprise d'une archive `v1` (`carnet1LegacyMigrator.ts`, `Tranche 4.5`), les anciens réglages `AppState.parametres` v1 sont automatiquement ventilés sans perte vers leur portée cible v2 (global, appareil ou Carnet `#1`).

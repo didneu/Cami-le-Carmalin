@@ -10,10 +10,11 @@ import path from 'node:path';
 const ROOT_DIR = process.cwd();
 
 function getIdentityPath(rootDir: string = ROOT_DIR): string {
-  if (fs.existsSync(path.resolve(rootDir, 'src/appEntry.ts'))) {
-    return 'src/appEntry.ts';
+  const canonicalPath = 'src/appEntry.ts';
+  if (!fs.existsSync(path.resolve(rootDir, canonicalPath))) {
+    throw new Error(`Source canonique de version introuvable : ${canonicalPath}`);
   }
-  return 'src/domain/datesAndIdentity.ts';
+  return canonicalPath;
 }
 
 function escapeRegExp(str: string): string {

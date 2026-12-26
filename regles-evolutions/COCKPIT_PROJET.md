@@ -8,8 +8,8 @@
 
 ## Table des matières
 
-- **1. Bloc Exécutif de Reprise Rapide (Niveau 1 — Lecture Économique)** — *`[Transversal]` Portée : état instantané du projet, jalons clôturés, étape active et prochaine action*
-- **2. Vision Synthétique & Cartographie du Dossier `/regles-evolutions/`** — *Portée : 6 axes directeurs de « Cami le Carmalin » et rôle unique de chacun des documents actifs*
+- **1. Bloc Exécutif de Reprise Rapide (Niveau 1 — Lecture Économique < 90 lignes)** — *`[Transversal]` Portée : état instantané du projet, jalons clôturés, étape active et prochaine action*
+- **2. Vision Synthétique, Cartographie & Glossaire du Dossier `/regles-evolutions/`** — *Portée : 6 axes directeurs de « Cami le Carmalin », rôle unique des documents actifs (`2.2`) et glossaire humain des repères/options courants (`2.3`)*
 - **3. Protocole d'Intégration des Demandes Additionnelles** — *`[Transversal]` Portée : audit critique préalable (`REGLES_PROJET.md §2.1`) et intégration sans doublon après accord*
 - **4. Grille d'Arbitrage Vivante** — *Portée : nouvelles questions du développeur (`4.1`) et questions ouvertes de l'IA (`4.2`)*
 
@@ -46,6 +46,25 @@
 - **Spécifications & Planification active :** [`SPECIFICATIONS_FONCTIONNELLES.md`](./SPECIFICATIONS_FONCTIONNELLES.md) · [`ARCHITECTURE_TECHNIQUE.md`](./ARCHITECTURE_TECHNIQUE.md) · [`FEUILLE_DE_ROUTE_JALONS.md`](./FEUILLE_DE_ROUTE_JALONS.md) · [`PLAN_ETAPE_4_DAG_TRANCHES.md`](./PLAN_ETAPE_4_DAG_TRANCHES.md) · [`INVENTAIRE_PARAMETRAGE.md`](./INVENTAIRE_PARAMETRAGE.md).
 - **Mémoire d'Audit Global (non chargée au quotidien) :** [`HISTORIQUE_ETAPES_AUDITS.md`](./HISTORIQUE_ETAPES_AUDITS.md) *(chronologie intégrale des étapes, des `30` arbitrages passés, de tous les audits appliqués et registre des points reportés `AG-01`+)*.
 
+### 2.3. Glossaire rapide des repères et options courants (lecture humaine)
+*Certains codes courts hérités des arbitrages reviennent dans plusieurs documents. Ce repère évite toute confusion, notamment sur les anciens codes homonymes :*
+- **Anciens homonymes `Option M1` (désormais qualifiés explicitement) :**
+  - **`Option M1-En-tête`** (`REGLES_UI_UX.md §3.1`) : barre d'en-tête sobre limitée aux `4` éléments permanents (`Menu ☰`, `Cartouche Carnet`, `Auth / Synchro`, `Pastille sécurité`).
+  - **`Option M1-Multi-instance`** (`REGLES_CONCEPTION_DEV.md §4.2`) : format uniforme `<briqueId>:<uuidv7>` dès la 1ʳᵉ instance pour les briques répétables (`etats_personnalises`, `categories`, etc.).
+  - **`Option M1-Modèle IA`** (`METHODOLOGIE_EVOLUTION.md §1.6`) : politique d'attribution du niveau de modèle IA adapté à la complexité de chaque lot (du plus rapide au raisonnement maximal).
+- **Anciens homonymes `Option A` (désormais qualifiés explicitement) :**
+  - **`Option A-Catalogue`** (`REGLES_UI_UX.md §1.3`) : organisation du catalogue de modèles par thèmes simples plutôt qu'en liste plate.
+  - **`Option A-Zoom`** (`REGLES_UI_UX.md §2.5`) : agrandissement dissocié entre les données métier (`--cami-scale-data`) et l'interface (`--cami-scale-ui`).
+  - **`Option A-Mémoire`** (`REGLES_CONCEPTION_DEV.md §5`) : déchargement mémoire immédiat (`unmount()` `0 ms` sur les vues/briques et veille rapide du `ComputeWorker`).
+  - **`Option A-Acteurs`** (`ARCHITECTURE_TECHNIQUE.md §9`) : liste maîtresse partagée des rôles d'acteurs (Modale 4) avec activation sélective par Carnet (Modale 3).
+- **Autres repères usuels cités dans les règles :**
+  - **`Option B` (Purge « Zéro Trace »)** : suppression définitive et sans résidu des données d'une brique optionnelle désélectionnée sur un Carnet, après double confirmation.
+  - **`Option 10A` (Cadence de rédaction)** : rédaction des prompts d'exécution une seule tranche ou sous-tranche à la fois, à partir du code réellement stabilisé.
+  - **`4B` (Blocage pédagogique)** : comportement d'interface qui explique pourquoi une action est impossible au lieu de griser silencieusement un bouton.
+  - **`5A` / `5C` / `8A` / `P1` / `H1`** : cartouche d'en-tête (`5A`), pile du bouton Retour Android/navigateur (`5C`), cadrage plein écran sans débordement horizontal (`8A`), pincement tactile sur les données métier uniquement (`P1`), pastille cliquable d'état de sécurité en en-tête (`H1`).
+  - **`Solution 2` (Profils d'appareil)** : séparation entre l'identifiant technique unique d'installation (`sync_device_id`, toujours neuf) et le profil de confort réutilisable en un clic (`device_profile_id`).
+  - **`V1` / `U1` (Verrouillage au démarrage)** : protection complète de l'application au lancement (`V1(a)` accès simple ou `V1(b)` coffre chiffré global, complétée par le séquestre Administrateur `U1`).
+
 ---
 
 ## 3. Protocole d'Intégration des Demandes Additionnelles
@@ -60,7 +79,7 @@ Conformément à [`/regles-evolutions/REGLES_PROJET.md §2.1`](./REGLES_PROJET.m
 ## 4. Grille d'Arbitrage Vivante
 
 ### 4.1. Questions du développeur
-*Les `30` arbitrages fondateurs historiques (`4.1.1` à `4.1.29`, `12/12/2026`–`18/12/2026`) et les `8` sessions du `Point 4.0` (`20/12/2026`) sont intégralement archivés et synthétisés dans [`HISTORIQUE_ETAPES_AUDITS.md §3 & §5.1`](./HISTORIQUE_ETAPES_AUDITS.md) et appliqués dans les règles/annexes. Toute nouvelle question du développeur est consignée ici à partir de `4.1.30`.*
+*Les `30` arbitrages fondateurs historiques (entrées `4.1.1` à `4.1.29`, décisions `n°1` à `n°30`, `12/12/2026`–`18/12/2026`) et les `8` sessions du `Point 4.0` (`20/12/2026`) sont intégralement archivés et synthétisés dans [`HISTORIQUE_ETAPES_AUDITS.md §3 & §5.1`](./HISTORIQUE_ETAPES_AUDITS.md) et appliqués dans les règles/annexes. Toute nouvelle question du développeur est consignée ici à partir de `4.1.30`.*
 
 ---
 

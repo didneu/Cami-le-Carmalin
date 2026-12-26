@@ -607,7 +607,7 @@ CHECKLIST D'ACCEPTATION
 Prompt 11 : Sous-tranche 4.1c.8C — Câblage Modale d'édition (`interactive-entities`, pré-alerte doublon, `Partager`) & Enregistrement paresseux `src/appEntry.ts` [Helium]
 
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Mode Défaut — Nouveau chat vierge obligatoire)
-COMPARTIMENT DAG : src/ui-kit/ + src/renderer/ + src/appEntry.ts (enregistrement paresseux import() uniquement dans src/appEntry.ts)
+COMPARTIMENT DAG : Exception bornée de câblage final — 3 fichiers sur src/ui-kit/ + src/renderer/ + src/appEntry.ts (enregistrement paresseux import() uniquement dans src/appEntry.ts ; zéro import vers src/briques/ depuis ui-kit ou renderer)
 VERSIONNAGE : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
@@ -622,7 +622,7 @@ LECTURES OBLIGATOIRES PRÉALABLES (PROFIL 1)
 ▸ Lire `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
 ▸ Inspecter `src/ui-kit/elementEditorModal.ts` (lignes 150–406), `src/ui-kit/elementEditorTypes.ts`, `src/renderer/carnetEditorAndNotice.ts` (lignes 40–100 & 200–378) et `src/appEntry.ts` (lignes 65–85 & 210–320).
 
-FICHIERS CIBLÉS (`3` fichiers applicatifs principaux + relais léger `universalRenderer.ts`/`carnetViewHost.ts` si nécessaire, maintenir chaque fichier `<= 495` l. / `<= 22 Ko`)
+FICHIERS CIBLÉS (exception bornée de câblage final : `3` fichiers applicatifs principaux sur 3 compartiments en cascade + relais léger `universalRenderer.ts`/`carnetViewHost.ts` si nécessaire, maintenir chaque fichier `<= 495` l. / `<= 22 Ko`)
 ▸ Modifier `src/ui-kit/elementEditorModal.ts` (`<= 445` l. — déplacer tout nouveau type d'option dans `elementEditorTypes.ts` si utile) :
   • Ajouter les callbacks optionnels (rétrocompatibles) :
     - `readonly onShare?: (draft: ElementEditorDraft) => void;` ➔ affiche un bouton `[ Partager ]` dans le pied de modale en mode `'edit'` (y compris lorsque `readOnly === true` : créer un pied léger contenant `[ Partager ]` si `readOnly && onShare`) ;
