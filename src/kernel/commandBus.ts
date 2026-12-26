@@ -371,9 +371,25 @@ export class CommandBus implements CommandBusContract {
           ...clone(b), ...clone(cmd.patch), id: b.id, createdAtMs: b.createdAtMs, createdBy: b.createdBy,
           facets: cmd.patch.facets ? mergeFacets(b.facets, cmd.patch.facets) : clone(b.facets),
         };
+        const undoBefore = clone(b);
+        if (cmd.patch.facets) {
+          for (const [fk, nextObj] of Object.entries(next.facets)) {
+            if (!nextObj || typeof nextObj !== 'object' || Array.isArray(nextObj)) continue;
+            const prevObj = b.facets[fk];
+            const patchObj: Record<string, unknown> = prevObj ? clone(prevObj) : {};
+            let touched = false;
+            for (const prop of Object.keys(nextObj)) {
+              if (!prevObj || !(prop in prevObj)) {
+                patchObj[prop] = null;
+                touched = true;
+              }
+            }
+            if (touched) undoBefore.facets[fk] = patchObj as typeof nextObj;
+          }
+        }
         const acc = this.createAcc();
         await acc.saveRecord(
-          b, next,
+          undoBefore, next,
           cmd.preserveUpdatedAtMs !== undefined ? { preserveUpdatedAtMs: cmd.preserveUpdatedAtMs } : undefined
         );
         const wasClosed = b.statusCode === 'termine' || b.statusCode === 'archivable';
