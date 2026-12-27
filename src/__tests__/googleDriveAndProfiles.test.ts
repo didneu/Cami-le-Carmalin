@@ -30,6 +30,7 @@ import {
   createGoogleDriveSyncTransport,
   GDRIVE_FOLDER_MIME_TYPE,
 } from '../data-engine/googleDriveTransport.ts';
+import type { SyncTransportAdapter } from '../data-engine/deltaSyncTypes.ts';
 import { DEFAULT_CONFLICT_SEPARATOR } from '../data-engine/hlcFieldMerger.ts';
 import { getRecordById } from '../data-engine/recordsRepository.ts';
 import { getDeviceKv, listSpacesByKind } from '../data-engine/spacesRepository.ts';
@@ -42,6 +43,7 @@ import {
   createDeviceProfileManager,
   isValidShortCode,
   SYNC_DEVICE_ID_KV_KEY,
+  type ComfortDevicePrefs,
 } from '../kernel/deviceProfileManager.ts';
 import { createEntitlementGate } from '../kernel/entitlementGate.ts';
 import { createProgressBus } from '../kernel/progressBus.ts';
@@ -49,6 +51,7 @@ import { createQueryBus, createUiActionBus } from '../kernel/queryAndUiBus.ts';
 import { createUserContext } from '../kernel/userContext.ts';
 import type { ShellModalsDataPort } from '../renderer/shellModalsBridge.ts';
 import type { SyncGoogleDriveAuthAdapter } from '../renderer/shellSyncAndProfileBridge.ts';
+import { createLazyShellSyncOptions } from '../renderer/shellSyncTransportsFactory.ts';
 import {
   clearRegisteredBriquePlugins,
   clearRegisteredViewPlugins,
@@ -58,7 +61,7 @@ import {
   type UniversalRendererController,
 } from '../renderer/universalRenderer.ts';
 import { navigationOverlayStack } from '../ui-kit/modalStack.ts';
-import { installDomHarness, type DomHarnessInstance, type MockElement } from './helpers/domTestHarness.ts';
+import { installDomHarness, MockEvent, type DomHarnessInstance, type MockElement } from './helpers/domTestHarness.ts';
 import { createNodeSqliteTestDriver, type NodeSqliteTestDriver } from './helpers/nodeSqliteTestDriver.ts';
 
 function clearOverlayStack(): void {
@@ -337,35 +340,21 @@ function createFakeDriveHttpServer() {
   };
 }
 
-function adaptGoogleDriveAuthSession(
+function withInteractiveReconnectOverride(
   session: GoogleDriveAuthSession,
-  onInteractiveReconnect?: () => Promise<void>
+  onInteractiveReconnect: () => Promise<void>
 ): SyncGoogleDriveAuthAdapter {
   return {
-    getSnapshot() {
-      const s = session.getSnapshot();
-      return {
-        authenticated: s.connected,
-        accountEmail: s.accountEmail,
-        needsReconnectDrive: s.needsReconnectDrive,
-        syncState: s.state,
-        lastSuccessAtMs: s.lastSuccessAtMs,
-        lastErrorCode: s.lastErrorCode,
-      };
-    },
+    getSnapshot: () => session.getSnapshot(),
     subscribe: (listener) => session.subscribe(() => listener()),
     getValidAccessToken: (signal) => session.getValidAccessToken(signal),
     notifyHttpAuthFailure: (status, code) => session.notifyHttpAuthFailure(status, code),
     restoreSession: () => session.restoreSession(),
-    refreshSilently: () => session.refreshSilently({ reason: 'on_demand', force: true }),
+    refreshSilently: (o) => session.refreshSilently(o),
     startInteractiveAuth: async () => {
-      if (onInteractiveReconnect) {
-        await onInteractiveReconnect();
-        return;
-      }
-      await session.startInteractiveAuth();
+      await onInteractiveReconnect();
     },
-    signOutAndRevokeBestEffort: () => session.signOutAndRevokeBestEffort(),
+    signOutAndRevokeBestEffort: (signal) => session.signOutAndRevokeBestEffort(signal),
     dispose: () => session.dispose(),
   };
 }
@@ -725,7 +714,7 @@ test('E2E 2 — Dégradation douce 401/403 : bascule locale sans perte, Reconnec
       record: makeRecord(carnetId, recId, 'Fiche locale intouchable', BASE_MS),
     });
 
-    const authAdapter = adaptGoogleDriveAuthSession(env.authSession, async () => {
+    const authAdapter = withInteractiveReconnectOverride(env.authSession, async () => {
       await env.authSession.applyDirectTokenGrant({
         accessToken: RECONNECT_ACCESS_TOKEN,
         refreshToken: SECRET_REFRESH_TOKEN,
@@ -845,7 +834,6 @@ test('E2E 3 — OPFS vierge -> 1re synchro -> reprise profils Solution 2 (Repren
       deletedAt: null,
     });
 
-    const authA = adaptGoogleDriveAuthSession(devA.authSession);
     const rendererA = createUniversalRenderer({
       dataPort: devA.dataPort,
       commandBus: devA.commandBus,
@@ -855,7 +843,7 @@ test('E2E 3 — OPFS vierge -> 1re synchro -> reprise profils Solution 2 (Repren
       userContext: devA.userContext,
       entitlementGate: devA.entitlementGate,
       crashGuard: devA.crashGuard,
-      syncOptions: { gdriveAuthSession: authA, gdriveTransport: devA.transport, initialTransport: 'google_drive' },
+      syncOptions: { gdriveAuthSession: devA.authSession, gdriveTransport: devA.transport, initialTransport: 'google_drive' },
       doc: devA.harness.document as unknown as Document,
       win: devA.harness.window as unknown as Window,
       now: devA.now,
@@ -877,7 +865,7 @@ test('E2E 3 — OPFS vierge -> 1re synchro -> reprise profils Solution 2 (Repren
       entitlementGate: devB.entitlementGate,
       crashGuard: devB.crashGuard,
       syncOptions: {
-        gdriveAuthSession: adaptGoogleDriveAuthSession(devB.authSession),
+        gdriveAuthSession: devB.authSession,
         gdriveTransport: devB.transport,
         initialTransport: 'google_drive',
         onApplyComfortPrefs: (p) => { appliedComfortB.push(p); },
@@ -921,7 +909,7 @@ test('E2E 3 — OPFS vierge -> 1re synchro -> reprise profils Solution 2 (Repren
       entitlementGate: devC.entitlementGate,
       crashGuard: devC.crashGuard,
       syncOptions: {
-        gdriveAuthSession: adaptGoogleDriveAuthSession(devC.authSession),
+        gdriveAuthSession: devC.authSession,
         gdriveTransport: devC.transport,
         initialTransport: 'google_drive',
         onApplyComfortPrefs: (p) => { appliedComfortC.push(p); },
@@ -992,12 +980,13 @@ test('E2E 4 — Anti-fuite absolue : zéro jeton OAuth, gdrive_session_enc ou sy
       setDeviceKv: (k, v) => env.client.setDeviceKv(k, v),
       now: env.now,
     });
-    const prof = await mgr.ensureActiveDeviceProfile('Téléphone Test', {
+    const pollutedPrefs: ComfortDevicePrefs & Record<string, unknown> = {
       density: 'normal',
       oauthToken: SECRET_ACCESS_TOKEN,
       gdrive_session_enc: 'FAKE_LEAK',
       sync_device_id: 'SHOULD_BE_STRIPPED',
-    } as never);
+    };
+    const prof = await mgr.ensureActiveDeviceProfile('Téléphone Test', pollutedPrefs);
     const syncDeviceId = String(await env.client.getDeviceKv(SYNC_DEVICE_ID_KV_KEY));
     assert.equal(syncDeviceId, prof.syncDeviceId);
     assert.notEqual(syncDeviceId, prof.profile.deviceProfileId);
@@ -1125,7 +1114,7 @@ test('E2E 5 — Conflit texte long Option B : fusion déterministe, notification
       entitlementGate: devA.entitlementGate,
       crashGuard: devA.crashGuard,
       syncOptions: {
-        gdriveAuthSession: adaptGoogleDriveAuthSession(devA.authSession),
+        gdriveAuthSession: devA.authSession,
         gdriveTransport: devA.transport,
         initialTransport: 'google_drive',
       },
@@ -1151,7 +1140,7 @@ test('E2E 5 — Conflit texte long Option B : fusion déterministe, notification
       entitlementGate: devB.entitlementGate,
       crashGuard: devB.crashGuard,
       syncOptions: {
-        gdriveAuthSession: adaptGoogleDriveAuthSession(devB.authSession),
+        gdriveAuthSession: devB.authSession,
         gdriveTransport: devB.transport,
         initialTransport: 'google_drive',
       },
@@ -1208,6 +1197,7 @@ test('E2E 5 — Conflit texte long Option B : fusion déterministe, notification
     assert.ok(openConflictBtn !== null, 'Le bouton [ Ouvrir l’élément ] doit être affiché');
     openConflictBtn.click();
     await waitUntil(() => openedIds.includes(recId), 'navigation open_record vers élément en conflit');
+    await new Promise((resolve) => setTimeout(resolve, 25));
   } finally {
     rendererB?.unmount();
     clearOverlayStack();
@@ -1215,5 +1205,242 @@ test('E2E 5 — Conflit texte long Option B : fusion déterministe, notification
     clearRegisteredBriquePlugins();
     devA.close();
     devB.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 6. Réactivité Modales 1 & 2, profils Solution 2 et mode Local uniquement (P1.3, P2.4)
+// ---------------------------------------------------------------------------
+test('E2E 6 — Mode Local uniquement, réactivité Modale 1 et propagation confort/profils Modale 2', async () => {
+  const server = createFakeDriveHttpServer();
+    const env = await createE2EDeviceEnv({
+      server,
+      startMs: BASE_MS,
+      accountEmail: 'modal-sync@example.org',
+    });
+    const authAdapter = withInteractiveReconnectOverride(env.authSession, async () => {
+      await env.authSession.applyDirectTokenGrant({
+        accessToken: SECRET_ACCESS_TOKEN,
+        refreshToken: SECRET_REFRESH_TOKEN,
+        expiresInSec: 3600,
+        accountEmail: 'modal-sync@example.org',
+      });
+    });
+    let renderer: UniversalRendererController | null = null;
+    registerMinimalListView();
+
+    try {
+      // 1) Pré-créer un profil distant existant pour tester le rafraîchissement Modale 2
+      const remoteMgr = createDeviceProfileManager({
+        commandBus: env.commandBus,
+        queryBus: env.queryBus,
+        getDeviceKv: async () => undefined,
+        setDeviceKv: async () => undefined,
+        now: env.now,
+      });
+      const remoteProf = await remoteMgr.ensureActiveDeviceProfile('Ancien Bureau', {
+        density: 'compact',
+        buttonLabelMode: 'icon_only',
+      });
+
+      renderer = createUniversalRenderer({
+        dataPort: env.dataPort,
+        commandBus: env.commandBus,
+        queryBus: env.queryBus,
+        uiActionBus: env.uiActionBus,
+        progressBus: env.progressBus,
+        userContext: env.userContext,
+        entitlementGate: env.entitlementGate,
+        crashGuard: env.crashGuard,
+        syncOptions: {
+          gdriveAuthSession: authAdapter,
+          gdriveTransport: env.transport,
+          initialTransport: 'none',
+        },
+        doc: env.harness.document as unknown as Document,
+        win: env.harness.window as unknown as Window,
+        now: env.now,
+      });
+      await renderer.mount(env.root as unknown as HTMLElement);
+
+      // Vérifier libellé "Local uniquement" dans le Header Option M1 en mode transport='none'
+      const headerSyncBadge = env.harness.document.querySelector('#header-sync-badge') as MockElement | null;
+      assert.ok(headerSyncBadge !== null, 'Badge synchro du Header présent');
+      assert.ok(
+        headerSyncBadge.textContent.includes(i18n.t('nav.sync_local_only')),
+        `Attendu "${i18n.t('nav.sync_local_only')}", obtenu "${headerSyncBadge.textContent}"`
+      );
+
+      // 2) Ouvrir Modale 1 : état initial "Local uniquement", basculer vers Google Drive puis action rapide
+      const m1 = await renderer.getBridge()!.openGlobalModal();
+      const syncPanel = env.harness.document.querySelector('[data-sync-connection-panel="true"]') as MockElement | null;
+      assert.ok(syncPanel !== null, 'Panneau synchro Modale 1 présent');
+      assert.ok(syncPanel.textContent.includes(i18n.t('sync.state_local_only')));
+
+      const transportSelect = env.harness.document.querySelector('select[name="sync_transport"]') as MockElement | null;
+      assert.ok(transportSelect !== null);
+      transportSelect.value = 'google_drive';
+      transportSelect.dispatchEvent(new MockEvent('change', { bubbles: true }));
+
+      const connectBtn = env.harness.document.querySelector('[data-sync-action="connect-drive"]') as MockElement | null;
+      assert.ok(connectBtn !== null, 'Bouton Connecter Google Drive affiché');
+      connectBtn.click();
+      await waitUntil(
+        () => (env.harness.document.querySelector('[data-sync-action="disconnect"]') as MockElement | null) !== null,
+        'panneau Modale 1 rafraîchi après connexion Google Drive'
+      );
+      assert.equal(renderer.getSyncBridge()!.getHeaderSnapshot().syncTransport, 'google_drive');
+      const savedPrefsAfterConnect = await env.queryBus.getSpace('app_global_preferences');
+      assert.equal(savedPrefsAfterConnect?.payload?.syncTransport, 'google_drive');
+
+      // Changer le transport via le sélecteur Modale 1 -> 'none' et enregistrer -> hydrate() appelé
+      transportSelect.value = 'none';
+      transportSelect.dispatchEvent(new MockEvent('change', { bubbles: true }));
+      const saveM1Btn = env.harness.document.querySelector('[data-action="save-global-settings"]') as MockElement | null;
+      assert.ok(saveM1Btn !== null);
+      saveM1Btn.click();
+      await waitUntil(() => !m1.isOpen(), 'fermeture Modale 1 après enregistrement');
+      assert.equal(renderer.getSyncBridge()!.getHeaderSnapshot().syncTransport, 'none');
+
+      // 3) Ouvrir Modale 2 : modifier densité & bouton labels -> sauvegarder -> vérifier device_profiles
+      const m2 = await renderer.getBridge()!.openDeviceModal();
+      const densitySel = env.harness.document.querySelector('select[name="density"]') as MockElement | null;
+      const btnModeSel = env.harness.document.querySelector('select[name="button_label_mode"]') as MockElement | null;
+      assert.ok(densitySel !== null && btnModeSel !== null);
+      densitySel.value = 'comfort';
+      densitySel.dispatchEvent(new MockEvent('change', { bubbles: true }));
+      btnModeSel.value = 'text_only';
+      btnModeSel.dispatchEvent(new MockEvent('change', { bubbles: true }));
+
+      // Cliquer "Reprendre" sur le profil distant -> section profils se rafraîchit en direct
+      const resumeBtn = env.harness.document.querySelector(
+        `[data-device-profile-id="${remoteProf.profile.deviceProfileId}"] [data-profile-action="resume"]`
+      ) as MockElement | null;
+      assert.ok(resumeBtn !== null, 'Bouton Reprendre présent pour le profil distant');
+      resumeBtn.click();
+      await waitUntil(
+        () => {
+          const activeCard = env.harness.document.querySelector('[data-active-device-profile]') as MockElement | null;
+          return activeCard?.getAttribute('data-active-device-profile') === remoteProf.profile.deviceProfileId;
+        },
+        'section profils Modale 2 rafraîchie après Reprendre'
+      );
+
+      const saveM2Btn = env.harness.document.querySelector('[data-action="save-device-settings"]') as MockElement | null;
+      assert.ok(saveM2Btn !== null);
+      saveM2Btn.click();
+      await waitUntil(() => !m2.isOpen(), 'fermeture Modale 2 après enregistrement');
+
+      const prefsSpace = await env.queryBus.getSpace('app_global_preferences');
+      const profilesMap = (prefsSpace?.payload?.device_profiles ?? {}) as Record<string, { prefs?: ComfortDevicePrefs }>;
+      const updatedActive = profilesMap[remoteProf.profile.deviceProfileId];
+      assert.equal(updatedActive?.prefs?.density, 'comfort');
+      assert.equal(updatedActive?.prefs?.buttonLabelMode, 'text_only');
+    } finally {
+      renderer?.unmount();
+      clearOverlayStack();
+      clearRegisteredViewPlugins();
+      clearRegisteredBriquePlugins();
+      env.close();
+    }
+  });
+
+// ---------------------------------------------------------------------------
+// 7. Annulation ProgressBus -> AbortController + fabrique paresseuse (P2.3, P1.1)
+// ---------------------------------------------------------------------------
+test('E2E 7 — Annulation ProgressBus annule réellement le cycle DeltaSync et fabrique paresseuse valide', async () => {
+  const server = createFakeDriveHttpServer();
+  const env = await createE2EDeviceEnv({
+    server,
+    startMs: BASE_MS,
+    initialToken: SECRET_ACCESS_TOKEN,
+    accountEmail: 'abort@example.org',
+  });
+  let renderer: UniversalRendererController | null = null;
+  let readEntered = false;
+  let signalAborted = false;
+  let releaseRead: () => void = () => {};
+  registerMinimalListView();
+
+  try {
+    const slowAdapter: SyncTransportAdapter = {
+      kind: 'google_drive',
+      transportId: 'google_drive',
+      readFile: (_path, signal) =>
+        new Promise((resolve, reject) => {
+          readEntered = true;
+          if (signal?.aborted) {
+            signalAborted = true;
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            reject(err);
+            return;
+          }
+          signal?.addEventListener('abort', () => {
+            signalAborted = true;
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+          releaseRead = () => resolve(null);
+        }),
+      writeFile: (path, bytes, writeOpts) => env.transport.writeFile(path, bytes, writeOpts),
+      listFiles: (prefix, signal) => env.transport.listFiles(prefix, signal),
+    };
+
+    renderer = createUniversalRenderer({
+      dataPort: env.dataPort,
+      commandBus: env.commandBus,
+      queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus,
+      progressBus: env.progressBus,
+      userContext: env.userContext,
+      entitlementGate: env.entitlementGate,
+      crashGuard: env.crashGuard,
+      syncOptions: {
+        gdriveAuthSession: env.authSession,
+        gdriveTransport: slowAdapter,
+        initialTransport: 'google_drive',
+      },
+      doc: env.harness.document as unknown as Document,
+      win: env.harness.window as unknown as Window,
+      now: env.now,
+    });
+    await renderer.mount(env.root as unknown as HTMLElement);
+
+    let capturedOpId: string | null = null;
+    const unsub = env.progressBus.subscribe((events) => {
+      const hit = events.find((ev) => !ev.done && ev.cancellable);
+      if (hit) capturedOpId = hit.operationId;
+    });
+    const syncPromise = renderer.getSyncBridge()!.runSyncNow({ manual: true });
+    await waitUntil(() => readEntered && capturedOpId !== null, 'transport readFile et ProgressBus démarrés');
+    env.progressBus.cancel(capturedOpId!);
+    const changed = await syncPromise;
+    unsub();
+
+    assert.equal(signalAborted, true, 'ProgressBus.cancel doit propager AbortController.abort() au transport');
+    assert.equal(changed, false);
+    assert.equal(renderer.getSyncBridge()!.getHeaderSnapshot().syncState, 'idle');
+
+    // Vérifier aussi la fabrique paresseuse sans dépendance DOM lourde
+    const lazyOpts = createLazyShellSyncOptions({
+      dataPort: env.dataPort,
+      win: env.harness.window as unknown as Window,
+      doc: env.harness.document as unknown as Document,
+    });
+    assert.equal(typeof lazyOpts.lazyProviders?.loadSafTransport, 'function');
+    assert.equal(typeof lazyOpts.lazyProviders?.loadGoogleDrive, 'function');
+    assert.equal(typeof lazyOpts.lazyProviders?.loadPowerGovernor, 'function');
+    const gov = await lazyOpts.lazyProviders!.loadPowerGovernor!();
+    assert.ok(gov !== null);
+    gov.dispose();
+  } finally {
+    releaseRead();
+    renderer?.unmount();
+    clearOverlayStack();
+    clearRegisteredViewPlugins();
+    clearRegisteredBriquePlugins();
+    env.close();
   }
 });

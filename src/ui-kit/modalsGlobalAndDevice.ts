@@ -52,6 +52,7 @@ export interface GlobalSettingsModalOptions {
   readonly globalPrefs: GlobalAppPreferences;
   readonly availableMenuActions?: readonly MenuActionDescriptor[];
   readonly syncConnection?: GlobalSyncConnectionOptions;
+  readonly getSyncConnection?: () => GlobalSyncConnectionOptions;
   readonly onSave: (next: {
     profile: UserProfile;
     globalPrefs: GlobalAppPreferences;
@@ -334,10 +335,20 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
 
   // 4. Dossier externe, Synchronisation & Sécurité
   const syncSec = mkSection(doc, t.t('modal1.sync_section'));
+  let transportField: FieldController | null = null;
   const syncPanel = createGlobalSyncPanel({
     doc,
     t,
     syncConnection: options.syncConnection,
+    getSyncConnection: options.getSyncConnection,
+    onConnectionRefreshed: (fresh) => {
+      if (fresh.syncTransport && fresh.syncTransport !== draftPrefs.syncTransport) {
+        draftPrefs = { ...draftPrefs, syncTransport: fresh.syncTransport };
+        if (!isHiddenLegacyTransport(fresh.syncTransport)) {
+          transportField?.setValue(fresh.syncTransport);
+        }
+      }
+    },
     onActionError: (msg) => {
       saveErrorEl.textContent = msg;
       saveErrorEl.removeAttribute('hidden');
@@ -355,7 +366,7 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
     },
   });
   const initialLegacy = isHiddenLegacyTransport(draftPrefs.syncTransport);
-  const transportField = pushField(syncSec, {
+  transportField = pushField(syncSec, {
     name: 'sync_transport',
     label: t.t('modal1.sync_transport_label'),
     control: 'select',

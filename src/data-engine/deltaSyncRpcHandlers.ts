@@ -167,6 +167,7 @@ export async function handleSyncImportPack(
     replayUnpushedLocalOps: request.replayUnpushedLocalOps,
     replayLocalOps: (unpushed) =>
       applyRemoteSyncOps(driver, unpushed, {
+        vaultLocked: request.vaultLocked,
         allowCreateFromPartialPatch: false,
         now: deps.now,
       }).appliedCount,

@@ -69,6 +69,19 @@ function computeWorkspaceRevisionStamp(rootDir: string): {
   };
   walkDocsDir(publicDocsDir, 'public/docs');
 
+  const publicIconAndManifestFiles = [
+    'public/manifest.webmanifest',
+    'public/icon.svg',
+    'public/favicon.ico',
+    'public/apple-touch-icon.png',
+    'public/pwa-192x192.png',
+    'public/pwa-512x512.png',
+    'public/pwa-maskable-512x512.png',
+  ];
+  for (const relFile of publicIconAndManifestFiles) {
+    collectFile(path.resolve(rootDir, relFile), relFile);
+  }
+
   const signature = trackedFiles
     .map((f) => `${f.relLabel}:${Math.trunc(f.mtimeMs)}:${f.size}`)
     .join('|');
@@ -107,6 +120,17 @@ function injectRevisionMetaTag(
   return html.replace('<head>', `<head>\n  ${metaTag}`);
 }
 
+function injectIconCacheBusting(html: string, buildHash: string): string {
+  const iconHrefs = ['./apple-touch-icon.png', './icon.svg', './favicon.ico'];
+  let result = html;
+  for (const href of iconHrefs) {
+    const escaped = href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const attrRegex = new RegExp(`href=(["'])${escaped}(?:\\?v=[^"'\\s]*)?\\1`, 'gi');
+    result = result.replace(attrRegex, `href=$1${href}?v=${buildHash}$1`);
+  }
+  return result;
+}
+
 /**
  * Plugin Vite autonome PWA hors-ligne : estampille la révision déterministe dans `index.html` et `sw.js`,
  * et produit `dist/` ainsi que `dist_pret_a_heberger/`.
@@ -118,7 +142,7 @@ function pwaOfflineBuildPlugin(): Plugin {
     enforce: 'post',
     transformIndexHtml(html) {
       const stamp = computeWorkspaceRevisionStamp(rootDir);
-      return injectRevisionMetaTag(html, stamp);
+      return injectIconCacheBusting(injectRevisionMetaTag(html, stamp), stamp.buildHash);
     },
     configureServer(server) {
       let htmlProxyPrewarmPromise: Promise<void> | null = null;
@@ -201,6 +225,11 @@ function pwaOfflineBuildPlugin(): Plugin {
         'storage_bridge.php',
         '.htaccess',
       ]);
+
+      const distLocalSourceArchive = path.join(distDir, 'assets', 'aistudio');
+      if (fs.existsSync(distLocalSourceArchive)) {
+        fs.rmSync(distLocalSourceArchive, { recursive: true, force: true });
+      }
 
       for (const entry of fs.readdirSync(distDir)) {
         if (!allowedDistEntries.has(entry)) {

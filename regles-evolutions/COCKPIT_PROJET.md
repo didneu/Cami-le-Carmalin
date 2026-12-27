@@ -26,9 +26,10 @@
   - **Étape 4 — `Point 4.0` (`Sessions 4.0.1–4.0.8` — `🔒 CLÔTURÉ`, `20/12/2026`) :** plan DAG complet `4.1a–4.8` arrêté dans [`PLAN_ETAPE_4_DAG_TRANCHES.md`](./PLAN_ETAPE_4_DAG_TRANCHES.md) (`12` tranches/sous-tranches, `13` angles morts `I.1–I.13` tranchés).
   - **Étape 4 — Sous-tranche `4.1a` (`✅ CLÔTURÉE & ASSAINIE`, `21/12/2026`) :** fondation données, migration SQLite `1 ➔ 2`, CRDT différentiel Niveau 2, moteurs purs/récurrences, `EntitlementGate`, `CommandBus`, `ReminderScheduler` (`30/30` suites · `237/237` tests).
   - **Étape 4 — Sous-tranche `4.1b` (`✅ CLÔTURÉE & ASSAINIE`, `25/12/2026`) :** Carnet `#1` utilisable localement (template `01-carnet-echeances.json`, notice HTML précachée, `5` briques `#1`, Vue Liste WBS, Modale `6` gabarits, `Affichage & Filtres` + Zoom dissocié — `39/39` suites · `305/305` tests).
-  - **Étape 4 — Sous-tranche `4.1c` (`✅ CLÔTURÉE & ASSAINIE`, `26/12/2026`) :** briques transverses `deduplication` (`9ᵉ` `G.2`, fusion `1` `Undo`) & `interactive-entities` (`12ᵉ`, `6` langues, `vCard 3.0`, couture `facets.annuaire`), partage direct unifié (`<= 1 500` car., `sms:` iOS/Android, `vault_scope` Fail-Closed), solde **`AG-02`** (`modalDeviceSettings.ts`) — **`46/46` suites · `349/349` tests**, `src/kernel/` = **`10,41 % < 15 %`**, recette Chromium `1280×800` + `390×844` **`0` erreur**.
+  - **Étape 4 — Sous-tranche `4.1c` (`✅ CLÔTURÉE & ASSAINIE`, `26/12/2026`) :** briques transverses `deduplication` (`9ᵉ` `G.2`, fusion `1` `Undo`) & `interactive-entities` (`12ᵉ`, `6` langues, `vCard 3.0`, couture `facets.annuaire`), partage direct unifié (`<= 1 500` car., `sms:` iOS/Android, `vault_scope` Fail-Closed), solde **`AG-02`**.
+  - **Étape 4 — Sous-tranche `4.1d` & `Tranche 4.1` complète (`✅ STABILISÉE`, `27/12/2026`) :** `DeltaSync` Dossier local/SAF ➔ Google Drive Résilient (`OAuth2 PKCE` + `AES-GCM-256` `IndexedDB`, `6` règles SAF, `PowerGovernor`), profils d'appareil `Solution 2`, couture paresseuse complète (`shellSyncTransportsFactory.ts`, Modales en `import()`) — **`51/51` suites · `393/393` tests**, `src/kernel/` = **`8,85 % < 15 %`**, `dist/assets/index-*.js` = **`462,58 Ko`** (`0` warning), recette Chromium `1280×800` + `390×844` **`0` erreur**.
   - **Gouvernance (`25–26/12/2026`) :** allègement en `2` profils de lecture à **économie de contexte prioritaire** (`/regles-evolutions/MEMO_EXECUTION_COURTE.md`), `3` micro-détecteurs mécaniques, prompts courts en nombre minimal équilibré, retour aux `3` courts prompts d'audit uniques (`GABARITS_AUDITS.md`), écriture bornée `<= 25 Ko` en Phase 8, registre [`HISTORIQUE_ETAPES_AUDITS.md`](./HISTORIQUE_ETAPES_AUDITS.md) et centralisation complète dans `/regles-evolutions/`.
-- **Prochaine action opérationnelle :** ouvrir la **`Phase 8`** de la sous-tranche suivante **`4.1d`** (`DeltaSync` Local/SAF ➔ Google Drive Résilient & Profils `Solution 2`) dans un nouveau chat vierge (`Neon`, `Option 10A`), ou la tranche `4.2` selon priorité choisie.
+- **Prochaine action opérationnelle :** ouvrir la **`Phase 8`** de la tranche suivante **`4.2`** (Multi-instanciation uniforme `Option M1-Multi-instance`, Brique E `États personnalisés` & Modèle canonique « Zéro Trace ») dans un nouveau chat vierge (`Neon`, `Option 10A`).
 
 ---
 
@@ -86,4 +87,4 @@ Conformément à [`/regles-evolutions/REGLES_PROJET.md §2.1`](./REGLES_PROJET.m
 
 ### 4.2. Questions de l'IA
 
-*Aucune question ouverte en suspens (`0` point bloquant avant l'ouverture de la sous-tranche `4.1c`).*
+*Aucune question ouverte en suspens (`0` point bloquant avant l'ouverture de la tranche `4.2`).*

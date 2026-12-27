@@ -25,6 +25,7 @@ import { createQueryBus, createUiActionBus } from './kernel/queryAndUiBus.ts';
 import { createReminderScheduler, type ReminderScheduler, type VirtualReminderAckStore } from './kernel/reminderScheduler.ts';
 import { createUserContext } from './kernel/userContext.ts';
 import { DEVICE_SETTINGS_KV_KEY, type ShellModalsDataPort } from './renderer/shellModalsBridge.ts';
+import { createLazyShellSyncOptions } from './renderer/shellSyncTransportsFactory.ts';
 import { registerTemplateLoader } from './renderer/templateRegistry.ts';
 import { createUniversalRenderer, registerBriquePlugin, registerViewPlugin, type UniversalRendererController } from './renderer/universalRenderer.ts';
 import { ensureIconSpriteMounted } from './theme/icons.ts';
@@ -319,6 +320,7 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
   renderer = createUniversalRenderer({
     dataPort: rendererDataPort, commandBus, queryBus, uiActionBus, progressBus, userContext, entitlementGate, crashGuard,
     computeWorkerClient,
+    syncOptions: createLazyShellSyncOptions({ dataPort: rendererDataPort, win, doc }),
     banners: pwaController.banners, appVersion: APP_VERSION, doc, win, isSmallScreen: options?.isSmallScreen,
   });
   const cleanupAll = (): void => {

@@ -10,9 +10,10 @@ import type {
 import type { CarnetAccessRule, FieldDefinition } from '../contracts/extensibility.ts';
 import type { MapProviderId } from '../contracts/shareAndEntities.ts';
 import type { CanonicalRecord, CanonicalSpace, LocalDeviceSettings, SpaceKind } from '../contracts/store.ts';
-import type { I18nContract } from '../contracts/workers.ts';
+import type { AnonymizedErrorLogEntry, I18nContract } from '../contracts/workers.ts';
 import { buildBriqueInstanceKey, isMultiInstanceBrique, parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
+import type { ComfortDevicePrefs } from '../kernel/deviceProfileManager.ts';
 import type { EntitlementGate } from '../kernel/entitlementGate.ts';
 import type { UserContext } from '../kernel/userContext.ts';
 import { clampDataScalePct, clampUiScalePct, DEFAULT_ZOOM_PREFS, getActiveZoomPrefs } from '../theme/themeController.ts';
@@ -135,6 +136,29 @@ export function normalizeDeviceSettings(raw: unknown, activeUserId: UUIDv7 | nul
     mapProvider: oneOf(raw.mapProvider, ['openstreetmap', 'google', 'apple'] as const, 'openstreetmap') as MapProviderId,
     interactiveEntitiesHeuristicEnabled: readBool(raw.interactiveEntitiesHeuristicEnabled, true),
   };
+}
+
+export function extractComfortDevicePrefs(next: LocalDeviceSettings): ComfortDevicePrefs {
+  return {
+    density: next.density,
+    zoomPrefs: { ...next.zoomPrefs },
+    buttonLabelMode: next.buttonLabelMode,
+    showUnsecuredBadge: next.showUnsecuredBadge,
+    calendarMonthPrefs: { ...next.calendarMonthPrefs },
+    mapProvider: next.mapProvider,
+    interactiveEntitiesHeuristicEnabled: next.interactiveEntitiesHeuristicEnabled,
+  };
+}
+
+export function mergeRecentDiagnosticErrors(
+  a: readonly AnonymizedErrorLogEntry[],
+  b: readonly AnonymizedErrorLogEntry[]
+): AnonymizedErrorLogEntry[] {
+  const mergedMap = new Map<string, AnonymizedErrorLogEntry>();
+  for (const err of [...a, ...b]) {
+    mergedMap.set(`${err.atMs}|${err.source}|${err.code}`, err);
+  }
+  return Array.from(mergedMap.values()).slice(-20);
 }
 
 /** Réconcilie les réglages persistés avec l'état visuel actif (`G.4` Zoom Rollback). */

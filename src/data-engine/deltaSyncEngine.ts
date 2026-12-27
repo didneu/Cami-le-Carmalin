@@ -8,11 +8,9 @@
  *   100 % compatible `tsconfig.worker.json` (zéro `window`/`document`, boucles bornées `B1`).
  */
 
-import type { HlcTimestamp } from '../contracts/core.ts';
+import type { HlcTimestamp, UUIDv7 } from '../contracts/core.ts';
 import type {
-  SyncEntityTable,
   SyncJournalEntry,
-  SyncOpKind,
   ZipCodecContract,
 } from '../contracts/store.ts';
 import { compareHlc } from '../compute/hlc.ts';
@@ -24,14 +22,11 @@ import {
   needsFullPackReconciliation,
 } from './deltaSyncSnapshotHelpers.ts';
 import {
-  dispatchDeltaSyncWorkerRequest,
   getDeltaSyncLocalState,
   markSyncOpsPushed,
   readDeltaSyncCursor,
   resolveSyncDeviceId,
   writeDeltaSyncCursor,
-  type DeltaSyncWorkerRequest,
-  type DeltaSyncWorkerSuccessResponse,
 } from './deltaSyncStateAndRpc.ts';
 import {
   COMPACTION_MIN_BYTES,
@@ -49,7 +44,10 @@ import {
   SyncTransportError,
   buildDeviceDeltaPath,
   checkSyncAbort,
+  isAllowedSyncEntityTable,
+  isAllowedSyncOpKind,
   parseDeviceIdFromDeltaPath,
+  type DeltaSyncEngineStore,
   type DeltaSyncManifest,
   type RunDeltaSyncCycleOptions,
   type RunDeltaSyncCycleResult,
@@ -62,14 +60,11 @@ import { compactSyncJournal, readSyncOpsSince } from './syncJournalWriter.ts';
 
 export {
   applyRemoteSyncOps,
-  dispatchDeltaSyncWorkerRequest,
   getDeltaSyncLocalState,
   markSyncOpsPushed,
   readDeltaSyncCursor,
   resolveSyncDeviceId,
   writeDeltaSyncCursor,
-  type DeltaSyncWorkerRequest,
-  type DeltaSyncWorkerSuccessResponse,
 };
 
 type SyncProgressEmit = (percent: number, labelKey: string, done?: boolean, cancelled?: boolean) => void;
@@ -128,7 +123,8 @@ function parseDeltaSyncManifest(bytes: Uint8Array | null, fallbackAppVersion: st
   };
 }
 
-function parseDeltaJsonlOps(bytes: Uint8Array): SyncJournalEntry[] {
+/** Parse un flux JSONL distant avec validation stricte `entityTable`/`opKind` (`P0.1`). */
+export function parseDeltaJsonlOps(bytes: Uint8Array): SyncJournalEntry[] {
   const raw = bytesToUtf8(bytes);
   if (!raw.trim()) return [];
   const lines = raw.split(/\r?\n/);
@@ -147,18 +143,27 @@ function parseDeltaJsonlOps(bytes: Uint8Array): SyncJournalEntry[] {
     const opId = asStrOrNull(obj.opId);
     const hlc = asStrOrNull(obj.hlc);
     const deviceId = asStrOrNull(obj.deviceId);
-    const entityTable = asStrOrNull(obj.entityTable) as SyncEntityTable | null;
+    const rawTable = asStrOrNull(obj.entityTable);
     const entityId = asStrOrNull(obj.entityId);
-    const opKind = asStrOrNull(obj.opKind) as SyncOpKind | null;
-    if (!opId || !hlc || !deviceId || !entityTable || !entityId || !opKind) continue;
+    const rawOpKind = asStrOrNull(obj.opKind);
+    if (
+      !opId ||
+      !hlc ||
+      !deviceId ||
+      !entityId ||
+      !isAllowedSyncEntityTable(rawTable) ||
+      !isAllowedSyncOpKind(rawOpKind)
+    ) {
+      continue;
+    }
     ops.push({
       opId,
       hlc,
       deviceId,
       actorUserId: asStrOrNull(obj.actorUserId),
-      entityTable,
+      entityTable: rawTable,
       entityId,
-      opKind,
+      opKind: rawOpKind,
       patch: isPlainJsonObject(obj.patch) ? obj.patch : {},
       schemaVersion: asNumOrNull(obj.schemaVersion) ?? 1,
       pushedMask: asNumOrNull(obj.pushedMask) ?? 1,
@@ -233,11 +238,10 @@ async function writeManifestWithRetry(
   return buildManifest(current);
 }
 
-/** Exécute un cycle complet `DeltaSync` borné (`B1`) avec suivi `ProgressEvent` et `AbortSignal`. */
-export async function runDeltaSyncCycle(
-  driver: SqlStorageDriver,
+/** Exécute un cycle complet `DeltaSync` borné (`B1`) sur un `DeltaSyncEngineStore` (SQL ou RPC). */
+export async function runDeltaSyncCycleWithStore(
+  store: DeltaSyncEngineStore,
   transport: SyncTransportAdapter,
-  zipCodec: ZipCodecContract,
   options: RunDeltaSyncCycleOptions = {}
 ): Promise<RunDeltaSyncCycleResult> {
   const nowFn = options.now ?? Date.now;
@@ -266,8 +270,8 @@ export async function runDeltaSyncCycle(
   emit(0, 'progress.delta_sync_start');
   checkAbort('Cycle DeltaSync annulé au démarrage.');
 
-  const deviceId = resolveSyncDeviceId(driver, options.deviceId, nowMs);
-  const cursor = readDeltaSyncCursor(driver, transport.transportId);
+  const deviceId = await store.resolveDeviceId(options.deviceId, nowMs);
+  const cursor = await store.readCursor(transport.transportId);
   const nextPerDeviceHlc: Record<string, HlcTimestamp> = { ...cursor.perDeviceHlc };
 
   const manifestRead = await transport.readFile(DELTA_SYNC_MANIFEST_PATH, options.signal);
@@ -299,18 +303,13 @@ export async function runDeltaSyncCycle(
         `Snapshot actif introuvable sur le support distant : ${manifest.active_pack.path}.`
       );
     }
-    const importRes = await importDeltaSnapshotPack(driver, packRead.bytes, zipCodec, {
+    const importRes = await store.importSnapshotPack({
+      packBytes: packRead.bytes,
       expectedSha256: manifest.active_pack.sha256,
       replayUnpushedLocalOps: true,
-      replayLocalOps: (unpushedOps) =>
-        applyRemoteSyncOps(driver, unpushedOps, {
-          vaultLocked: options.vaultLocked,
-          conflictSeparator: options.conflictSeparator,
-          longTextMinLength: options.longTextMinLength,
-          allowCreateFromPartialPatch: false,
-          now: nowFn,
-          signal: options.signal,
-        }).appliedCount,
+      vaultLocked: options.vaultLocked,
+      conflictSeparator: options.conflictSeparator,
+      longTextMinLength: options.longTextMinLength,
       signal: options.signal,
     });
     fullReconciledFromPack = true;
@@ -330,6 +329,7 @@ export async function runDeltaSyncCycle(
   const boundedFiles = listedFiles.slice(0, MAX_SYNC_DELTA_FILES);
 
   const remoteOpsToApply: SyncJournalEntry[] = [];
+  const touchedEntityIds = new Set<UUIDv7>();
   const deltaFileMaxHlc = new Map<string, HlcTimestamp | null>();
   let totalRemoteDeltaOps = 0;
   let totalRemoteDeltaBytes = 0;
@@ -360,7 +360,10 @@ export async function runDeltaSyncCycle(
 
     const devFloor = maxHlc(nextPerDeviceHlc[remoteDevId] ?? null, effectiveCursorHlc);
     for (const op of fileOps) {
-      if (!devFloor || compareHlc(op.hlc, devFloor) > 0) remoteOpsToApply.push(op);
+      if (!devFloor || compareHlc(op.hlc, devFloor) > 0) {
+        remoteOpsToApply.push(op);
+        touchedEntityIds.add(op.entityId);
+      }
     }
     if (fileMax) {
       nextPerDeviceHlc[remoteDevId] = maxHlc(nextPerDeviceHlc[remoteDevId] ?? null, fileMax) ?? fileMax;
@@ -369,7 +372,7 @@ export async function runDeltaSyncCycle(
 
   emit(60, 'progress.delta_sync_apply');
   checkAbort('Application des deltas distants annulée.');
-  const applyRes = applyRemoteSyncOps(driver, remoteOpsToApply, {
+  const applyRes = await store.applyRemoteOps(remoteOpsToApply, {
     vaultLocked: options.vaultLocked,
     conflictSeparator: options.conflictSeparator,
     longTextMinLength: options.longTextMinLength,
@@ -387,10 +390,7 @@ export async function runDeltaSyncCycle(
 
   for (let batchIdx = 0; batchIdx < MAX_SYNC_PENDING_BATCHES; batchIdx += 1) {
     checkAbort('Push des opérations locales annulé.');
-    const pendingBatch = readSyncOpsSince(driver, null, {
-      onlyUnpushed: true,
-      limit: MAX_SYNC_PUSH_BATCH_SIZE,
-    });
+    const pendingBatch = await store.pullPendingOps(MAX_SYNC_PUSH_BATCH_SIZE);
     if (pendingBatch.length === 0) break;
 
     const pushStats = await appendLocalOpsToRemoteDelta(
@@ -399,7 +399,7 @@ export async function runDeltaSyncCycle(
       pendingBatch,
       options.signal
     );
-    markSyncOpsPushed(driver, pendingBatch.map((op) => op.opId), 1);
+    await store.markOpsPushed(pendingBatch.map((op) => op.opId), 1);
 
     pushedOpsCount += pendingBatch.length;
     for (const op of pendingBatch) latestPushedHlc = maxHlc(latestPushedHlc, op.hlc);
@@ -422,7 +422,7 @@ export async function runDeltaSyncCycle(
 
   let compacted = false;
   if (shouldCompact) {
-    const packRes = await exportDeltaSnapshotPack(driver, zipCodec, {
+    const packRes = await store.exportSnapshotPack({
       appVersion,
       deviceId,
       nowMs: Math.trunc(nowFn()),
@@ -455,7 +455,7 @@ export async function runDeltaSyncCycle(
       appVersion,
       options.signal
     );
-    compactSyncJournal(driver, { beforeHlc: packRes.snapshotHlc });
+    await store.compactJournal?.(packRes.snapshotHlc);
     lastSnapshotHlc = packRes.snapshotHlc;
     lastCompactedAtMs = compactedAt;
     compacted = true;
@@ -486,8 +486,7 @@ export async function runDeltaSyncCycle(
   latestHlc = maxHlc(latestHlc, latestPushedHlc);
   latestHlc = maxHlc(latestHlc, manifest.snapshot_hlc);
 
-  writeDeltaSyncCursor(
-    driver,
+  await store.writeCursor(
     transport.transportId,
     {
       lastSyncHlc: latestHlc,
@@ -508,9 +507,50 @@ export async function runDeltaSyncCycle(
     fullReconciledFromPack,
     replayedLocalOpsCount,
     compacted,
+    touchedEntityIds: Array.from(touchedEntityIds),
     longTextConflictRecordIds: applyRes.longTextConflictRecordIds,
     deferredVaultCount: applyRes.deferredVaultCount,
     latestHlc,
     manifest,
   };
+}
+
+/** Exécute un cycle complet `DeltaSync` borné (`B1`) directement sur `SqlStorageDriver`. */
+export async function runDeltaSyncCycle(
+  driver: SqlStorageDriver,
+  transport: SyncTransportAdapter,
+  zipCodec: ZipCodecContract,
+  options: RunDeltaSyncCycleOptions = {}
+): Promise<RunDeltaSyncCycleResult> {
+  const nowFn = options.now ?? Date.now;
+  const store: DeltaSyncEngineStore = {
+    resolveDeviceId: (pref, nowMs) => resolveSyncDeviceId(driver, pref, nowMs),
+    readCursor: (tid) => readDeltaSyncCursor(driver, tid),
+    writeCursor: (tid, cur, nowMs) => writeDeltaSyncCursor(driver, tid, cur, nowMs),
+    importSnapshotPack: (p) =>
+      importDeltaSnapshotPack(driver, p.packBytes, zipCodec, {
+        expectedSha256: p.expectedSha256,
+        replayUnpushedLocalOps: p.replayUnpushedLocalOps,
+        replayLocalOps: (unpushedOps) =>
+          applyRemoteSyncOps(driver, unpushedOps, {
+            vaultLocked: p.vaultLocked,
+            conflictSeparator: p.conflictSeparator,
+            longTextMinLength: p.longTextMinLength,
+            allowCreateFromPartialPatch: false,
+            now: nowFn,
+            signal: p.signal,
+          }).appliedCount,
+        signal: p.signal,
+      }),
+    applyRemoteOps: (ops, applyOpts) => applyRemoteSyncOps(driver, ops, applyOpts),
+    pullPendingOps: (limit) => readSyncOpsSince(driver, null, { onlyUnpushed: true, limit }),
+    markOpsPushed: (opIds, maskBit) => {
+      markSyncOpsPushed(driver, opIds, maskBit);
+    },
+    exportSnapshotPack: (p) => exportDeltaSnapshotPack(driver, zipCodec, p),
+    compactJournal: (beforeHlc) => {
+      compactSyncJournal(driver, { beforeHlc });
+    },
+  };
+  return runDeltaSyncCycleWithStore(store, transport, options);
 }

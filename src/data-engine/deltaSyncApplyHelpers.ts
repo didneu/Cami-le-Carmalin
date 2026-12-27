@@ -16,8 +16,9 @@ import type {
 import type { DeltaSyncApplyResult } from '../contracts/workers.ts';
 import { compareHlc } from '../compute/hlc.ts';
 import {
-  MAX_DEFERRED_VAULT_OPS, MAX_SYNC_APPLY_OPS, SYNC_DEFERRED_VAULT_OPS_KV_KEY,
-  checkSyncAbort, type ApplyRemoteSyncOpsOptions,
+  ALLOWED_SYNC_SPACE_KINDS, MAX_DEFERRED_VAULT_OPS, MAX_SYNC_APPLY_OPS,
+  SYNC_DEFERRED_VAULT_OPS_KV_KEY, TOMBSTONE_SQL_BY_TABLE, checkSyncAbort,
+  isAllowedSyncEntityTable, isAllowedSyncOpKind, type ApplyRemoteSyncOpsOptions,
 } from './deltaSyncTypes.ts';
 import {
   cloneJsonValue, flattenSpacePayloadForHlc, isPlainJsonObject,
@@ -33,11 +34,6 @@ import { purgeBriqueFacetZeroTrace } from './recordsRepository.ts';
 import { getDeviceKv, setDeviceKv } from './spacesRepository.ts';
 import type { SqlRow, SqlStorageDriver } from './sqlDriver.ts';
 import { mergeUnknownFieldsBag, safeParseJson } from './syncJournalWriter.ts';
-
-const ALLOWED_SPACE_KINDS: ReadonlySet<string> = new Set([
-  'carnet', 'meta_carnet', 'user_profile', 'user_blueprint',
-  'user_module', 'shared_catalog', 'app_global_preferences',
-]);
 
 const VAULT_SENSITIVE_PATCH_KEYS: ReadonlySet<string> = new Set([
   'encryptedPayload', 'title', 'facets', 'notes', 'description',
@@ -206,7 +202,7 @@ function applyRemoteRecordUpsert(
     : undefined;
 
   if (!local) {
-    if (options.allowCreateFromPartialPatch === false && !('kind' in op.patch) && !('title' in op.patch)) {
+    if (options.allowCreateFromPartialPatch === false && !('kind' in op.patch)) {
       return { applied: false, longTextConflict: false, deferredVault: false };
     }
     if (vaultLocked && hasVaultSensitiveKeys(op.patch)) {
@@ -308,7 +304,7 @@ function applyRemoteSpaceUpsert(
   if (!local) {
     if (options.allowCreateFromPartialPatch === false && typeof op.patch.kind !== 'string') return false;
     const kindStr = String(op.patch.kind ?? '');
-    if (!ALLOWED_SPACE_KINDS.has(kindStr)) return false;
+    if (!ALLOWED_SYNC_SPACE_KINDS.has(kindStr)) return false;
     const fieldHlc: Record<string, HlcTimestamp> = {};
     for (const key of Object.keys(flatPatch)) {
       if (key !== 'kind') fieldHlc[key] = op.hlc;
@@ -435,19 +431,18 @@ function applyRemoteMediaUpsert(driver: SqlStorageDriver, op: SyncJournalEntry):
 }
 
 function applyRemoteDeleteTombstone(driver: SqlStorageDriver, op: SyncJournalEntry): boolean {
-  const table = op.entityTable;
+  if (!isAllowedSyncEntityTable(op.entityTable)) return false;
+  const sql = TOMBSTONE_SQL_BY_TABLE[op.entityTable];
   const row = driver.queryOne<{ hlc_updated: string; deleted_at: string | null }>(
-    `SELECT hlc_updated, deleted_at FROM ${table} WHERE id = ?;`,
+    sql.select,
     [op.entityId]
   );
   if (!row) return false;
   if (row.deleted_at !== null && compareHlc(op.hlc, row.deleted_at) <= 0) return false;
   if (compareHlc(op.hlc, row.hlc_updated) < 0) return false;
 
-  driver.exec(`UPDATE ${table} SET deleted_at = ?, hlc_updated = ? WHERE id = ?;`, [
-    op.hlc, op.hlc, op.entityId,
-  ]);
-  if (table === 'records') {
+  driver.exec(sql.update, [op.hlc, op.hlc, op.entityId]);
+  if (op.entityTable === 'records') {
     driver.exec('DELETE FROM derived_fts WHERE record_id = ?;', [op.entityId]);
     driver.exec('DELETE FROM derived_field_values WHERE record_id = ?;', [op.entityId]);
   }
@@ -500,6 +495,7 @@ export function applyRemoteSyncOps(
       checkSyncAbort(options.signal, 'Application des deltas distants annulée.');
       const op = bounded[i];
       if (!op || !op.hlc || !op.entityId) continue;
+      if (!isAllowedSyncEntityTable(op.entityTable) || !isAllowedSyncOpKind(op.opKind)) continue;
       latestHlc = maxHlc(latestHlc, op.hlc);
 
       if (op.opKind === 'purge_brique_facet') {

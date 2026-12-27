@@ -9,6 +9,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { ProgressEvent } from '../contracts/commands.ts';
 import type { SyncJournalEntry } from '../contracts/store.ts';
 import { createHlcClock, formatHlc } from '../compute/hlc.ts';
@@ -26,10 +28,12 @@ import {
 } from '../data-engine/deltaSyncTypes.ts';
 import {
   applyRemoteSyncOps,
+  parseDeltaJsonlOps,
   readDeltaSyncCursor,
   runDeltaSyncCycle,
   writeDeltaSyncCursor,
 } from '../data-engine/deltaSyncEngine.ts';
+import { handleSyncImportPack } from '../data-engine/deltaSyncRpcHandlers.ts';
 import {
   DeltaPackIntegrityError,
   exportDeltaSnapshotPack,
@@ -1055,4 +1059,191 @@ test('PowerAndSyncGovernor : batterie < 20 % (×3), mise en veille, hors-ligne e
   assert.equal(lifeListeners.size, 0);
   assert.equal(batteryListeners.get('levelchange')?.size ?? 0, 0);
   assert.equal(batteryListeners.get('chargingchange')?.size ?? 0, 0);
+});
+
+// ---------------------------------------------------------------------------
+// 6. TESTS NÉGATIFS SÉCURITÉ & INTÉGRITÉ (P0.1, P0.4, P1.2, P2.1)
+// ---------------------------------------------------------------------------
+
+test('P0.1 & P0.4 — Rejet injection SQL JSONL, anti-résurrection titre > 180 j et vaultLocked .pack', async () => {
+  const dev = createDevice(generateUuidV7(BASE_MS), BASE_MS);
+  try {
+    const carnet = upsertSpace(
+      dev.driver,
+      { kind: 'carnet', name: 'Sécurité DeltaSync', templateId: '01-carnet-echeances' },
+      dev.nextCtx()
+    );
+    const alive = upsertRecord(
+      dev.driver,
+      { ownerCarnetId: carnet.id, title: 'Élément intact' },
+      dev.nextCtx()
+    );
+
+    // 1) parseDeltaJsonlOps filtre strictement entityTable et opKind
+    const maliciousJsonl = [
+      JSON.stringify({
+        opId: generateUuidV7(BASE_MS + 1),
+        hlc: formatHlc({ physicalMs: BASE_MS + 1, counter: 0, deviceId: 'dev-evil' }),
+        deviceId: 'dev-evil',
+        entityTable: 'records; DROP TABLE spaces; --',
+        entityId: alive.id,
+        opKind: 'delete_tombstone',
+        patch: {},
+      }),
+      JSON.stringify({
+        opId: generateUuidV7(BASE_MS + 2),
+        hlc: formatHlc({ physicalMs: BASE_MS + 2, counter: 0, deviceId: 'dev-evil' }),
+        deviceId: 'dev-evil',
+        entityTable: 'local_device_kv',
+        entityId: 'device_id',
+        opKind: 'delete_tombstone',
+        patch: {},
+      }),
+      JSON.stringify({
+        opId: generateUuidV7(BASE_MS + 3),
+        hlc: formatHlc({ physicalMs: BASE_MS + 3, counter: 0, deviceId: 'dev-evil' }),
+        deviceId: 'dev-evil',
+        entityTable: 'records',
+        entityId: alive.id,
+        opKind: 'arbitrary_sql',
+        patch: {},
+      }),
+      JSON.stringify({
+        opId: generateUuidV7(BASE_MS + 4),
+        hlc: formatHlc({ physicalMs: BASE_MS + 4, counter: 0, deviceId: 'dev-ok' }),
+        deviceId: 'dev-ok',
+        entityTable: 'records',
+        entityId: alive.id,
+        opKind: 'upsert_fields',
+        patch: { title: 'Titre valide' },
+      }),
+    ].join('\n');
+
+    const parsedOps = parseDeltaJsonlOps(utf8ToBytes(maliciousJsonl));
+    assert.equal(parsedOps.length, 1);
+    assert.equal(parsedOps[0].entityTable, 'records');
+    assert.equal(parsedOps[0].opKind, 'upsert_fields');
+
+    // 2) Défense en profondeur : applyRemoteSyncOps ignore toute table non autorisée
+    const forgedTombstone: SyncJournalEntry = {
+      opId: generateUuidV7(BASE_MS + 10),
+      hlc: formatHlc({ physicalMs: BASE_MS + 10, counter: 0, deviceId: 'dev-evil' }),
+      deviceId: 'dev-evil',
+      actorUserId: null,
+      entityTable: 'records WHERE 1=1; DROP TABLE spaces; --' as unknown as SyncJournalEntry['entityTable'],
+      entityId: alive.id,
+      opKind: 'delete_tombstone',
+      patch: {},
+      schemaVersion: 1,
+      pushedMask: 1,
+    };
+    const forgedRes = applyRemoteSyncOps(dev.driver, [forgedTombstone], { now: dev.now });
+    assert.equal(forgedRes.appliedCount, 0);
+    assert.ok(getSpaceById(dev.driver, carnet.id) !== null);
+    assert.ok(getRecordById(dev.driver, alive.id) !== null);
+
+    // 3) P0.4 : édition de titre partielle (sans kind) sur une fiche purgée > 180 j -> ZÉRO résurrection
+    const purgedId = generateUuidV7(BASE_MS - 10_000);
+    const partialTitlePatch: SyncJournalEntry = {
+      opId: generateUuidV7(BASE_MS + 20),
+      hlc: formatHlc({ physicalMs: BASE_MS + 20, counter: 0, deviceId: 'dev-offline' }),
+      deviceId: 'dev-offline',
+      actorUserId: null,
+      entityTable: 'records',
+      entityId: purgedId,
+      opKind: 'upsert_fields',
+      patch: { title: 'Titre édité hors-ligne après purge 180 j', updatedAtMs: BASE_MS + 20 },
+      schemaVersion: 1,
+      pushedMask: 1,
+    };
+    const ghostRes = applyRemoteSyncOps(dev.driver, [partialTitlePatch], {
+      allowCreateFromPartialPatch: false,
+      now: dev.now,
+    });
+    assert.equal(ghostRes.appliedCount, 0);
+    assert.equal(getRecordById(dev.driver, purgedId), null);
+
+    // 4) P0.4 : propagation de vaultLocked dans handleSyncImportPack lors du rejeu local
+    const pack = await exportDeltaSnapshotPack(dev.driver, nativeZipCodec, {
+      deviceId: dev.deviceId,
+      nowMs: dev.now(),
+    });
+    dev.advance(1_000);
+    const localVaultRec = upsertRecord(
+      dev.driver,
+      {
+        ownerCarnetId: carnet.id,
+        title: 'Secret local non poussé',
+        vaultScope: 'vault-locked-test',
+        encryptedPayload: { alg: 'AES-GCM-256', iv: 'aXY=', ct: 'Y3Q=', keyId: 'k1' },
+      },
+      dev.nextCtx()
+    );
+    const importRes = await handleSyncImportPack(
+      {
+        requestId: generateUuidV7(dev.now()),
+        kind: 'sync_import_pack',
+        packBytes: pack.packBytes,
+        expectedSha256: pack.sha256,
+        replayUnpushedLocalOps: true,
+        vaultLocked: true,
+      },
+      {
+        runtimeAppVersion: '2.0.0.0',
+        hlcClock: null,
+        cachedDeviceId: dev.deviceId,
+        lastQuickCheck: { status: 'ok' },
+      },
+      {
+        requireDriver: () => dev.driver,
+        requireZipCodec: () => nativeZipCodec,
+        now: dev.now,
+      }
+    );
+    assert.equal(importRes.ok, true);
+    assert.equal(getRecordById(dev.driver, localVaultRec.id), null);
+    const deferred = getDeviceKv<SyncJournalEntry[]>(dev.driver, SYNC_DEFERRED_VAULT_OPS_KV_KEY);
+    assert.ok(Array.isArray(deferred) && deferred.some((op) => op.entityId === localVaultRec.id));
+  } finally {
+    dev.driver.close();
+  }
+});
+
+test('P1.2 & P2.1 — Clés progress.delta_sync_* dans fr.json et métadonnées freshFh sur recréation SAF', async () => {
+  // 1) Vérification des 8 clés i18n progress.delta_sync_*
+  const frJson = JSON.parse(
+    readFileSync(resolve(process.cwd(), 'src/i18n/fr.json'), 'utf8')
+  ) as Record<string, string>;
+  const expectedKeys = [
+    'progress.delta_sync_start',
+    'progress.delta_sync_import_pack',
+    'progress.delta_sync_pull',
+    'progress.delta_sync_apply',
+    'progress.delta_sync_push',
+    'progress.delta_sync_compact',
+    'progress.delta_sync_done',
+    'progress.delta_sync_cancelled',
+  ];
+  for (const key of expectedKeys) {
+    assert.equal(typeof frJson[key], 'string', `Clé i18n manquante : ${key}`);
+    assert.ok(frJson[key].trim().length > 0, `Traduction vide : ${key}`);
+  }
+
+  // 2) Vérification P2.1 : après recréation SAF dans backups/, les métadonnées proviennent de freshFh
+  const fs = new MockSafFs({ rootName: 'Cami-Fresh-Fh', now: () => BASE_MS + 5_000 });
+  fs.seedFile('backups/backup_2026-12-27_fresh.zip', 'OLD', { writeBlocked: true });
+  const transport = new SafLocalSyncTransport({
+    rootHandle: fs.getRootHandle(),
+    idbStore: fs.idbStore,
+    host: fs.createHostAdapter(),
+    transportId: 'saf:fresh-fh',
+    writeRetryDelayMs: 0,
+  });
+  const payload = utf8ToBytes('PK\x03\x04ZIP-PAYLOAD-FRESH-FH-NEW-SIZE');
+  const meta = await transport.writeBackupZip('backup_2026-12-27_fresh.zip', payload);
+  assert.equal(meta.savedInRootFallback, false);
+  assert.equal(meta.byteSize, payload.byteLength);
+  const readBack = await transport.readBackupZip('backup_2026-12-27_fresh.zip');
+  assert.ok(readBack !== null);
+  assert.equal(bytesToUtf8(readBack!), 'PK\x03\x04ZIP-PAYLOAD-FRESH-FH-NEW-SIZE');
 });

@@ -399,6 +399,7 @@ export interface DataWorkerSyncImportPackRequest {
   readonly packBytes: Uint8Array;
   readonly expectedSha256?: string;
   readonly replayUnpushedLocalOps?: boolean;
+  readonly vaultLocked?: boolean;
 }
 
 /** Réponse RPC de succès `sync_import_pack`. */

@@ -733,10 +733,10 @@ test('Lot 4.1d.8 — shellSyncAndProfileBridge : état découplé Auth vs Synchr
     let openBackupCalls = 0;
     let authDisposeCalls = 0;
     let state = {
-      authenticated: false,
+      connected: false,
       accountEmail: null as string | null,
       needsReconnectDrive: false,
-      syncState: 'idle' as const,
+      state: 'idle' as const,
       lastSuccessAtMs: null as number | null,
     };
     const subs = new Set<() => void>();

@@ -4,140 +4,60 @@
  *   profils d'appareil `Solution 2`, choix First-Run et invalidation `Undo` (`4B`).
  */
 
-import type {
-  DeltaSyncState,
-  DeltaSyncStatus,
-  DeltaSyncTransportKind,
-  I18nContract,
-} from '../contracts/workers.ts';
+import type { DeltaSyncState, DeltaSyncStatus, DeltaSyncTransportKind } from '../contracts/workers.ts';
 import { SyncTransportError, type SyncTransportAdapter } from '../data-engine/deltaSyncTypes.ts';
-import type { GoogleDriveSyncTransport } from '../data-engine/googleDriveTransport.ts';
-import type { GoogleDriveAuthSessionLike } from '../data-engine/googleDriveTransportHelpers.ts';
-import { PowerAndSyncGovernor } from '../data-engine/powerGovernor.ts';
+import type { PowerAndSyncGovernor } from '../data-engine/powerGovernor.ts';
 import type { SafLocalSyncTransport } from '../data-engine/safLocalTransport.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
-import type { CommandBus } from '../kernel/commandBus.ts';
-import {
-  createDeviceProfileManager,
-  type ComfortDevicePrefs,
-  type DeviceProfileManager,
-} from '../kernel/deviceProfileManager.ts';
-import type { ProgressBus } from '../kernel/progressBus.ts';
-import type { QueryBus } from '../kernel/queryAndUiBus.ts';
-import type { HeaderAuthState } from '../ui-kit/headerOptionM1.ts';
+import { createDeviceProfileManager } from '../kernel/deviceProfileManager.ts';
 import type { ModalController } from '../ui-kit/modal.ts';
-import { openDeviceProfileRecoveryModal } from '../ui-kit/modalDeviceProfilesSection.ts';
 import type { DeviceProfilesModalOptions } from '../ui-kit/modalDeviceSettings.ts';
 import type { GlobalSyncConnectionOptions } from '../ui-kit/modalGlobalSyncSection.ts';
-import { navigationOverlayStack, type NavigationOverlayStack } from '../ui-kit/modalStack.ts';
-import type { NotificationStackController } from '../ui-kit/notifications.ts';
+import { navigationOverlayStack } from '../ui-kit/modalStack.ts';
 import { openFirstRunChoiceModal } from './shellBackupHelpers.ts';
 import {
   executeRpcSyncCycle,
   hasDeltaSyncRpcs,
+  isSyncAbortError,
+  persistSyncTransportPreference,
   type DeltaSyncRpcDataPort,
+  type HeaderAuthAndSyncSnapshot,
+  type LazyShellSyncProviders,
+  type ShellSyncAndProfileBridgeController,
+  type ShellSyncAndProfileBridgeOptions,
+  type SyncGoogleDriveAuthAdapter,
   type SyncKvDataPort,
 } from './shellDeltaSyncRunner.ts';
 
-export type { DeltaSyncRpcDataPort, SyncKvDataPort };
-
-export interface SyncGoogleDriveAuthAdapter extends GoogleDriveAuthSessionLike {
-  getSnapshot(): {
-    readonly authenticated: boolean;
-    readonly accountEmail?: string | null;
-    readonly needsReconnectDrive: boolean;
-    readonly syncState: DeltaSyncState;
-    readonly lastSuccessAtMs: number | null;
-    readonly lastErrorCode?: string;
-  };
-  subscribe(listener: () => void): () => void;
-  restoreSession?(): Promise<unknown>;
-  startInteractiveAuth?(): Promise<unknown>;
-  refreshSilently?(): Promise<boolean>;
-  signOutAndRevokeBestEffort?(): Promise<unknown>;
-  dispose?(): void;
-}
-
-export interface HeaderAuthAndSyncSnapshot {
-  readonly authState: HeaderAuthState;
-  readonly needsReconnectDrive: boolean;
-  readonly syncState: DeltaSyncState;
-  readonly syncTransport: DeltaSyncTransportKind;
-  readonly lastSuccessAtMs: number | null;
-  readonly pendingOpsCount: number;
-  readonly lastErrorCode?: string;
-  readonly accountLabel?: string | null;
-  readonly localFolderName?: string | null;
-  readonly hasLocalFolderHandle?: boolean;
-}
-
-export interface ShellSyncAndProfileBridgeOptions {
-  readonly dataPort: SyncKvDataPort;
-  readonly commandBus: CommandBus;
-  readonly queryBus: QueryBus;
-  readonly progressBus: ProgressBus;
-  readonly notificationStack?: NotificationStackController;
-  readonly safTransport?: SafLocalSyncTransport;
-  readonly gdriveAuthSession?: SyncGoogleDriveAuthAdapter;
-  readonly gdriveTransport?: GoogleDriveSyncTransport | SyncTransportAdapter;
-  readonly powerGovernor?: PowerAndSyncGovernor;
-  readonly deviceProfileManager?: DeviceProfileManager;
-  readonly initialTransport?: DeltaSyncTransportKind;
-  readonly isVaultLocked?: () => boolean;
-  readonly onApplyComfortPrefs?: (prefs: ComfortDevicePrefs) => void | Promise<void>;
-  readonly onReloadView?: () => void | Promise<void>;
-  readonly onOpenGlobalModal?: () => void | Promise<void>;
-  readonly onOpenBackupModal?: () => void;
-  readonly doc?: Document;
-  readonly win?: Window;
-  readonly stack?: NavigationOverlayStack;
-  readonly i18n?: I18nContract;
-  readonly now?: () => number;
-}
-
-export interface ShellSyncAndProfileBridgeController {
-  hydrate(): Promise<void>;
-  getHeaderSnapshot(): HeaderAuthAndSyncSnapshot;
-  toHeaderProps(): { readonly authState: HeaderAuthState; readonly syncStatus: DeltaSyncStatus };
-  subscribe(listener: (snap: HeaderAuthAndSyncSnapshot) => void): () => void;
-  handleHeaderAuthClick(): void;
-  handleHeaderReconnectDrive(): Promise<void>;
-  handleHeaderSyncBadgeClick(): Promise<void>;
-  runSyncNow(opts?: { readonly manual?: boolean }): Promise<boolean>;
-  chooseLocalFolder(): Promise<void>;
-  connectGoogleDrive(): Promise<void>;
-  disconnectSync(): Promise<void>;
-  getGlobalSyncConnectionOptions(): GlobalSyncConnectionOptions;
-  loadDeviceProfilesModalOptions(): Promise<DeviceProfilesModalOptions>;
-  maybeOpenProfileRecoveryModal(): Promise<ModalController | null>;
-  openFirstRunRestoreOrSyncModal(): ModalController;
-  dispose(): void;
-}
+export type {
+  DeltaSyncRpcDataPort,
+  HeaderAuthAndSyncSnapshot,
+  LazyShellSyncProviders,
+  ShellSyncAndProfileBridgeController,
+  ShellSyncAndProfileBridgeOptions,
+  SyncGoogleDriveAuthAdapter,
+  SyncKvDataPort,
+};
 
 const DEFAULT_AUTOSAVE_MS = 300_000;
-const VALID_TRANSPORTS = new Set<string>([
-  'none',
-  'local_folder',
-  'android_saf',
-  'google_drive',
-  'onedrive',
-  'php_server',
-]);
+const VALID_TRANSPORTS = new Set<string>(['none', 'local_folder', 'android_saf', 'google_drive', 'onedrive', 'php_server']);
 
-export function createShellSyncAndProfileBridge(
-  opts: ShellSyncAndProfileBridgeOptions
-): ShellSyncAndProfileBridgeController {
+export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeOptions): ShellSyncAndProfileBridgeController {
   const { dataPort, commandBus, queryBus, progressBus } = opts;
   const i18nSvc = opts.i18n ?? defaultI18n;
   const stack = opts.stack ?? navigationOverlayStack;
   const nowFn = opts.now ?? Date.now;
   const getDoc = (): Document => opts.doc ?? opts.win?.document ?? document;
 
-  const safTransport = opts.safTransport ?? null;
-  const gdriveAuth = opts.gdriveAuthSession ?? null;
-  const gdriveTransport = opts.gdriveTransport ?? null;
-  const ownsGovernor = !opts.powerGovernor;
-  const governor = opts.powerGovernor ?? new PowerAndSyncGovernor({ now: nowFn });
+  let safTransport: SafLocalSyncTransport | null = opts.safTransport ?? null;
+  let gdriveAuth: SyncGoogleDriveAuthAdapter | null = opts.gdriveAuthSession ?? null;
+  let gdriveTransport: SyncTransportAdapter | null = opts.gdriveTransport ?? null;
+  let ownsGovernor = false;
+  let governor: PowerAndSyncGovernor | null = opts.powerGovernor ?? null;
+  let loadingSaf: Promise<SafLocalSyncTransport | null> | null = null;
+  let loadingDrive: Promise<boolean> | null = null;
+  let loadingGov: Promise<PowerAndSyncGovernor | null> | null = null;
+
   const profileMgr = opts.deviceProfileManager ?? createDeviceProfileManager({
     commandBus,
     queryBus,
@@ -166,19 +86,16 @@ export function createShellSyncAndProfileBridge(
   let pendingOpsCount = 0;
   let lastErrorCode: string | undefined = undefined;
 
-  const activeAdapter = (): SyncTransportAdapter | null => {
-    if (syncTransport === 'local_folder' || syncTransport === 'android_saf') return safTransport;
-    if (syncTransport === 'google_drive') return gdriveTransport;
-    return null;
-  };
+  const activeAdapter = (): SyncTransportAdapter | null =>
+    (syncTransport === 'local_folder' || syncTransport === 'android_saf')
+      ? safTransport
+      : (syncTransport === 'google_drive' ? gdriveTransport : null);
 
   const getHeaderSnapshot = (): HeaderAuthAndSyncSnapshot => {
     const folder = safTransport?.getRootHandle() ? safTransport.getFolderKey() : null;
     const isAuth = syncTransport === 'google_drive'
       ? (authenticated && !needsReconnectDrive)
-      : (syncTransport === 'local_folder' || syncTransport === 'android_saf')
-        ? Boolean(folder)
-        : authenticated;
+      : (syncTransport === 'local_folder' || syncTransport === 'android_saf') ? Boolean(folder) : authenticated;
     const label = needsReconnectDrive
       ? i18nSvc.t('sync.auth_expired')
       : isAuth
@@ -220,15 +137,85 @@ export function createShellSyncAndProfileBridge(
   const pullAuthFromSession = (): void => {
     if (!gdriveAuth) return;
     const s = gdriveAuth.getSnapshot();
-    authenticated = s.authenticated;
+    authenticated = s.connected;
     accountLabel = s.accountEmail ?? null;
     needsReconnectDrive = s.needsReconnectDrive;
     if (syncTransport === 'google_drive') {
-      if (s.needsReconnectDrive) syncState = 'auth_expired';
+      if (s.needsReconnectDrive || s.state === 'auth_expired') syncState = 'auth_expired';
+      else if (s.state === 'offline_queued' && syncState !== 'syncing') syncState = 'offline_queued';
       if (s.lastSuccessAtMs !== null) lastSuccessAtMs = s.lastSuccessAtMs;
       lastErrorCode = s.lastErrorCode;
     }
     emitChange();
+  };
+
+  const ensureSafTransport = async (): Promise<SafLocalSyncTransport | null> => {
+    if (safTransport) return safTransport;
+    const loader = opts.lazyProviders?.loadSafTransport;
+    if (!loader || disposed) return null;
+    if (!loadingSaf) {
+      loadingSaf = loader().then((inst) => {
+        if (!disposed && inst) safTransport = inst;
+        return safTransport;
+      }).finally(() => { loadingSaf = null; });
+    }
+    return loadingSaf;
+  };
+
+  const ensureGoogleDrive = async (): Promise<boolean> => {
+    if (gdriveAuth && gdriveTransport) return true;
+    const loader = opts.lazyProviders?.loadGoogleDrive;
+    if (!loader || disposed) return Boolean(gdriveAuth);
+    if (!loadingDrive) {
+      loadingDrive = loader().then(async (bundle) => {
+        if (disposed) {
+          bundle?.authSession.dispose?.();
+          return false;
+        }
+        if (!bundle) return false;
+        gdriveAuth = bundle.authSession;
+        gdriveTransport = bundle.transport;
+        authUnsub?.();
+        authUnsub = gdriveAuth.subscribe(pullAuthFromSession);
+        await gdriveAuth.restoreSession?.();
+        pullAuthFromSession();
+        return true;
+      }).finally(() => { loadingDrive = null; });
+    }
+    return loadingDrive;
+  };
+
+  const ensurePowerGovernor = async (): Promise<PowerAndSyncGovernor | null> => {
+    if (governor || disposed) return governor;
+    if (!loadingGov) {
+      const load = opts.lazyProviders?.loadPowerGovernor
+        ?? (() => import('../data-engine/powerGovernor.ts').then(({ PowerAndSyncGovernor }) => new PowerAndSyncGovernor({ now: nowFn })));
+      loadingGov = load().then((inst) => {
+        if (disposed) {
+          inst?.dispose();
+          return null;
+        }
+        if (inst) {
+          governor = inst;
+          ownsGovernor = true;
+        }
+        return governor;
+      }).finally(() => { loadingGov = null; });
+    }
+    return loadingGov;
+  };
+
+  const configureGovernorTimers = async (): Promise<void> => {
+    if (disposed || (!governor && syncTransport === 'none')) return;
+    const gov = await ensurePowerGovernor();
+    if (!gov || disposed) return;
+    gov.configureTimers({
+      baseAutosaveDelayMs: DEFAULT_AUTOSAVE_MS,
+      transportKind: syncTransport,
+      onAdaptiveSyncCheck: () => runSyncNow({ manual: false }),
+      onSecondaryAutosaveTick: () => { void refreshPendingCount(); },
+      onWakeCheck: () => { void runSyncNow({ manual: false }); },
+    });
   };
 
   const pushToast = (
@@ -258,9 +245,7 @@ export function createShellSyncAndProfileBridge(
       if (disposed) return;
       pendingOpsCount = st.pendingOpsCount;
       emitChange();
-    } catch {
-      // Conserver le dernier compteur si le worker est occupé
-    }
+    } catch { /* Conserver le dernier compteur si le worker est occupé */ }
   }
 
   async function maybeOpenProfileRecoveryModal(): Promise<ModalController | null> {
@@ -268,6 +253,8 @@ export function createShellSyncAndProfileBridge(
     const rec = await profileMgr.detectAvailableProfilesForRecovery();
     if (!rec.isFreshOpfs || disposed) return null;
     hasCheckedRecoveryAfterSync = true;
+    const { openDeviceProfileRecoveryModal } = await import('../ui-kit/modalDeviceProfilesSection.ts');
+    if (disposed) return null;
     const modal = openDeviceProfileRecoveryModal({
       profiles: rec.availableProfiles,
       doc: getDoc(),
@@ -285,6 +272,8 @@ export function createShellSyncAndProfileBridge(
   async function runSyncNow(runOpts?: { readonly manual?: boolean }): Promise<boolean> {
     const manual = runOpts?.manual === true;
     if (disposed || inFlightAbort) return false;
+    if ((syncTransport === 'local_folder' || syncTransport === 'android_saf') && !safTransport) await ensureSafTransport();
+    else if (syncTransport === 'google_drive' && !gdriveTransport) await ensureGoogleDrive();
     const adapter = activeAdapter();
     if (!adapter || !hasDeltaSyncRpcs(dataPort)) {
       if (manual) pushToast('info', 'sync.manual_no_transport');
@@ -302,6 +291,7 @@ export function createShellSyncAndProfileBridge(
           phaseMode: 'indeterminate',
           labelKey: 'sync.state_syncing',
           cancellable: true,
+          onCancel: () => ac.abort(),
         })
       : null;
     try {
@@ -311,10 +301,17 @@ export function createShellSyncAndProfileBridge(
         signal: ac.signal,
         vaultLocked: opts.isVaultLocked?.() ?? false,
         nowMs: nowFn(),
+        appVersion: opts.appVersion,
+        onProgress: progHandle
+          ? (ev) => {
+              if (!ac.signal.aborted && !ev.done) {
+                progressBus.emit({ ...ev, operationId: progHandle.operationId, presentation: 'panel' });
+              }
+            }
+          : undefined,
       });
-      if (res.touchedEntityIds.length > 0) {
-        commandBus.invalidateForRemoteEntities(res.touchedEntityIds);
-      }
+      if (res.fullReconciledFromPack) commandBus.invalidateAllUndo();
+      else if (res.touchedEntityIds.length > 0) commandBus.invalidateForRemoteEntities(res.touchedEntityIds);
       for (const recordId of res.longTextConflictRecordIds) {
         pushToast('blocked', 'sync.conflict_title', {
           whyKey: 'sync.conflict_why',
@@ -330,11 +327,17 @@ export function createShellSyncAndProfileBridge(
       needsReconnectDrive = false;
       emitChange();
       if (manual) pushToast('info', 'sync.manual_success');
-      if (res.appliedCount > 0) await opts.onReloadView?.();
+      const changed = res.fullReconciledFromPack || res.appliedCount > 0;
+      if (changed) await opts.onReloadView?.();
       await maybeOpenProfileRecoveryModal();
-      return res.appliedCount > 0;
+      return changed;
     } catch (err) {
       if (disposed) return false;
+      if (isSyncAbortError(err, ac.signal)) {
+        syncState = 'idle';
+        emitChange();
+        return false;
+      }
       if (err instanceof SyncTransportError && err.code === 'AUTH_EXPIRED') {
         syncState = 'auth_expired';
         needsReconnectDrive = syncTransport === 'google_drive';
@@ -358,26 +361,30 @@ export function createShellSyncAndProfileBridge(
       emitChange();
       return false;
     } finally {
-      if (progHandle) progressBus.complete(progHandle.operationId);
+      if (progHandle && !ac.signal.aborted) progressBus.complete(progHandle.operationId);
       if (inFlightAbort === ac) inFlightAbort = null;
     }
   }
 
   async function chooseLocalFolder(): Promise<void> {
-    if (!safTransport) {
+    const saf = await ensureSafTransport();
+    if (!saf) {
       pushToast('info', 'sync.manual_no_transport');
       return;
     }
-    await safTransport.pickDirectory();
-    syncTransport = safTransport.kind;
+    await saf.pickDirectory();
+    syncTransport = saf.kind;
     needsReconnectDrive = false;
     syncState = 'idle';
-    governor.setActiveTransportKind(syncTransport);
+    await persistSyncTransportPreference(queryBus, commandBus, syncTransport);
+    await configureGovernorTimers();
+    governor?.setActiveTransportKind(syncTransport);
     emitChange();
     await runSyncNow({ manual: true });
   }
 
   async function connectGoogleDrive(): Promise<void> {
+    await ensureGoogleDrive();
     if (!gdriveAuth) {
       pushToast('info', 'sync.drive_auth_required');
       await opts.onOpenGlobalModal?.();
@@ -385,21 +392,22 @@ export function createShellSyncAndProfileBridge(
     }
     await gdriveAuth.startInteractiveAuth?.();
     syncTransport = 'google_drive';
+    await persistSyncTransportPreference(queryBus, commandBus, 'google_drive');
     pullAuthFromSession();
-    governor.setActiveTransportKind('google_drive');
+    await configureGovernorTimers();
+    governor?.setActiveTransportKind('google_drive');
   }
 
   async function handleHeaderReconnectDrive(): Promise<void> {
+    await ensureGoogleDrive();
     if (!gdriveAuth) {
       await opts.onOpenGlobalModal?.();
       return;
     }
-    const refreshed = await gdriveAuth.refreshSilently?.();
-    if (!refreshed) await gdriveAuth.startInteractiveAuth?.();
+    const refreshed = await gdriveAuth.refreshSilently?.({ reason: 'on_demand', force: true });
+    if (!refreshed) await gdriveAuth.startInteractiveAuth?.({ mode: 'reconnect' });
     pullAuthFromSession();
-    if (!needsReconnectDrive && syncTransport === 'google_drive') {
-      await runSyncNow({ manual: true });
-    }
+    if (!needsReconnectDrive && syncTransport === 'google_drive') await runSyncNow({ manual: true });
   }
 
   async function disconnectSync(): Promise<void> {
@@ -410,7 +418,8 @@ export function createShellSyncAndProfileBridge(
     accountLabel = null;
     needsReconnectDrive = false;
     syncState = 'idle';
-    governor.setActiveTransportKind('none');
+    await persistSyncTransportPreference(queryBus, commandBus, 'none');
+    governor?.setActiveTransportKind('none');
     emitChange();
     pushToast('info', 'sync.drive_disconnected');
   }
@@ -433,31 +442,26 @@ export function createShellSyncAndProfileBridge(
 
   async function hydrate(): Promise<void> {
     if (disposed) return;
+    const prefs = await queryBus.getSpace('app_global_preferences');
+    const saved = prefs?.payload?.syncTransport;
+    if (typeof saved === 'string' && VALID_TRANSPORTS.has(saved)) syncTransport = saved as DeltaSyncTransportKind;
+    if (syncTransport === 'local_folder' || syncTransport === 'android_saf') await ensureSafTransport();
+    else if (syncTransport === 'google_drive') await ensureGoogleDrive();
     if (gdriveAuth) {
       authUnsub?.();
       authUnsub = gdriveAuth.subscribe(pullAuthFromSession);
       await gdriveAuth.restoreSession?.();
       pullAuthFromSession();
     }
-    const prefs = await queryBus.getSpace('app_global_preferences');
-    const saved = prefs?.payload?.syncTransport;
-    if (typeof saved === 'string' && VALID_TRANSPORTS.has(saved)) {
-      syncTransport = saved as DeltaSyncTransportKind;
-    }
     await refreshPendingCount();
-    governor.configureTimers({
-      baseAutosaveDelayMs: DEFAULT_AUTOSAVE_MS,
-      transportKind: syncTransport,
-      onAdaptiveSyncCheck: () => runSyncNow({ manual: false }),
-      onSecondaryAutosaveTick: () => { void refreshPendingCount(); },
-      onWakeCheck: () => { void runSyncNow({ manual: false }); },
-    });
+    await configureGovernorTimers();
     emitChange();
   }
 
   const getGlobalSyncConnectionOptions = (): GlobalSyncConnectionOptions => {
     const snap = getHeaderSnapshot();
     return {
+      syncTransport: snap.syncTransport,
       authenticated: snap.authState.isAuthenticated,
       accountLabel: snap.accountLabel,
       localFolderName: snap.localFolderName,
@@ -470,37 +474,39 @@ export function createShellSyncAndProfileBridge(
       onChooseLocalFolder: chooseLocalFolder,
       onConnectGoogleDrive: connectGoogleDrive,
       onReconnectGoogleDrive: handleHeaderReconnectDrive,
-      onSyncNow: async () => { await runSyncNow({ manual: true }); },
+      onSyncNow: async () => {
+        await runSyncNow({ manual: true });
+      },
       onDisconnectSync: disconnectSync,
     };
   };
 
   async function loadDeviceProfilesModalOptions(): Promise<DeviceProfilesModalOptions> {
-    const [{ profile }, availableProfiles] = await Promise.all([
-      profileMgr.getActiveOrPreviewDeviceProfile(),
-      profileMgr.listRemoteDeviceProfiles(),
-    ]);
-    return {
-      activeProfile: profile,
-      availableProfiles,
-      onRenameProfile: async (n) => { await profileMgr.renameActiveDeviceProfile(n); },
-      onResumeProfile: async (id) => { await profileMgr.resumeDeviceProfile(id); },
-      onCopyProfile: async (id) => { await profileMgr.copyDeviceProfileForNewDevice(id); },
-      onDeleteProfile: async (id) => { await profileMgr.deleteDeviceProfile(id); },
+    const reloadProfiles = async () => {
+      const [{ profile }, availableProfiles] = await Promise.all([
+        profileMgr.getActiveOrPreviewDeviceProfile(),
+        profileMgr.listRemoteDeviceProfiles(),
+      ]);
+      return { activeProfile: profile, availableProfiles };
     };
-  }
-
-  function openFirstRunRestoreOrSyncModal(): ModalController {
-    return openFirstRunChoiceModal({
-      doc: getDoc(),
-      stack,
-      i18n: i18nSvc,
-      onChooseZip: () => opts.onOpenBackupModal?.(),
-      onChooseLocalSync: chooseLocalFolder,
-      onChooseDriveSync: connectGoogleDrive,
-      onTrack: (m) => { activeModals.add(m); },
-      onUntrack: (m) => { activeModals.delete(m); },
-    });
+    const { activeProfile, availableProfiles } = await reloadProfiles();
+    return {
+      activeProfile,
+      availableProfiles,
+      onRenameProfile: async (n) => {
+        await profileMgr.renameActiveDeviceProfile(n);
+      },
+      onResumeProfile: async (id) => {
+        await profileMgr.resumeDeviceProfile(id);
+      },
+      onCopyProfile: async (id) => {
+        await profileMgr.copyDeviceProfileForNewDevice(id);
+      },
+      onDeleteProfile: async (id) => {
+        await profileMgr.deleteDeviceProfile(id);
+      },
+      onReloadProfiles: reloadProfiles,
+    };
   }
 
   return {
@@ -521,8 +527,18 @@ export function createShellSyncAndProfileBridge(
     disconnectSync,
     getGlobalSyncConnectionOptions,
     loadDeviceProfilesModalOptions,
+    saveActiveDeviceComfortPrefs: async (prefs) => { await profileMgr.saveActiveProfilePrefs(prefs); },
     maybeOpenProfileRecoveryModal,
-    openFirstRunRestoreOrSyncModal,
+    openFirstRunRestoreOrSyncModal: (): ModalController => openFirstRunChoiceModal({
+      doc: getDoc(),
+      stack,
+      i18n: i18nSvc,
+      onChooseZip: () => opts.onOpenBackupModal?.(),
+      onChooseLocalSync: chooseLocalFolder,
+      onChooseDriveSync: connectGoogleDrive,
+      onTrack: (m) => { activeModals.add(m); },
+      onUntrack: (m) => { activeModals.delete(m); },
+    }),
     dispose(): void {
       if (disposed) return;
       disposed = true;
@@ -533,7 +549,7 @@ export function createShellSyncAndProfileBridge(
       listeners.clear();
       for (const m of Array.from(activeModals)) void m.close('programmatic');
       activeModals.clear();
-      if (ownsGovernor) governor.dispose();
+      if (ownsGovernor) governor?.dispose();
       gdriveAuth?.dispose?.();
     },
   };

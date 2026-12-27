@@ -36,6 +36,10 @@ export interface DeviceProfilesModalOptions {
   readonly onResumeProfile?: (profileId: UUIDv7) => void | Promise<void>;
   readonly onCopyProfile?: (profileId: UUIDv7) => void | Promise<void>;
   readonly onDeleteProfile?: (profileId: UUIDv7) => void | Promise<void>;
+  readonly onReloadProfiles?: () => Promise<{
+    readonly activeProfile: DeviceProfileEntry | null;
+    readonly availableProfiles: readonly DeviceProfileEntry[];
+  }>;
 }
 
 export interface DeviceSettingsModalOptions {
@@ -141,6 +145,7 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
       onResumeProfile: options.deviceProfiles.onResumeProfile,
       onCopyProfile: options.deviceProfiles.onCopyProfile,
       onDeleteProfile: options.deviceProfiles.onDeleteProfile,
+      onReloadProfiles: options.deviceProfiles.onReloadProfiles,
     });
     profilesSection.mount(content);
   }

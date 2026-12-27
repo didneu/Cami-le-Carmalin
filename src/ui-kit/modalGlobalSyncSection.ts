@@ -14,6 +14,7 @@ export interface GlobalSyncConnectionState {
   readonly localFolderName?: string | null;
   readonly hasLocalFolderHandle?: boolean;
   readonly syncState: DeltaSyncState;
+  readonly syncTransport?: DeltaSyncTransportKind;
   readonly pendingOpsCount?: number;
   readonly lastSuccessAtMs?: number | null;
   readonly needsReconnectDrive?: boolean;
@@ -68,6 +69,7 @@ function resolveAuthText(
 }
 
 function resolveSyncStateText(
+  transport: DeltaSyncTransportKind,
   conn: GlobalSyncConnectionState,
   t: I18nContract
 ): { text: string; warn: boolean } {
@@ -82,7 +84,10 @@ function resolveSyncStateText(
     case 'error':
       return { text: conn.lastErrorMessage?.trim() || t.t('sync.state_error'), warn: true };
     default:
-      return { text: t.t('sync.state_idle'), warn: false };
+      return {
+        text: transport === 'none' ? t.t('sync.state_local_only') : t.t('sync.state_idle'),
+        warn: false,
+      };
   }
 }
 
@@ -96,14 +101,17 @@ export function createGlobalSyncPanel(params: {
   readonly doc: Document;
   readonly t: I18nContract;
   readonly syncConnection?: GlobalSyncConnectionOptions;
+  readonly getSyncConnection?: () => GlobalSyncConnectionOptions;
+  readonly onConnectionRefreshed?: (nextConn: GlobalSyncConnectionOptions) => void;
   readonly onActionError: (message: string) => void;
 }): GlobalSyncPanelController {
   const { doc, t } = params;
   const host = doc.createElement('div');
-  const conn: GlobalSyncConnectionState = params.syncConnection ?? {
-    authenticated: false,
-    syncState: 'idle',
-  };
+  const readConn = (): GlobalSyncConnectionOptions =>
+    params.getSyncConnection?.() ?? params.syncConnection ?? {
+      authenticated: false,
+      syncState: 'idle',
+    };
   let buttons: ButtonController[] = [];
   let inFlight = false;
   let disposed = false;
@@ -122,7 +130,11 @@ export function createGlobalSyncPanel(params: {
       })
       .finally(() => {
         inFlight = false;
-        if (!disposed) render(curTransport, curFolder);
+        if (disposed) return;
+        const fresh = readConn();
+        if (fresh.syncTransport) curTransport = fresh.syncTransport;
+        params.onConnectionRefreshed?.(fresh);
+        render(curTransport, curFolder);
       });
   };
 
@@ -130,6 +142,7 @@ export function createGlobalSyncPanel(params: {
     if (disposed) return;
     curTransport = transport;
     curFolder = rootFolderName;
+    const conn = readConn();
     for (const b of buttons) b.unmount();
     buttons = [];
     host.replaceChildren();
@@ -155,7 +168,7 @@ export function createGlobalSyncPanel(params: {
     authCard.appendChild(mkEl(doc, 'p', 'cami-sync-status-value', auth.text));
     grid.appendChild(authCard);
 
-    const syncInfo = resolveSyncStateText(conn, t);
+    const syncInfo = resolveSyncStateText(transport, conn, t);
     const syncCard = mkEl(
       doc,
       'div',
@@ -200,7 +213,7 @@ export function createGlobalSyncPanel(params: {
         'choose-local-folder',
         'sync.action_choose_local_folder',
         conn.hasLocalFolderHandle ? 'neutral' : 'primary',
-        params.syncConnection?.onChooseLocalFolder
+        conn.onChooseLocalFolder
       );
     }
     if (conn.needsReconnectDrive) {
@@ -208,14 +221,14 @@ export function createGlobalSyncPanel(params: {
         'reconnect-drive',
         'sync.action_reconnect_drive',
         'primary',
-        params.syncConnection?.onReconnectGoogleDrive
+        conn.onReconnectGoogleDrive
       );
     } else if (transport === 'google_drive' && !conn.authenticated) {
       addBtn(
         'connect-drive',
         'sync.action_connect_drive',
         'primary',
-        params.syncConnection?.onConnectGoogleDrive
+        conn.onConnectGoogleDrive
       );
     }
     if (
@@ -223,10 +236,10 @@ export function createGlobalSyncPanel(params: {
       ((transport === 'local_folder' || transport === 'android_saf') &&
         (conn.hasLocalFolderHandle || conn.authenticated))
     ) {
-      addBtn('sync-now', 'sync.action_sync_now', 'neutral', params.syncConnection?.onSyncNow);
+      addBtn('sync-now', 'sync.action_sync_now', 'neutral', conn.onSyncNow);
     }
     if (conn.authenticated || conn.hasLocalFolderHandle || conn.needsReconnectDrive) {
-      addBtn('disconnect', 'sync.action_disconnect', 'danger', params.syncConnection?.onDisconnectSync);
+      addBtn('disconnect', 'sync.action_disconnect', 'danger', conn.onDisconnectSync);
     }
     if (actionsEl.childNodes.length > 0) panel.appendChild(actionsEl);
     host.appendChild(panel);

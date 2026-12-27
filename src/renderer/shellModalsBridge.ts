@@ -7,7 +7,7 @@
 import type { JsonObject, JsonValue, UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult, ProgressEvent } from '../contracts/commands.ts';
 import type { CanonicalLink, CanonicalSpace, LocalDeviceSettings } from '../contracts/store.ts';
-import type { AnonymizedDiagnosticReport, AnonymizedErrorLogEntry, DataWorkerRequest, DiagnosticRuntimeInfo, I18nContract } from '../contracts/workers.ts';
+import type { AnonymizedDiagnosticReport, DataWorkerRequest, DiagnosticRuntimeInfo, I18nContract } from '../contracts/workers.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { CrashGuardController } from '../kernel/crashGuard.ts';
@@ -20,8 +20,7 @@ import { applyDensity, applyTheme, applyZoomPrefs } from '../theme/themeControll
 import { writeVisualBootCache } from '../theme/visualBootCache.ts';
 import type { ModalController } from '../ui-kit/modal.ts';
 import { navigationOverlayStack, type NavigationOverlayStack } from '../ui-kit/modalStack.ts';
-import { openDeviceSettingsModal, openGlobalSettingsModal } from '../ui-kit/modalsGlobalAndDevice.ts';
-import { openCarnetSettingsModal, openSharedCatalogsModal, type LegalEntityRecord, type PhysicalPersonRecord } from '../ui-kit/modalsCarnetAndShared.ts';
+import type { LegalEntityRecord, PhysicalPersonRecord } from '../ui-kit/modalsCarnetAndShared.ts';
 import type { MainMenuDrawerController } from '../ui-kit/mainMenuDrawer.ts';
 import type { NotificationStackController } from '../ui-kit/notifications.ts';
 import {
@@ -32,8 +31,9 @@ import {
 import {
   buildQuickCarnetSpace, buildUpdatedCarnetPayload, createDefaultDeviceSettings,
   createSharedPersonRecord, createSpaceShell, DEFAULT_GLOBAL_PREFS, DEVICE_SETTINGS_KV_KEY,
-  extractCarnetAccessRule, isCarnetSpaceReadOnly, isPlainObj, normalizeDeviceSettings,
-  normalizeGlobalPrefs, reconcileDeviceZoomPrefs, SHARED_CATALOG_LISTS_ID, spaceToCarnetSettings,
+  extractCarnetAccessRule, extractComfortDevicePrefs, isCarnetSpaceReadOnly, isPlainObj,
+  mergeRecentDiagnosticErrors, normalizeDeviceSettings, normalizeGlobalPrefs,
+  reconcileDeviceZoomPrefs, SHARED_CATALOG_LISTS_ID, spaceToCarnetSettings,
 } from './shellCarnetSettingsMapper.ts';
 import type { DeltaSyncRpcDataPort, ShellSyncAndProfileBridgeController } from './shellSyncAndProfileBridge.ts';
 
@@ -120,13 +120,8 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
   let disposed = false;
 
   const getDoc = (): Document => options.doc ?? options.win?.document ?? document;
-  const track = (m: ModalController): ModalController => {
-    activeModals.add(m);
-    return m;
-  };
-  const untrack = (m: ModalController | null): void => {
-    if (m) activeModals.delete(m);
-  };
+  const track = (m: ModalController): ModalController => (activeModals.add(m), m);
+  const untrack = (m: ModalController | null): void => { if (m) activeModals.delete(m); };
   const pushInfo = (titleKey: string, params?: Record<string, string | number>): void => {
     options.notificationStack?.push({ id: `info-${nowFn()}`, level: 'info', titleKey, params, persistent: false });
   };
@@ -136,13 +131,8 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
   const pushBlocked = (res: CommandExecutionResult): boolean => {
     if (res.ok) return false;
     options.notificationStack?.push({
-      id: `blocked-${res.code}-${nowFn()}`,
-      level: 'blocked',
-      titleKey: 'workspace.action_blocked',
-      whyKey: res.whyKey,
-      howToUnblockKey: res.howToUnblockKey,
-      persistent: true,
-      dedupeKey: res.code,
+      id: `blocked-${res.code}-${nowFn()}`, level: 'blocked', titleKey: 'workspace.action_blocked',
+      whyKey: res.whyKey, howToUnblockKey: res.howToUnblockKey, persistent: true, dedupeKey: res.code,
     });
     return true;
   };
@@ -150,7 +140,8 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     normalizeDeviceSettings(await dataPort.getDeviceKv<JsonObject>(DEVICE_SETTINGS_KV_KEY), userContext.getActiveUser()?.userId ?? null);
 
   async function openGlobalModal(): Promise<ModalController> {
-    const [prefsSpace, profileSpaces] = await Promise.all([
+    const [{ openGlobalSettingsModal }, prefsSpace, profileSpaces] = await Promise.all([
+      import('../ui-kit/modalsGlobalAndDevice.ts'),
       queryBus.getSpace('app_global_preferences'),
       queryBus.listSpaces('user_profile'),
     ]);
@@ -161,6 +152,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
       profile,
       globalPrefs: normalizeGlobalPrefs(prefsSpace?.payload),
       syncConnection: syncBridge?.getGlobalSyncConnectionOptions(),
+      getSyncConnection: syncBridge ? () => syncBridge.getGlobalSyncConnectionOptions() : undefined,
       doc: getDoc(),
       stack,
       i18n: i18nSvc,
@@ -188,6 +180,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         userContext.upsertUser(next.profile);
         applyTheme(next.globalPrefs.theme, getDoc());
         writeVisualBootCache({ theme: next.globalPrefs.theme });
+        await syncBridge?.hydrate();
         pushInfo('notify.saved');
         await options.onReloadView?.();
       },
@@ -197,7 +190,8 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
 
   async function openDeviceModal(): Promise<ModalController> {
     const doc = getDoc();
-    const [persisted, prefsSpace, deviceProfiles] = await Promise.all([
+    const [{ openDeviceSettingsModal }, persisted, prefsSpace, deviceProfiles] = await Promise.all([
+      import('../ui-kit/modalsGlobalAndDevice.ts'),
       readDeviceSettings(),
       queryBus.getSpace('app_global_preferences'),
       syncBridge ? syncBridge.loadDeviceProfilesModalOptions() : Promise.resolve(undefined),
@@ -206,13 +200,12 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
       appVersion,
       syncTransportType: normalizeGlobalPrefs(prefsSpace?.payload).syncTransport,
     });
-    const mergedMap = new Map<string, AnonymizedErrorLogEntry>();
-    for (const err of [...diagRes.report.recentErrors, ...crashGuard.getRecentErrors()]) {
-      mergedMap.set(`${err.atMs}|${err.source}|${err.code}`, err);
-    }
     const modal = openDeviceSettingsModal({
       settings: reconcileDeviceZoomPrefs(persisted, doc),
-      diagnosticReport: { ...diagRes.report, recentErrors: Array.from(mergedMap.values()).slice(-20) },
+      diagnosticReport: {
+        ...diagRes.report,
+        recentErrors: mergeRecentDiagnosticErrors(diagRes.report.recentErrors, crashGuard.getRecentErrors()),
+      },
       schemaVersion: options.schemaVersion ?? diagRes.report.dbSchemaVersion,
       deviceProfiles,
       doc,
@@ -237,6 +230,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         const targetDoc = getDoc();
         await dataPort.setDeviceKv(DEVICE_SETTINGS_KV_KEY, next as unknown as JsonObject);
         await dataPort.setDeviceKv('active_user_id', next.activeUserId ?? null);
+        await syncBridge?.saveActiveDeviceComfortPrefs(extractComfortDevicePrefs(next));
         applyDensity(next.density, targetDoc);
         applyZoomPrefs(next.zoomPrefs, targetDoc);
         writeVisualBootCache({ density: next.density });
@@ -250,7 +244,8 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
   }
 
   async function openCarnetModal(carnetId: UUIDv7): Promise<ModalController | null> {
-    const [space, sharedLists, settings] = await Promise.all([
+    const [{ openCarnetSettingsModal }, space, sharedLists, settings] = await Promise.all([
+      import('../ui-kit/modalsCarnetAndShared.ts'),
       queryBus.getSpace(carnetId),
       queryBus.getSpace(SHARED_CATALOG_LISTS_ID),
       readDeviceSettings(),
@@ -288,7 +283,10 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
   }
 
   async function openSharedModal(): Promise<ModalController> {
-    const listsSpace = await queryBus.getSpace(SHARED_CATALOG_LISTS_ID);
+    const [{ openSharedCatalogsModal }, listsSpace] = await Promise.all([
+      import('../ui-kit/modalsCarnetAndShared.ts'),
+      queryBus.getSpace(SHARED_CATALOG_LISTS_ID),
+    ]);
     const catalogs = await loadSharedCatalogsSnapshot({
       listRecords: async (kind) => (await queryBus.queryRecords({ ownerCarnetId: null, kind, limit: 80, offset: 0 })).page.items,
       queryAffiliations: (recordId) => queryBus.queryLinks({ recordId, direction: 'outgoing', relationType: 'affiliation', scopeCarnetId: null }),
@@ -314,15 +312,8 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         const persistedId = res.affectedIds[0] || rec.id;
         for (const targetId of affiliatedIds) {
           const link: CanonicalLink = {
-            id: generateUuidV7(nowFn()),
-            scopeCarnetId: null,
-            sourceId: persistedId,
-            targetId,
-            relationType: 'affiliation',
-            meta: { roles: [] },
-            schemaVersion: 1,
-            hlcUpdated: '',
-            deletedAt: null,
+            id: generateUuidV7(nowFn()), scopeCarnetId: null, sourceId: persistedId, targetId,
+            relationType: 'affiliation', meta: { roles: [] }, schemaVersion: 1, hlcUpdated: '', deletedAt: null,
           };
           await commandBus.dispatch({ kind: 'link.upsert', targetCarnetId: null, link });
         }
@@ -389,14 +380,8 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
   }
 
   const openBackupModal = (): ModalController => track(openBackupZipModal({
-    doc: getDoc(),
-    stack,
-    i18n: i18nSvc,
-    onExportZip: exportBackupZip,
-    onImportZip: importBackupZip,
-    pushInfo,
-    pushCriticalError: pushCrit,
-    onModalClosed: (m) => untrack(m),
+    doc: getDoc(), stack, i18n: i18nSvc, onExportZip: exportBackupZip, onImportZip: importBackupZip,
+    pushInfo, pushCriticalError: pushCrit, onModalClosed: (m) => untrack(m),
   }));
 
   async function createQuickCarnetDirect(rawName?: string): Promise<CanonicalSpace | null> {
@@ -411,25 +396,14 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     if (opts.name !== undefined && opts.name.trim().length === 0) return null;
     if (opts.direct === true || typeof opts.name === 'string') return createQuickCarnetDirect(opts.name);
     return openQuickCarnetPrompt({
-      doc: getDoc(),
-      stack,
-      i18n: i18nSvc,
-      onSubmit: createQuickCarnetDirect,
-      onTrack: (m) => { activeModals.add(m); },
-      onUntrack: untrack,
+      doc: getDoc(), stack, i18n: i18nSvc, onSubmit: createQuickCarnetDirect,
+      onTrack: (m) => { activeModals.add(m); }, onUntrack: untrack,
     });
   }
 
   return {
-    openGlobalModal,
-    openDeviceModal,
-    openCarnetModal,
-    openSharedModal,
-    openBackupModal,
-    exportBackupZip,
-    importBackupZip,
-    createQuickCarnet,
-    readDeviceSettings,
+    openGlobalModal, openDeviceModal, openCarnetModal, openSharedModal, openBackupModal,
+    exportBackupZip, importBackupZip, createQuickCarnet, readDeviceSettings,
     dispose(): void {
       disposed = true;
       Array.from(activeModals).forEach((m) => void m.close('programmatic'));

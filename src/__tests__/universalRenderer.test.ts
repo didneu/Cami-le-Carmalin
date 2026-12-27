@@ -1195,10 +1195,10 @@ test('Lot 4.1d.8 — First-Run choix (.zip vs Synchro), en-tête découplé Auth
   let authDisposed = 0;
   let authReconnectCalls = 0;
   let authStateSnap = {
-    authenticated: true,
+    connected: true,
     accountEmail: 'cami@test.local',
     needsReconnectDrive: false,
-    syncState: 'idle' as const,
+    state: 'idle' as const,
     lastSuccessAtMs: null as number | null,
   };
   const authListeners = new Set<() => void>();
@@ -1218,7 +1218,7 @@ test('Lot 4.1d.8 — First-Run choix (.zip vs Synchro), en-tête découplé Auth
     }),
     refreshSilently: async () => {
       authReconnectCalls += 1;
-      authStateSnap = { ...authStateSnap, needsReconnectDrive: false, authenticated: true };
+      authStateSnap = { ...authStateSnap, needsReconnectDrive: false, connected: true };
       for (const fn of authListeners) fn();
       return true;
     },
@@ -1231,11 +1231,14 @@ test('Lot 4.1d.8 — First-Run choix (.zip vs Synchro), en-tête découplé Auth
   const remoteOp = {
     opId: generateUuidV7(25400),
     deviceId: remoteDevId,
+    actorUserId: null,
     entityTable: 'records',
     entityId: targetRecordId,
-    opType: 'upsert',
+    opKind: 'upsert_fields',
     hlc: '999999999999-0001-remote01',
-    payload: { id: targetRecordId, ownerCarnetId: targetCarnetId, title: 'Distant' },
+    patch: { id: targetRecordId, ownerCarnetId: targetCarnetId, title: 'Distant' },
+    schemaVersion: 1,
+    pushedMask: 1,
   };
   const fakeFiles = new Map<string, Uint8Array>([
     [`deltas/dev_${remoteDevId}.jsonl`, new TextEncoder().encode(`${JSON.stringify(remoteOp)}\n`)],

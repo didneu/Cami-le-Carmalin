@@ -312,19 +312,20 @@ export async function writeSafBackupZip(
   }
   try {
     const backupsDir = await ctx.root.getDirectoryHandle(SAF_BACKUPS_SUBDIR, { create: true });
-    const fh = await backupsDir.getFileHandle(safeZip, { create: true });
+    let activeFh = await backupsDir.getFileHandle(safeZip, { create: true });
     try {
-      await writeBytesToSafHandle(fh, bytes);
+      await writeBytesToSafHandle(activeFh, bytes);
     } catch (subErr) {
       if (isAndroidSafWriteBlockedError(subErr) && typeof backupsDir.removeEntry === 'function') {
         await backupsDir.removeEntry(safeZip).catch(() => {});
         const freshFh = await backupsDir.getFileHandle(safeZip, { create: true });
         await writeBytesToSafHandle(freshFh, bytes);
+        activeFh = freshFh;
       } else {
         throw subErr;
       }
     }
-    const saved = await fh.getFile().catch(() => null);
+    const saved = await activeFh.getFile().catch(() => null);
     return {
       file: safeZip,
       byteSize: saved && saved.size > 0 ? saved.size : bytes.byteLength,

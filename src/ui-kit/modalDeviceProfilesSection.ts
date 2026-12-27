@@ -26,6 +26,10 @@ export interface DeviceProfilesSectionOptions {
   readonly onResumeProfile?: (profileId: UUIDv7) => void | Promise<void>;
   readonly onCopyProfile?: (profileId: UUIDv7) => void | Promise<void>;
   readonly onDeleteProfile?: (profileId: UUIDv7) => void | Promise<void>;
+  readonly onReloadProfiles?: () => Promise<{
+    readonly activeProfile: DeviceProfileEntry | null;
+    readonly availableProfiles: readonly DeviceProfileEntry[];
+  }>;
   readonly doc?: Document;
   readonly stack?: NavigationOverlayStack;
   readonly i18n?: I18nContract;
@@ -234,6 +238,19 @@ export function createDeviceProfilesSection(opts: DeviceProfilesSectionOptions):
     actHost.appendChild(card);
   };
 
+  const refreshFromHost = async (): Promise<void> => {
+    if (!opts.onReloadProfiles || disposed) return;
+    const fresh = await opts.onReloadProfiles();
+    if (disposed) return;
+    active = fresh.activeProfile;
+    avail = [...fresh.availableProfiles];
+    initName = fresh.activeProfile?.deviceName ?? '';
+    draftName = initName;
+    setErrEl(errEl, null);
+    renderActive();
+    renderList();
+  };
+
   const renderList = (): void => {
     clearBtns();
     lstHost.replaceChildren();
@@ -247,8 +264,18 @@ export function createDeviceProfilesSection(opts: DeviceProfilesSectionOptions):
     }
     lstHost.appendChild(
       renderProfileListEl(doc, 'cami-device-profile-list', 'data-device-profile-id', others, t, (acts, entry, id) => {
-        putBtn(acts, 'resume', 'action_resume', 'neutral', () => void runAsync(async () => opts.onResumeProfile?.(id)));
-        putBtn(acts, 'copy', 'action_copy', 'neutral', () => void runAsync(async () => opts.onCopyProfile?.(id)));
+        putBtn(acts, 'resume', 'action_resume', 'neutral', () => {
+          void runAsync(async () => {
+            await opts.onResumeProfile?.(id);
+            await refreshFromHost();
+          });
+        });
+        putBtn(acts, 'copy', 'action_copy', 'neutral', () => {
+          void runAsync(async () => {
+            await opts.onCopyProfile?.(id);
+            await refreshFromHost();
+          });
+        });
         putBtn(acts, 'delete', 'action_delete', 'danger', () => {
           void runAsync(async () => {
             const ok = await openConfirmDialog({
@@ -261,7 +288,9 @@ export function createDeviceProfilesSection(opts: DeviceProfilesSectionOptions):
             });
             if (!ok || disposed) return;
             await opts.onDeleteProfile?.(id);
-            if (!disposed) {
+            if (opts.onReloadProfiles) {
+              await refreshFromHost();
+            } else if (!disposed) {
               avail = avail.filter((p) => p.deviceProfileId !== id);
               renderList();
             }

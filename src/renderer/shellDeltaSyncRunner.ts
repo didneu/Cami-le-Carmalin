@@ -1,10 +1,11 @@
 /**
  * @file src/renderer/shellDeltaSyncRunner.ts
- * @description Exécuteur borné `DeltaSync` côté `renderer` face aux 6 RPC `DataWorker` :
- *   lecture `manifest.json` + `.pack`, fusion `deltas/dev_*.jsonl`, invalidation `Undo` (`4B`),
- *   notifications de conflit `Option B`, push `If-Match` et persistance `sync_cursors`.
+ * @description Adaptateur RPC mince `DeltaSync` côté `renderer` déléguant directement au moteur
+ *   canonique `runDeltaSyncCycleWithStore` (`src/data-engine/deltaSyncEngine.ts`) chargé
+ *   paresseusement via `import()` (`P0.3`, `P1.1`).
  */
 
+import type { ProgressEvent } from '../contracts/commands.ts';
 import type { HlcTimestamp, JsonObject, JsonValue, UUIDv7 } from '../contracts/core.ts';
 import type { SyncJournalEntry } from '../contracts/store.ts';
 import type {
@@ -14,21 +15,125 @@ import type {
   DataWorkerSyncImportPackResponse,
   DataWorkerSyncMarkOpsPushedResponse,
   DataWorkerSyncPullPendingOpsResponse,
+  DeltaSyncState,
+  DeltaSyncStatus,
+  DeltaSyncTransportKind,
+  I18nContract,
 } from '../contracts/workers.ts';
 import {
-  buildDeviceDeltaPath,
-  DELTA_SYNC_DELTAS_DIR,
-  DELTA_SYNC_MANIFEST_PATH,
-  MAX_SYNC_DELTA_FILES,
-  MAX_SYNC_ETAG_RETRIES,
-  MAX_SYNC_REMOTE_OPS_PER_FILE,
-  parseDeviceIdFromDeltaPath,
   SYNC_CURSORS_KV_KEY,
-  SyncTransportError,
-  type DeltaSyncManifest,
+  type DeltaSyncEngineStore,
   type DeltaSyncTransportCursor,
   type SyncTransportAdapter,
 } from '../data-engine/deltaSyncTypes.ts';
+import type { GoogleDriveSyncTransport } from '../data-engine/googleDriveTransport.ts';
+import type { GoogleDriveAuthSessionLike } from '../data-engine/googleDriveTransportHelpers.ts';
+import type { PowerAndSyncGovernor } from '../data-engine/powerGovernor.ts';
+import type { SafLocalSyncTransport } from '../data-engine/safLocalTransport.ts';
+import type { CommandBus } from '../kernel/commandBus.ts';
+import type { ComfortDevicePrefs, DeviceProfileManager } from '../kernel/deviceProfileManager.ts';
+import type { ProgressBus } from '../kernel/progressBus.ts';
+import type { QueryBus } from '../kernel/queryAndUiBus.ts';
+import type { HeaderAuthState } from '../ui-kit/headerOptionM1.ts';
+import type { ModalController } from '../ui-kit/modal.ts';
+import type { DeviceProfilesModalOptions } from '../ui-kit/modalDeviceSettings.ts';
+import type { GlobalSyncConnectionOptions } from '../ui-kit/modalGlobalSyncSection.ts';
+import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
+import type { NotificationStackController } from '../ui-kit/notifications.ts';
+
+/** Contrat aligné nativement sur `GoogleDriveAuthSession` (`P0.2`). */
+export interface SyncGoogleDriveAuthAdapter extends GoogleDriveAuthSessionLike {
+  getSnapshot(): {
+    readonly connected: boolean;
+    readonly state: DeltaSyncState;
+    readonly accountEmail?: string | null;
+    readonly needsReconnectDrive: boolean;
+    readonly lastSuccessAtMs: number | null;
+    readonly lastErrorCode?: string;
+  };
+  subscribe(listener: () => void): () => void;
+  restoreSession?(): Promise<unknown>;
+  startInteractiveAuth?(options?: {
+    readonly mode?: 'interactive' | 'reconnect';
+    readonly loginHint?: string;
+    readonly responseType?: 'code' | 'token';
+  }): Promise<unknown>;
+  refreshSilently?(options?: {
+    readonly reason?: 'proactive_timer' | 'wake_up' | 'on_demand';
+    readonly force?: boolean;
+    readonly signal?: AbortSignal;
+  }): Promise<boolean>;
+  signOutAndRevokeBestEffort?(signal?: AbortSignal): Promise<unknown>;
+  dispose?(): void;
+}
+
+export interface LazyShellSyncProviders {
+  readonly loadSafTransport?: () => Promise<SafLocalSyncTransport | null>;
+  readonly loadGoogleDrive?: () => Promise<{
+    readonly authSession: SyncGoogleDriveAuthAdapter;
+    readonly transport: SyncTransportAdapter;
+  } | null>;
+  readonly loadPowerGovernor?: () => Promise<PowerAndSyncGovernor | null>;
+}
+
+export interface HeaderAuthAndSyncSnapshot {
+  readonly authState: HeaderAuthState;
+  readonly needsReconnectDrive: boolean;
+  readonly syncState: DeltaSyncState;
+  readonly syncTransport: DeltaSyncTransportKind;
+  readonly lastSuccessAtMs: number | null;
+  readonly pendingOpsCount: number;
+  readonly lastErrorCode?: string;
+  readonly accountLabel?: string | null;
+  readonly localFolderName?: string | null;
+  readonly hasLocalFolderHandle?: boolean;
+}
+
+export interface ShellSyncAndProfileBridgeOptions {
+  readonly dataPort: SyncKvDataPort;
+  readonly commandBus: CommandBus;
+  readonly queryBus: QueryBus;
+  readonly progressBus: ProgressBus;
+  readonly notificationStack?: NotificationStackController;
+  readonly safTransport?: SafLocalSyncTransport;
+  readonly gdriveAuthSession?: SyncGoogleDriveAuthAdapter;
+  readonly gdriveTransport?: GoogleDriveSyncTransport | SyncTransportAdapter;
+  readonly powerGovernor?: PowerAndSyncGovernor;
+  readonly lazyProviders?: LazyShellSyncProviders;
+  readonly deviceProfileManager?: DeviceProfileManager;
+  readonly initialTransport?: DeltaSyncTransportKind;
+  readonly isVaultLocked?: () => boolean;
+  readonly onApplyComfortPrefs?: (prefs: ComfortDevicePrefs) => void | Promise<void>;
+  readonly onReloadView?: () => void | Promise<void>;
+  readonly onOpenGlobalModal?: () => void | Promise<void>;
+  readonly onOpenBackupModal?: () => void;
+  readonly appVersion?: string;
+  readonly doc?: Document;
+  readonly win?: Window;
+  readonly stack?: NavigationOverlayStack;
+  readonly i18n?: I18nContract;
+  readonly now?: () => number;
+}
+
+export interface ShellSyncAndProfileBridgeController {
+  hydrate(): Promise<void>;
+  getHeaderSnapshot(): HeaderAuthAndSyncSnapshot;
+  toHeaderProps(): { readonly authState: HeaderAuthState; readonly syncStatus: DeltaSyncStatus };
+  subscribe(listener: (snap: HeaderAuthAndSyncSnapshot) => void): () => void;
+  handleHeaderAuthClick(): void;
+  handleHeaderReconnectDrive(): Promise<void>;
+  handleHeaderSyncBadgeClick(): Promise<void>;
+  runSyncNow(opts?: { readonly manual?: boolean }): Promise<boolean>;
+  chooseLocalFolder(): Promise<void>;
+  connectGoogleDrive(): Promise<void>;
+  disconnectSync(): Promise<void>;
+  getGlobalSyncConnectionOptions(): GlobalSyncConnectionOptions;
+  loadDeviceProfilesModalOptions(): Promise<DeviceProfilesModalOptions>;
+  saveActiveDeviceComfortPrefs(prefs: Partial<ComfortDevicePrefs>): Promise<void>;
+  maybeOpenProfileRecoveryModal(): Promise<ModalController | null>;
+  openFirstRunRestoreOrSyncModal(): ModalController;
+  dispose(): void;
+}
 
 export interface DeltaSyncRpcDataPort {
   pullPendingSyncOps(params?: {
@@ -54,6 +159,7 @@ export interface DeltaSyncRpcDataPort {
     readonly packBytes: Uint8Array;
     readonly expectedSha256?: string;
     readonly replayUnpushedLocalOps?: boolean;
+    readonly vaultLocked?: boolean;
   }): Promise<Omit<DataWorkerSyncImportPackResponse, 'requestId' | 'kind' | 'ok'>>;
   getSyncState(
     transportId?: string
@@ -64,9 +170,6 @@ export interface SyncKvDataPort extends Partial<DeltaSyncRpcDataPort> {
   getDeviceKv<T extends JsonValue = JsonValue>(key: string): Promise<T | undefined>;
   setDeviceKv(key: string, value: JsonValue): Promise<void>;
 }
-
-const textDecoder = new TextDecoder();
-const textEncoder = new TextEncoder();
 
 export function hasDeltaSyncRpcs(
   port: SyncKvDataPort
@@ -93,39 +196,6 @@ function emptyCursor(): DeltaSyncTransportCursor {
     lastSyncedAtMs: null,
     lastCompactedAtMs: null,
   };
-}
-
-function parseJsonlOps(bytes: Uint8Array): SyncJournalEntry[] {
-  const raw = textDecoder.decode(bytes);
-  const lines = raw.split(/\r?\n/);
-  const out: SyncJournalEntry[] = [];
-  const cap = Math.min(lines.length, MAX_SYNC_REMOTE_OPS_PER_FILE);
-  for (let i = 0; i < cap; i += 1) {
-    const line = lines[i].trim();
-    if (!line) continue;
-    try {
-      const parsed = JSON.parse(line) as unknown;
-      if (isPlainObj(parsed) && typeof parsed.opId === 'string' && typeof parsed.hlc === 'string') {
-        out.push(parsed as unknown as SyncJournalEntry);
-      }
-    } catch {
-      // Ignorer une ligne JSONL corrompue ou tronquée
-    }
-  }
-  return out;
-}
-
-function parseManifest(bytes: Uint8Array | undefined): DeltaSyncManifest | null {
-  if (!bytes || bytes.byteLength === 0) return null;
-  try {
-    const parsed = JSON.parse(textDecoder.decode(bytes)) as unknown;
-    if (isPlainObj(parsed) && parsed.format_version === 2) {
-      return parsed as unknown as DeltaSyncManifest;
-    }
-    return null;
-  } catch {
-    return null;
-  }
 }
 
 export async function readSyncCursor(
@@ -161,131 +231,145 @@ export async function writeSyncCursor(
   await dataPort.setDeviceKv(SYNC_CURSORS_KV_KEY, next);
 }
 
-async function pushLocalPendingOps(
-  dataPort: SyncKvDataPort & DeltaSyncRpcDataPort,
-  adapter: SyncTransportAdapter,
-  deviceId: UUIDv7,
-  signal: AbortSignal
-): Promise<number> {
-  const pulled = await dataPort.pullPendingSyncOps({ limit: 500 });
-  if (pulled.ops.length === 0) return 0;
-  const deltaPath = buildDeviceDeltaPath(deviceId);
-  const newLines = pulled.ops.map((op) => JSON.stringify(op)).join('\n') + '\n';
-  for (let attempt = 0; attempt < MAX_SYNC_ETAG_RETRIES; attempt += 1) {
-    const existing = await adapter.readFile(deltaPath, signal);
-    const prevText = existing?.bytes?.byteLength ? textDecoder.decode(existing.bytes) : '';
-    const merged = prevText && !prevText.endsWith('\n')
-      ? `${prevText}\n${newLines}`
-      : `${prevText}${newLines}`;
-    try {
-      await adapter.writeFile(deltaPath, textEncoder.encode(merged), {
-        ifMatchEtag: existing?.etag ?? undefined,
-        contentType: 'application/x-ndjson',
-        signal,
-      });
-      await dataPort.markSyncOpsPushed(pulled.ops.map((op) => op.opId));
-      return pulled.ops.length;
-    } catch (err) {
-      const canRetry = (
-        err instanceof SyncTransportError &&
-        err.code === 'PRECONDITION_FAILED' &&
-        attempt + 1 < MAX_SYNC_ETAG_RETRIES
-      );
-      if (canRetry) continue;
-      throw err;
-    }
-  }
-  return 0;
-}
-
 export interface RpcSyncCycleResult {
   readonly appliedCount: number;
   readonly pendingOpsCount: number;
   readonly lastSuccessAtMs: number;
+  readonly fullReconciledFromPack: boolean;
+  readonly compacted: boolean;
   readonly touchedEntityIds: readonly UUIDv7[];
   readonly longTextConflictRecordIds: readonly UUIDv7[];
 }
 
+/** Exécute un cycle complet `DeltaSync` en déléguant paresseusement à `deltaSyncEngine.ts`. */
 export async function executeRpcSyncCycle(params: {
   readonly dataPort: SyncKvDataPort & DeltaSyncRpcDataPort;
   readonly adapter: SyncTransportAdapter;
   readonly signal: AbortSignal;
   readonly vaultLocked: boolean;
   readonly nowMs: number;
+  readonly appVersion?: string;
+  readonly onProgress?: (event: ProgressEvent) => void;
 }): Promise<RpcSyncCycleResult> {
-  const { dataPort, adapter, signal, vaultLocked, nowMs } = params;
-  const localState = await dataPort.getSyncState(adapter.transportId);
-  const cursor = await readSyncCursor(dataPort, adapter.transportId);
-  const nextPerDev: Record<string, HlcTimestamp> = { ...cursor.perDeviceHlc };
-  let latestHlc = cursor.lastSyncHlc;
-  let nextSnapshotHlc = cursor.lastSnapshotHlc;
+  const { dataPort, adapter, signal, vaultLocked, nowMs, appVersion, onProgress } = params;
+  const { runDeltaSyncCycleWithStore } = await import('../data-engine/deltaSyncEngine.ts');
 
-  const manifestFile = await adapter.readFile(DELTA_SYNC_MANIFEST_PATH, signal);
-  const manifest = parseManifest(manifestFile?.bytes);
-  const shouldImportPack = Boolean(
-    manifest?.active_pack &&
-    manifest.snapshot_hlc &&
-    (!cursor.lastSnapshotHlc || manifest.snapshot_hlc > cursor.lastSnapshotHlc)
-  );
-  if (shouldImportPack && manifest?.active_pack) {
-    const packFile = await adapter.readFile(manifest.active_pack.path, signal);
-    if (packFile?.bytes?.byteLength) {
+  const rpcStore: DeltaSyncEngineStore = {
+    resolveDeviceId: async (preferred) => {
+      if (preferred && preferred.trim().length > 0) return preferred.trim();
+      const st = await dataPort.getSyncState(adapter.transportId);
+      return st.deviceId;
+    },
+    readCursor: (tid) => readSyncCursor(dataPort, tid),
+    writeCursor: (tid, cursor) => writeSyncCursor(dataPort, tid, cursor),
+    importSnapshotPack: async (p) => {
       const imp = await dataPort.importDeltaPack({
-        packBytes: packFile.bytes,
-        expectedSha256: manifest.active_pack.sha256,
-        replayUnpushedLocalOps: true,
+        packBytes: p.packBytes,
+        expectedSha256: p.expectedSha256,
+        replayUnpushedLocalOps: p.replayUnpushedLocalOps,
+        vaultLocked: p.vaultLocked,
       });
-      nextSnapshotHlc = imp.snapshotHlc;
-    }
-  }
+      return {
+        snapshotHlc: imp.snapshotHlc,
+        replayedLocalOpsCount: imp.replayedLocalOpsCount,
+      };
+    },
+    applyRemoteOps: async (ops, applyOpts) => {
+      if (ops.length === 0) {
+        return {
+          appliedCount: 0,
+          longTextConflictRecordIds: [],
+          deferredVaultCount: 0,
+          latestHlc: null,
+        };
+      }
+      const res = await dataPort.applyRemoteSyncOps({
+        ops,
+        vaultLocked: applyOpts.vaultLocked,
+        conflictSeparator: applyOpts.conflictSeparator,
+        longTextMinLength: applyOpts.longTextMinLength,
+      });
+      return res.result;
+    },
+    pullPendingOps: async (limit) => {
+      const pulled = await dataPort.pullPendingSyncOps({ limit });
+      return pulled.ops;
+    },
+    markOpsPushed: async (opIds, maskBit) => {
+      await dataPort.markSyncOpsPushed(opIds, maskBit);
+    },
+    exportSnapshotPack: async (p) => {
+      const exp = await dataPort.exportDeltaPack({
+        appVersion: p.appVersion,
+        nowMs: p.nowMs,
+        tombstoneRetentionDays: p.tombstoneRetentionDays,
+      });
+      return {
+        packBytes: exp.packBytes,
+        sha256: exp.sha256,
+        snapshotHlc: exp.snapshotHlc,
+        tombstoneHorizonHlc: exp.tombstoneHorizonHlc,
+      };
+    },
+  };
 
-  const deltaFiles = await adapter.listFiles(DELTA_SYNC_DELTAS_DIR, signal);
-  const remoteOps: SyncJournalEntry[] = [];
-  const touchedEntityIds = new Set<UUIDv7>();
-  const cap = Math.min(deltaFiles.length, MAX_SYNC_DELTA_FILES);
-
-  for (let i = 0; i < cap; i += 1) {
-    const devId = parseDeviceIdFromDeltaPath(deltaFiles[i].path);
-    if (!devId || devId === localState.deviceId) continue;
-    const fileRes = await adapter.readFile(deltaFiles[i].path, signal);
-    if (!fileRes?.bytes?.byteLength) continue;
-    const since = nextPerDev[devId] ?? '';
-    const ops = parseJsonlOps(fileRes.bytes);
-    for (const op of ops) {
-      if (since && op.hlc <= since) continue;
-      remoteOps.push(op);
-      touchedEntityIds.add(op.entityId);
-      if (!nextPerDev[devId] || op.hlc > nextPerDev[devId]) nextPerDev[devId] = op.hlc;
-      if (!latestHlc || op.hlc > latestHlc) latestHlc = op.hlc;
-    }
-  }
-
-  let appliedCount = 0;
-  let longTextConflictRecordIds: readonly UUIDv7[] = [];
-  if (remoteOps.length > 0) {
-    const applyRes = await dataPort.applyRemoteSyncOps({ ops: remoteOps, vaultLocked });
-    appliedCount = applyRes.result.appliedCount;
-    longTextConflictRecordIds = applyRes.result.longTextConflictRecordIds;
-    if (applyRes.result.latestHlc && (!latestHlc || applyRes.result.latestHlc > latestHlc)) {
-      latestHlc = applyRes.result.latestHlc;
-    }
-  }
-
-  await pushLocalPendingOps(dataPort, adapter, localState.deviceId, signal);
-  const afterState = await dataPort.getSyncState(adapter.transportId);
-  await writeSyncCursor(dataPort, adapter.transportId, {
-    lastSyncHlc: latestHlc,
-    perDeviceHlc: nextPerDev,
-    lastSnapshotHlc: nextSnapshotHlc,
-    lastSyncedAtMs: nowMs,
-    lastCompactedAtMs: cursor.lastCompactedAtMs,
+  const cycleRes = await runDeltaSyncCycleWithStore(rpcStore, adapter, {
+    appVersion,
+    vaultLocked,
+    now: () => nowMs,
+    onProgress,
+    signal,
   });
+  const afterState = await dataPort.getSyncState(adapter.transportId);
 
   return {
-    appliedCount,
+    appliedCount: cycleRes.appliedOpsCount,
     pendingOpsCount: afterState.pendingOpsCount,
     lastSuccessAtMs: nowMs,
-    touchedEntityIds: Array.from(touchedEntityIds),
-    longTextConflictRecordIds,
+    fullReconciledFromPack: cycleRes.fullReconciledFromPack,
+    compacted: cycleRes.compacted,
+    touchedEntityIds: cycleRes.touchedEntityIds,
+    longTextConflictRecordIds: cycleRes.longTextConflictRecordIds,
   };
+}
+
+/** Indique si une erreur provient d'une annulation utilisateur (`AbortSignal` / `ABORTED`). */
+export function isSyncAbortError(err: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (err instanceof Error && err.name === 'AbortError') return true;
+  return Boolean(
+    err &&
+    typeof err === 'object' &&
+    'code' in err &&
+    (err as { code?: unknown }).code === 'ABORTED'
+  );
+}
+
+/** Persiste `syncTransport` dans l'espace global `app_global_preferences` (Portée 1). */
+export async function persistSyncTransportPreference(
+  queryBus: { getSpace(id: string): Promise<import('../contracts/store.ts').CanonicalSpace | null> },
+  commandBus: { dispatch(cmd: import('../contracts/commands.ts').AppCommand): Promise<unknown> },
+  nextTransport: import('../contracts/workers.ts').DeltaSyncTransportKind
+): Promise<void> {
+  try {
+    const existing = await queryBus.getSpace('app_global_preferences');
+    const prevPayload = existing?.payload && isPlainObj(existing.payload) ? existing.payload : {};
+    if (prevPayload.syncTransport === nextTransport) return;
+    await commandBus.dispatch({
+      kind: 'space.upsert',
+      space: {
+        id: 'app_global_preferences',
+        kind: 'app_global_preferences',
+        name: existing?.name ?? 'App Global Preferences',
+        templateId: null,
+        payload: { ...prevPayload, syncTransport: nextTransport },
+        fieldHlc: existing?.fieldHlc ?? {},
+        schemaVersion: existing?.schemaVersion ?? 1,
+        hlcUpdated: existing?.hlcUpdated ?? '',
+        deletedAt: null,
+      },
+    });
+  } catch {
+    // Conserver le transport actif en mémoire même si l'espace global est indisponible
+  }
 }

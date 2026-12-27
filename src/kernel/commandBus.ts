@@ -109,6 +109,12 @@ export class CommandBus implements CommandBusContract {
     return count;
   }
 
+  invalidateAllUndo(): void {
+    if (this.undoStack.getTotalStoredCount() === 0) return;
+    this.undoStack.clear();
+    this.notify({ type: 'invalidate', carnetId: null, affectedIds: [] });
+  }
+
   purgeForVaultScope(carnetId: UUIDv7): void {
     this.undoStack.purgeForVaultScope(carnetId);
     this.notify({ type: 'vault_purge', carnetId, affectedIds: [] });

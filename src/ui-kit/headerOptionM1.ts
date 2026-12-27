@@ -88,7 +88,9 @@ function orderToolbarActions(rawActions: readonly HeaderToolbarAction[], menuPre
   });
 }
 function formatSyncLabel(status: DeltaSyncStatus | undefined, t: I18nContract): string {
-  if (!status || status.state === 'idle') return t.t('nav.sync_idle');
+  if (!status || status.state === 'idle') {
+    return status?.transport === 'none' ? t.t('nav.sync_local_only') : t.t('nav.sync_idle');
+  }
   if (status.state === 'syncing') return t.t('nav.sync_syncing');
   if (status.state === 'offline_queued') return t.t('nav.sync_offline', { count: status.pendingOpsCount });
   return t.t('nav.sync_error');
