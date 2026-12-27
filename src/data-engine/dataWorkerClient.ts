@@ -78,6 +78,10 @@ export type DataWorkerResultFor<K extends DataWorkerRequest['kind']> = Extract<
 export type QueryLinksParams = Omit<DataWorkerRequestPayload<'query_links'>, 'kind'>;
 export type ExportBackupZipParams = Omit<DataWorkerRequestPayload<'export_backup_zip'>, 'kind'>;
 export type ImportBackupZipParams = Omit<DataWorkerRequestPayload<'import_backup_zip'>, 'kind'>;
+export type PullPendingSyncOpsParams = Omit<DataWorkerRequestPayload<'sync_pull_pending_ops'>, 'kind'>;
+export type ApplyRemoteSyncOpsParams = Omit<DataWorkerRequestPayload<'sync_apply_remote_ops'>, 'kind'>;
+export type ExportDeltaPackParams = Omit<DataWorkerRequestPayload<'sync_export_pack'>, 'kind'>;
+export type ImportDeltaPackParams = Omit<DataWorkerRequestPayload<'sync_import_pack'>, 'kind'>;
 
 export class DataWorkerRpcError extends Error {
   readonly code: string;
@@ -426,6 +430,57 @@ export class DataWorkerClient {
   ): Promise<DataWorkerResultFor<'get_diagnostic_report'>> {
     return this.request(
       runtimeInfo ? { kind: 'get_diagnostic_report', runtimeInfo } : { kind: 'get_diagnostic_report' },
+      options
+    );
+  }
+
+  pullPendingSyncOps(
+    params: PullPendingSyncOpsParams = {},
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'sync_pull_pending_ops'>> {
+    return this.request({ kind: 'sync_pull_pending_ops', ...params }, options);
+  }
+
+  markSyncOpsPushed(
+    opIds: readonly UUIDv7[],
+    pushedMaskBit?: number,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'sync_mark_ops_pushed'>> {
+    return this.request(
+      pushedMaskBit !== undefined
+        ? { kind: 'sync_mark_ops_pushed', opIds, pushedMaskBit }
+        : { kind: 'sync_mark_ops_pushed', opIds },
+      options
+    );
+  }
+
+  applyRemoteSyncOps(
+    params: ApplyRemoteSyncOpsParams,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'sync_apply_remote_ops'>> {
+    return this.request({ kind: 'sync_apply_remote_ops', ...params }, options);
+  }
+
+  exportDeltaPack(
+    params: ExportDeltaPackParams = {},
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'sync_export_pack'>> {
+    return this.request({ kind: 'sync_export_pack', ...params }, options);
+  }
+
+  importDeltaPack(
+    params: ImportDeltaPackParams,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'sync_import_pack'>> {
+    return this.request({ kind: 'sync_import_pack', ...params }, options);
+  }
+
+  getSyncState(
+    transportId?: string,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'sync_get_state'>> {
+    return this.request(
+      transportId !== undefined ? { kind: 'sync_get_state', transportId } : { kind: 'sync_get_state' },
       options
     );
   }

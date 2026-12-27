@@ -846,4 +846,115 @@ test('Audit 4.1a — P2.2 rejet incohérence briqueId/instanceId et P0.2 removeP
   }
 });
 
+test('4.1d.5 — aller-retour RPC DataWorker réel des 6 commandes DeltaSync + invalidation A2 cachedDeviceId/hlcClock', async () => {
+  const driverA = createNodeSqliteTestDriver();
+  const driverB = createNodeSqliteTestDriver();
+  let nowA = 1_766_100_000_000;
+  let nowB = 1_766_100_050_000;
+  const bridgeA = createStructuredCloneBridge({
+    baseDriver: driverA,
+    controllerOptions: { now: () => nowA },
+  });
+  const bridgeB = createStructuredCloneBridge({
+    baseDriver: driverB,
+    controllerOptions: { now: () => nowB },
+  });
+
+  try {
+    await bridgeA.client.init();
+    await bridgeB.client.init();
+
+    const carnetId = generateUuidV7(nowA + 1);
+    const rec1Id = generateUuidV7(nowA + 2);
+    const rec2Id = generateUuidV7(nowA + 3);
+    await bridgeA.client.upsertSpace(makeSpace({ id: carnetId, kind: 'carnet', name: 'Carnet RPC Sync' }));
+    await bridgeA.client.upsertRecord(makeRecord({ id: rec1Id, ownerCarnetId: carnetId, title: 'Tâche Sync 1' }));
+    await bridgeA.client.upsertRecord(makeRecord({ id: rec2Id, ownerCarnetId: carnetId, title: 'Tâche Sync 2' }));
+
+    // 1. sync_get_state & sync_pull_pending_ops paginé (limit: 2 -> hasMore: true)
+    const stateBeforePush = await bridgeA.client.getSyncState('google_drive:test');
+    assert.equal(stateBeforePush.pendingOpsCount, 3);
+    assert.ok(stateBeforePush.deviceId.length > 0);
+    assert.ok(stateBeforePush.latestLocalHlc !== null);
+
+    const page1 = await bridgeA.client.pullPendingSyncOps({ limit: 2 });
+    assert.equal(page1.ops.length, 2);
+    assert.equal(page1.hasMore, true);
+    assert.equal(page1.deviceId, stateBeforePush.deviceId);
+
+    const page2 = await bridgeA.client.pullPendingSyncOps({
+      sinceHlc: page1.ops[page1.ops.length - 1].hlc,
+      limit: 2,
+    });
+    assert.equal(page2.ops.length, 1);
+    assert.equal(page2.hasMore, false);
+
+    // 2. sync_apply_remote_ops sur DataWorker B (zéro écho dans sync_journal de B)
+    const allOpsA = [...page1.ops, ...page2.ops];
+    const applyRes = await bridgeB.client.applyRemoteSyncOps({ ops: allOpsA });
+    assert.equal(applyRes.result.appliedCount, 3);
+    assert.equal((await bridgeB.client.getRecord(rec1Id)).record?.title, 'Tâche Sync 1');
+    assert.equal((await bridgeB.client.getRecord(rec2Id)).record?.title, 'Tâche Sync 2');
+    assert.equal((await bridgeB.client.getSyncState('google_drive:test')).pendingOpsCount, 0);
+
+    // 3. sync_mark_ops_pushed sur A -> pendingOpsCount retombe à 0
+    const marked = await bridgeA.client.markSyncOpsPushed(allOpsA.map((op) => op.opId));
+    assert.equal(marked.markedCount, 3);
+    assert.equal((await bridgeA.client.getSyncState('google_drive:test')).pendingOpsCount, 0);
+
+    // 4. sync_export_pack depuis A puis sync_import_pack sur B (avec rejeu local + invalidation A2)
+    nowB += 10_000;
+    const localOnlyRecId = generateUuidV7(nowB + 1);
+    await bridgeB.client.upsertRecord(
+      makeRecord({ id: localOnlyRecId, ownerCarnetId: carnetId, title: 'Modification locale B non poussée' })
+    );
+
+    const exportedPack = await bridgeA.client.exportDeltaPack({ appVersion: '2.0.0.0' });
+    assert.ok(exportedPack.packBytes instanceof Uint8Array && exportedPack.packBytes.byteLength > 20);
+    assert.equal(exportedPack.recordCount, 2);
+    assert.equal(exportedPack.spaceCount, 1);
+    assert.match(exportedPack.sha256, /^[0-9a-f]{64}$/);
+
+    // Rejet SHA-256 invalide sans planter le Worker
+    await assert.rejects(
+      () =>
+        bridgeB.client.importDeltaPack({
+          packBytes: exportedPack.packBytes,
+          expectedSha256: '0'.repeat(64),
+        }),
+      (err: unknown) => err instanceof DataWorkerRpcError
+    );
+
+    // Modifier device_id dans local_device_kv de B avant import_pack pour prouver l'invalidation A2
+    const nextDeviceId = '0195bbbb-0000-7000-8000-00000000bbbb';
+    driverB.exec(
+      "UPDATE local_device_kv SET value_json = ? WHERE key = 'device_id';",
+      [JSON.stringify(nextDeviceId)]
+    );
+
+    const importedPack = await bridgeB.client.importDeltaPack({
+      packBytes: exportedPack.packBytes,
+      expectedSha256: exportedPack.sha256,
+      replayUnpushedLocalOps: true,
+    });
+    assert.equal(importedPack.snapshotHlc, exportedPack.snapshotHlc);
+    assert.ok(importedPack.rebuiltFtsCount >= 2);
+    assert.equal((await bridgeB.client.getRecord(rec1Id)).record?.title, 'Tâche Sync 1');
+
+    // Invalidation A2 : la prochaine écriture sur B recharge cachedDeviceId & hlcClock depuis local_device_kv
+    nowB += 10_000;
+    const afterImportRecId = generateUuidV7(nowB + 5);
+    const savedAfterImport = await bridgeB.client.upsertRecord(
+      makeRecord({ id: afterImportRecId, ownerCarnetId: carnetId, title: 'Post Import Pack' })
+    );
+    assert.equal(savedAfterImport.hlc.endsWith(nextDeviceId), true);
+  } finally {
+    bridgeA.client.terminate();
+    bridgeB.client.terminate();
+    driverA.close();
+    driverB.close();
+  }
+});
+
+
 

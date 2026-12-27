@@ -32,7 +32,7 @@ import {
   getSpaceById, listSpacesByKind, setDeviceKv, upsertSpace,
 } from './spacesRepository.ts';
 import type { SqlStorageDriver } from './sqlDriver.ts';
-import { dispatchDeltaSyncWorkerRequest } from './deltaSyncEngine.ts';
+import { dispatchDeltaSyncRpcRequest } from './deltaSyncRpcHandlers.ts';
 import { appendSyncOp, type SyncWriteContext } from './syncJournalWriter.ts';
 
 const ALL_SPACE_KINDS: readonly SpaceKind[] = [
@@ -424,12 +424,7 @@ export async function dispatchDataWorkerRequest(
     case 'sync_export_pack':
     case 'sync_import_pack':
     case 'sync_get_state':
-      return await dispatchDeltaSyncWorkerRequest(request, {
-        requireDriver: deps.requireDriver,
-        requireZipCodec: deps.requireZipCodec,
-        now: deps.now,
-        appVersion: state.runtimeAppVersion,
-      });
+      return await dispatchDeltaSyncRpcRequest(request, state, deps);
     case 'shutdown_for_handoff':
       if (state.activeDriver) {
         state.activeDriver.close();
