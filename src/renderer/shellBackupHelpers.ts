@@ -194,3 +194,226 @@ export function openBackupZipModal(options: OpenBackupZipModalOptions): ModalCon
   modal.open();
   return modal;
 }
+
+export interface OpenQuickCarnetPromptOptions<T> {
+  readonly doc: Document;
+  readonly stack: NavigationOverlayStack;
+  readonly i18n: I18nContract;
+  readonly onSubmit: (name: string) => Promise<T | null>;
+  readonly onTrack: (modal: ModalController) => void;
+  readonly onUntrack: (modal: ModalController) => void;
+}
+
+/** Ouvre la modale rapide de nomination d'un nouveau Carnet `#1`. */
+export function openQuickCarnetPrompt<T>(opts: OpenQuickCarnetPromptOptions<T>): Promise<T | null> {
+  const { doc, stack, i18n: i18nSvc } = opts;
+  return new Promise<T | null>((resolve) => {
+    let resolved = false;
+    const done = (val: T | null): void => {
+      if (resolved) return;
+      resolved = true;
+      resolve(val);
+    };
+    const content = doc.createElement('div') as HTMLDivElement;
+    content.className = 'cami-modal-form';
+    const footer = doc.createElement('div') as HTMLDivElement;
+    footer.className = 'cami-modal-actions';
+    const nameField = createField({
+      name: 'quick_carnet_name',
+      label: i18nSvc.t('modal3.carnet_name'),
+      value: i18nSvc.t('workspace.default_carnet_name'),
+      required: true,
+      doc,
+      onChange: () => nameField.setError(null),
+    });
+    nameField.mount(content);
+    const submit = async (): Promise<void> => {
+      const val = String(nameField.getValue()).trim();
+      if (!val) {
+        nameField.setError(i18nSvc.t('field.required_error'));
+        return;
+      }
+      const created = await opts.onSubmit(val);
+      await modal.close('programmatic');
+      done(created);
+    };
+    const cancelBtn = createButton({
+      label: i18nSvc.t('action.cancel'),
+      variant: 'neutral',
+      doc,
+      onClick: () => void modal.close('close_button'),
+    });
+    const saveBtn = createButton({
+      label: i18nSvc.t('action.save'),
+      variant: 'primary',
+      doc,
+      onClick: () => void submit(),
+    });
+    saveBtn.element.setAttribute('data-action', 'create-quick-carnet-save');
+    cancelBtn.mount(footer);
+    saveBtn.mount(footer);
+    const modal = createModal({
+      id: 'cami-modal-quick-carnet',
+      title: i18nSvc.t('workspace.quick_carnet_title'),
+      content,
+      footer,
+      isFormModal: true,
+      isDirty: () => false,
+      onSaveShortcut: () => void submit(),
+      doc,
+      stack,
+      onClose: () => {
+        opts.onUntrack(modal);
+        nameField.unmount();
+        cancelBtn.unmount();
+        saveBtn.unmount();
+        done(null);
+      },
+    });
+    modal.open();
+    opts.onTrack(modal);
+  });
+}
+
+export interface OpenFirstRunChoiceModalOptions {
+  readonly doc: Document;
+  readonly stack: NavigationOverlayStack;
+  readonly i18n: I18nContract;
+  readonly onChooseZip: () => void | Promise<void>;
+  readonly onChooseLocalSync: () => void | Promise<void>;
+  readonly onChooseDriveSync: () => void | Promise<void>;
+  readonly onTrack: (modal: ModalController) => void;
+  readonly onUntrack: (modal: ModalController) => void;
+}
+
+/** Modale de choix First-Run : archive `.zip` ou synchronisation (`Dossier local / SAF` / `Google Drive`). */
+export function openFirstRunChoiceModal(opts: OpenFirstRunChoiceModalOptions): ModalController {
+  const { doc, stack, i18n: i18nSvc } = opts;
+  const content = doc.createElement('div') as HTMLDivElement;
+  content.className = 'cami-modal-form';
+  const desc = doc.createElement('p');
+  desc.textContent = i18nSvc.t('sync.first_run_choice_desc');
+  content.appendChild(desc);
+  const footer = doc.createElement('div') as HTMLDivElement;
+  footer.className = 'cami-modal-actions';
+  const btns: ButtonController[] = [];
+  let modal!: ModalController;
+  const addChoice = (
+    id: string,
+    key: string,
+    variant: 'primary' | 'neutral',
+    fn: () => void | Promise<void>
+  ): void => {
+    const btn = createButton({
+      label: i18nSvc.t(key),
+      variant,
+      doc,
+      onClick: () => {
+        void modal.close('programmatic');
+        void fn();
+      },
+    });
+    btn.element.setAttribute('data-first-run-choice', id);
+    btn.mount(content);
+    btns.push(btn);
+  };
+  addChoice('zip', 'sync.first_run_choice_zip', 'primary', opts.onChooseZip);
+  addChoice('local-sync', 'sync.first_run_choice_local', 'neutral', opts.onChooseLocalSync);
+  addChoice('drive-sync', 'sync.first_run_choice_drive', 'neutral', opts.onChooseDriveSync);
+  const cancelBtn = createButton({
+    label: i18nSvc.t('action.cancel'),
+    variant: 'neutral',
+    doc,
+    onClick: () => void modal.close('close_button'),
+  });
+  cancelBtn.mount(footer);
+  btns.push(cancelBtn);
+  modal = createModal({
+    id: 'cami-modal-first-run-restore-sync',
+    title: i18nSvc.t('sync.first_run_choice_title'),
+    content,
+    footer,
+    isFormModal: false,
+    doc,
+    stack,
+    onClose: () => {
+      opts.onUntrack(modal);
+      for (const b of btns) b.unmount();
+    },
+  });
+  modal.open();
+  opts.onTrack(modal);
+  return modal;
+}
+
+export async function runExportBackupZipHelper(params: {
+  readonly doc: Document;
+  readonly rawUrl?: Partial<BackupUrlApiLike>;
+  readonly appVersion: string;
+  readonly pendingBlobCleanups: PendingBlobCleanupRegistry;
+  readonly exportZip: () => Promise<{ readonly zipBytes: Uint8Array; readonly fileName: string }>;
+  readonly pushInfo: (titleKey: string, p?: Record<string, string | number>) => void;
+}): Promise<{ readonly fileName: string; readonly byteLength: number }> {
+  const { zipBytes, fileName } = await params.exportZip();
+  const r = params.rawUrl;
+  if (typeof r?.createObjectURL === 'function' && typeof r?.revokeObjectURL === 'function') {
+    const blob = typeof Blob === 'function'
+      ? new Blob([new Uint8Array(zipBytes).buffer], { type: 'application/zip' })
+      : ({ size: zipBytes.byteLength, type: 'application/zip' } as unknown as Blob);
+    triggerDeferredBlobDownload(params.doc, r as BackupUrlApiLike, blob, fileName, params.pendingBlobCleanups);
+  }
+  params.pushInfo('workspace.backup_exported_count', { fileName });
+  return { fileName, byteLength: zipBytes.byteLength };
+}
+
+export interface RestoredBackupCounts {
+  readonly carnets: number;
+  readonly records: number;
+  readonly links: number;
+  readonly mediaBlobs: number;
+}
+
+export interface SharedCatalogLinkLike {
+  readonly targetId: string;
+}
+
+export interface SharedCatalogRecordLike {
+  readonly id: string;
+  readonly title: string;
+  readonly facets?: Record<string, unknown>;
+}
+
+export function extractNonEmptyStrList(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.length > 0) : [];
+}
+
+export async function loadSharedCatalogsSnapshot(params: {
+  readonly listRecords: (kind: 'person_physical' | 'person_legal') => Promise<readonly SharedCatalogRecordLike[]>;
+  readonly queryAffiliations: (recordId: string) => Promise<readonly SharedCatalogLinkLike[]>;
+  readonly getListsPayload: () => Promise<Record<string, unknown> | undefined>;
+}) {
+  const [ppItems, plItems, listsPayload] = await Promise.all([
+    params.listRecords('person_physical'),
+    params.listRecords('person_legal'),
+    params.getListsPayload(),
+  ]);
+  const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
+  const physicalPersons = await Promise.all(ppItems.map(async (r) => ({
+    id: r.id,
+    facet: isObj(r.facets?.annuaire) ? r.facets.annuaire : { firstName: r.title },
+    affiliatedEntityIds: (await params.queryAffiliations(r.id)).map((l) => l.targetId),
+  })));
+  const legalEntities = plItems.map((r) => ({
+    id: r.id,
+    facet: isObj(r.facets?.annuaire) ? r.facets.annuaire : { legalName: r.title },
+  }));
+  return {
+    physicalPersons,
+    legalEntities,
+    carnetCategories: extractNonEmptyStrList(listsPayload?.carnetCategories),
+    icsRecipients: extractNonEmptyStrList(listsPayload?.icsRecipients),
+  };
+}
+
+
+

@@ -103,6 +103,7 @@ export interface WorkspaceCycleDeps {
   readonly pushBlockedResult: (res: CommandExecutionResult) => void;
   readonly pushUndoToast: (titleKey: string) => void;
   readonly onFirstRunCreate: (draft?: FirstRunProfileDraft) => Promise<void>;
+  readonly onRestoreOrSync?: () => void;
   readonly onOpenBackupModal: () => void;
   readonly onRequestRefresh: () => Promise<void>;
 }
@@ -198,7 +199,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       onCreateFirstCarnet: (draft) => {
         void d.onFirstRunCreate(draft);
       },
-      onRestoreOrSync: d.onOpenBackupModal,
+      onRestoreOrSync: d.onRestoreOrSync ?? d.onOpenBackupModal,
       onImportBackup: d.onOpenBackupModal,
     });
     activeFirstRun.mount(mainViewportEl);

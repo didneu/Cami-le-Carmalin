@@ -28,6 +28,12 @@ import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
 import { createCarnetToolsAndShareBridge } from '../renderer/carnetToolsAndShareBridge.ts';
 import type { ShellModalsBridgeController } from '../renderer/shellModalsBridge.ts';
+import { createShellSyncAndProfileBridge } from '../renderer/shellSyncAndProfileBridge.ts';
+import { createCommandBus } from '../kernel/commandBus.ts';
+import { createEntitlementGate } from '../kernel/entitlementGate.ts';
+import { createProgressBus } from '../kernel/progressBus.ts';
+import { createQueryBus } from '../kernel/queryAndUiBus.ts';
+import { createUserContext } from '../kernel/userContext.ts';
 
 const SAMPLE_CARNETS: HeaderCarnetSummary[] = [
   { id: 'c1', name: 'Maison', iconId: '1B', toneId: '1', categoryId: 'perso', categoryLabel: 'Personnel', visibility: 'private' },
@@ -699,4 +705,104 @@ test('carnetToolsAndShareBridge (4.1c.7) — Popover Outils clavier Échap + ret
     harness.cleanup();
   }
 });
+
+test('Lot 4.1d.8 — shellSyncAndProfileBridge : état découplé Auth vs Synchro, choix First-Run et dispose()', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document;
+    const stack = createNavigationOverlayStack();
+    const kv = new Map<string, unknown>();
+    const progressBus = createProgressBus();
+    const userContext = createUserContext();
+    const entitlementGate = createEntitlementGate();
+    const noopPort = {
+      getRecord: async () => ({ record: null }),
+      getSpace: async () => ({ space: null }),
+      listSpaces: async () => ({ spaces: [] }),
+      upsertSpace: async (s: CanonicalSpace) => ({ spaceId: s.id, hlc: '1' }),
+      upsertRecord: async (r: CanonicalRecord) => ({ recordId: r.id, hlc: '1' }),
+      queryRecords: async () => ({ page: { items: [], totalCount: 0, hasMore: false, nextOffset: null } }),
+      queryLinks: async () => ({ links: [], incomingCount: 0 }),
+      upsertLink: async () => ({ linkId: 'l1', hlc: '1' }),
+      deleteTombstone: async () => ({ entityId: 'e1' }),
+      deleteCarnetZeroTrace: async () => ({ carnetId: 'c1', deletedRecordsCount: 0, deletedLinksCount: 0 }),
+    };
+    const commandBus = createCommandBus({ dataPort: noopPort as never, userContext, entitlementGate });
+    const queryBus = createQueryBus({ dataPort: noopPort as never });
+    let openGlobalCalls = 0;
+    let openBackupCalls = 0;
+    let authDisposeCalls = 0;
+    let state = {
+      authenticated: false,
+      accountEmail: null as string | null,
+      needsReconnectDrive: false,
+      syncState: 'idle' as const,
+      lastSuccessAtMs: null as number | null,
+    };
+    const subs = new Set<() => void>();
+    const syncBridge = createShellSyncAndProfileBridge({
+      dataPort: {
+        getDeviceKv: async (k) => kv.get(k) as never,
+        setDeviceKv: async (k, v) => { kv.set(k, v); },
+      },
+      commandBus,
+      queryBus,
+      progressBus,
+      gdriveAuthSession: {
+        getSnapshot: () => ({ ...state }),
+        subscribe: (fn) => {
+          subs.add(fn);
+          return () => { subs.delete(fn); };
+        },
+        getValidAccessToken: async () => null,
+        notifyHttpAuthFailure: async () => ({
+          transport: 'google_drive',
+          state: 'auth_expired',
+          lastSuccessAtMs: null,
+          pendingOpsCount: 0,
+          needsReconnectDrive: true,
+        }),
+        dispose: () => { authDisposeCalls += 1; },
+      },
+      initialTransport: 'none',
+      onOpenGlobalModal: () => { openGlobalCalls += 1; },
+      onOpenBackupModal: () => { openBackupCalls += 1; },
+      doc: doc as unknown as Document,
+      stack,
+      i18n: defaultI18n,
+    });
+    await syncBridge.hydrate();
+    assert.equal(syncBridge.toHeaderProps().authState.isAuthenticated, false);
+    assert.equal(syncBridge.toHeaderProps().syncStatus.transport, 'none');
+
+    // Clic Auth ouvre Modale 1 sans lancer de synchro
+    syncBridge.handleHeaderAuthClick();
+    await flushMicrotasks();
+    assert.equal(openGlobalCalls, 1);
+
+    // Changement d'état Auth découplé vers needsReconnectDrive
+    state = { ...state, needsReconnectDrive: true };
+    for (const fn of subs) fn();
+    assert.equal(syncBridge.toHeaderProps().syncStatus.needsReconnectDrive, true);
+
+    // Modale First-Run expose .zip, Dossier local / SAF et Google Drive
+    const modal = syncBridge.openFirstRunRestoreOrSyncModal();
+    assert.ok(doc.querySelector('[data-first-run-choice="zip"]'));
+    assert.ok(doc.querySelector('[data-first-run-choice="local-sync"]'));
+    assert.ok(doc.querySelector('[data-first-run-choice="drive-sync"]'));
+    (doc.querySelector('[data-first-run-choice="zip"]') as unknown as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(openBackupCalls, 1);
+    assert.equal(modal.isOpen(), false);
+
+    // dispose() propre
+    syncBridge.dispose();
+    assert.equal(authDisposeCalls, 1);
+    assert.equal(subs.size, 0);
+    progressBus.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
 

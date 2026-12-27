@@ -56,6 +56,7 @@ import {
 import { createWorkspaceCycleController } from './rendererWorkspaceCycle.ts';
 import type { CarnetToolsAndShareBridgeController } from './carnetToolsAndShareBridge.ts';
 import type { ShellModalsBridgeController } from './shellModalsBridge.ts';
+import type { ShellSyncAndProfileBridgeController } from './shellSyncAndProfileBridge.ts';
 
 export {
   clearRegisteredBriquePlugins,
@@ -118,6 +119,7 @@ export function createUniversalRenderer(
   let actionBar: FixedContextActionBarController | null = null;
   let notifications: NotificationStackController | null = null;
   let menuDrawer: MainMenuDrawerController | null = null;
+  let syncBridge: ShellSyncAndProfileBridgeController | null = null;
   let bridge: ShellModalsBridgeController | null = null;
   let toolsBridge: CarnetToolsAndShareBridgeController | null = null;
   let viewHost: CarnetViewHostController | null = null;
@@ -245,6 +247,7 @@ export function createUniversalRenderer(
     pushBlockedResult,
     pushUndoToast,
     onFirstRunCreate: handleFirstRunCreate,
+    onRestoreOrSync: () => { syncBridge?.openFirstRunRestoreOrSyncModal(); },
     onOpenBackupModal: () => { bridge?.openBackupModal(); },
     onRequestRefresh: requestRefresh,
   });
@@ -304,6 +307,7 @@ export function createUniversalRenderer(
       urlApi: options.urlApi, dataPort: options.dataPort, commandBus, queryBus, uiActionBus,
       progressBus, userContext, entitlementGate, crashGuard: options.crashGuard,
       computeWorkerClient: options.computeWorkerClient,
+      syncOptions: options.syncOptions,
       fieldRegistry, stack, i18nSvc, nowFn, isDisposed: () => disposed,
       getDevMode: () => devMode,
       setDevMode: (v) => { devMode = v; },
@@ -319,6 +323,7 @@ export function createUniversalRenderer(
       onUndo: () => { void handleUndoRedo('undo'); },
       onAfterRestore: async () => {
         await hydrateInitialPreferences();
+        await syncBridge?.hydrate();
         await requestRefresh();
       },
       onRequestRefresh: requestRefresh, runInternalDispatch, pushBlockedResult, pushUndoToast,
@@ -328,6 +333,7 @@ export function createUniversalRenderer(
     banners = chrome.banners;
     ownsBanners = chrome.ownsBanners;
     notifications = chrome.notifications;
+    syncBridge = chrome.syncBridge;
     bridge = chrome.bridge;
     toolsBridge = chrome.toolsBridge;
     viewHost = chrome.viewHost;
@@ -381,6 +387,7 @@ export function createUniversalRenderer(
       }
     }));
     await hydrateInitialPreferences();
+    await syncBridge?.hydrate();
     await requestRefresh();
   }
 
@@ -404,6 +411,7 @@ export function createUniversalRenderer(
       banners,
       ownsBanners,
       menuDrawer,
+      syncBridge,
       bridge,
       toolsBridge,
       shellEl,
@@ -415,6 +423,7 @@ export function createUniversalRenderer(
     banners = null;
     ownsBanners = false;
     menuDrawer = null;
+    syncBridge = null;
     bridge = null;
     toolsBridge = null;
     shellEl = null;
@@ -434,6 +443,7 @@ export function createUniversalRenderer(
       activePluginId: viewHost?.getActivePluginId() ?? null,
     }),
     getBridge: () => bridge,
+    getSyncBridge: () => syncBridge,
     getNotifications: () => notifications,
   };
 }

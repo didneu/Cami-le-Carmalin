@@ -17,6 +17,7 @@ import type { EntitlementGate } from '../kernel/entitlementGate.ts';
 import { bridgeWorkerProgress, type ProgressBus } from '../kernel/progressBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
 import type { UserContext } from '../kernel/userContext.ts';
+import { applyDensity, applyZoomPrefs } from '../theme/themeController.ts';
 import {
   createFixedContextActionBar,
   type FixedContextActionBarController,
@@ -60,6 +61,11 @@ import {
   type ShellModalsDataPort,
   type UrlObjectApiLike,
 } from './shellModalsBridge.ts';
+import {
+  createShellSyncAndProfileBridge,
+  type ShellSyncAndProfileBridgeController,
+  type ShellSyncAndProfileBridgeOptions,
+} from './shellSyncAndProfileBridge.ts';
 import { createOperationalBarActions } from './workspaceViewBuilder.ts';
 
 export interface BuildShellChromeParams {
@@ -80,6 +86,7 @@ export interface BuildShellChromeParams {
   readonly entitlementGate: EntitlementGate;
   readonly crashGuard: Pick<CrashGuardController, 'getRecentErrors'>;
   readonly computeWorkerClient?: Pick<ComputeWorkerClient, 'analyzeDeduplication'>;
+  readonly syncOptions?: Partial<ShellSyncAndProfileBridgeOptions>;
   readonly fieldRegistry: FieldRegistryContract<HTMLElement>;
   readonly stack: NavigationOverlayStack;
   readonly i18nSvc: I18nContract;
@@ -110,6 +117,7 @@ export interface BuiltShellChrome {
   readonly banners: PermanentBannerStackController;
   readonly ownsBanners: boolean;
   readonly notifications: NotificationStackController;
+  readonly syncBridge: ShellSyncAndProfileBridgeController;
   readonly bridge: ShellModalsBridgeController;
   readonly toolsBridge: CarnetToolsAndShareBridgeController;
   readonly viewHost: CarnetViewHostController;
@@ -150,8 +158,44 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     i18n: p.i18nSvc,
     now: p.nowFn,
     onAction: (actionId) => {
-      if (actionId === 'undo') p.onUndo();
+      if (actionId === 'undo') {
+        p.onUndo();
+      } else if (actionId.startsWith('open_conflict:')) {
+        const recordId = actionId.slice('open_conflict:'.length);
+        if (recordId) void p.uiActionBus.dispatchUiAction({ kind: 'open_record', recordId });
+      }
     },
+  });
+
+  const syncBridge = createShellSyncAndProfileBridge({
+    dataPort: p.dataPort,
+    commandBus: p.commandBus,
+    queryBus: p.queryBus,
+    progressBus: p.progressBus,
+    notificationStack: notifications,
+    doc: p.doc,
+    win: p.win,
+    stack: p.stack,
+    i18n: p.i18nSvc,
+    now: p.nowFn,
+    onReloadView: p.onRequestRefresh,
+    onOpenGlobalModal: async () => { await bridge?.openGlobalModal(); },
+    onOpenBackupModal: () => { bridge?.openBackupModal(); },
+    onApplyComfortPrefs: (prefs) => {
+      if (prefs.density) applyDensity(prefs.density, p.doc);
+      if (prefs.zoomPrefs) {
+        p.setZoomPrefs({ ...prefs.zoomPrefs });
+        applyZoomPrefs(prefs.zoomPrefs, p.doc);
+      }
+      if (prefs.buttonLabelMode) {
+        header?.update({ buttonLabelMode: prefs.buttonLabelMode });
+        actionBar?.setLabelMode(prefs.buttonLabelMode);
+      }
+      if (prefs.showUnsecuredBadge !== undefined) {
+        header?.update({ showUnsecuredBadge: prefs.showUnsecuredBadge });
+      }
+    },
+    ...p.syncOptions,
   });
 
   const toolsBridge = createCarnetToolsAndShareBridge({
@@ -189,6 +233,7 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     userContext: p.userContext,
     entitlementGate: p.entitlementGate,
     crashGuard: p.crashGuard,
+    syncBridge,
     notificationStack: notifications,
     getMenuDrawer: () => menuDrawer,
     appVersion: p.appVersion,
@@ -284,16 +329,22 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     },
   });
 
+  const initialHeaderSync = syncBridge.toHeaderProps();
   header = createHeaderOptionM1({
     activeCarnet: null,
     carnets: [],
     securityState: 'unsecured',
+    authState: initialHeaderSync.authState,
+    syncStatus: initialHeaderSync.syncStatus,
     stack: p.stack,
     i18n: p.i18nSvc,
     doc: p.doc,
     isSmallScreen: p.isSmallScreen,
     toolbarCollapsed: detectIsSmallViewport(p.isSmallScreen, p.win),
     onOpenMenu: () => menuDrawer?.open(),
+    onAuthClick: () => syncBridge.handleHeaderAuthClick(),
+    onReconnectDrive: () => { void syncBridge.handleHeaderReconnectDrive(); },
+    onSyncBadgeClick: () => { void syncBridge.handleHeaderSyncBadgeClick(); },
     onSelectCarnet: (carnetId) => {
       void p.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId });
     },
@@ -349,6 +400,9 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     },
   });
   header.mount(shellEl);
+  cleanups.push(syncBridge.subscribe(() => {
+    header?.update(syncBridge.toHeaderProps());
+  }));
 
   const progressUi = createProgressFeedback({
     doc: p.doc,
@@ -428,6 +482,7 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     banners,
     ownsBanners,
     notifications,
+    syncBridge,
     bridge,
     toolsBridge,
     viewHost,
@@ -447,6 +502,7 @@ export function disposeShellChrome(chrome: {
   readonly banners: PermanentBannerStackController | null;
   readonly ownsBanners: boolean;
   readonly menuDrawer: MainMenuDrawerController | null;
+  readonly syncBridge?: ShellSyncAndProfileBridgeController | null;
   readonly bridge: ShellModalsBridgeController | null;
   readonly toolsBridge?: CarnetToolsAndShareBridgeController | null;
   readonly shellEl: HTMLElement | null;
@@ -458,6 +514,7 @@ export function disposeShellChrome(chrome: {
   chrome.header?.unmount();
   if (chrome.ownsBanners) chrome.banners?.unmount();
   chrome.menuDrawer?.dispose();
+  chrome.syncBridge?.dispose();
   chrome.bridge?.dispose();
   if (chrome.shellEl?.parentNode) chrome.shellEl.parentNode.removeChild(chrome.shellEl);
 }

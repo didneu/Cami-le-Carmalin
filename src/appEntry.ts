@@ -159,6 +159,22 @@ function createNodeFallbackWorkerPort(): WorkerPortLike {
         case 'restore_pre_migration_backup': return ok();
         case 'export_backup_zip': return ok({ zipBytes: new Uint8Array(0), fileName: 'cami-backup.zip' });
         case 'import_backup_zip': return ok({ restoredCounts: { carnets: 0, records: 0, links: 0, mediaBlobs: 0 } });
+        case 'sync_pull_pending_ops': return ok({ ops: [], hasMore: false, deviceId: 'node-fallback-device' });
+        case 'sync_mark_ops_pushed': return ok({ markedCount: 0 });
+        case 'sync_apply_remote_ops': return ok({ result: { appliedCount: 0, longTextConflictRecordIds: [], deferredVaultCount: 0, latestHlc: null } });
+        case 'sync_export_pack':
+          return ok({
+            packBytes: new Uint8Array(0),
+            sha256: '',
+            snapshotHlc: hlc(),
+            tombstoneHorizonHlc: hlc(),
+            recordCount: records.size,
+            spaceCount: spaces.size,
+            linkCount: links.size,
+            mediaBlobCount: 0,
+          });
+        case 'sync_import_pack': return ok({ snapshotHlc: hlc(), tombstoneHorizonHlc: hlc(), replayedLocalOpsCount: 0, rebuiltFtsCount: 0 });
+        case 'sync_get_state': return ok({ deviceId: 'node-fallback-device', pendingOpsCount: 0, latestLocalHlc: null, lastSyncHlc: null, lastCompactedAtMs: null, cursors: {} });
         case 'get_diagnostic_report':
           return ok({
             report: {
@@ -265,6 +281,12 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
     getDeviceKv: (k) => dataWorkerClient.getDeviceKv(k), setDeviceKv: (k, v) => dataWorkerClient.setDeviceKv(k, v),
     exportBackupZip: (p) => dataWorkerClient.exportBackupZip(p), importBackupZip: (p) => dataWorkerClient.importBackupZip(p),
     restorePreMigrationBackup: (v) => dataWorkerClient.restorePreMigrationBackup(v),
+    pullPendingSyncOps: (p) => dataWorkerClient.pullPendingSyncOps(p),
+    markSyncOpsPushed: (ids, bit) => dataWorkerClient.markSyncOpsPushed(ids, bit),
+    applyRemoteSyncOps: (p) => dataWorkerClient.applyRemoteSyncOps(p),
+    exportDeltaPack: (p) => dataWorkerClient.exportDeltaPack(p),
+    importDeltaPack: (p) => dataWorkerClient.importDeltaPack(p),
+    getSyncState: (tid) => dataWorkerClient.getSyncState(tid),
     getDiagnosticReport: (info) => dataWorkerClient.getDiagnosticReport({
       ...info, appVersion: info?.appVersion ?? APP_VERSION,
       swState: pwaController?.getSwState() ?? info?.swState,

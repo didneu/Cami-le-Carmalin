@@ -36,6 +36,10 @@ import {
   type ShellModalsDataPort,
   type UrlObjectApiLike,
 } from './shellModalsBridge.ts';
+import type {
+  ShellSyncAndProfileBridgeController,
+  ShellSyncAndProfileBridgeOptions,
+} from './shellSyncAndProfileBridge.ts';
 
 export type AiPilotLoader = () => Promise<AiPilotContract<HTMLElement>>;
 
@@ -50,6 +54,7 @@ export interface UniversalRendererOptions {
   readonly crashGuard: Pick<CrashGuardController, 'getRecentErrors'>;
   readonly fieldRegistry?: FieldRegistryContract<HTMLElement>;
   readonly computeWorkerClient?: Pick<ComputeWorkerClient, 'analyzeDeduplication'>;
+  readonly syncOptions?: Partial<ShellSyncAndProfileBridgeOptions>;
   readonly aiPilotLoader?: AiPilotLoader;
   readonly appVersion?: string;
   readonly schemaVersion?: number;
@@ -85,6 +90,7 @@ export interface UniversalRendererController {
   registerViewPlugin(viewId: string, loader: ViewPluginLoader): void;
   getState(): UniversalRendererState;
   getBridge(): ShellModalsBridgeController | null;
+  getSyncBridge(): ShellSyncAndProfileBridgeController | null;
   getNotifications(): NotificationStackController | null;
 }
 

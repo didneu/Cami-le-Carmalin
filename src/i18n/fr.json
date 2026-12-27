@@ -898,5 +898,21 @@
   "profileDevice.recovery_action_copy": "Copier ces réglages pour ce nouvel appareil",
   "profileDevice.recovery_action_fresh": "Partir d'un profil neuf",
   "modal2.profile_section_title": "Profil de cet appareil",
-  "modal2.profile_hint": "Identifie vos préférences d'affichage et de confort sur cet appareil sans partager de clé de connexion."
+  "modal2.profile_hint": "Identifie vos préférences d'affichage et de confort sur cet appareil sans partager de clé de connexion.",
+  "sync.conflict_title": "Conflit détecté sur un texte long",
+  "sync.conflict_why": "Deux appareils ont modifié le même texte long en même temps. Les deux versions ont été conservées séparément.",
+  "sync.conflict_how": "Ouvrez l'élément pour relire les deux versions et garder la rédaction finale.",
+  "sync.conflict_open_action": "Ouvrir l'élément",
+  "sync.manual_success": "Synchronisation terminée.",
+  "sync.manual_no_transport": "Aucun dossier local ou compte Google Drive n'est encore configuré.",
+  "sync.manual_error_why": "La synchronisation n'a pas pu aboutir sur ce support.",
+  "sync.manual_error_how": "Vérifiez la connexion ou les autorisations du dossier dans les Préférences générales.",
+  "sync.drive_auth_required": "Ouvrez les Préférences générales pour connecter votre compte Google Drive.",
+  "sync.drive_disconnected": "Synchronisation déconnectée.",
+  "sync.first_run_choice_title": "Récupérer mes données",
+  "sync.first_run_choice_desc": "Choisissez comment retrouver vos Carnets existants sur cet appareil :",
+  "sync.first_run_choice_zip": "Restaurer une archive .zip",
+  "sync.first_run_choice_sync": "Connecter une synchronisation",
+  "sync.first_run_choice_local": "Dossier local / SAF",
+  "sync.first_run_choice_drive": "Google Drive"
 }

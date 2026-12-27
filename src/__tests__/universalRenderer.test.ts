@@ -1189,3 +1189,223 @@ test('Lot 4.1c.7 — Pont Outils & Modale 3 -> deduplication (+ unmount), Action
   }
 });
 
+test('Lot 4.1d.8 — First-Run choix (.zip vs Synchro), en-tête découplé Auth/Synchro, invalidation Undo (4B), conflit Option B, reprise profils Solution 2 et dispose()', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  let authDisposed = 0;
+  let authReconnectCalls = 0;
+  let authStateSnap = {
+    authenticated: true,
+    accountEmail: 'cami@test.local',
+    needsReconnectDrive: false,
+    syncState: 'idle' as const,
+    lastSuccessAtMs: null as number | null,
+  };
+  const authListeners = new Set<() => void>();
+  const fakeAuth = {
+    getSnapshot: () => ({ ...authStateSnap }),
+    subscribe: (fn: () => void) => {
+      authListeners.add(fn);
+      return () => { authListeners.delete(fn); };
+    },
+    getValidAccessToken: async () => 'tok',
+    notifyHttpAuthFailure: async () => ({
+      transport: 'google_drive' as const,
+      state: 'auth_expired' as const,
+      lastSuccessAtMs: null,
+      pendingOpsCount: 0,
+      needsReconnectDrive: true,
+    }),
+    refreshSilently: async () => {
+      authReconnectCalls += 1;
+      authStateSnap = { ...authStateSnap, needsReconnectDrive: false, authenticated: true };
+      for (const fn of authListeners) fn();
+      return true;
+    },
+    dispose: () => { authDisposed += 1; },
+  };
+  const remoteDevId = generateUuidV7(25000);
+  const targetCarnetId = generateUuidV7(25100);
+  const targetRecordId = generateUuidV7(25200);
+  const remoteProfileId = generateUuidV7(25300);
+  const remoteOp = {
+    opId: generateUuidV7(25400),
+    deviceId: remoteDevId,
+    entityTable: 'records',
+    entityId: targetRecordId,
+    opType: 'upsert',
+    hlc: '999999999999-0001-remote01',
+    payload: { id: targetRecordId, ownerCarnetId: targetCarnetId, title: 'Distant' },
+  };
+  const fakeFiles = new Map<string, Uint8Array>([
+    [`deltas/dev_${remoteDevId}.jsonl`, new TextEncoder().encode(`${JSON.stringify(remoteOp)}\n`)],
+  ]);
+  const fakeTransport = {
+    kind: 'google_drive' as const,
+    transportId: 'google_drive:test',
+    readFile: async (p: string) => {
+      const b = fakeFiles.get(p);
+      return b ? { bytes: b, etag: 'e1' } : null;
+    },
+    writeFile: async (p: string, bytes: Uint8Array) => {
+      fakeFiles.set(p, bytes);
+      return { byteSize: bytes.byteLength, etag: 'e2' };
+    },
+    listFiles: async (prefix: string) => Array.from(fakeFiles.entries())
+      .filter(([k]) => k.startsWith(prefix))
+      .map(([path, bytes]) => ({ path, byteSize: bytes.byteLength, etag: 'e1' })),
+  };
+  const openedRecordIds: string[] = [];
+  env.uiActionBus.registerHandler('open_record', (a) => {
+    if (a.kind === 'open_record') openedRecordIds.push(a.recordId);
+  });
+  try {
+    let applyCalled = 0;
+    const syncDataPort = {
+      getDeviceKv: <T extends import('../contracts/core.ts').JsonValue = import('../contracts/core.ts').JsonValue>(k: string) => env.client.getDeviceKv<T>(k),
+      setDeviceKv: (k: string, v: import('../contracts/core.ts').JsonValue) => env.client.setDeviceKv(k, v),
+      getDiagnosticReport: (info?: import('../contracts/workers.ts').DiagnosticRuntimeInfo) => env.client.getDiagnosticReport(info),
+      exportBackupZip: (p?: Omit<Extract<DataWorkerRequest, { kind: 'export_backup_zip' }>, 'requestId' | 'kind'>) => env.client.exportBackupZip(p),
+      importBackupZip: (p: Omit<Extract<DataWorkerRequest, { kind: 'import_backup_zip' }>, 'requestId' | 'kind'>) => env.client.importBackupZip(p),
+      restorePreMigrationBackup: (v?: number) => env.client.restorePreMigrationBackup(v),
+      onProgress: (l: (ev: import('../contracts/commands.ts').ProgressEvent) => void) => env.client.onProgress(l),
+      pullPendingSyncOps: async () => ({ ops: [], hasMore: false, deviceId: generateUuidV7(25001) }),
+      markSyncOpsPushed: async () => ({ markedCount: 0 }),
+      applyRemoteSyncOps: async () => {
+        applyCalled += 1;
+        return {
+          result: {
+            appliedCount: 1,
+            longTextConflictRecordIds: [targetRecordId],
+            deferredVaultCount: 0,
+            latestHlc: remoteOp.hlc,
+          },
+        };
+      },
+      exportDeltaPack: async () => ({
+        packBytes: new Uint8Array(0),
+        sha256: '',
+        snapshotHlc: remoteOp.hlc,
+        tombstoneHorizonHlc: remoteOp.hlc,
+        recordCount: 0,
+        spaceCount: 0,
+        linkCount: 0,
+        mediaBlobCount: 0,
+      }),
+      importDeltaPack: async () => ({
+        snapshotHlc: remoteOp.hlc,
+        tombstoneHorizonHlc: remoteOp.hlc,
+        replayedLocalOpsCount: 0,
+        rebuiltFtsCount: 0,
+      }),
+      getSyncState: async () => ({
+        deviceId: generateUuidV7(25001),
+        pendingOpsCount: 0,
+        latestLocalHlc: null,
+        lastSyncHlc: null,
+        lastCompactedAtMs: null,
+        cursors: {},
+      }),
+    };
+    renderer = createUniversalRenderer({
+      dataPort: syncDataPort,
+      commandBus: env.commandBus,
+      queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus,
+      progressBus: env.progressBus,
+      userContext: env.userContext,
+      entitlementGate: env.entitlementGate,
+      crashGuard: env.crashGuard,
+      syncOptions: {
+        gdriveAuthSession: fakeAuth,
+        gdriveTransport: fakeTransport,
+        initialTransport: 'google_drive',
+      },
+      doc: env.harness.document as unknown as Document,
+      win: env.harness.window as unknown as Window,
+    });
+    await renderer.mount(env.root);
+
+    // 1. First-Run : bouton Restaurer/Synchroniser propose le choix .zip vs Synchro
+    const restoreBtn = env.root.querySelector('[data-first-run-action="restore-sync"]') as HTMLElement | null;
+    assert.ok(restoreBtn !== null, 'Le bouton First-Run restore-sync doit exister');
+    restoreBtn.click();
+    await waitUntil(() => env.harness.document.querySelector('[data-modal-id="cami-modal-first-run-restore-sync"]') !== null);
+    assert.ok(env.harness.document.querySelector('[data-first-run-choice="zip"]'));
+    assert.ok(env.harness.document.querySelector('[data-first-run-choice="local-sync"]'));
+    assert.ok(env.harness.document.querySelector('[data-first-run-choice="drive-sync"]'));
+    (env.harness.document.querySelector('[data-first-run-choice="zip"]') as unknown as HTMLElement).click();
+    await waitUntil(() => env.harness.document.querySelector('[data-modal-id="cami-modal-backup-zip"]') !== null);
+    clearOverlayStack();
+
+    // 2. Préparer carnet + fiche + opération dans UndoStack pour vérifier invalidation 4B + profil distant
+    await env.client.upsertSpace(makeCarnetSpace(targetCarnetId, 'Synchro'));
+    await env.commandBus.dispatch({
+      kind: 'record.create',
+      targetCarnetId,
+      record: { ...makeElementRecord(targetCarnetId, 'Initial', 1000), id: targetRecordId },
+    });
+    await env.client.upsertSpace({
+      id: 'app_global_preferences',
+      kind: 'app_global_preferences',
+      name: 'App Global Preferences',
+      templateId: null,
+      payload: {
+        syncTransport: 'google_drive',
+        device_profiles: {
+          [remoteProfileId]: {
+            deviceProfileId: remoteProfileId,
+            shortCode: 'ABCD',
+            deviceName: 'Bureau Dist',
+            updatedAtMs: 1700000000000,
+            prefs: { density: 'compact' },
+          },
+        },
+      },
+      fieldHlc: {},
+      schemaVersion: 1,
+      hlcUpdated: '',
+      deletedAt: null,
+    });
+    assert.equal(env.commandBus.getUndoSnapshot(targetCarnetId).canUndo, true);
+
+    // 3. Reconnecter Drive découplé dans l'en-tête puis synchro manuelle via #header-sync-badge
+    authStateSnap = { ...authStateSnap, needsReconnectDrive: true };
+    for (const fn of authListeners) fn();
+    const reconnectBtn = env.root.querySelector('[data-action="reconnect-drive"]') as HTMLElement | null;
+    assert.ok(reconnectBtn !== null, 'Le bouton Reconnecter Drive doit apparaître');
+    reconnectBtn.click();
+    await waitUntil(() => authReconnectCalls === 1 && applyCalled === 1);
+    assert.equal(env.commandBus.getUndoSnapshot(targetCarnetId).canUndo, false, 'La pile Undo doit être invalidée après synchro distante (4B)');
+
+    // 4. Notification conflit texte long Option B + bouton [Ouvrir l'élément]
+    const conflictBtn = env.harness.document.querySelector('.cami-toast-stack .cami-toast-action-btn') as HTMLElement | null;
+    assert.ok(conflictBtn !== null, 'Le bouton Ouvrir l élément doit apparaître sur conflit Option B');
+    conflictBtn.click();
+    await waitUntil(() => openedRecordIds.includes(targetRecordId));
+
+    // 5. Reprise profils Solution 2 ouverte automatiquement sur OPFS vierge après 1re synchro
+    assert.ok(
+      env.harness.document.querySelector('[data-modal-id="cami-modal-device-profile-recovery"]') !== null,
+      'La modale de reprise profils Solution 2 doit s ouvrir après 1re synchro sur OPFS vierge'
+    );
+
+    // 6. dispose() propre sur unmount()
+    renderer.unmount();
+    assert.equal(authDisposed, 1, 'unmount() doit disposer gdriveAuthSession');
+    assert.equal(renderer.getSyncBridge(), null);
+    assert.equal(env.harness.document.querySelector('[data-modal-id="cami-modal-device-profile-recovery"]'), null);
+  } finally {
+    renderer?.unmount();
+    clearOverlayStack();
+    clearRegisteredViewPlugins();
+    clearRegisteredBriquePlugins();
+    env.crashGuard.dispose();
+    env.progressBus.dispose();
+    env.client.terminate();
+    env.driver.close();
+    env.harness.cleanup();
+  }
+});
+
+
