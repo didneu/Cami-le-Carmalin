@@ -4,10 +4,10 @@
  *   aéré 0 multi-instructions, section Entités & Cartes et transaction `A4`).
  */
 
-import type { ButtonLabelMode, CalendarHeightMode, DensityId } from '../contracts/core.ts';
+import type { ButtonLabelMode, CalendarHeightMode, DensityId, UUIDv7 } from '../contracts/core.ts';
 import type { LicenseTier } from '../contracts/entitlements.ts';
 import type { MapProviderId } from '../contracts/shareAndEntities.ts';
-import type { LocalDeviceSettings } from '../contracts/store.ts';
+import type { DeviceProfileEntry, LocalDeviceSettings } from '../contracts/store.ts';
 import type { AnonymizedDiagnosticReport, I18nContract } from '../contracts/workers.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
 import { applyDensity, applyZoomPrefs } from '../theme/themeController.ts';
@@ -15,6 +15,10 @@ import { createButton, type ButtonController } from './button.ts';
 import { clampInt, mkEl, resolveDoc } from './domUtils.ts';
 import { createField, type FieldController } from './field.ts';
 import { createModal, type ModalController } from './modal.ts';
+import {
+  createDeviceProfilesSection,
+  type DeviceProfilesSectionController,
+} from './modalDeviceProfilesSection.ts';
 import {
   navigationOverlayStack,
   type NavigationOverlayStack,
@@ -25,10 +29,20 @@ import { createZoomControlPanel } from './zoomPanelAndPinch.ts';
 type FieldOpts = Parameters<typeof createField>[0];
 type ButtonOpts = Parameters<typeof createButton>[0];
 
+export interface DeviceProfilesModalOptions {
+  readonly activeProfile: DeviceProfileEntry | null;
+  readonly availableProfiles: readonly DeviceProfileEntry[];
+  readonly onRenameProfile?: (nextName: string) => void | Promise<void>;
+  readonly onResumeProfile?: (profileId: UUIDv7) => void | Promise<void>;
+  readonly onCopyProfile?: (profileId: UUIDv7) => void | Promise<void>;
+  readonly onDeleteProfile?: (profileId: UUIDv7) => void | Promise<void>;
+}
+
 export interface DeviceSettingsModalOptions {
   readonly settings: LocalDeviceSettings;
   readonly diagnosticReport: AnonymizedDiagnosticReport;
   readonly schemaVersion?: number;
+  readonly deviceProfiles?: DeviceProfilesModalOptions;
   readonly onSave: (next: LocalDeviceSettings) => void | Promise<void>;
   readonly onToggleDevMode?: (enabled: boolean) => void;
   readonly onCopyDiagnosticReport?: (report: AnonymizedDiagnosticReport) => void | Promise<void>;
@@ -112,6 +126,24 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
   saveErrorEl.setAttribute('role', 'alert');
   saveErrorEl.setAttribute('data-save-error', 'true');
   saveErrorEl.setAttribute('hidden', '');
+
+  let profilesSection: DeviceProfilesSectionController | null = null;
+  if (options.deviceProfiles) {
+    profilesSection = createDeviceProfilesSection({
+      activeProfile: options.deviceProfiles.activeProfile,
+      availableProfiles: options.deviceProfiles.availableProfiles,
+      doc,
+      stack,
+      i18n: t,
+      onRenameDraftChange: () => {
+        dirty = true;
+      },
+      onResumeProfile: options.deviceProfiles.onResumeProfile,
+      onCopyProfile: options.deviceProfiles.onCopyProfile,
+      onDeleteProfile: options.deviceProfiles.onDeleteProfile,
+    });
+    profilesSection.mount(content);
+  }
 
   const dispSec = makeDeviceSection(doc, t.t('modal2.density_section'));
   mountDeviceField(dispSec, fields, {
@@ -383,12 +415,23 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
   let saveBtn!: ButtonController;
   const submitSave = async (): Promise<void> => {
     if (inFlight) return;
+    if (profilesSection) {
+      const check = profilesSection.validate();
+      if (!check.valid) {
+        saveErrorEl.textContent = check.error ?? t.t('profileDevice.error_name_empty');
+        saveErrorEl.removeAttribute('hidden');
+        return;
+      }
+    }
     inFlight = true;
     saveBtn.setLoading(true);
     saveErrorEl.setAttribute('hidden', '');
     saveErrorEl.textContent = '';
     try {
       await options.onSave(draft);
+      if (profilesSection && options.deviceProfiles?.activeProfile && profilesSection.isDirty()) {
+        await options.deviceProfiles.onRenameProfile?.(profilesSection.getDraftName());
+      }
       saved = true;
       dirty = false;
       await modal.close('programmatic');
@@ -439,6 +482,7 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
           options.onToggleDevMode?.(initialDevMode);
         }
       }
+      profilesSection?.dispose();
       zoomPanel.dispose();
       tierField?.unmount();
       for (const f of fields) {

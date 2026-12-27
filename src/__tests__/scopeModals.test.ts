@@ -18,7 +18,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { UserProfile } from '../contracts/extensibility.ts';
-import type { DeviceZoomPrefs, LocalDeviceSettings } from '../contracts/store.ts';
+import type { DeviceProfileEntry, DeviceZoomPrefs, LocalDeviceSettings } from '../contracts/store.ts';
 import type { AnonymizedDiagnosticReport } from '../contracts/workers.ts';
 import { installDomHarness, MockEvent } from './helpers/domTestHarness.ts';
 import { createNavigationOverlayStack } from '../ui-kit/modalStack.ts';
@@ -27,6 +27,11 @@ import {
   attachZoomKeyboardShortcut,
   createZoomControlPanel,
 } from '../ui-kit/zoomPanelAndPinch.ts';
+import {
+  createDeviceProfilesSection,
+  DEVICE_PROFILE_NAME_MAX_LEN,
+  openDeviceProfileRecoveryModal,
+} from '../ui-kit/modalDeviceProfilesSection.ts';
 import {
   openDeviceSettingsModal,
   openGlobalSettingsModal,
@@ -1139,6 +1144,340 @@ test('4.1c.4 — Modale 2 : Entités & Cartes (mapProvider, heuristique), Annule
     await flushMicrotasks();
     assert.equal(saveAttempts, 2);
     assert.equal(mErr.isOpen(), false);
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+function sampleDeviceProfiles(): DeviceProfileEntry[] {
+  return [
+    {
+      deviceProfileId: '01950000-0000-7000-8000-000000000101',
+      shortCode: 'A4K9',
+      deviceName: 'Téléphone salon',
+      updatedAtMs: 1700000000000,
+      prefs: {},
+    },
+    {
+      deviceProfileId: '01950000-0000-7000-8000-000000000102',
+      shortCode: 'B7M2',
+      deviceName: 'PC bureau',
+      updatedAtMs: 1700000100000,
+      prefs: {},
+    },
+    {
+      deviceProfileId: '01950000-0000-7000-8000-000000000103',
+      shortCode: 'C9P1',
+      deviceName: 'Tablette atelier',
+      updatedAtMs: 1700000200000,
+      prefs: {},
+    },
+  ];
+}
+
+test('Lot 4.1d.7 — Modale 2 Solution 2 : A4 Annuler, ConfirmDialog suppression, unmount & catégories négatives', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+    const profiles = sampleDeviceProfiles();
+    const resumed: string[] = [];
+    const copied: string[] = [];
+    const deleted: string[] = [];
+    const renamed: string[] = [];
+    let savedCalls = 0;
+
+    // 1. Annulation A4 après renommage -> aucune persistance
+    const mCancel = openDeviceSettingsModal({
+      settings: sampleDeviceSettings(false),
+      diagnosticReport: sampleDiagReport(),
+      deviceProfiles: {
+        activeProfile: profiles[0],
+        availableProfiles: profiles,
+        onRenameProfile: (name) => { renamed.push(name); },
+        onResumeProfile: (id) => { resumed.push(id); },
+        onCopyProfile: (id) => { copied.push(id); },
+        onDeleteProfile: (id) => { deleted.push(id); },
+      },
+      doc,
+      stack,
+      onSave: () => { savedCalls += 1; },
+    });
+
+    assert.ok(mCancel.element.querySelector('[data-device-profiles-section="true"]'));
+    assert.equal(mCancel.element.querySelector('[data-profile-code="A4K9"]')?.textContent, 'A4K9');
+    assert.equal((mCancel.element.textContent ?? '').includes('01950000-0000-7000-8000-000000000101'), false);
+
+    // Suppression protégée par ConfirmDialog obligatoire
+    const rowPc = mCancel.element.querySelector(`[data-device-profile-id="${profiles[1].deviceProfileId}"]`) as HTMLElement;
+    (rowPc.querySelector('[data-profile-action="delete"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(deleted.length, 0);
+    (doc.querySelector('[data-confirm-action="cancel"]') as unknown as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(deleted.length, 0);
+    assert.ok(mCancel.element.querySelector(`[data-device-profile-id="${profiles[1].deviceProfileId}"]`));
+
+    (rowPc.querySelector('[data-profile-action="delete"]') as HTMLElement).click();
+    await flushMicrotasks();
+    (doc.querySelector('[data-confirm-action="confirm"]') as unknown as HTMLElement).click();
+    await flushMicrotasks();
+    assert.deepEqual(deleted, [profiles[1].deviceProfileId]);
+    assert.equal(mCancel.element.querySelector(`[data-device-profile-id="${profiles[1].deviceProfileId}"]`), null);
+
+    const rowTab = mCancel.element.querySelector(`[data-device-profile-id="${profiles[2].deviceProfileId}"]`) as HTMLElement;
+    (rowTab.querySelector('[data-profile-action="resume"]') as HTMLElement).click();
+    await flushMicrotasks();
+    (rowTab.querySelector('[data-profile-action="copy"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.deepEqual(resumed, [profiles[2].deviceProfileId]);
+    assert.deepEqual(copied, [profiles[2].deviceProfileId]);
+
+    // Modification nom puis Annuler -> rollback A4
+    const nameInput = mCancel.element.querySelector('input[name="device_profile_name"]') as HTMLInputElement;
+    nameInput.value = 'Nom temporaire annulé';
+    nameInput.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    const cancelBtn = Array.from(mCancel.element.querySelectorAll('.cami-modal-actions button')).find(
+      (b) => b.textContent?.trim() === 'Annuler'
+    ) as unknown as HTMLElement;
+    cancelBtn.click();
+    (doc.querySelector('[data-confirm-action="confirm"]') as unknown as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(mCancel.isOpen(), false);
+    assert.equal(savedCalls, 0);
+    assert.equal(renamed.length, 0);
+
+    // 2. Négatif : nom vide / trop long bloque la sauvegarde + validation validée ensuite
+    const mVal = openDeviceSettingsModal({
+      settings: sampleDeviceSettings(false),
+      diagnosticReport: sampleDiagReport(),
+      deviceProfiles: {
+        activeProfile: profiles[0],
+        availableProfiles: [profiles[0]],
+        onRenameProfile: (name) => { renamed.push(name); },
+      },
+      doc,
+      stack,
+      onSave: () => { savedCalls += 1; },
+    });
+    assert.ok(mVal.element.querySelector('[data-profile-list-empty="true"]'), 'Liste vide doit afficher état vide');
+
+    const valInput = mVal.element.querySelector('input[name="device_profile_name"]') as HTMLInputElement;
+    const saveBtn = mVal.element.querySelector('[data-action="save-device-settings"]') as HTMLElement;
+    valInput.value = '   ';
+    valInput.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    saveBtn.click();
+    await flushMicrotasks();
+    assert.equal(mVal.isOpen(), true);
+    assert.equal(valInput.getAttribute('aria-invalid'), 'true');
+    assert.equal(savedCalls, 0);
+
+    valInput.value = 'X'.repeat(DEVICE_PROFILE_NAME_MAX_LEN + 1);
+    valInput.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    saveBtn.click();
+    await flushMicrotasks();
+    assert.equal(mVal.isOpen(), true);
+    assert.equal(savedCalls, 0);
+
+    valInput.value = 'Salon principal';
+    valInput.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    saveBtn.click();
+    await flushMicrotasks();
+    assert.equal(mVal.isOpen(), false);
+    assert.equal(savedCalls, 1);
+    assert.deepEqual(renamed, ['Salon principal']);
+
+    // 3. unmount() sans fuite DOM ni mutation tardive
+    const host = doc.createElement('div');
+    const sec = createDeviceProfilesSection({ activeProfile: profiles[0], availableProfiles: profiles, doc, stack });
+    sec.mount(host);
+    assert.equal(host.children.length, 1);
+    sec.unmount();
+    assert.equal(host.children.length, 0);
+    sec.updateProfiles(profiles[1], profiles);
+    assert.equal(host.children.length, 0);
+
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('Lot 4.1d.7 — openDeviceProfileRecoveryModal : 3 choix, Escape, FocusTrap et rejet async', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+    const profiles = sampleDeviceProfiles().slice(0, 2);
+    const reasons: string[] = [];
+
+    // 1. Escape ferme sans appeler de choix + FocusTrap actif
+    const mEsc = openDeviceProfileRecoveryModal({
+      profiles,
+      doc,
+      stack,
+      onResumeProfile: () => { throw new Error('Inattendu'); },
+      onCopyProfile: () => { throw new Error('Inattendu'); },
+      onStartFreshProfile: () => { throw new Error('Inattendu'); },
+      onClose: (r) => { reasons.push(r); },
+    });
+    assert.ok(mEsc.element.querySelector('.cami-device-profile-recovery-list'));
+    assert.equal(mEsc.element.querySelectorAll('[data-recovery-profile-id]').length, 2);
+    dispatchKey(harness.document, 'Tab');
+    dispatchKey(harness.document, 'Escape');
+    await flushMicrotasks();
+    assert.equal(mEsc.isOpen(), false);
+    assert.deepEqual(reasons, ['escape']);
+
+    // 2. Rejet async garde ouverte et affiche erreur, puis Copie réussit et ferme
+    let failResume = true;
+    const copiedIds: string[] = [];
+    const mAct = openDeviceProfileRecoveryModal({
+      profiles,
+      doc,
+      stack,
+      onResumeProfile: async () => {
+        if (failResume) throw new Error('Stockage indisponible');
+      },
+      onCopyProfile: (id) => { copiedIds.push(id); },
+      onStartFreshProfile: () => {},
+    });
+    const firstRow = mAct.element.querySelector(`[data-recovery-profile-id="${profiles[0].deviceProfileId}"]`) as HTMLElement;
+    (firstRow.querySelector('[data-recovery-action="resume"]') as HTMLElement).click();
+    await flushMicrotasks();
+    await flushMicrotasks();
+    assert.equal(mAct.isOpen(), true);
+    assert.equal(mAct.element.querySelector('[data-recovery-error="true"]')?.textContent, 'Stockage indisponible');
+
+    failResume = false;
+    (firstRow.querySelector('[data-recovery-action="copy"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.deepEqual(copiedIds, [profiles[0].deviceProfileId]);
+    assert.equal(mAct.isOpen(), false);
+
+    // 3. Liste vide -> message vide + Partir d un profil neuf
+    let freshCount = 0;
+    const mEmpty = openDeviceProfileRecoveryModal({
+      profiles: [],
+      doc,
+      stack,
+      onResumeProfile: () => {},
+      onCopyProfile: () => {},
+      onStartFreshProfile: () => { freshCount += 1; },
+    });
+    assert.ok(mEmpty.element.querySelector('[data-recovery-empty="true"]'));
+    (mEmpty.element.querySelector('[data-recovery-action="fresh"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(freshCount, 1);
+    assert.equal(mEmpty.isOpen(), false);
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('Lot 4.1d.7 — Modale 1 Synchro : masquage onedrive/php_server Pass-Through, Auth vs Synchro & needsReconnectDrive', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+
+    // 1. Transport hérité onedrive masqué du <select> mais préservé en Pass-Through
+    let savedLegacy: GlobalAppPreferences | null = null;
+    const mLegacy = openGlobalSettingsModal({
+      profile: sampleProfile(),
+      globalPrefs: { ...sampleGlobalPrefs(), syncTransport: 'onedrive' },
+      doc,
+      stack,
+      onSave: (res) => { savedLegacy = res.globalPrefs; },
+    });
+    const sel = mLegacy.element.querySelector('select[name="sync_transport"]') as HTMLSelectElement;
+    const optValues = Array.from(sel.querySelectorAll('option')).map((o) => o.getAttribute('value'));
+    assert.deepEqual(optValues, ['none', 'local_folder', 'google_drive', 'android_saf']);
+    assert.ok(mLegacy.element.querySelector('[data-sync-legacy-passthrough="onedrive"]'));
+    (mLegacy.element.querySelector('[data-action="save-global-settings"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal((savedLegacy as GlobalAppPreferences | null)?.syncTransport, 'onedrive');
+
+    // 2. Négatif : needsReconnectDrive actif -> alerte Reconnecter Drive distincte Auth vs Synchro
+    let reconnectCalls = 0;
+    let disconnectCalls = 0;
+    const mWarn = openGlobalSettingsModal({
+      profile: sampleProfile(),
+      globalPrefs: { ...sampleGlobalPrefs(), syncTransport: 'google_drive' },
+      syncConnection: {
+        authenticated: false,
+        syncState: 'auth_expired',
+        needsReconnectDrive: true,
+        onReconnectGoogleDrive: () => { reconnectCalls += 1; },
+        onDisconnectSync: () => { disconnectCalls += 1; },
+      },
+      doc,
+      stack,
+      onSave: () => {},
+    });
+    assert.ok(mWarn.element.querySelector('[data-sync-auth-status="disconnected"].cami-sync-status-card--warn'));
+    assert.ok(mWarn.element.querySelector('[data-sync-state-status="auth_expired"].cami-sync-status-card--warn'));
+    assert.equal(mWarn.element.querySelector('[data-sync-action="connect-drive"]'), null);
+    assert.equal(mWarn.element.querySelector('[data-sync-action="sync-now"]'), null);
+    (mWarn.element.querySelector('[data-sync-action="reconnect-drive"]') as HTMLElement).click();
+    await flushMicrotasks();
+    (mWarn.element.querySelector('[data-sync-action="disconnect"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(reconnectCalls, 1);
+    assert.equal(disconnectCalls, 1);
+    await mWarn.close('programmatic');
+
+    // 3. Dossier local / SAF & Google Drive connecté -> boutons explicites
+    let folderCalls = 0;
+    let driveConnectCalls = 0;
+    let syncNowCalls = 0;
+    const mActions = openGlobalSettingsModal({
+      profile: sampleProfile(),
+      globalPrefs: { ...sampleGlobalPrefs(), syncTransport: 'local_folder' },
+      syncConnection: {
+        authenticated: false,
+        syncState: 'idle',
+        hasLocalFolderHandle: false,
+        onChooseLocalFolder: () => { folderCalls += 1; },
+        onConnectGoogleDrive: () => { driveConnectCalls += 1; },
+        onSyncNow: () => { syncNowCalls += 1; },
+      },
+      doc,
+      stack,
+      onSave: () => {},
+    });
+    (mActions.element.querySelector('[data-sync-action="choose-local-folder"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(folderCalls, 1);
+    const selAct = mActions.element.querySelector('select[name="sync_transport"]') as HTMLSelectElement;
+    selAct.value = 'google_drive';
+    selAct.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    (mActions.element.querySelector('[data-sync-action="connect-drive"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(driveConnectCalls, 1);
+    await mActions.close('programmatic');
+
+    const mReady = openGlobalSettingsModal({
+      profile: sampleProfile(),
+      globalPrefs: { ...sampleGlobalPrefs(), syncTransport: 'google_drive' },
+      syncConnection: {
+        authenticated: true,
+        accountLabel: 'alice@example.org',
+        syncState: 'idle',
+        lastSuccessAtMs: 1700000000000,
+        onSyncNow: () => { syncNowCalls += 1; },
+      },
+      doc,
+      stack,
+      onSave: () => {},
+    });
+    assert.ok(mReady.element.querySelector('[data-sync-auth-status="authenticated"]')?.textContent?.includes('alice@example.org'));
+    (mReady.element.querySelector('[data-sync-action="sync-now"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(syncNowCalls, 1);
+    await mReady.close('programmatic');
     stack.dispose();
   } finally {
     harness.cleanup();

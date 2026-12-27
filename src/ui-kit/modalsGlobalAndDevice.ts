@@ -10,12 +10,24 @@ import { clampInt, mkEl, resolveDoc } from './domUtils.ts';
 import { createField, type FieldController } from './field.ts';
 import { createModal, type ModalController } from './modal.ts';
 import {
+  createGlobalSyncPanel,
+  isHiddenLegacyTransport,
+  SYNC_TRANSPORTS_VISIBLE,
+  type GlobalSyncConnectionOptions,
+  type GlobalSyncConnectionState,
+} from './modalGlobalSyncSection.ts';
+import {
   navigationOverlayStack,
   type NavigationOverlayStack,
   type OverlayCloseReason,
 } from './modalStack.ts';
 
-export { openDeviceSettingsModal, type DeviceSettingsModalOptions } from './modalDeviceSettings.ts';
+export {
+  openDeviceSettingsModal,
+  type DeviceProfilesModalOptions,
+  type DeviceSettingsModalOptions,
+} from './modalDeviceSettings.ts';
+export type { GlobalSyncConnectionOptions, GlobalSyncConnectionState };
 
 type FieldOpts = Parameters<typeof createField>[0];
 type ButtonOpts = Parameters<typeof createButton>[0];
@@ -39,6 +51,7 @@ export interface GlobalSettingsModalOptions {
   readonly profile: UserProfile;
   readonly globalPrefs: GlobalAppPreferences;
   readonly availableMenuActions?: readonly MenuActionDescriptor[];
+  readonly syncConnection?: GlobalSyncConnectionOptions;
   readonly onSave: (next: {
     profile: UserProfile;
     globalPrefs: GlobalAppPreferences;
@@ -68,15 +81,6 @@ const THEME_DEFS: ReadonlyArray<readonly [ThemeId, string]> = [
   ['light', 'modal1.theme_light'],
   ['forest', 'modal1.theme_forest'],
   ['leger', 'modal1.theme_leger'],
-];
-
-const SYNC_TRANSPORTS: ReadonlyArray<readonly [DeltaSyncTransportKind, string]> = [
-  ['none', 'modal1.sync_transport_none'],
-  ['local_folder', 'modal1.sync_transport_local_folder'],
-  ['google_drive', 'modal1.sync_transport_google_drive'],
-  ['android_saf', 'modal1.sync_transport_android_saf'],
-  ['onedrive', 'modal1.sync_transport_onedrive'],
-  ['php_server', 'modal1.sync_transport_php_server'],
 ];
 
 function mkSection(doc: Document, title: string): HTMLElement {
@@ -330,6 +334,16 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
 
   // 4. Dossier externe, Synchronisation & Sécurité
   const syncSec = mkSection(doc, t.t('modal1.sync_section'));
+  const syncPanel = createGlobalSyncPanel({
+    doc,
+    t,
+    syncConnection: options.syncConnection,
+    onActionError: (msg) => {
+      saveErrorEl.textContent = msg;
+      saveErrorEl.removeAttribute('hidden');
+    },
+  });
+
   pushField(syncSec, {
     name: 'root_folder_name',
     label: t.t('modal1.root_folder_name'),
@@ -337,19 +351,28 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
     onChange: (v) => {
       draftPrefs = { ...draftPrefs, rootFolderName: String(v).trim() || 'Cami-le-Carmalin' };
       dirty = true;
+      syncPanel.render(draftPrefs.syncTransport, draftPrefs.rootFolderName);
     },
   });
-  pushField(syncSec, {
+  const initialLegacy = isHiddenLegacyTransport(draftPrefs.syncTransport);
+  const transportField = pushField(syncSec, {
     name: 'sync_transport',
     label: t.t('modal1.sync_transport_label'),
     control: 'select',
-    value: draftPrefs.syncTransport,
-    options: SYNC_TRANSPORTS.map(([value, key]) => ({ value, label: t.t(key) })),
+    value: initialLegacy ? '' : draftPrefs.syncTransport,
+    options: SYNC_TRANSPORTS_VISIBLE.map(([value, key]) => ({ value, label: t.t(key) })),
     onChange: (v) => {
       draftPrefs = { ...draftPrefs, syncTransport: String(v) as DeltaSyncTransportKind };
       dirty = true;
+      syncPanel.render(draftPrefs.syncTransport, draftPrefs.rootFolderName);
     },
   });
+  if (initialLegacy && 'selectedIndex' in transportField.control) {
+    (transportField.control as HTMLSelectElement).selectedIndex = -1;
+  }
+  syncPanel.render(draftPrefs.syncTransport, draftPrefs.rootFolderName);
+  syncSec.appendChild(syncPanel.element);
+
   const numSyncFields = [
     ['sync_heartbeat', 'modal1.sync_heartbeat_label', 'syncHeartbeatSeconds', 5, 3600, 30],
     ['max_local_backups', 'modal1.max_backups', 'maxLocalBackups', 1, 50, 10],
@@ -416,6 +439,7 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
     isDirty: () => dirty,
     onSaveShortcut: () => void submitSave(),
     onClose: (reason) => {
+      syncPanel.dispose();
       if (!saved) applyTheme(initialTheme, doc, false);
       for (const f of fields) f.unmount();
       for (const b of [...btns, ...rowButtons]) b.unmount();
