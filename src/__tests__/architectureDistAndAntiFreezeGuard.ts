@@ -144,6 +144,30 @@ export function validateDistLazyComputeEngines(distDirAbs: string): string[] {
   return violations;
 }
 
+/** Plafond mécanique du chunk principal boot (`< 500 kB`, zéro warning Vite). */
+export const DIST_BOOT_CHUNK_MAX_BYTES = 500_000;
+
+export function validateDistBootBundleBudget(
+  distDirAbs: string,
+  maxBytes: number = DIST_BOOT_CHUNK_MAX_BYTES
+): string[] {
+  if (!fs.existsSync(distDirAbs)) return [];
+  const assetsDir = path.join(distDirAbs, 'assets');
+  if (!fs.existsSync(assetsDir)) return [];
+
+  const entries = fs.readdirSync(assetsDir);
+  const bootEntry = entries.find((entry) => /^index-[A-Za-z0-9_-]+\.js$/.test(entry));
+  if (!bootEntry) return [];
+
+  const byteSize = fs.statSync(path.join(assetsDir, bootEntry)).size;
+  if (byteSize >= maxBytes) {
+    return [
+      `Budget bundle boot dépassé : dist/assets/${bootEntry} pèse ${(byteSize / 1000).toFixed(2)} kB (plafond strict < ${(maxBytes / 1000).toFixed(0)} kB — charger les modules lourds via import() dynamique)`,
+    ];
+  }
+  return [];
+}
+
 export function validateTestHarnessesAntiFreeze(helpers: Map<string, string>): string[] {
   const violations: string[] = [];
   for (const [rel, content] of helpers.entries()) {

@@ -71,8 +71,15 @@ const MEDIA_COLS = [
   'storage_state', 'archive_ref', 'schema_version', 'hlc_updated', 'deleted_at',
 ] as const;
 
+const INSERT_INTO_TABLE_SQL = {
+  records: 'INSERT INTO records',
+  spaces: 'INSERT INTO spaces',
+  links: 'INSERT INTO links',
+  media_blobs: 'INSERT INTO media_blobs',
+} as const;
+
 function buildUpsertSql(
-  table: string,
+  table: keyof typeof INSERT_INTO_TABLE_SQL,
   cols: readonly string[],
   immutable: ReadonlySet<string> = new Set(['id'])
 ): string {
@@ -81,7 +88,7 @@ function buildUpsertSql(
     .filter((col) => !immutable.has(col))
     .map((col) => `${col} = excluded.${col}`)
     .join(', ');
-  return `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${placeholders}) ON CONFLICT(id) DO UPDATE SET ${updates};`;
+  return `${INSERT_INTO_TABLE_SQL[table]} (${cols.join(', ')}) VALUES (${placeholders}) ON CONFLICT(id) DO UPDATE SET ${updates};`;
 }
 
 export const UPSERT_RECORD_SQL = buildUpsertSql('records', RECORD_COLS, IMMUTABLE_RECORD_COLS);

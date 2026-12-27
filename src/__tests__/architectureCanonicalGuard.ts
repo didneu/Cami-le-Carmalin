@@ -433,6 +433,29 @@ export function detectUtcDateSliceInUiOrBriques(relPath: string, content: string
   return violations;
 }
 
+/**
+ * Détecte toute interpolation dynamique de nom de table SQL (`FROM ${...}`, `UPDATE ${...}`,
+ * `DELETE FROM ${...}`, `INSERT ... INTO ${...}`, `REPLACE INTO ${...}`) dans `src/data-engine/`
+ * afin d'imposer des requêtes statiques sélectionnées par liste blanche stricte (`P0.1`).
+ */
+export function detectSqlTableInterpolationInDataEngine(relPath: string, content: string): string[] {
+  if (!relPath.startsWith('src/data-engine/')) return [];
+  const violations: string[] = [];
+  const cleaned = stripCommentsPreserveLines(content);
+  const lines = cleaned.split(/\r?\n/);
+  const sqlTableInterpRe =
+    /\b(?:FROM|UPDATE|DELETE\s+FROM|INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO)\s+\$\{[^}]+\}/i;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    if (sqlTableInterpRe.test(lines[i])) {
+      violations.push(
+        `${relPath}:${i + 1} : interpolation SQL de nom de table interdite dans src/data-engine/ (utiliser une table de requêtes statiques par liste blanche)`
+      );
+    }
+  }
+  return violations;
+}
+
 /** Auto-tests synthétiques prouvant le déclenchement effectif des détecteurs canoniques. */
 export function runCanonicalGuardSelfTests(): void {
   // 1. Détection alias interdit & brique inconnue (G5)
@@ -531,6 +554,40 @@ export function runCanonicalGuardSelfTests(): void {
     detectUtcDateSliceInUiOrBriques('src/compute/hlc.ts', 'const d = new Date().toISOString().slice(0, 10);').length,
     0,
     'Ne doit cibler que src/briques/ et src/views/'
+  );
+
+  // 7. Détection interpolation SQL de nom de table dans src/data-engine/ (P0.1)
+  assert.equal(
+    detectSqlTableInterpolationInDataEngine(
+      'src/data-engine/deltaSyncApplyHelpers.ts',
+      'driver.exec(`UPDATE ${op.entityTable} SET deleted_at = ? WHERE id = ?;`, [now, id]);'
+    ).length,
+    1,
+    'Doit bloquer UPDATE ${table} dans src/data-engine/'
+  );
+  assert.equal(
+    detectSqlTableInterpolationInDataEngine(
+      'src/data-engine/deltaSyncApplyHelpers.ts',
+      'driver.queryOne(`SELECT hlc_updated FROM ${table} WHERE id = ?;`, [id]);'
+    ).length,
+    1,
+    'Doit bloquer SELECT ... FROM ${table} dans src/data-engine/'
+  );
+  assert.equal(
+    detectSqlTableInterpolationInDataEngine(
+      'src/data-engine/recordsRepository.ts',
+      'driver.query(`SELECT id FROM records WHERE id IN (${placeholders});`, ids);'
+    ).length,
+    0,
+    'Doit autoriser les placeholders paramétrés IN (${placeholders}) sur table statique'
+  );
+  assert.equal(
+    detectSqlTableInterpolationInDataEngine(
+      'src/renderer/demo.ts',
+      'const s = `UPDATE ${tbl} SET x = 1`;'
+    ).length,
+    0,
+    'Ne doit cibler que src/data-engine/'
   );
 }
 

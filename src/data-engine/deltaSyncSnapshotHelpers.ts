@@ -176,13 +176,13 @@ function maxHlcOf(current: HlcTimestamp | null, candidate: HlcTimestamp | null |
 
 function collectPackTable<T extends { readonly hlcUpdated: HlcTimestamp; readonly deletedAt: HlcTimestamp | null }>(
   driver: SqlStorageDriver,
-  table: string,
+  selectSql: string,
   mapper: (row: SqlRow) => T,
   horizonHlc: HlcTimestamp,
   stats: { maxHlc: HlcTimestamp | null; kept: number; pruned: number }
 ): T[] {
   const out: T[] = [];
-  for (const row of driver.query<SqlRow>(`SELECT * FROM ${table} ORDER BY id ASC;`)) {
+  for (const row of driver.query<SqlRow>(selectSql)) {
     const item = mapper(row);
     stats.maxHlc = maxHlcOf(stats.maxHlc, item.hlcUpdated);
     if (item.deletedAt === null || compareHlc(item.deletedAt, horizonHlc) >= 0) {
@@ -226,12 +226,20 @@ export async function exportDeltaSnapshotPack(
   checkSyncAbort(options.signal, 'Export snapshot .pack annulé.');
 
   const stats = { maxHlc: null as HlcTimestamp | null, kept: 0, pruned: 0 };
-  const spaces = collectPackTable(driver, 'spaces', rowToCanonicalSpace, tombstoneHorizonHlc, stats);
+  const spaces = collectPackTable(
+    driver, 'SELECT * FROM spaces ORDER BY id ASC;', rowToCanonicalSpace, tombstoneHorizonHlc, stats
+  );
   checkSyncAbort(options.signal, 'Export snapshot .pack annulé.');
-  const records = collectPackTable(driver, 'records', rowToCanonicalRecord, tombstoneHorizonHlc, stats);
+  const records = collectPackTable(
+    driver, 'SELECT * FROM records ORDER BY id ASC;', rowToCanonicalRecord, tombstoneHorizonHlc, stats
+  );
   checkSyncAbort(options.signal, 'Export snapshot .pack annulé.');
-  const links = collectPackTable(driver, 'links', rowToCanonicalLink, tombstoneHorizonHlc, stats);
-  const mediaBlobs = collectPackTable(driver, 'media_blobs', rowToMediaBlobMeta, tombstoneHorizonHlc, stats);
+  const links = collectPackTable(
+    driver, 'SELECT * FROM links ORDER BY id ASC;', rowToCanonicalLink, tombstoneHorizonHlc, stats
+  );
+  const mediaBlobs = collectPackTable(
+    driver, 'SELECT * FROM media_blobs ORDER BY id ASC;', rowToMediaBlobMeta, tombstoneHorizonHlc, stats
+  );
 
   const journalRow = driver.queryOne<{ max_hlc: string | null }>(
     'SELECT MAX(hlc) AS max_hlc FROM sync_journal;'

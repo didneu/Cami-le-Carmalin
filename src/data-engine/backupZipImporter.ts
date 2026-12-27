@@ -96,8 +96,14 @@ interface ParsedBundle {
 
 type ProgressEmit = (percent: number, labelKey: string, done?: boolean, cancelled?: boolean) => void;
 const utf8Decoder = new TextDecoder('utf-8');
-const CLEAR_TABLES = [
-  'derived_fts', 'derived_field_values', 'records', 'links', 'spaces', 'media_blobs', 'sync_journal',
+const CLEAR_TABLES_SQL = [
+  'DELETE FROM derived_fts;',
+  'DELETE FROM derived_field_values;',
+  'DELETE FROM records;',
+  'DELETE FROM links;',
+  'DELETE FROM spaces;',
+  'DELETE FROM media_blobs;',
+  'DELETE FROM sync_journal;',
 ] as const;
 
 async function extractAndVerify(bytes: Uint8Array, zipCodec: ZipCodecContract): Promise<ParsedBundle> {
@@ -277,7 +283,7 @@ export async function importCanonicalBackupZip(
   emit(50, 'progress.backup_import_apply');
   driver.transaction(() => {
     if (mode === 'full_replace') {
-      for (const tbl of CLEAR_TABLES) driver.exec(`DELETE FROM ${tbl};`);
+      for (const sql of CLEAR_TABLES_SQL) driver.exec(sql);
       for (const s of bundle.spaces) {
         driver.exec(UPSERT_SPACE_SQL, spaceToUpsertParams(s));
         counts.spaces += 1;

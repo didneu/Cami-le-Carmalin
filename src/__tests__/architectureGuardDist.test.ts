@@ -12,6 +12,7 @@ import path from 'node:path';
 import {
   collectPreventiveSizeWarnings,
   detectLegacyDeadButtonClasses,
+  detectSqlTableInterpolationInDataEngine,
   detectUnsafeConfirmedDoubleCheck,
   detectUtcDateSliceInUiOrBriques,
   runCanonicalGuardSelfTests,
@@ -23,6 +24,7 @@ import {
   detectUnboundedRuntimeWhileTrue,
   detectUnboundedTestLoops,
   detectUnsafeDomAssertions,
+  validateDistBootBundleBudget,
   validateDistLazyComputeEngines,
   validateDistOfflineBundle,
   validatePackageTestTimeouts,
@@ -60,6 +62,9 @@ test('Garde-fou v2 — Conformité prod hors-ligne dist/, précache docs/**/*.ht
 
   const lazyViolations = validateDistLazyComputeEngines(distDir);
   assert.deepEqual(lazyViolations, [], `Violations moteurs paresseux dist/ :\n${lazyViolations.join('\n')}`);
+
+  const bootBudgetViolations = validateDistBootBundleBudget(distDir);
+  assert.deepEqual(bootBudgetViolations, [], `Budget bundle boot dist/ :\n${bootBudgetViolations.join('\n')}`);
 
   if (fs.existsSync(distDir)) {
     const swContent = fs.readFileSync(path.join(distDir, 'sw.js'), 'utf8');
@@ -159,6 +164,7 @@ test('Garde-fou v2 — Cohérence canonique briqueId (G5), intégrité contrats 
     microGuardIssues.push(...detectUnsafeConfirmedDoubleCheck(mod.relPath, mod.content));
     microGuardIssues.push(...detectLegacyDeadButtonClasses(mod.relPath, mod.content));
     microGuardIssues.push(...detectUtcDateSliceInUiOrBriques(mod.relPath, mod.content));
+    microGuardIssues.push(...detectSqlTableInterpolationInDataEngine(mod.relPath, mod.content));
   }
   assert.deepEqual(microGuardIssues, [], `Violations micro-détecteurs mécaniques :\n${microGuardIssues.join('\n')}`);
 
@@ -239,6 +245,14 @@ test('Auto-test détecteurs anti-gel & dist/ — harnais, superviseur, assertion
     fs.writeFileSync(path.join(assetsDir, 'recurrenceEngine-DEF456.js'), 'export const r = ["max_occurrences", "after_duration"];');
     fs.writeFileSync(path.join(assetsDir, 'index-BOOT01.js'), 'console.log("clean boot");');
     assert.deepEqual(validateDistLazyComputeEngines(tmpDist), [], 'Un boot propre avec chunks paresseux dédiés doit passer');
+    assert.deepEqual(validateDistBootBundleBudget(tmpDist, 500_000), [], 'Un boot < 500 kB doit passer');
+
+    fs.writeFileSync(path.join(assetsDir, 'index-BOOT01.js'), 'x'.repeat(500_005));
+    assert.equal(
+      validateDistBootBundleBudget(tmpDist, 500_000).length,
+      1,
+      'Un chunk principal index-*.js >= 500 kB doit être bloqué mécaniquement'
+    );
   } finally {
     fs.rmSync(tmpDist, { recursive: true, force: true });
   }
