@@ -170,21 +170,50 @@ export function createDeviceProfileManager(opts: DeviceProfileManagerOptions) {
     return fresh;
   }
 
+  let pendingPreview: DeviceProfileEntry | null = null;
+
   async function saveNew(
     sp: CanonicalSpace | null, map: Map<UUIDv7, DeviceProfileEntry>,
     deviceName: string, prefs: ComfortDevicePrefs, avoid: readonly UUIDv7[]
   ) {
     const ts = Math.trunc(now());
-    let id = generateUuidV7(ts);
-    if (avoid.includes(id)) id = generateUuidV7(ts + 1);
     const used = new Set(Array.from(map.values(), (p) => p.shortCode));
+    const reuse = pendingPreview && !avoid.includes(pendingPreview.deviceProfileId) && !used.has(pendingPreview.shortCode)
+      ? pendingPreview : null;
+    let id = reuse ? reuse.deviceProfileId : generateUuidV7(ts);
+    if (avoid.includes(id)) id = generateUuidV7(ts + 1);
     const entry: DeviceProfileEntry = {
-      deviceProfileId: id, shortCode: generateShortCode(used, opts.randomBytes),
+      deviceProfileId: id,
+      shortCode: reuse ? reuse.shortCode : generateShortCode(used, opts.randomBytes),
       deviceName, updatedAtMs: ts, prefs: prefs as Record<string, JsonValue>,
     };
+    pendingPreview = null;
     await writePatch(sp, { [id]: entry as unknown as JsonObject });
     await opts.setDeviceKv(ACTIVE_DEVICE_PROFILE_KV_KEY, id);
     return entry;
+  }
+
+  async function getActiveOrPreviewDeviceProfile(defaultName?: string) {
+    const sp = await readSpace();
+    const map = readMap(sp);
+    const activeId = await readActiveId();
+    const ex = activeId ? map.get(activeId) : undefined;
+    if (ex) {
+      pendingPreview = null;
+      return { profile: ex, isPreview: false };
+    }
+    const used = new Set(Array.from(map.values(), (p) => p.shortCode));
+    if (!pendingPreview || used.has(pendingPreview.shortCode) || map.has(pendingPreview.deviceProfileId)) {
+      const ts = Math.trunc(now());
+      pendingPreview = {
+        deviceProfileId: generateUuidV7(ts),
+        shortCode: generateShortCode(used, opts.randomBytes),
+        deviceName: sanitizeDeviceName(defaultName),
+        updatedAtMs: ts,
+        prefs: {},
+      };
+    }
+    return { profile: pendingPreview, isPreview: true };
   }
 
   async function updateActive(fn: (cur: DeviceProfileEntry) => DeviceProfileEntry) {
@@ -201,7 +230,10 @@ export function createDeviceProfileManager(opts: DeviceProfileManagerOptions) {
     const map = readMap(sp);
     const activeId = await readActiveId();
     const ex = activeId ? map.get(activeId) : undefined;
-    if (ex) return { syncDeviceId, profile: ex, created: false };
+    if (ex) {
+      pendingPreview = null;
+      return { syncDeviceId, profile: ex, created: false };
+    }
     const name = sanitizeDeviceName(defaultName);
     const profile = await saveNew(sp, map, name, sanitizeComfortPrefs(initialPrefs), [syncDeviceId]);
     return { syncDeviceId, profile, created: true };
@@ -244,6 +276,7 @@ export function createDeviceProfileManager(opts: DeviceProfileManagerOptions) {
     if (!target) throw new Error(`Profil introuvable : "${String(profileId)}".`);
     const clean = sanitizeComfortPrefs(target.prefs);
     const profile: DeviceProfileEntry = { ...target, prefs: clean as Record<string, JsonValue> };
+    pendingPreview = null;
     await opts.setDeviceKv(ACTIVE_DEVICE_PROFILE_KV_KEY, profile.deviceProfileId);
     await opts.onApplyComfortPrefs?.(clean, profile);
     return { syncDeviceId, profile, created: false };
@@ -275,7 +308,7 @@ export function createDeviceProfileManager(opts: DeviceProfileManagerOptions) {
   }
 
   return {
-    ensureSyncDeviceId, ensureActiveDeviceProfile, saveActiveProfilePrefs,
+    ensureSyncDeviceId, getActiveOrPreviewDeviceProfile, ensureActiveDeviceProfile, saveActiveProfilePrefs,
     renameActiveDeviceProfile, listRemoteDeviceProfiles, detectAvailableProfilesForRecovery,
     resumeDeviceProfile, copyDeviceProfileForNewDevice, deleteDeviceProfile,
   };

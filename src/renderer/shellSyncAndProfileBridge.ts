@@ -477,7 +477,7 @@ export function createShellSyncAndProfileBridge(
 
   async function loadDeviceProfilesModalOptions(): Promise<DeviceProfilesModalOptions> {
     const [{ profile }, availableProfiles] = await Promise.all([
-      profileMgr.ensureActiveDeviceProfile(),
+      profileMgr.getActiveOrPreviewDeviceProfile(),
       profileMgr.listRemoteDeviceProfiles(),
     ]);
     return {
