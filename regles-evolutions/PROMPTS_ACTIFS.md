@@ -1,325 +1,374 @@
-# Prompts d'Exécution Actifs — Étape 4 · Sous-Tranche `4.1c`
+# Prompts d'Exécution Actifs — Étape 4 · Sous-Tranche `4.1d`
 
-> **Périmètre :** Sous-tranche **`4.1c`** (`PLAN_ETAPE_4_DAG_TRANCHES.md §2.3`) — `8` prompts de code courts (`~1,8–2,3 Ko` chacun) + `1` seul court `Prompt 9 (N+1)` unique `[Neon]` (`GABARITS_AUDITS.md`).
+> **Périmètre :** Sous-tranche **`4.1d`** (`PLAN_ETAPE_4_DAG_TRANCHES.md §2.4`) — `DeltaSync` (Dossier local / Android SAF ➔ Google Drive résilient) & Profils d'appareil `Solution 2` : `9` prompts de code/tests courts (`~1,8–2,3 Ko` chacun) + `1` seul court `Prompt 10 (N+1)` unique `[Neon]` (`GABARITS_AUDITS.md`).
 > **Discipline :** `1` prompt = `1` nouveau chat vierge · Profil 1 (`ETAT_REPRISE.md`, `ARCHITECTURE_MAP.md`, `MEMO_EXECUTION_COURTE.md`) · **`APP_VERSION` = `v2.0.0.0` (inchangée)** · Push GitHub après chaque prompt.
 
 ---
 
-## Prompt 1 : Contrats dédup + Moteur `O(N)` `deduplicationEngine` & `ComputeWorker` [Neon]
+## Prompt 1 : Contrats RPC `DeltaSync` + Moteur Cœur (`deltaSyncTypes`, `deltaSyncEngine`, `.pack`) [Neon]
 
 ````
-Prompt 1 : Contrats dédup + Moteur `O(N)` `deduplicationEngine` & `ComputeWorker` [Neon]
+Prompt 1 : Contrats RPC `DeltaSync` + Moteur Cœur (`deltaSyncTypes`, `deltaSyncEngine`, `.pack`) [Neon]
 
 MODÈLE IA : Neon (Mode Max — Nouveau chat vierge obligatoire)
-COMPARTIMENT : `src/contracts/` ➔ `src/compute/` (Lot `4.1c.1`)
+COMPARTIMENT : `src/contracts/` ➔ `src/data-engine/` (Lot `4.1d.1`)
 VERSION : v2.0.0.0 (inchangée)
 
 OBJECTIF
-Livrer le moteur pur `O(N)` de dédoublonnage à `3` catégories (`deduplicationEngine.ts`) et le brancher en `await import()` paresseux dans `ComputeWorker` + `ComputeWorkerClient`.
+Livrer les contrats RPC `DeltaSync` (`0` o) et le moteur cœur différentiel (`deltaSyncTypes.ts`, `deltaSyncEngine.ts`, `deltaSyncSnapshotHelpers.ts`) gérant `manifest.json`, `.pack` (`DeflateRaw` + `SHA-256`), `deltas/dev_<sync_device_id>.jsonl`, compaction `>= 500` ops / `512 Ko`, fenêtre tombstones `180` j et garde `tombstone_horizon_hlc`.
 
 LECTURES PRÉALABLES
-▸ Profil 1 + `src/contracts/computeWorkers.ts`, `src/contracts/store.ts` (l. 305–335), `src/compute/compute.worker.ts` (l. 280–400), `src/compute/computeWorkerClient.ts` (l. 320–488).
-▸ `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §2.3]` (`4.1c.1`) et `[voir ARCHITECTURE_TECHNIQUE.md §12.8]` (`I.9`, `H`).
+▸ Profil 1 + `src/contracts/workerQueries.ts`, `src/contracts/workers.ts` (l. 35–70, 240–390), `src/data-engine/syncJournalWriter.ts`, `src/data-engine/hlcFieldMerger.ts` (l. 1–105, 480–523), `src/data-engine/spacesRepository.ts` (l. 1–60, 330–364).
+▸ `[voir ARCHITECTURE_TECHNIQUE.md §12.3]` et `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §2.4]` (`4.1d.1`).
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/contracts/computeWorkers.ts` (`0` o) : enrichir `deduplicate_analyze` (`dismissedPairs?: readonly DismissedDuplicatePair[]`, `includeDismissed?: boolean`, `lockedVaultScopes?: readonly string[]`) et `DuplicateAnalysisResult` (`matchedFields?: readonly string[]`, `clonedV1Uid?: boolean`, `dismissed?: boolean`).
-▸ `src/compute/deduplicationEngine.ts` *(nouveau, `<= 18 Ko`, sans DOM)* :
-  • Blocage linéaire `O(N)` par clés normalisées (titre + dates + `facets.core.v1SourceId`) sans `O(N²)`, bucket borné `B1`.
-  • `3` catégories : `'exact'` (Vrais doublons), `'valid_distinct'` (récurrences distinctes ou `v1SourceId` cloné ➔ `clonedV1Uid: true`), `'suspect'` (proches/ambigus).
-  • Filtre `deletedAt !== null`, exclusion `dismissedPairs` (sauf `includeDismissed: true` ➔ `dismissed: true`), isolement Fail-Closed `vaultScope` verrouillé ou croisé, `onProgress` + `AbortSignal`.
-▸ `src/compute/compute.worker.ts` : `case 'deduplicate_analyze'` via `await import('./deduplicationEngine.ts')` + `emitProgress`.
-▸ `src/compute/computeWorkerClient.ts` : méthode `analyzeDeduplication(...)` (`idlePolicy: 'immediate'`, `AbortSignal`, `<= 22 Ko`).
+▸ `src/contracts/workerQueries.ts` (`0` o) : ajouter les types RPC `DeltaSync` (`sync_pull_pending_ops`, `sync_mark_ops_pushed`, `sync_apply_remote_ops`, `sync_export_pack`, `sync_import_pack`, `sync_get_state`) et `DeltaSyncApplyResult` (`appliedCount`, `longTextConflictRecordIds`, `deferredVaultCount`, `latestHlc`) dans `DataWorkerExtendedRequest` / `DataWorkerExtendedSuccessResponse` (ré-exportés par `workers.ts`).
+▸ `src/data-engine/deltaSyncTypes.ts` *(nouveau, `<= 10 Ko`, compatible `tsconfig.worker.json` sans `window`/`document`)* : `SyncTransportAdapter` (arborescence `manifest.json`, `snapshots/base_active.pack`, `deltas/dev_<sync_device_id>.jsonl`, `ETag`/`If-Match`, `AbortSignal`), `DeltaSyncManifest` (`format_version: 2`, `snapshot_hlc`, `tombstone_horizon_hlc`, `active_pack`, `archive_packs`, `last_compacted_at`, `min_compatible_app_version`), constantes (`COMPACTION_MIN_OPS = 500`, `COMPACTION_MIN_BYTES = 512 * 1024`, `TOMBSTONE_RETENTION_DAYS = 180`).
+▸ `src/data-engine/deltaSyncSnapshotHelpers.ts` *(nouveau, `<= 16 Ko`)* : `exportDeltaSnapshotPack` & `importDeltaSnapshotPack` (`ZipCodecContract` `DeflateRaw` + empreinte `SHA-256` Web Crypto, conservation tombstones `>= 180` j, réconciliation complète depuis `.pack` si `localLastSyncHlc < manifest.tombstone_horizon_hlc` suivie du rejeu `pushed_mask = 0`, purge index dérivés `FTS5` et ré-indexation).
+▸ `src/data-engine/deltaSyncEngine.ts` *(nouveau, `<= 20 Ko`)* :
+  • `applyRemoteSyncOps(driver, ops, opts)` : fusion `HLC` N1/N2 via `hlcFieldMerger.ts`, concaténation texte long `Option B` déterministe/idempotente, `purge_brique_facet`, `delete_tombstone`, `skipSyncJournal: true` (zéro boucle d'écho `sync_journal`), report `vault_scope` verrouillé (`deferredVaultCount`).
+  • `runDeltaSyncCycle(driver, transport, zipCodec, opts)` : pull distant ➔ contrôle `tombstone_horizon_hlc` ➔ application atomique ➔ push opérations locales non poussées (`pushed_mask = 0`) vers `deltas/dev_<sync_device_id>.jsonl` ➔ marquage `pushed_mask = 1` ➔ compaction `.pack` si seuils atteints ➔ mise à jour curseur `sync_cursors` en `local_device_kv`. Boucles strictement bornées `B1` (`MAX_*`, `checkAbort(signal)`), `onProgress`.
 
 TESTS & CAS E/S
-▸ `src/__tests__/deduplicationEngine.test.ts` *(nouveau)* + couture réelle `computeWorker.test.ts` + `package.json` (`test`, `test:domain`) : `3 000` fiches `O(N)`, `3` catégories + `clonedV1Uid`, `dismissedPairs`/`includeDismissed`, `vaultScope` isolé, `AbortSignal`, entrées vides.
+▸ Vérifier la compilation stricte `tsc -p tsconfig.worker.json` et l'absence de runtime dans `src/contracts/`. Tests dédiés complets couverts en `Prompt 3` (+ 1 test fumée `contractsZeroRuntime` & `test:guard`).
 
 VÉRIFICATIONS
 ▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 60s npm run test:domain`
 
 ACCEPTATION
-- `O(N)` sur `3 000` fiches, `3` catégories, `clonedV1Uid` et `vaultScope` Fail-Closed prouvés.
-- Couture Worker `idlePolicy: 'immediate'` verte ; `/ARCHITECTURE_MAP.md` & `ETAT_REPRISE.md` synchronisés.
+- `DeltaSync` cœur + `.pack` + garde `tombstone_horizon_hlc` + anti-écho compilent sous `tsconfig.worker.json`, chaque module `<= 22 Ko`, zéro `while (true)`.
+- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
 
-## Prompt 2 : Contrats entités/partage (`0` o), Détecteur `6` langues & `vCard 3.0` [Helium]
+## Prompt 2 : Transport Local / Android SAF (`6` règles) & Gouverneur Énergie (`powerGovernor`) [Neon]
 
 ````
-Prompt 2 : Contrats entités/partage (`0` o), Détecteur `6` langues & `vCard 3.0` [Helium]
-
-MODÈLE IA : Helium (Mode Défaut — Nouveau chat vierge)
-COMPARTIMENT : `src/contracts/` ➔ `src/compute/` (Lot `4.1c.2`)
-VERSION : v2.0.0.0 (inchangée)
-
-OBJECTIF
-Définir les contrats purs (`0` o) d'entités/partage, livrer le détecteur `6` langues anti-faux-positifs (`interactiveEntitiesDetector.ts`) et le générateur `vCard 3.0` (`vcard30Builder.ts`).
-
-LECTURES PRÉALABLES
-▸ Profil 1 + `src/contracts/store.ts` (l. 265–305), `src/contracts/index.ts`, `src/__tests__/contractsZeroRuntime.test.ts`.
-▸ `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §2.3]` (`4.1c.2`) et `[voir REGLES_UI_UX.md §7]`.
-
-FICHIERS & SPÉCIFICATIONS
-▸ `src/contracts/shareAndEntities.ts` *(nouveau, `0` o)* + re-export `src/contracts/index.ts` : types `MapProviderId`, `InteractiveEntityKind`, `DetectedInteractiveEntity`, `VCardContactInput`, `SharePlatform`, `ShareChannelId`, `ShareChannelPlan`, `ShareChannelAdapter`.
-▸ `src/contracts/store.ts` : ajouter `readonly mapProvider?: MapProviderId` et `readonly interactiveEntitiesHeuristicEnabled?: boolean` dans `LocalDeviceSettings`.
-▸ `src/compute/interactiveEntitiesDetector.ts` *(nouveau, `<= 18 Ko`, sans DOM)* :
-  • Allowlist stricte `Set(['http:', 'https:', 'mailto:', 'tel:', 'sms:', 'geo:'])` — **piège `test:guard`** : ne jamais écrire de littéral `'javascript:'` dans le code source ; rejeter tout schéma hors allowlist (`validateSafeActionUri`).
-  • Détection `2` couches linéaire anti-ReDoS (`<= 8 000` car.) : URL, e-mail, téléphones E.164 + nationaux et adresses des **`6` langues** (`fr/en/nl/de/es/it`) ; exclusions `€`/`$`/`£`/`CHF`/`%`/dates/`SIRET`/`IBAN`/`TVA`.
-  • `buildMapUri(address, provider)` (`openstreetmap`/`google`/`apple`) + garde Fail-Closed `isVaultScoped`.
-▸ `src/compute/vcard30Builder.ts` *(nouveau, `<= 10 Ko`)* : RFC 2426 `VERSION:3.0`, échappement `\\`/`\;`/`\,`/`\n`, fins `\r\n`, pliage `<= 75` octets UTF-8 (`TextEncoder`) sans couper de caractère multi-octets.
-
-TESTS & CAS E/S
-▸ `src/__tests__/interactiveEntitiesDetector.test.ts` *(nouveau)* + `package.json` (`test`, `test:domain`) : exemples `6` langues téléphones/adresses, faux positifs rejetés (`1 250 €`, `12/05/2026`, `IBAN`, `SIRET`, `45 %`), schémas interdits rejetés, pliage vCard UTF-8 `<= 75` o, garde `vault_scope`.
-
-VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 60s npm run test:domain`
-
-ACCEPTATION
-- `shareAndEntities.ts` = `0` o runtime (`contractsZeroRuntime.test.ts` vert) ; `6` langues + vCard `75` o validés.
-- `lint`, `test:guard` et `test:domain` verts ; `/ARCHITECTURE_MAP.md` (table) & `ETAT_REPRISE.md` synchronisés.
-````
-
----
-
-## Prompt 3 : Moteur `shareChannels.ts` + Socle `i18n` & CSS `4.1c` [Hydrogen]
-
-````
-Prompt 3 : Moteur `shareChannels.ts` + Socle `i18n` & CSS `4.1c` [Hydrogen]
-
-MODÈLE IA : Hydrogen (Mode Défaut — Nouveau chat vierge)
-COMPARTIMENT : `src/compute/` + `src/i18n/` + `src/theme/` (Lot `4.1c.3`)
-VERSION : v2.0.0.0 (inchangée)
-
-OBJECTIF
-Livrer le moteur pur de partage multi-canaux (`shareChannels.ts`) et toutes les clés `fr.json` + classes CSS (`base.css`, `print.css`) nécessaires aux lots UI `4.1c`.
-
-LECTURES PRÉALABLES
-▸ Profil 1 + `src/contracts/shareAndEntities.ts`, `src/contracts/store.ts` (l. 395–410), `src/i18n/fr.json` (fin), `src/theme/base.css` (fin), `src/theme/print.css`.
-▸ `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §2.3]` (`4.1c.3`, `4.1c.6`) et `[voir REGLES_UI_UX.md §7]`.
-
-FICHIERS & SPÉCIFICATIONS
-▸ `src/compute/shareChannels.ts` *(nouveau, `<= 14 Ko`, sans DOM)* :
-  • `MAX_SHARE_URI_ENCODED_CHARS = 1_500` ; `detectShareCapabilities(nav)` (`navigator.share`, `canShare({ files })`) ; `detectSharePlatform(ua)`.
-  • `formatRecordsForShare(records, config)` (`TextExportConfig` : `Titres + Dates` défaut, dates locales sans dérive UTC).
-  • `buildSmsUri(phone, body, platform)` : `&body=` (`'ios'`) vs `?body=` (`'android'`/`'desktop'`).
-  • `buildShareChannelPlan(input)` : canaux directs uniquement (`native_share`, `copy`, `email`, `sms`, `whatsapp`, `telegram`, `signal`, `messenger` — zéro réseau public) ; si `> 1 500` car. encodés, **zéro troncature silencieuse** (`exceedsUriLimit: true`, `uri: null`).
-▸ `src/i18n/fr.json` : clés `action.share`, `tools.*`, `dedup.*`, `entities.*`, `share.*`, `modal2.map_provider_*`, `modal2.entities_heuristic_*` (vocabulaire exclusif « élément / Carnet »).
-▸ `src/theme/base.css` & `src/theme/print.css` : classes `.cami-dedup-*` (`2` cols `>= 768 px` / pile `< 768 px`), `.cami-entity-*` (`>= 44×44 px`), `.cami-share-*` (`100 %` tokens `--cami-*`, zéro couleur en dur, zéro `scale()`) ; masquage `.cami-entity-actions`, `.cami-share-panel`, `.cami-dedup-actions` dans `print.css`.
-
-TESTS & CAS E/S
-▸ `src/__tests__/shareChannels.test.ts` *(nouveau)* + `package.json` (`test`, `test:domain`) : `sms:` iOS vs Android/PC, borne `1 500` vs `1 501` car. encodés sans troncature, `canShare({ files })`, zéro réseau public, défaut `Titres + Dates`, entrée vide.
-
-VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 60s npm run test:domain` ➔ `timeout -k 3 45s node scripts/runTestsSafe.mjs src/__tests__/i18nAndDictionary.test.ts`
-
-ACCEPTATION
-- `buildSmsUri`, seuil `1 500` car. sans troncature et zéro réseau public validés.
-- `fr.json` et CSS conformes (`test:guard` vert) ; `/ARCHITECTURE_MAP.md` (table) & `ETAT_REPRISE.md` synchronisés.
-````
-
----
-
-## Prompt 4 : `ShareChannelsPanel` & Scission Modale 2 (`AG-02`) [Hydrogen]
-
-````
-Prompt 4 : `ShareChannelsPanel` & Scission Modale 2 (`AG-02`) [Hydrogen]
-
-MODÈLE IA : Hydrogen (Mode Défaut — Nouveau chat vierge)
-COMPARTIMENT : `src/ui-kit/` (Lot `4.1c.4` — Solde `AG-02`)
-VERSION : v2.0.0.0 (inchangée)
-
-OBJECTIF
-Créer `ShareChannelsPanel` (sans import `src/compute/`) et scinder `modalsGlobalAndDevice.ts ➔ modalDeviceSettings.ts` en ajoutant les réglages Modale 2 (`mapProvider`, heuristique) et en soldant la dette `AG-02`.
-
-LECTURES PRÉALABLES
-▸ Profil 1 + `src/contracts/shareAndEntities.ts`, `src/ui-kit/modalsGlobalAndDevice.ts`, `src/__tests__/architectureCompactionGuard.ts` (l. 30–55), `src/__tests__/scopeModals.test.ts` (Modale 2).
-▸ `[voir REGLES_CONCEPTION_DEV.md §2]` (cliquet descendant) et `[voir REGLES_UI_UX.md §6.2 & §7]`.
-
-FICHIERS & SPÉCIFICATIONS
-▸ `src/ui-kit/shareChannelsPanel.ts` *(nouveau, `<= 16 Ko`, **zéro import `src/compute/`**)* :
-  • Reçoit `adapter: ShareChannelAdapter` injecté ; options `Titres + Dates` cochées par défaut ; aperçu texte ; avertissement bloquant `isVaultScoped` avant canal externe ; liens `<a target="_blank" rel="noopener noreferrer">` (zéro `window.open`), `[ Copier ]`, `navigator.share` si disponible ; blocage pédagogique `4B` (`.cami-callout-explain`) si `exceedsUriLimit` ; `ModalStack` + cycle focus.
-▸ `src/ui-kit/modalDeviceSettings.ts` *(nouveau, `<= 18 Ko`, aéré `0` multi-instructions)* : extraction `openDeviceSettingsModal` + section *Entités & Cartes* (`mapProvider` `'openstreetmap'` défaut/`'google'`/`'apple'` + switch `interactiveEntitiesHeuristicEnabled`) + transaction `A4` (`inFlight`, `try/catch`, restauration Annuler).
-▸ `src/ui-kit/modalsGlobalAndDevice.ts` *(allégé `<= 16 Ko`, aéré `0` multi-instructions, `0` ligne `> 180` car.)* : conserve `openGlobalSettingsModal` (`A4`) et ré-exporte `openDeviceSettingsModal` / `DeviceSettingsModalOptions`.
-▸ `src/__tests__/architectureCompactionGuard.ts` : **retirer `'src/ui-kit/modalsGlobalAndDevice.ts'`** de `LEGACY_STAGE3_COMPACTION_CAPS` (cliquet `AG-02`).
-
-TESTS & CAS E/S
-▸ `src/__tests__/shareChannelsPanel.test.ts` *(nouveau)* + extension `scopeModals.test.ts` + `package.json` (`test`, `test:ui`) : `vault_scope` bloquant, `4B` `> 1 500` car., ouvrir/fermer/rouvrir, zéro `window.open` ; Modale 2 nouveaux champs + Annuler + erreur `onSave()`.
-
-VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 45s node scripts/runTestsSafe.mjs src/__tests__/shareChannelsPanel.test.ts src/__tests__/scopeModals.test.ts`
-
-ACCEPTATION
-- `modalsGlobalAndDevice.ts` retiré de `LEGACY_STAGE3_COMPACTION_CAPS` (`test:guard` vert).
-- `ShareChannelsPanel` sans import `compute`, `vault_scope` & `4B` testés ; `/ARCHITECTURE_MAP.md` (table) & `ETAT_REPRISE.md` synchronisés.
-````
-
----
-
-## Prompt 5 : `9ᵉ` Brique `alwaysActive` — `src/briques/deduplication/` [Helium]
-
-````
-Prompt 5 : `9ᵉ` Brique `alwaysActive` — `src/briques/deduplication/` [Helium]
-
-MODÈLE IA : Helium (Mode Défaut — Nouveau chat vierge)
-COMPARTIMENT : `src/briques/deduplication/` (Lot `4.1c.5`)
-VERSION : v2.0.0.0 (inchangée)
-
-OBJECTIF
-Livrer la `9ᵉ` brique transverse `alwaysActive` (`deduplication`) : assistant comparatif `G.2`, fusion WBS + `links` en `1` `Undo` (`CommandBatch`), gestion `dismissedDuplicatePairs` et pré-alerte douce.
-
-LECTURES PRÉALABLES
-▸ Profil 1 + `src/contracts/plugins.ts` (l. 55–130), `src/contracts/commands.ts` (l. 1–120), `src/compute/deduplicationEngine.ts` (exports), `src/briques/planification-capacite/index.ts` (l. 1–100).
-▸ `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §2.3]` (`4.1c.4`) et `[voir REGLES_UI_UX.md §7]`.
-
-FICHIERS & SPÉCIFICATIONS
-▸ `src/briques/deduplication/index.ts` *(nouveau, `<= 16 Ko`, `0` import croisé)* :
-  • `BriquePlugin<HTMLElement>` (`id: 'deduplication'`, `alwaysActive: true`, `allowMultipleInstances: false`), `purgeZeroTrace()` no-op Fail-Closed, `unmount()` `0 ms` (`Map` par conteneur).
-  • Analyse via `ComputeWorkerClient` injecté (+ `ProgressBus` + `AbortSignal`).
-  • `5` actions `CommandBus` : *Tout conserver* (`space.payload.dismissedDuplicatePairs`), *Garder A/B* (`record.trash`), *Fusionner* (**`1` seul `CommandBatch` / `1` `Undo`** transférant enfants WBS + `links` + champs complémentaires sans cycle puis Corbeille absorbée), *Relier* (`links` `relationType: 'related'`).
-  • Export `findNearDuplicateCandidates(...)` pour pré-alerte douce `.cami-callout-explain` avant création.
-▸ `src/briques/deduplication/dedupComparePanel.ts` *(nouveau, `<= 18 Ko`)* : panneau `G.2` (`2` cols `>= 768 px` / différences + accordéon identiques `< 768 px`), *Vrais* pré-cochés, *Faux valides* ignorés, *Suspects* **jamais pré-cochés**, switch *Ré-inclure ignorées*, retrait écriture en `readOnly`, isolement `vault_scope`.
-
-TESTS & CAS E/S
-▸ `src/__tests__/briqueDeduplication.test.ts` *(nouveau)* + `package.json` (`test`, `test:ui`) : couture réelle `CommandBus` (fusion WBS+`links` + `1` `undo()` restaure tout), `dismissedDuplicatePairs` + ré-inclusion, suspects non pré-cochés, `readOnly`, `vault_scope`, `unmount()` `0 ms`, `AbortSignal`.
-
-VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 45s node scripts/runTestsSafe.mjs src/__tests__/briqueDeduplication.test.ts`
-
-ACCEPTATION
-- Brique étanche (`0` import croisé), fusion WBS+`links` réversible en `1` `Undo` et panneau `G.2` validés.
-- `lint`, `test:guard` et `briqueDeduplication` verts ; `/ARCHITECTURE_MAP.md` (table) & `ETAT_REPRISE.md` synchronisés.
-````
-
----
-
-## Prompt 6 : `12ᵉ` Brique `alwaysActive` — `src/briques/interactive-entities/` [Helium]
-
-````
-Prompt 6 : `12ᵉ` Brique `alwaysActive` — `src/briques/interactive-entities/` [Helium]
-
-MODÈLE IA : Helium (Mode Défaut — Nouveau chat vierge)
-COMPARTIMENT : `src/briques/interactive-entities/` (Lot `4.1c.6`)
-VERSION : v2.0.0.0 (inchangée)
-
-OBJECTIF
-Livrer la `12ᵉ` brique transverse `alwaysActive` (`interactive-entities`) : actions `url`/`email`/`phone`/`address`, heuristique lecture seule uniquement, `vCard 3.0`, Contact Picker Android, garde `vault_scope` et anti-doublon Annuaire sans import croisé.
-
-LECTURES PRÉALABLES
-▸ Profil 1 + `src/contracts/shareAndEntities.ts`, `src/contracts/plugins.ts` (l. 75–130), `src/compute/interactiveEntitiesDetector.ts`, `src/compute/vcard30Builder.ts`, `src/compute/shareChannels.ts`.
-▸ `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §2.3]` (`4.1c.5`) et `[voir REGLES_UI_UX.md §7]`.
-
-FICHIERS & SPÉCIFICATIONS
-▸ `src/briques/interactive-entities/entityActionChips.ts` *(nouveau, `<= 14 Ko`)* : puces/menus DOM (`<a target="_blank" rel="noopener noreferrer">`, `mailto:`, `tel:`, `sms:` via `buildSmsUri`, `buildMapUri` selon `mapProvider`, `[ Copier ]`, `[ vCard 3.0 ]`), zéro `window.open`, cibles `>= 44×44 px`, focus clavier (`Échap`), révocation `Blob URL` au `dispose()`.
-▸ `src/briques/interactive-entities/index.ts` *(nouveau, `<= 16 Ko`, `0` import croisé vers `deduplication`)* :
-  • `BriquePlugin<HTMLElement>` (`id: 'interactive-entities'`, `alwaysActive: true`, `allowMultipleInstances: false`), `unmount()` `0 ms` (`Map` par conteneur), `purgeZeroTrace()` no-op Fail-Closed.
-  • Heuristique `6` langues **uniquement en lecture seule** si `heuristicEnabled !== false` (jamais sur `<input>`/`<textarea>`) ; en édition, actions sur champs typés (`url`/`email`/`phone`/`address`) uniquement.
-  • Garde unique `vault_scope` Fail-Closed + nettoyage best-effort presse-papiers au verrouillage si `doc.hasFocus()`.
-  • Anti-doublon Annuaire via `queryBus.queryRecords({ ownerCarnetId: null, ... })` + création via `commandBus` (`!readOnly`).
-  • Contact Picker Android conditionnel (`'contacts' in navigator`), sinon note transparente iOS/PC (zéro bouton grisé).
-
-TESTS & CAS E/S
-▸ `src/__tests__/briqueInteractiveEntities.test.ts` *(nouveau)* + `package.json` (`test`, `test:ui`) : lecture vs `<input>`, `heuristicEnabled: false`, `vault_scope` + clear presse-papiers, `vCard 3.0` + `revokeObjectURL`, Contact Picker présent/absent, anti-doublon Annuaire via `QueryBus`, `unmount()` `0 ms`.
-
-VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 45s node scripts/runTestsSafe.mjs src/__tests__/briqueInteractiveEntities.test.ts`
-
-ACCEPTATION
-- Zéro import croisé (`test:guard` vert), `vault_scope` Fail-Closed, `vCard 3.0` révoquée et frontière lecture/édition prouvés.
-- `/ARCHITECTURE_MAP.md` (table) & `ETAT_REPRISE.md` synchronisés.
-````
-
----
-
-## Prompt 7 : Pont `Outils`/Doublons/Partage, Modale 2/3 & `ActionBar` [Hydrogen]
-
-````
-Prompt 7 : Pont `Outils`/Doublons/Partage, Modale 2/3 & `ActionBar` [Hydrogen]
-
-MODÈLE IA : Hydrogen (Mode Défaut — Nouveau chat vierge)
-COMPARTIMENT : `src/renderer/` (Lot `4.1c.7`)
-VERSION : v2.0.0.0 (inchangée)
-
-OBJECTIF
-Créer `carnetToolsAndShareBridge.ts` pour orchestrer `Outils` (`Vérifier les doublons` en `import()` paresseux), `ShareChannelsPanel` et les préférences entités Modale 2, puis le câbler dans Modale 3, `rendererChromeMount.ts` et `ActionBar`.
-
-LECTURES PRÉALABLES
-▸ Profil 1 + `src/renderer/shellCarnetSettingsMapper.ts` (l. 60–145), `src/renderer/shellModalsBridge.ts` (l. 60–115 & 220–275), `src/renderer/rendererChromeMount.ts` (l. 260–365), `src/renderer/workspaceViewBuilder.ts` (l. 20–45), `src/renderer/carnetViewHost.ts` (l. 50–80).
-
-FICHIERS & SPÉCIFICATIONS
-▸ `src/renderer/carnetToolsAndShareBridge.ts` *(nouveau, `<= 16 Ko`, `0` import statique `src/briques/`)* :
-  • `openToolsMenu(anchorEl, ctx)` : popover clavier (`Échap` + retour focus) exposant `Vérifier les doublons` et `Réglages de cet appareil`.
-  • `openDeduplicationAssistant(carnetId)` : charge `'deduplication'` via `getBriqueLoader('deduplication')`, ouvre modale `ModalStack`, transmet `ComputeWorkerClient`/`CommandBus`/`QueryBus`/`ProgressBus`/`readOnly`, appelle `unmount()` à la fermeture.
-  • `openShareForRecords(records, space)` : injecte `ShareChannelAdapter` (`src/compute/shareChannels.ts`) dans `openShareChannelsPanel(...)` (`isVaultScoped` dérivé du Carnet/fiches).
-  • Lecture `mapProvider` & `interactiveEntitiesHeuristicEnabled` depuis `LocalDeviceSettings`.
-▸ `src/renderer/shellCarnetSettingsMapper.ts` *(retouche légère)* : défauts & normalisation `mapProvider` (`'openstreetmap'`) et `interactiveEntitiesHeuristicEnabled` (`true`).
-▸ `src/renderer/shellModalsBridge.ts` *(retouche légère)* : relayer `onCheckDuplicates?: (carnetId: UUIDv7) => void` vers `openCarnetSettingsModal` (Modale 3).
-▸ `src/renderer/workspaceViewBuilder.ts` *(retouche légère)* : action `share` (`requiresWrite: false`) dans `individualActions` & `batchActions` (active même en `readOnly`).
-▸ `src/renderer/rendererChromeMount.ts` : câbler `actionId === 'tools'`, `onCheckDuplicates` et `actionId === 'share'` via `carnetToolsAndShareBridge` + nettoyage au `dispose()`.
-
-TESTS & CAS E/S
-▸ Étendre `universalRenderer.test.ts` & `navigationShell.test.ts` : couture réelle `Outils` & Modale 3 ➔ `deduplication` + `unmount()`, `ActionBar` `Partager` en normal et `readOnly`, persistance Modale 2 (`local_device_kv`).
-
-VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 45s node scripts/runTestsSafe.mjs src/__tests__/universalRenderer.test.ts src/__tests__/navigationShell.test.ts`
-
-ACCEPTATION
-- Zéro import statique `src/briques/` dans `src/renderer/` (`test:guard` vert).
-- `Outils`, Modale 3, Modale 2 et `ActionBar` `Partager` validés ; `/ARCHITECTURE_MAP.md` (table) & `ETAT_REPRISE.md` synchronisés.
-````
-
----
-
-## Prompt 8 : Câblage Éditeur/`appEntry.ts`, Intégration `4.1c` & Recette Chromium [Helium]
-
-````
-Prompt 8 : Câblage Éditeur/`appEntry.ts`, Intégration `4.1c` & Recette Chromium [Helium]
-
-MODÈLE IA : Helium (Mode Défaut — Nouveau chat vierge)
-COMPARTIMENT : `src/ui-kit/` + `src/renderer/` + `src/appEntry.ts` + `src/__tests__/` (Lot `4.1c.8`)
-VERSION : v2.0.0.0 (inchangée)
-
-OBJECTIF
-Finaliser le câblage `4.1c` (Modale d'édition : `[ Partager ]`, pré-alerte doublon, `interactive-entities` ; `appEntry.ts` : `import()` paresseux + `computeWorkerClient`), livrer la suite d'intégration et exécuter la recette Chromium desktop + mobile.
-
-LECTURES PRÉALABLES
-▸ Profil 1 + `src/ui-kit/elementEditorModal.ts` (l. 1–75 & 300–405), `src/renderer/carnetEditorAndNotice.ts` (l. 40–100 & 215–377), `src/renderer/rendererPreferences.ts` (l. 40–65), `src/renderer/universalRenderer.ts` (l. 75–125 & 210–270), `src/appEntry.ts` (l. 65–85 & 240–319).
-
-FICHIERS & SPÉCIFICATIONS
-▸ `src/ui-kit/elementEditorModal.ts` *(retouche ciblée, `<= 22 Ko`)* : options `onShare?`, `onCheckNearDuplicates?`, `onMountInteractiveEntities?` ; bouton `[ Partager ]` (édition + lecture seule), bandeau `.cami-callout-explain` si doublon proche à la création, démontage `0 ms` dans `cleanupAll()`.
-▸ `src/renderer/carnetEditorAndNotice.ts` *(retouche ciblée, `<= 22 Ko`)* : brancher `onShare`, pré-alerte doublon et `getBriqueLoader('interactive-entities')` (`mapProvider`, `interactiveEntitiesHeuristicEnabled`) + `unmount()`.
-▸ `src/renderer/rendererPreferences.ts` & `src/renderer/universalRenderer.ts` *(retouches légères)* : relayer `computeWorkerClient?` vers `rendererChromeMount.ts`.
-▸ `src/appEntry.ts` : enregistrer paresseusement `'deduplication'` et `'interactive-entities'` via `() => import(...)` dans `registerDefaultCarnet1Plugins()` et passer `computeWorkerClient` à `createUniversalRenderer(...)`.
-
-TESTS & RECETTE FINALE DE LOT
-▸ `src/__tests__/carnet1ToolsAndShareFlow.test.ts` *(nouveau)* + `package.json` (`test`, `test:ui`) : parcours réel sans mock (chargement paresseux `0` o au boot, pré-alerte création, panneau `G.2` + fusion `1` `Undo`, entités `6` langues + `vCard 3.0`, partage `sms:`/`1 500` car./`vault_scope`, Modale 2).
-▸ **Fin de lot :** `lint` (45s) ➔ `npm test` (130s) ➔ `check-version` (30s) ➔ `build` (60s) ➔ `test:guard` sur `dist/` (40s).
-▸ **Recette Chromium réelle (`playwright-cli close-all` avant/après, zéro serveur résiduel) :** sur `dist/` (`1280×800` puis `390×844`, `0` erreur console) — créer Carnet `#1` + `2` fiches proches (tel/adresse/URL) ➔ ouvrir fiche (puces entités + `[ Partager ]`) ➔ `Outils` ➔ `Vérifier les doublons` (`G.2` desktop `2` cols & mobile empilé) ➔ Modale 2 (changer `mapProvider`, enregistrer, rouvrir).
-
-ACCEPTATION
-- `lint`, `npm test`, `check-version` (`v2.0.0.0`), `build` et `test:guard` sur `dist/` verts ; recette Chromium `0` erreur.
-- `/ARCHITECTURE_MAP.md` (table + en-tête métriques) et `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
-````
-
----
-
-## Prompt 9 : Audit complet & Assainissement de la sous-tranche `4.1c` [Neon]
-
-````
-Prompt 9 : Audit complet & Assainissement de la sous-tranche `4.1c` [Neon]
+Prompt 2 : Transport Local / Android SAF (`6` règles) & Gouverneur Énergie (`powerGovernor`) [Neon]
 
 MODÈLE IA : Neon (Mode Max — Nouveau chat vierge obligatoire)
-PÉRIMÈTRE : Audit complet en 6 étapes de la sous-tranche `4.1c` (Prompts 1 à 8) — protocole `/regles-evolutions/GABARITS_AUDITS.md` (§1 & §2)
+COMPARTIMENT : `src/data-engine/` (Lot `4.1d.2`)
+VERSION : v2.0.0.0 (inchangée)
+
+OBJECTIF
+Transplanter chirurgicalement le transport Dossier local / Android SAF conforme aux `6` règles permanentes SAF (`safLocalTransport.ts`) et le gouverneur d'énergie (`powerGovernor.ts`) sans dépendance directe à `window`/`document` pour `tsconfig.worker.json`.
+
+LECTURES PRÉALABLES
+▸ Profil 1 + `src/data-engine/deltaSyncTypes.ts`, `[voir REGLES_CONCEPTION_DEV.md §5.1]` (`6` règles SAF intégrales).
+▸ Pointeurs `/reference_historique_v1/` (`grep` + fenêtre `150–250` l. uniquement) : `src/storage/connection/idbAndConnectionHelpers.ts`, `src/storage/ioAndSync/localAdapters.ts`, `src/storage/connection/powerGovernor.ts`.
+
+FICHIERS & SPÉCIFICATIONS
+▸ `src/data-engine/safLocalHelpers.ts` *(nouveau, `<= 16 Ko`, compatible `tsconfig.worker.json`)* :
+  • Interfaces duck-typées injectables (`SafFileHandleLike`, `SafDirectoryHandleLike`, `SafIdbHandleStore`, `SafHostAdapter` pour `showDirectoryPicker` / `showSaveFilePicker` / geste utilisateur).
+  • `readSafCompatibleBytes()` & `readSafCompatibleText()` avec repli `FileReader` pour flux pipe `content://`.
+  • `openSafCompatibleWritable()` en `3` tentatives (`{ keepExistingData: false }` ➔ `{ keepExistingData: false, mode: 'siloed' }` ➔ `createWritable()`), détection `isAndroidSafWriteBlockedError()`, capture geste utilisateur `prepareFsaUserGestureIfActive` avant tout `await`.
+  • Clés IndexedDB rétrocompatibles `writable_file_v1:<folderKey>:<filename>` (`ensureWritableOverridesLoaded`, `listFsaFileHandlesByPrefix`) + dossier racine par défaut `'Cami-le-Carmalin'` (zéro chemin absolu supposé).
+▸ `src/data-engine/safLocalTransport.ts` *(nouveau, `<= 20 Ko`)* :
+  • Classe `SafLocalSyncTransport` implémentant `SyncTransportAdapter` sur un `SafDirectoryHandleLike` (racine `'Cami-le-Carmalin'`, `manifest.json`, `snapshots/base_active.pack`, `deltas/dev_<id>.jsonl`, `medias/`).
+  • Règle 3 : sur erreur d'écriture SAF (`FLAG_SUPPORTS_WRITE` absent), sauvegarde `.bak`, test `typeof dir.removeEntry === 'function'`, suppression puis recréation ; si `create: true` bloqué ➔ bascule `showSaveFilePicker({ startIn: root })` + persistance `writable_file_v1:*`.
+  • Règles 4 & 5 : gestion `medias/` protégée contre `isAndroidSafWriteBlockedError` sans interrompre la synchro ; repli racine `writeBackupZipToVirtualRoot` si `backups/` bloqué en excluant `VALID_BACKUP_FILENAME_REGEX` du scan JSON/Delta.
+▸ `src/data-engine/powerGovernor.ts` *(nouveau, `<= 12 Ko`)* :
+  • Transplantation `PowerAndSyncGovernor` (`ADAPTIVE_SYNC_BACKOFF_STEPS_MS`, `ADAPTIVE_SYNC_MAX_IDLE_MS = 300_000`, seuil batterie `< 20 %` ➔ multiplicateur `×3`, pause visibilité masquée / hors-ligne, reprise immédiate sur réveil, hôte injectable sans `window`/`document` direct, zéro fuite d'écouteurs `dispose()`).
+
+TESTS & CAS E/S
+▸ Vérification compilation Worker + garde-fous ; suite complète des `6` familles SAF et bi-appareils livrée au `Prompt 3` suivant.
+
+VÉRIFICATIONS
+▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard`
+
+ACCEPTATION
+- Les `6` règles permanentes SAF (`REGLES_CONCEPTION_DEV.md §5.1`) et `PowerAndSyncGovernor` sont implantés proprement (`<= 20 Ko`/fichier, zéro `localStorage`, zéro `window.open`, `tsconfig.worker.json` vert).
+- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
+````
+
+---
+
+## Prompt 3 : Doublures Hors-Ligne `MockSafFs`/`MockSyncTransport` & Suite `deltaSyncAndSaf.test.ts` (Option 1) [Helium]
+
+````
+Prompt 3 : Doublures Hors-Ligne `MockSafFs`/`MockSyncTransport` & Suite `deltaSyncAndSaf.test.ts` (Option 1) [Helium]
+
+MODÈLE IA : Helium (Mode Défaut — Nouveau chat vierge)
+COMPARTIMENT : `src/__tests__/` (Lot `4.1d.3` — Validation Option 1 `100 %` hors-ligne avant Google Drive)
+VERSION : v2.0.0.0 (inchangée)
+
+OBJECTIF
+Construire les doublures déterministes hors-ligne (`mockSafFs.ts`, `mockSyncTransport.ts`) et prouver de bout en bout sur `node:sqlite` réel la conformité des `6` familles SAF, la synchronisation `DeltaSync` bi-appareils, la compaction `.pack`, la garde `> 180` j et les conflits `Option B`.
+
+LECTURES PRÉALABLES
+▸ Profil 1 + `src/data-engine/deltaSyncTypes.ts`, `src/data-engine/deltaSyncEngine.ts`, `src/data-engine/deltaSyncSnapshotHelpers.ts`, `src/data-engine/safLocalTransport.ts`, `src/data-engine/powerGovernor.ts`, `src/__tests__/helpers/nodeSqliteTestDriver.ts`, `package.json`.
+▸ `[voir REGLES_CONCEPTION_DEV.md §5.1 & §6]` (règles anti-gel harnais + `6` familles SAF).
+
+FICHIERS & SPÉCIFICATIONS
+▸ `src/__tests__/helpers/mockSafFs.ts` *(nouveau, `<= 16 Ko`, conforme anti-gel `inspect.custom`)* : système de fichiers virtuel SAF injectable simulant : lecture normale & flux pipe `FileReader` (`content://`), `createWritable` modes `1/2/3`, blocage `FLAG_SUPPORTS_WRITE` (`isAndroidSafWriteBlockedError`), blocage `create: true` + `showSaveFilePicker`, sous-dossier `backups/` ou `medias/` bloqué, et store mémoire `writable_file_v1:*`.
+▸ `src/__tests__/helpers/mockSyncTransport.ts` *(nouveau, `<= 12 Ko`)* : implémentation déterministe de `SyncTransportAdapter` avec simulation `ETag`/`If-Match`, erreurs `409`/`412`, coupures réseau, latence contrôlée et vérification `AbortSignal`.
+▸ `src/__tests__/deltaSyncAndSaf.test.ts` *(nouveau, `< 1 500` l., `try ... finally`)* + inscription dans `package.json` (`test` et `test:storage`) :
+  • Couture réelle `2` bases SQLite (`Appareil A` & `Appareil B` sur `node:sqlite` + `nativeZipCodec`) reliées par `SafLocalSyncTransport(mockSafFs)` : création/édition/suppression/purge brique propagées sans duplication ni boucle d'écho `sync_journal`.
+  • `6` familles SAF vérifiées une par une (`content://` `FileReader`, `writable_file_v1:*`, `.bak` + `removeEntry` + `showSaveFilePicker`, repli `medias/` bloqué, repli racine `backup_*.zip` exclu du scan Delta, capture geste utilisateur).
+  • Compaction `.pack` dès `>= 500` ops ou `>= 512 Ko` + reconnexion d'un appareil `> 180` j (`localLastSyncHlc < tombstone_horizon_hlc` ➔ réconciliation `.pack` sans ressusciter l'élément purgé + rejeu local `pushed_mask = 0`).
+  • Conflit texte long concurrent `Option B` déterministe et idempotent + report `vault_scope` verrouillé + tests négatifs (`ETag` `412`, `AbortSignal`, `PowerAndSyncGovernor` batterie `< 20 %` & veille).
+
+VÉRIFICATIONS
+▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 90s npm run test:storage`
+
+ACCEPTATION
+- Option 1 validée `100 %` hors-ligne : `6` familles SAF + synchro bi-appareils + `.pack` + `> 180` j + `Option B` + négatifs passent sans mock de SQLite.
+- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
+````
+
+---
+
+## Prompt 4 : Session Google Drive OAuth2 PKCE Résiliente (`4` mécanismes & `AES-GCM-256`) [Neon]
+
+````
+Prompt 4 : Session Google Drive OAuth2 PKCE Résiliente (`4` mécanismes & `AES-GCM-256`) [Neon]
+
+MODÈLE IA : Neon (Mode Max — Nouveau chat vierge obligatoire)
+COMPARTIMENT : `src/data-engine/` (Lot `4.1d.4`)
+VERSION : v2.0.0.0 (inchangée)
+
+OBJECTIF
+Transplanter l'authentification OAuth2 PKCE Google Drive sans secret client avec ses `4` mécanismes de robustesse (`CryptoKey` `AES-GCM-256` non-extractable en `IndexedDB`, renouvellement silencieux `~50ᵉ min`, contrôle au réveil, interception douce `401`/`403` + `Reconnecter Drive`).
+
+LECTURES PRÉALABLES
+▸ Profil 1 + `src/data-engine/spacesRepository.ts` (`getDeviceKv`/`setDeviceKv`/`deleteDeviceKv`), `src/contracts/workers.ts` (`DeltaSyncStatus`).
+▸ `[voir ARCHITECTURE_TECHNIQUE.md §12.3]` (`4` mécanismes Google Drive) et pointeurs `/reference_historique_v1/` (`grep` + fenêtre `150–250` l.) : `src/storage/connection/googleDriveAccountSession.ts` & `googleWorkspaceAuth.ts`.
+
+FICHIERS & SPÉCIFICATIONS
+▸ `src/data-engine/googleDriveKeyStore.ts` *(nouveau, `<= 12 Ko`, compatible `tsconfig.worker.json`, zéro `localStorage`, zéro `window.open`)* :
+  • Gestion de la `CryptoKey` locale `AES-GCM-256` générée avec `extractable: false` et stockée dans `IndexedDB` (`store` dédié, injectable pour tests Node sans navigateur).
+  • `encryptGdriveSessionPayload` / `decryptGdriveSessionPayload` (IV aléatoire `96` bits unique par écriture, format versionné `v2` stocké sous la clé `gdrive_session_enc` dans `local_device_kv`, jamais exporté dans `spaces` ni `.zip`).
+▸ `src/data-engine/googleDriveAuthSession.ts` *(nouveau, `<= 20 Ko`, compatible `tsconfig.worker.json`, zéro `localStorage`, zéro `window.open`)* :
+  • PKCE `S256` (`createOAuthPkcePair`, `buildGoogleDriveAuthUrl`, `consumeOAuthCallback` via `OAuthHostAdapter` injectable — navigation/redirect ou GIS token client sans jamais appeler `window.open(`).
+  • Mécanisme 1 : persistance chiffrée `gdrive_session_enc` dans `local_device_kv` (zéro secret/clé en dur, zéro `localStorage`).
+  • Mécanisme 2 : renouvellement silencieux proactif avant expiration (`~50ᵉ min` ou `< 5 min` restantes) via timer borné nettoyé au `dispose()`, avec anti-réentrance `inFlight` (`B1`).
+  • Mécanisme 3 : `handleWakeUpCheck()` déclenché sur `visibilitychange`/`focus`/`online` (via hôte injectable) vérifiant la validité et rafraîchissant silencieusement.
+  • Mécanisme 4 : `notifyHttpAuthFailure(401 | 403)` basculant doucement en état `'auth_expired'` (`needsReconnectDrive: true`) sans perte locale + `signOutAndRevokeBestEffort()`.
+
+TESTS & CAS E/S
+▸ `src/__tests__/googleDriveAuthSession.test.ts` *(nouveau)* + `package.json` (`test`, `test:storage`) : cycle chiffrement/déchiffrement `CryptoKey` non-extractable (`exportKey` échoue), zéro écriture `localStorage`, renouvellement proactif `< 5 min`, réveil `online`/`focus`, `401`/`403` ➔ `needsReconnectDrive: true`, corruption `gdrive_session_enc` gérée proprement, `dispose()` propre.
+
+VÉRIFICATIONS
+▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 90s npm run test:storage`
+
+ACCEPTATION
+- `4` mécanismes Google Drive prouvés par tests ; zéro `localStorage`, zéro `window.open(`, `CryptoKey` non-extractable vérifiée ; `<= 20 Ko`/module.
+- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
+````
+
+---
+
+## Prompt 5 : Transport REST Google Drive (`googleDriveTransport`) & Câblage RPC `DataWorker` [Neon]
+
+````
+Prompt 5 : Transport REST Google Drive (`googleDriveTransport`) & Câblage RPC `DataWorker` [Neon]
+
+MODÈLE IA : Neon (Mode Max — Nouveau chat vierge obligatoire)
+COMPARTIMENT : `src/data-engine/` (Lot `4.1d.5`)
+VERSION : v2.0.0.0 (inchangée)
+
+OBJECTIF
+Livrer l'adaptateur REST Google Drive (`googleDriveTransport.ts`) conforme à `SyncTransportAdapter` et exposer les commandes RPC `DeltaSync` dans `DataWorker` (`deltaSyncRpcHandlers.ts`, `dataWorkerHandlers.ts`, `dataWorkerClient.ts`).
+
+LECTURES PRÉALABLES
+▸ Profil 1 + `src/contracts/workerQueries.ts`, `src/data-engine/deltaSyncTypes.ts`, `src/data-engine/deltaSyncEngine.ts`, `src/data-engine/googleDriveAuthSession.ts`, `src/data-engine/dataWorkerHandlers.ts` (l. 270–436), `src/data-engine/dataWorkerClient.ts` (l. 390–460).
+▸ Pointeur `/reference_historique_v1/` (`grep` + fenêtre `150–250` l.) : `src/storage/ioAndSync/cloudRestAdapter.ts`.
+
+FICHIERS & SPÉCIFICATIONS
+▸ `src/data-engine/googleDriveTransport.ts` *(nouveau, `<= 20 Ko`, compatible `tsconfig.worker.json`)* :
+  • Implémente `SyncTransportAdapter` sur Google Drive REST v3 via `fetch` injectable + `GoogleDriveAuthSession` (en-tête `Authorization: Bearer`).
+  • Résolution/création paresseuse du dossier racine (`rootFolderName` défaut `'Cami-le-Carmalin'`) et sous-dossiers `snapshots/`, `deltas/`, `medias/`.
+  • Support `ETag`/`If-Match` (conflit `412` remonté proprement), pagination `nextPageToken` bornée `B1` (`visitedTokens` + `MAX_PAGES`), retry backoff borné `B1` sur `429`/`503` respectant `Retry-After` et `AbortSignal`.
+  • Interception `401`/`403` ➔ `authSession.notifyHttpAuthFailure(status)` + erreur typée `'AUTH_EXPIRED'` sans jamais altérer la base locale.
+▸ `src/data-engine/deltaSyncRpcHandlers.ts` *(nouveau, `<= 14 Ko`)* : implémente les `6` handlers RPC `DeltaSync` (`sync_pull_pending_ops`, `sync_mark_ops_pushed`, `sync_apply_remote_ops`, `sync_export_pack`, `sync_import_pack`, `sync_get_state`) en invalidant `state.cachedDeviceId`/`state.hlcClock` après import `.pack` (`A2`).
+▸ `src/data-engine/dataWorkerHandlers.ts` *(garder `<= 22 Ko`)* : déléguer les `6` nouveaux `case` à `deltaSyncRpcHandlers.ts`.
+▸ `src/data-engine/dataWorkerClient.ts` *(garder `<= 22 Ko`)* : ajouter les méthodes typées correspondantes (`pullPendingSyncOps`, `markSyncOpsPushed`, `applyRemoteSyncOps`, `exportDeltaPack`, `importDeltaPack`, `getSyncState`).
+
+TESTS & CAS E/S
+▸ `src/__tests__/googleDriveTransport.test.ts` *(nouveau)* + couture réelle dans `src/__tests__/dataWorkerRpc.test.ts` + `package.json` (`test`, `test:storage`) : pagination multi-pages + anti-cycle `nextPageToken`, backoff `429`, conflit `412`, `401`/`403` ➔ `auth_expired`, `AbortSignal`, et aller-retour RPC `DataWorker` réel (`sync_pull_pending_ops` ➔ `sync_apply_remote_ops` ➔ `sync_export_pack`/`sync_import_pack`).
+
+VÉRIFICATIONS
+▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 90s npm run test:storage`
+
+ACCEPTATION
+- `GoogleDriveSyncTransport` + `6` RPC `DataWorker` testés en couture réelle ; tous les modules `data-engine` `<= 22 Ko` et `tsconfig.worker.json` vert.
+- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
+````
+
+---
+
+## Prompt 6 : Gestionnaire Profils d'Appareil `Solution 2` (`deviceProfileManager`) [Helium]
+
+````
+Prompt 6 : Gestionnaire Profils d'Appareil `Solution 2` (`deviceProfileManager`) [Helium]
+
+MODÈLE IA : Helium (Nouveau chat vierge obligatoire)
+COMPARTIMENT : `src/kernel/` (Lot `4.1d.6`)
+VERSION : v2.0.0.0 (inchangée)
+
+OBJECTIF
+Implémenter le gestionnaire de profils d'appareil `Solution 2` (`src/kernel/deviceProfileManager.ts`) dans le noyau (`src/kernel/ < 15 %`), en séparant strictement `sync_device_id` (technique, jamais restauré) de `device_profile_id` (confort, synchronisable via HLC Niveau 2).
+
+LECTURES PRÉALABLES
+▸ Profil 1 + `src/contracts/store.ts` (`DeviceProfileEntry`, `DeviceProfileMap`), `src/data-engine/hlcFieldMerger.ts` (`device_profiles`), `src/data-engine/spacesRepository.ts` (tombstone `null` Niveau 2), `src/kernel/commandBus.ts`, `src/kernel/queryBus.ts`.
+▸ `/regles-evolutions/PLAN_ETAPE_4_DAG_TRANCHES.md` (`§2.4` — `Solution 2`).
+
+FICHIERS & SPÉCIFICATIONS
+▸ `src/kernel/deviceProfileManager.ts` *(nouveau, `<= 14 Ko`, zéro import `renderer`/`views`/`briques`/`templates`)* :
+  • Séparation absolue : `sync_device_id` (`local_device_kv.device_id`, `UUIDv7` toujours généré neuf sur OPFS vierge, jamais copié ni synchronisé) ≠ `device_profile_id` (`UUIDv7` + `shortCode` `4` car. tiré dans l'alphabet non ambigu `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` excluant `0/O/1/I` + `deviceName` éditable).
+  • Liste blanche stricte de préférences de confort : `density`, `zoomPrefs`, `buttonLabelMode`, `showUnsecuredBadge`, `calendarMonthPrefs`, `mapProvider`, `interactiveEntitiesHeuristicEnabled`. Filtrage négatif garanti : interdit explicitement `deviceId`, `sync_device_id`, `activeUserId`, jetons OAuth, `gdrive_session_enc`, clés API, `sync_cursors`, `devMode`, `devTierSim`, `sensorConsents`, permissions OS.
+  • Stockage synchronisable dans `app_global_preferences.payload.device_profiles[deviceProfileId]` via `CommandBus`/`QueryBus` (fusion HLC Niveau 2) + suppression d'un profil obsolète par tombstone `null` Niveau 2.
+  • Actions : `ensureActiveDeviceProfile()`, `saveActiveProfilePrefs(prefs)`, `renameActiveDeviceProfile(name)`, `listRemoteDeviceProfiles()`, `detectAvailableProfilesForRecovery()` (OPFS vierge après 1re synchro), `resumeDeviceProfile(profileId)` (*Reprendre ce profil* : adopte `deviceProfileId` + confort en gardant `sync_device_id` neuf), `copyDeviceProfileForNewDevice(sourceProfileId, newName?)` (*Copier ces réglages* : crée nouveau `deviceProfileId` + nouveau `shortCode` en gardant `sync_device_id` neuf), `deleteDeviceProfile(profileId)`.
+
+TESTS & CAS E/S
+▸ `src/__tests__/deviceProfileManager.test.ts` *(nouveau)* + `package.json` (`test`, `test:kernel`) : unicité `shortCode` sans `0/O/1/I`, allowlist anti-fuite de secrets/jetons/`sync_device_id`, reprise vs copie prouvant que `sync_device_id` reste distinct, suppression par tombstone `null` Niveau 2, détection OPFS vierge.
+
+VÉRIFICATIONS
+▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 60s npm run test:kernel`
+
+ACCEPTATION
+- `DeviceProfileManager` livré (`<= 14 Ko`), ratio `src/kernel/ < 15 %` vérifié par `test:guard`, zéro fuite de secret ou `sync_device_id`.
+- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
+````
+
+---
+
+## Prompt 7 : UI Profils `Solution 2` (Modale 2), Connexion Synchro (Modale 1), `i18n` & CSS [Hydrogen]
+
+````
+Prompt 7 : UI Profils `Solution 2` (Modale 2), Connexion Synchro (Modale 1), `i18n` & CSS [Hydrogen]
+
+MODÈLE IA : Hydrogen (Nouveau chat vierge obligatoire)
+COMPARTIMENT : `src/ui-kit/`, `src/i18n/`, `src/theme/` (Lot `4.1d.7`)
+VERSION : v2.0.0.0 (inchangée)
+
+OBJECTIF
+Construire les composants UI de gestion des profils d'appareil `Solution 2` (section Modale 2 + modale de reprise OPFS vierge), enrichir Modale 1 pour la connexion Local/SAF et Google Drive (`REGLES_UI_UX.md §1.3`), et ajouter les clés `i18n` et styles CSS.
+
+LECTURES PRÉALABLES
+▸ Profil 1 + `src/ui-kit/modalDeviceSettings.ts`, `src/ui-kit/modalsGlobalAndDevice.ts`, `src/ui-kit/confirmDialog.ts`, `src/i18n/fr.json`, `src/theme/base.css`, `src/theme/print.css`.
+▸ `/regles-evolutions/REGLES_UI_UX.md` (`§1.3`, `§2`, `§5`, `§6`).
+
+FICHIERS & SPÉCIFICATIONS
+▸ `src/ui-kit/modalDeviceProfilesSection.ts` *(nouveau, `<= 14 Ko`, zéro import `data-engine`/`kernel`/`compute`)* :
+  • Section intégrable dans Modale 2 : profil actif (`deviceName` éditable + badge `shortCode` `4` car.), liste des autres profils disponibles avec boutons `[ Reprendre ]`, `[ Copier pour cet appareil ]`, `[ Supprimer ]` (obligatoirement via `openConfirmDialog` `REGLES_UI_UX.md §2`).
+  • Modale `openDeviceProfileRecoveryModal(...)` (`1` clic après 1re synchro sur OPFS vierge) : présente les profils trouvés (*Reprendre ce profil* vs *Copier ces réglages pour ce nouvel appareil* vs *Partir d'un profil neuf*) avec focus trap et `Escape`.
+▸ `src/ui-kit/modalDeviceSettings.ts` *(garder `<= 20 Ko`)* : monter `modalDeviceProfilesSection` dans Modale 2 en préservant l'annulation transactionnelle `A4` (`Annuler` ne persiste ni renommage ni changement local non validé).
+▸ `src/ui-kit/modalsGlobalAndDevice.ts` *(garder `<= 21 Ko`)* :
+  • Masquer les transports non implémentés (`onedrive`, `php_server`) conformément à `REGLES_UI_UX.md §1.3` (en conservant un champ déjà enregistré en Pass-Through sans écrasement silencieux).
+  • Afficher distinctement l'état Authentification vs Synchronisation, avec actions explicites : `[ Choisir dossier local / SAF ]`, `[ Connecter Google Drive ]`, `[ Reconnecter Drive ]` (si `needsReconnectDrive`), `[ Synchroniser maintenant ]`, `[ Déconnecter ]`.
+▸ `src/i18n/fr.json` : clés `sync.*`, `profileDevice.*`, `modal1.sync_*`, `modal2.profile_*` (français naturel, zéro jargon interne).
+▸ `src/theme/base.css` & `src/theme/print.css` : classes `.cami-sync-*` et `.cami-device-profile-*` (contrastes `>= 4,5:1`, cibles `>= 44×44 px` mobile, masquage impression).
+
+TESTS & CAS E/S
+▸ Enrichir `src/__tests__/scopeModals.test.ts` : annulation `A4` Modale 2, `3` catégories négatives (liste vide, nom vide/trop long, `needsReconnectDrive` actif), `ConfirmDialog` obligatoire avant suppression profil, `unmount()` sans fuite DOM/listeners, masquage `onedrive`/`php_server` sans perte Pass-Through.
+
+VÉRIFICATIONS
+▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 60s node scripts/runTestsSafe.mjs src/__tests__/scopeModals.test.ts src/__tests__/i18nAndDictionary.test.ts`
+
+ACCEPTATION
+- Modale 1, Modale 2 (`Solution 2`) et `openDeviceProfileRecoveryModal` propres (`<= 21 Ko`/fichier), `0` fuite DAG `ui-kit`, `i18n` & `print.css` conformes.
+- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
+````
+
+---
+
+## Prompt 8 : Scission `shellModalsBridge ➔ shellSyncAndProfileBridge`, En-Tête, First-Run & `appEntry.ts` [Helium]
+
+````
+Prompt 8 : Scission `shellModalsBridge ➔ shellSyncAndProfileBridge`, En-Tête, First-Run & `appEntry.ts` [Helium]
+
+MODÈLE IA : Helium (Nouveau chat vierge obligatoire)
+COMPARTIMENT : `src/renderer/` & `src/appEntry.ts` (Lot `4.1d.8`)
+VERSION : v2.0.0.0 (inchangée)
+
+OBJECTIF
+Scinder préventivement `src/renderer/shellModalsBridge.ts` (`> 22 Ko`) vers `src/renderer/shellSyncAndProfileBridge.ts` et raccorder de bout en bout `DeltaSync` (Local/SAF & Google Drive), `PowerAndSyncGovernor`, `DeviceProfileManager`, l'en-tête (`headerOptionM1`), l'écran First-Run et `appEntry.ts`.
+
+LECTURES PRÉALABLES
+▸ Profil 1 + `src/renderer/shellModalsBridge.ts`, `src/renderer/rendererChromeMount.ts`, `src/renderer/rendererWorkspaceCycle.ts`, `src/renderer/universalRenderer.ts`, `src/appEntry.ts`, `src/ui-kit/headerOptionM1.ts` (props existantes — ne pas alourdir), `src/ui-kit/firstRunScreen.ts`.
+
+FICHIERS & SPÉCIFICATIONS
+▸ `src/renderer/shellSyncAndProfileBridge.ts` *(nouveau, `<= 20 Ko`)* :
+  • Orchestre `SafLocalSyncTransport`, `GoogleDriveAuthSession`, `GoogleDriveSyncTransport`, `PowerAndSyncGovernor` et `DeviceProfileManager` face aux `6` RPC `DataWorker`.
+  • Pilote `ProgressBus` (opérations synchro manuelles/initiales) et `NotificationStack` : toast succès/erreur douce, avis de conflit texte long `Option B` avec bouton `[ Ouvrir l'élément ]`, et invalidation de la pile `Undo` après application distante (`4B`).
+  • Maintient l'état découplé `{ authState, needsReconnectDrive, syncState, syncTransport }` transmis à `headerOptionM1` (sans modifier `headerOptionM1.ts` qui expose déjà `#btn-header-auth`, `needsReconnectDrive` et `#header-sync-badge`).
+▸ `src/renderer/shellModalsBridge.ts` *(ramener `<= 20 Ko`)* : déléguer la partie synchro & profils `Solution 2` à `shellSyncAndProfileBridge.ts`.
+▸ `src/renderer/rendererChromeMount.ts` *(garder `<= 21 Ko`)* : brancher `onAuthClick`, `onReconnectDrive`, `onSyncBadgeClick` (découplés : Auth vs Synchro) et les callbacks Modale 1 / Modale 2.
+▸ `src/renderer/rendererWorkspaceCycle.ts` & `src/renderer/universalRenderer.ts` *(garder `<= 21 Ko` chacun)* :
+  • First-Run `[ J'ai déjà mes données (Restaurer / Synchroniser) ]` (`onRestoreOrSync`) propose le choix clair entre **Restaurer une archive `.zip`** et **Connecter une synchronisation (`Dossier local / SAF` ou `Google Drive`)**.
+  • Après 1re synchro réussie sur OPFS vierge, ouvrir `openDeviceProfileRecoveryModal` si des profils `Solution 2` distants existent.
+▸ `src/appEntry.ts` *(garder `<= 21 Ko`)* : exposer les `6` méthodes RPC `DeltaSync` sur `rendererDataPort` et `createNodeFallbackWorkerPort()`, et gérer `dispose()` complet du pont synchro.
+
+TESTS & CAS E/S
+▸ Enrichir `src/__tests__/universalRenderer.test.ts` & `src/__tests__/navigationShell.test.ts` : câblage découplé Auth vs Synchro, choix First-Run (`.zip` vs Synchro), invalidation `Undo` (`4B`) post-synchro distante, `dispose()` propre.
+
+VÉRIFICATIONS
+▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 90s node scripts/runTestsSafe.mjs src/__tests__/universalRenderer.test.ts src/__tests__/navigationShell.test.ts`
+
+ACCEPTATION
+- `shellModalsBridge.ts <= 20 Ko`, `shellSyncAndProfileBridge.ts <= 20 Ko`, zéro ajout dans `headerOptionM1.ts`, câblage First-Run + en-tête + `appEntry.ts` complet et testé.
+- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
+````
+
+---
+
+## Prompt 9 : Tests E2E `googleDriveAndProfiles.test.ts`, Batterie Fin de Lot & Recette Chromium [Helium]
+
+````
+Prompt 9 : Tests E2E `googleDriveAndProfiles.test.ts`, Batterie Fin de Lot & Recette Chromium [Helium]
+
+MODÈLE IA : Helium (Nouveau chat vierge obligatoire)
+COMPARTIMENT : `src/__tests__/` & Recette Navigateur Réel (Lot `4.1d.9`)
+VERSION : v2.0.0.0 (inchangée)
+
+OBJECTIF
+Valider la couture complète de `4.1d` (Google Drive résilient, `DeltaSync`, Profils `Solution 2`, anti-fuite de secrets) via `src/__tests__/googleDriveAndProfiles.test.ts`, exécuter la batterie mécanique de fin de lot et mener la recette navigateur réel Chromium desktop + mobile.
+
+LECTURES PRÉALABLES
+▸ Profil 1 + `src/renderer/shellSyncAndProfileBridge.ts`, `src/data-engine/googleDriveAuthSession.ts`, `src/data-engine/googleDriveTransport.ts`, `src/kernel/deviceProfileManager.ts`, `src/__tests__/deltaSyncAndSaf.test.ts`, `package.json`.
+
+FICHIERS & SPÉCIFICATIONS
+▸ `src/__tests__/googleDriveAndProfiles.test.ts` *(nouveau)* + `package.json` (`test`, `test:ui`) :
+  • Couture réelle (`node:sqlite` + `DataWorker` RPC + `GoogleDriveAuthSession` `AES-GCM` `IndexedDB` + `GoogleDriveSyncTransport` HTTP mocké + `DeviceProfileManager` + `UniversalRenderer`) :
+    1. Chiffrement/déchiffrement session `gdrive_session_enc` avec `CryptoKey` non-extractable et zéro `localStorage`.
+    2. Dégradation douce sur `401`/`403` : bascule locale sans perte, affichage `Reconnecter Drive`, reprise propre après reconnexion.
+    3. Scénario OPFS vierge ➔ 1re synchro ➔ `openDeviceProfileRecoveryModal` : *Reprendre* vs *Copier* en prouvant que `sync_device_id` reste neuf et distinct sur les deux appareils.
+    4. Anti-fuite absolue : aucun jeton OAuth ni `gdrive_session_enc` ni `sync_device_id` dans `spaces.payload`, export `.zip`, ou rapport de diagnostic.
+    5. Notification de conflit texte long `Option B` (`[ Ouvrir l'élément ]`) + invalidation `Undo` (`4B`).
+
+VÉRIFICATIONS & RECETTE CHROMIUM OBLIGATOIRE
+▸ Batterie fin de lot (commandes bornées) :
+  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 180s npm test` ➔ `timeout -k 3 20s npm run check-version` ➔ `timeout -k 3 60s npm run build` ➔ `timeout -k 3 40s npm run test:guard`
+▸ Recette navigateur réel Chromium (`playwright-cli close-all` avant et après, `dist/` ou serveur local `127.0.0.1` fermé proprement, `0` erreur console) :
+  • Desktop `1280×800` + Mobile `390×844` : écran First-Run (`[ J'ai déjà mes données ]` ➔ choix `.zip` / Synchro), Modale 1 Synchro (Local/SAF & Google Drive, `onedrive`/`php_server` masqués), Modale 2 Profil `Solution 2` (nom éditable + badge `shortCode` `4` car.), en-tête badges Auth & Synchro découplés.
+
+ACCEPTATION
+- Batterie complète verte (`lint`, `npm test`, `check-version`, `build`, `test:guard` sur `dist/`) et recette Chromium desktop + mobile **`0` erreur console**.
+- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
+````
+
+---
+
+## Prompt 10 : Audit complet & Assainissement de `4.1d` + Clôture `Tranche 4.1` [Neon]
+
+````
+Prompt 10 : Audit complet & Assainissement de `4.1d` + Clôture `Tranche 4.1` [Neon]
+
+MODÈLE IA : Neon (Mode Max — Nouveau chat vierge obligatoire)
+PÉRIMÈTRE : Audit complet en 6 étapes de `4.1d` (Prompts 1 à 9) et clôture de `Tranche 4.1` — protocole `/regles-evolutions/GABARITS_AUDITS.md` (§1 & §2)
 VERSION : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Auditer en lecture seule la sous-tranche `4.1c` (Prompts 1 à 8), consigner les constats dans `/regles-evolutions/Audit_Etat_Situation_4_1c.md`, soumettre les options d'arbitrage et STOPPER avant tout assainissement (Étapes 1–4), puis appliquer le périmètre arbitré, consolider dans `HISTORIQUE_ETAPES_AUDITS.md` (dont solde `AG-02`) et capitaliser (Étapes 5–6).
+Auditer en lecture seule `4.1d` (Prompts 1 à 9), consigner les constats dans `/regles-evolutions/Audit_Etat_Situation_4_1d.md`, soumettre les options d'arbitrage et STOPPER avant tout assainissement (Étapes 1–4), puis appliquer le périmètre arbitré, consolider la clôture de `4.1d` et de `Tranche 4.1` dans `HISTORIQUE_ETAPES_AUDITS.md` et capitaliser (Étapes 5–6).
 
 LECTURES & CIBLES
-▸ Profil 2 ciblé : `/regles-evolutions/REGLES_PROJET.md`, `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/METHODOLOGIE_EVOLUTION.md`, `/regles-evolutions/GABARITS_AUDITS.md` (§1–§2) et les seuls fichiers créés/modifiés en `4.1c` (`src/contracts/{shareAndEntities,computeWorkers,store}.ts`, `src/compute/{deduplicationEngine,interactiveEntitiesDetector,vcard30Builder,shareChannels,compute.worker,computeWorkerClient}.ts`, `src/ui-kit/{shareChannelsPanel,modalDeviceSettings,modalsGlobalAndDevice,elementEditorModal}.ts`, `src/briques/{deduplication,interactive-entities}/*`, `src/renderer/{carnetToolsAndShareBridge,carnetEditorAndNotice,rendererChromeMount,shellCarnetSettingsMapper,shellModalsBridge,workspaceViewBuilder}.ts`, `src/appEntry.ts`).
-▸ Vigilances `4.1c` : (1) zéro import croisé entre briques et zéro import `compute` dans `ui-kit` ; (2) allowlist URI sans `window.open`, anti-ReDoS `6` langues, vCard `75` o UTF-8 ; (3) `vault_scope` Fail-Closed & `readOnly` strict ; (4) fusion `1` `Undo` & seuil `1 500` car. sans troncature ; (5) solde `AG-02` (retrait `modalsGlobalAndDevice.ts` de `LEGACY_STAGE3_COMPACTION_CAPS`).
+▸ Profil 2 ciblé : `/regles-evolutions/REGLES_PROJET.md`, `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/METHODOLOGIE_EVOLUTION.md`, `/regles-evolutions/GABARITS_AUDITS.md` (§1–§2) et les seuls fichiers créés/modifiés en `4.1d` : `src/contracts/{workers,workerQueries}.ts`, `src/data-engine/{deltaSync*,safLocal*,powerGovernor,googleDrive*,dataWorkerHandlers,dataWorkerClient}.ts`, `src/kernel/deviceProfileManager.ts`, `src/ui-kit/{modalDeviceProfilesSection,modalDeviceSettings,modalsGlobalAndDevice}.ts`, `src/renderer/{shellSyncAndProfileBridge,shellModalsBridge,rendererChromeMount,rendererWorkspaceCycle,universalRenderer}.ts`, `src/appEntry.ts`, `src/i18n/fr.json`, `src/theme/{base,print}.css`, tests `4.1d`.
+▸ Points de vigilance spécifiques de `4.1d` : (1) `6` règles SAF & validation `Option 1` sans dépendance cloud, (2) `4` mécanismes Google Drive (`CryptoKey` non-extractable, zéro `localStorage`/`window.open`, dégradation douce `401`/`403`), (3) séparation stricte `sync_device_id` ≠ `device_profile_id` + liste blanche `Solution 2` sans fuite dans `spaces`/`.zip`/diagnostic, (4) scission `shellModalsBridge <= 20 Ko`, plafonds `<= 22 Ko` et `src/kernel/ < 15 %`, (5) cohérence finale `Tranche 4.1` (`4.1a`–`4.1d`) et prêt pour `4.2`.
 
 DÉROULEMENT (6 ÉTAPES — `/regles-evolutions/GABARITS_AUDITS.md §1`)
-1. Batterie mécanique bornée (`lint`, `npm test`, `check-version`, `build`, `test:guard` sur `dist/`) + inspection lecture seule + recette Chromium (`1280×800` + `390×844`, `playwright-cli close-all` avant/après, `0` erreur console) + contrôle par exception `Règles ➔ Code`.
-2. Sauvegarder `/regles-evolutions/Audit_Etat_Situation_4_1c.md` (`EN ATTENTE D'ARBITRAGE`), afficher synthèse + options A/B/C/D + message de commit, et STOPPER à l'Étape 4.
-3. Après accord explicite : exécuter Étapes 5–6 (micro-passes `<= 5–6` fichiers si nécessaire, consolidation `HISTORIQUE_ETAPES_AUDITS.md` dont solde `AG-02`, suppression rapport temporaire, synchro doc, puis Porte d'arrêt Étape 6 Capitalisation).
+1. Batterie mécanique bornée (`lint`, `npm test`, `check-version`, `build`, `test:guard` sur `dist/`) + inspection lecture seule des fichiers ciblés + recette navigateur réel Chromium (`1280×800` + `390×844`, `playwright-cli close-all` avant/après, `0` erreur console) + contrôle par exception `Règles ➔ Code`.
+2. Sauvegarder `/regles-evolutions/Audit_Etat_Situation_4_1d.md` (`EN ATTENTE D'ARBITRAGE`), afficher synthèse + options A/B/C/D + message de commit, et STOPPER à l'Étape 4.
+3. Après accord explicite : exécuter Étapes 5–6 (micro-passes `<= 5–6` fichiers si nécessaire, consolidation `HISTORIQUE_ETAPES_AUDITS.md` + clôture `Tranche 4.1`, suppression rapport temporaire, synchro doc, puis Porte d'arrêt Étape 6 Capitalisation).
 ````
