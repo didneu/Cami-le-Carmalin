@@ -1,6 +1,6 @@
 # Plan Opérationnel & Découpage DAG — Étape 4 (`Point 4.0` : `J` + `K` + Clôture)
 
-> **STATUT DU DOCUMENT :** `🔒 ARRÊTÉ & VIVANT` — Plan opérationnel canonique de l'Étape 4 (`Point 4.0 🔒` · `Tranche 4.1 ✅ Stabilisée` [`4.1a ✅` · `4.1b ✅` · `4.1c ✅` · `4.1d ✅`] · suite prête : `4.2–4.8`, cadence **Option permanente `10A`**, [`METHODOLOGIE_EVOLUTION.md §3.1`](./METHODOLOGIE_EVOLUTION.md)).
+> **STATUT DU DOCUMENT :** `🔒 ARRÊTÉ & VIVANT` — Plan opérationnel canonique de l'Étape 4 (`Point 4.0 🔒` · `4.1a–4.1d ✅` · suite prête : `4.1e` ➔ `4.2–4.8`, cadence **Option permanente `10A`**, [`METHODOLOGIE_EVOLUTION.md §3.1`](./METHODOLOGIE_EVOLUTION.md)).
 > **Références canoniques :** [`HISTORIQUE_ETAPES_AUDITS.md §5`](./HISTORIQUE_ETAPES_AUDITS.md), [`ARCHITECTURE_TECHNIQUE.md §12.8 (point 15)`](./ARCHITECTURE_TECHNIQUE.md), [`REGLES_CONCEPTION_DEV.md §2–§6`](./REGLES_CONCEPTION_DEV.md) et [`REGLES_UI_UX.md §7`](./REGLES_UI_UX.md).
 
 ---
@@ -15,6 +15,7 @@
   - 2.2. Sous-tranche `4.1b` — Carnet `#1` Utilisable : Template, Notice HTML, `5` Briques `#1`, Vue Liste, Modale `6` Gabarits & `Affichage & Filtres` — **`✅ CLÔTURÉE & ASSAINIE (25/12/2026)`**
   - 2.3. Sous-tranche `4.1c` — Briques Transverses `deduplication` (`9ᵉ`) & `interactive-entities` (`12ᵉ`) + Partage Unifié — **`✅ CLÔTURÉE & ASSAINIE (26/12/2026)`**
   - 2.4. Sous-tranche `4.1d` — `DeltaSync` (Dossier Local / Android SAF ➔ Google Drive Résilient) & Profils d'Appareil `Solution 2` — **`✅ CLÔTURÉE & ASSAINIE (27/12/2026)`**
+  - 2.5. Sous-tranche `4.1e` — Dictée Vocale Rapide « Nouveau » (`SpeechRecognition` paresseux, `Option 1 + Choix A`) — *Portée : bouton micro `26B` si supporté, création directe `statusCode: 'nouveau'` via `CommandBus`, repli texte sur erreur micro, `0` o au boot*
 - **3. Point `K` — Planification Complète des Tranches `4.2` à `4.8` & Clôture Globale Étape 4** — *Portée : ordonnancement DAG, dépendances, arbitrages tranchés (`Zéro Trace`, migration `v1` + bilan, import `.ics` entrant en `4.6`, `3` vues génériques `4.7`, Archivage Hybride `4.8`), sous-tranches et courts audits uniques `N+1` / `N+2`*
   - 3.1. Tranche `4.2` — Multi-instanciation uniforme `Option M1-Multi-instance`, Brique E `États personnalisés` & Modèle canonique de test « Zéro Trace » (`~5–7` prompts + court `Prompt N+1` unique)
   - 3.2. Tranche `4.3` — Scindée en `4.3a` (`4` Vues Calendriers) & `4.3b` (`2` Annuaires Partagés + Brique `Acteurs`) (`~5–7` + `~5–7` prompts + `2` courts `Prompt N+1` uniques)
@@ -129,6 +130,13 @@ La `Tranche 4.1` est scindée en **`4` sous-tranches séquentielles, compilables
 | **`4.1d.9`** | `src/__tests__/` | Tests bout-en-bout `googleDriveAndProfiles.test.ts` (cycle session `AES-GCM` `IndexedDB`, `401/403` + repli hors-ligne, reprise `Solution 2` *Reprendre* vs *Copier* avec `sync_device_id` distinct garanti, zéro fuite jeton OAuth dans `spaces`, réactivité Modales 1/2, annulation `ProgressBus`) + recette navigateur réel. | `lint` + `npm test` + `build` + Playwright | **`Helium`** |
 | **`Prompt 10`** | Audit `N+1` | **Court `Prompt N+1` unique `4.1d` & Clôture `Tranche 4.1` en `6` étapes (`GABARITS_AUDITS.md`) `[Neon]`** *(clôturé le `27/12/2026` : sécurité allowlist/SQL statique, délégation paresseuse `runDeltaSyncCycleWithStore`, budget bundle `462,58 Ko < 500 Ko`, réactivité Modales 1/2 ➔ **Point de Stabilisation `✅ Stabilisé` réouvrable**)*. | `lint` + `npm test` + `build` + Playwright | **`Neon`** |
 
+### 2.5. Sous-tranche `4.1e` — Dictée Vocale Rapide « Nouveau » (`SpeechRecognition` paresseux, `Option 1 + Choix A`)
+- **Arbitrage développeur (`4.1.30`, `27/12/2026`) :** rapatriée immédiatement avant `4.2` (`Option 1 + Choix A`) pour permettre la création vocale rapide au statut **`Nouveau`** dès les tests du Carnet `#1`.
+- **Prérequis DAG :** `4.1b` (`listView` `supportsVoiceInput`/`onVoiceInputRequest`, `clay3dSymbols` `26B`, `CommandBus`).
+- **Découpage prévu (`~1–2` prompts courts : `1×Helium` + court `Prompt N+1` unique `[Neon]` si `N >= 2`, zéro octet au boot) :**
+  - Détection stricte `SpeechRecognition || webkitSpeechRecognition` (`Choix A` : bouton micro icône `26B` masqué si non supporté ou si `readOnly`/`includeTrashed`, zéro bouton factice `REGLES_UI_UX.md §1.3 & §7`) ;
+  - Contrôleur paresseux `import()` au clic (`src/renderer/quickVoiceCreate.ts` + modale de repli `src/ui-kit/voiceQuickCreateModal.ts`, pointeur `/reference_historique_v1/src/ui/modals/elementEditorAndMediaModal.ts` l. `2209–2532` : résultats intermédiaires, anti-doublon, timeout inactivité `12 s`, `AbortSignal`, création `statusCode: 'nouveau'` en `1` `Undo`, repli saisie `Nouveau` uniquement sur refus/erreur/hors-ligne/silence) + câblage `carnetViewHost.ts`/`rendererWorkspaceCycle.ts`, clés `src/i18n/fr.json`, CSS `src/theme/base.css`, tests & recette Chromium (`dist/assets/index-*.js < 500 kB`).
+
 ---
 
 ## 3. Point `K` — Planification Complète des Tranches `4.2` à `4.8` & Clôture Globale Étape 4
@@ -209,8 +217,9 @@ Toutes les tranches ci-dessous respectent l'**Option permanente `10A`** (prompts
 4.1a ✅ (Fondation Données / Calculs / Noyau)
   ➔ 4.1b ✅ (Carnet #1 Utilisable : Template, 5 Briques, Liste, Modale 6 gabarits, Filtres/Zoom)
   ➔ 4.1c ✅ (deduplication 9ᵉ + interactive-entities 12ᵉ + Partage unifié)
-  ➔ 4.1d ✅ (DeltaSync Local/SAF ➔ Google Drive Résilient + Profils Solution 2)                ◄── Tranche 4.1 ✅ Stabilisée !
-  ➔ 4.2  (Option M1 Multi-instanciation + Brique E États + Test canonique Zéro Trace)          ◄── Prochaine porte d'entrée !
+  ➔ 4.1d ✅ (DeltaSync Local/SAF ➔ Google Drive Résilient + Profils Solution 2)                ◄── Stabilisé (27/12/2026) !
+  ➔ 4.1e (Dictée vocale rapide Nouveau : SpeechRecognition paresseux, Option 1 + Choix A)    ◄── Prochaine porte d'entrée (Phase 8) !
+  ➔ 4.2  (Option M1 Multi-instanciation + Brique E États + Test canonique Zéro Trace)          ◄── Prompts à régénérer avec Neon !
   ➔ 4.3a (4 Vues Calendriers enrichies : Jour/Semaine/Mois hauteur variable & zoom case/Année)
   ➔ 4.3b (2 Annuaires Partagés + Brique Acteurs Option A)
   ➔ 4.4  (Médias OPFS/SAF + Brique J Impression/HTML/Tableur + Sauvegarde Globale .zip)
@@ -221,11 +230,11 @@ Toutes les tranches ci-dessous respectent l'**Option permanente `10A`** (prompts
 ```
 
 ### 4.2. Volumétrie globale estimative & Répartition Free Tier (`Option 10A`)
-- **Total Étape 4 (estimation économique) :** **`12` tranches/sous-tranches** (`4.1a` à `4.8`), en minimisant le nombre de prompts courts (`1–4` fichiers / `<= 500–600` l., `~5–9` prompts de code par tranche à partir de `4.1c`), complétés chacun par **`1` seul court `Prompt N+1` unique `[Neon]`** (`GABARITS_AUDITS.md`) et **`1` seul court `Prompt N+2` unique `[Neon]`** en clôture d'Étape 4. Chaque session reste calibrée en chat vierge sur `4–6` prompts/j en jours critiques/UI et `6–8` prompts/j en jours standards.
-- **Discipline `Option 10A` :** `/regles-evolutions/PROMPTS_ACTIFS.md` et `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md` ne sont rédigés **qu'une seule tranche à la fois** (`Tranche 4.1 ✅` [`4.1a–4.1d ✅`] ➔ suivante : **`4.2`**).
+- **Total Étape 4 (estimation économique) :** **`13` tranches/sous-tranches** (`4.1a` à `4.8`, incluant `4.1e`), en minimisant le nombre de prompts courts (`1–4` fichiers / `<= 500–600` l., `~5–9` prompts de code par tranche à partir de `4.1c`, `1–2` prompts pour `4.1e`), complétés chacun par **`1` seul court `Prompt N+1` unique `[Neon]`** lorsque `N >= 2` (`GABARITS_AUDITS.md`) et **`1` seul court `Prompt N+2` unique `[Neon]`** en clôture d'Étape 4. Chaque session reste calibrée en chat vierge sur `4–6` prompts/j en jours critiques/UI et `6–8` prompts/j en jours standards.
+- **Discipline `Option 10A` :** `/regles-evolutions/PROMPTS_ACTIFS.md` et `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md` ne sont rédigés **qu'une seule tranche à la fois** (prochaine rédaction `Neon` : **`4.1e`**, puis régénération complète de **`4.2`**).
 
-### 4.3. Ressources externes (`Phase 7`) & Prochaine Porte d'Entrée (`4.2`)
-- **`4.1a–4.1c` (`✅`), `4.2`, `4.3a`, `4.3b`, `4.6`, `4.7`, `4.8` :** `100 %` internes (`0` ressource externe ni nouvelle dépendance npm).
+### 4.3. Ressources externes (`Phase 7`) & Prochaine Porte d'Entrée (`4.1e` ➔ `4.2`)
+- **`4.1a–4.1c` (`✅`), `4.1e`, `4.2`, `4.3a`, `4.3b`, `4.6`, `4.7`, `4.8` :** `100 %` internes (`0` ressource externe ni nouvelle dépendance npm).
 - **`4.1d` (`✅`, Google Drive) :** `MockSafFs` et `MockSyncTransport` couvrent `100 %` des tests automatisés hors-ligne ; le passage de l'écran de consentement OAuth Google Cloud de *Test* `7` j vers **Production** reste requis uniquement avant diffusion grand public (`AG-04`).
 - **`4.4` (Brique J Tableur) :** dépendances `xlsx` / `papaparse` vérifiées et confinées en `await import()` paresseux dans `ComputeWorker` (`0` octet au boot).
-- **Prochaine porte d'entrée opérationnelle (`Phase 8` au format court) :** ouvrir un **nouveau chat vierge (`Neon`)** pour rédiger `/regles-evolutions/PROMPTS_ACTIFS.md` de **`4.2`** (Multi-instanciation uniforme `Option M1-Multi-instance`, Brique E `États personnalisés` & Modèle canonique « Zéro Trace » `5` surfaces) au format court (`~5–7` prompts + `1` court `Prompt N+1` unique), puis lancer la `Phase 9`.
+- **Prochaine porte d'entrée opérationnelle (`Phase 8` au format court) :** ouvrir un **nouveau chat vierge (`Neon`)** pour rédiger `/regles-evolutions/PROMPTS_ACTIFS.md` de **`4.1e`** (Dictée vocale rapide `Nouveau`, `Option 1 + Choix A`), puis après `4.1e` régénérer intégralement avec **`Neon`** les prompts `4.2` (Multi-instanciation uniforme `Option M1-Multi-instance`, Brique E `États personnalisés` & Modèle canonique « Zéro Trace » `5` surfaces).

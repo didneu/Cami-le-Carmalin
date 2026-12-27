@@ -29,7 +29,7 @@
   - **Étape 4 — Sous-tranche `4.1c` (`✅ CLÔTURÉE & ASSAINIE`, `26/12/2026`) :** briques transverses `deduplication` (`9ᵉ` `G.2`, fusion `1` `Undo`) & `interactive-entities` (`12ᵉ`, `6` langues, `vCard 3.0`, couture `facets.annuaire`), partage direct unifié (`<= 1 500` car., `sms:` iOS/Android, `vault_scope` Fail-Closed), solde **`AG-02`**.
   - **Étape 4 — Sous-tranche `4.1d` & `Tranche 4.1` complète (`✅ STABILISÉE`, `27/12/2026`) :** `DeltaSync` Dossier local/SAF ➔ Google Drive Résilient (`OAuth2 PKCE` + `AES-GCM-256` `IndexedDB`, `6` règles SAF, `PowerGovernor`), profils d'appareil `Solution 2`, couture paresseuse complète (`shellSyncTransportsFactory.ts`, Modales en `import()`) — **`51/51` suites · `393/393` tests**, `src/kernel/` = **`8,85 % < 15 %`**, `dist/assets/index-*.js` = **`462,58 Ko`** (`0` warning), recette Chromium `1280×800` + `390×844` **`0` erreur**.
   - **Gouvernance (`25–26/12/2026`) :** allègement en `2` profils de lecture à **économie de contexte prioritaire** (`/regles-evolutions/MEMO_EXECUTION_COURTE.md`), `3` micro-détecteurs mécaniques, prompts courts en nombre minimal équilibré, retour aux `3` courts prompts d'audit uniques (`GABARITS_AUDITS.md`), écriture bornée `<= 25 Ko` en Phase 8, registre [`HISTORIQUE_ETAPES_AUDITS.md`](./HISTORIQUE_ETAPES_AUDITS.md) et centralisation complète dans `/regles-evolutions/`.
-- **Prochaine action opérationnelle :** ouvrir la **`Phase 8`** de la tranche suivante **`4.2`** (Multi-instanciation uniforme `Option M1-Multi-instance`, Brique E `États personnalisés` & Modèle canonique « Zéro Trace ») dans un nouveau chat vierge (`Neon`, `Option 10A`).
+- **Prochaine action opérationnelle :** ouvrir la **`Phase 8`** du micro-lot **`4.1e`** (Dictée vocale rapide `Nouveau`, `Option 1 + Choix A`), puis régénérer à neuf avec **`Neon`** les prompts `Phase 8` de la tranche **`4.2`** (Multi-instanciation uniforme `Option M1-Multi-instance`, Brique E `États personnalisés` & Modèle canonique « Zéro Trace »).
 
 ---
 
@@ -82,6 +82,7 @@ Conformément à [`/regles-evolutions/REGLES_PROJET.md §2.1`](./REGLES_PROJET.m
 
 ### 4.1. Questions du développeur
 *Les `30` arbitrages fondateurs historiques (entrées `4.1.1` à `4.1.29`, décisions `n°1` à `n°30`, `12/12/2026`–`18/12/2026`) et les `8` sessions du `Point 4.0` (`20/12/2026`) sont intégralement archivés et synthétisés dans [`HISTORIQUE_ETAPES_AUDITS.md §3 & §5.1`](./HISTORIQUE_ETAPES_AUDITS.md) et appliqués dans les règles/annexes. Toute nouvelle question du développeur est consignée ici à partir de `4.1.30`.*
+- **`4.1.30` (`27/12/2026` — Dictée vocale rapide `Nouveau` dès l'Étape 4, `✅ Validé : Option 1 + Choix A`) :** intégration anticipée avant `4.2` sous forme de sous-tranche **`4.1e`** (`SpeechRecognition` `import()` paresseux au clic, création directe `statusCode: 'nouveau'`, bouton micro `26B` affiché uniquement si supporté par le navigateur courant et hors Lecture seule/Corbeille, repli saisie rapide uniquement en cas d'erreur/refus/hors-ligne/silence — [`REGLES_UI_UX.md §7`](./REGLES_UI_UX.md) & [`PLAN_ETAPE_4_DAG_TRANCHES.md §2.5`](./PLAN_ETAPE_4_DAG_TRANCHES.md)). Les prompts `4.2` devront être régénérés à partir de zéro avec `Neon` après `4.1e`.
 
 ---
 
