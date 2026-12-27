@@ -1,374 +1,355 @@
-# Prompts d'Exécution Actifs — Étape 4 · Sous-Tranche `4.1d`
+# Prompts d'Exécution Actifs — Étape 4 · Tranche `4.2` (`Option 10A`)
 
-> **Périmètre :** Sous-tranche **`4.1d`** (`PLAN_ETAPE_4_DAG_TRANCHES.md §2.4`) — `DeltaSync` (Dossier local / Android SAF ➔ Google Drive résilient) & Profils d'appareil `Solution 2` : `9` prompts de code/tests courts (`~1,8–2,3 Ko` chacun) + `1` seul court `Prompt 10 (N+1)` unique `[Neon]` (`GABARITS_AUDITS.md`).
-> **Discipline :** `1` prompt = `1` nouveau chat vierge · Profil 1 (`ETAT_REPRISE.md`, `ARCHITECTURE_MAP.md`, `MEMO_EXECUTION_COURTE.md`) · **`APP_VERSION` = `v2.0.0.0` (inchangée)** · Push GitHub après chaque prompt.
-
----
-
-## Prompt 1 : Contrats RPC `DeltaSync` + Moteur Cœur (`deltaSyncTypes`, `deltaSyncEngine`, `.pack`) [Neon]
-
-````
-Prompt 1 : Contrats RPC `DeltaSync` + Moteur Cœur (`deltaSyncTypes`, `deltaSyncEngine`, `.pack`) [Neon]
-
-MODÈLE IA : Neon (Mode Max — Nouveau chat vierge obligatoire)
-COMPARTIMENT : `src/contracts/` ➔ `src/data-engine/` (Lot `4.1d.1`)
-VERSION : v2.0.0.0 (inchangée)
-
-OBJECTIF
-Livrer les contrats RPC `DeltaSync` (`0` o) et le moteur cœur différentiel (`deltaSyncTypes.ts`, `deltaSyncEngine.ts`, `deltaSyncSnapshotHelpers.ts`) gérant `manifest.json`, `.pack` (`DeflateRaw` + `SHA-256`), `deltas/dev_<sync_device_id>.jsonl`, compaction `>= 500` ops / `512 Ko`, fenêtre tombstones `180` j et garde `tombstone_horizon_hlc`.
-
-LECTURES PRÉALABLES
-▸ Profil 1 + `src/contracts/workerQueries.ts`, `src/contracts/workers.ts` (l. 35–70, 240–390), `src/data-engine/syncJournalWriter.ts`, `src/data-engine/hlcFieldMerger.ts` (l. 1–105, 480–523), `src/data-engine/spacesRepository.ts` (l. 1–60, 330–364).
-▸ `[voir ARCHITECTURE_TECHNIQUE.md §12.3]` et `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §2.4]` (`4.1d.1`).
-
-FICHIERS & SPÉCIFICATIONS
-▸ `src/contracts/workerQueries.ts` (`0` o) : ajouter les types RPC `DeltaSync` (`sync_pull_pending_ops`, `sync_mark_ops_pushed`, `sync_apply_remote_ops`, `sync_export_pack`, `sync_import_pack`, `sync_get_state`) et `DeltaSyncApplyResult` (`appliedCount`, `longTextConflictRecordIds`, `deferredVaultCount`, `latestHlc`) dans `DataWorkerExtendedRequest` / `DataWorkerExtendedSuccessResponse` (ré-exportés par `workers.ts`).
-▸ `src/data-engine/deltaSyncTypes.ts` *(nouveau, `<= 10 Ko`, compatible `tsconfig.worker.json` sans `window`/`document`)* : `SyncTransportAdapter` (arborescence `manifest.json`, `snapshots/base_active.pack`, `deltas/dev_<sync_device_id>.jsonl`, `ETag`/`If-Match`, `AbortSignal`), `DeltaSyncManifest` (`format_version: 2`, `snapshot_hlc`, `tombstone_horizon_hlc`, `active_pack`, `archive_packs`, `last_compacted_at`, `min_compatible_app_version`), constantes (`COMPACTION_MIN_OPS = 500`, `COMPACTION_MIN_BYTES = 512 * 1024`, `TOMBSTONE_RETENTION_DAYS = 180`).
-▸ `src/data-engine/deltaSyncSnapshotHelpers.ts` *(nouveau, `<= 16 Ko`)* : `exportDeltaSnapshotPack` & `importDeltaSnapshotPack` (`ZipCodecContract` `DeflateRaw` + empreinte `SHA-256` Web Crypto, conservation tombstones `>= 180` j, réconciliation complète depuis `.pack` si `localLastSyncHlc < manifest.tombstone_horizon_hlc` suivie du rejeu `pushed_mask = 0`, purge index dérivés `FTS5` et ré-indexation).
-▸ `src/data-engine/deltaSyncEngine.ts` *(nouveau, `<= 20 Ko`)* :
-  • `applyRemoteSyncOps(driver, ops, opts)` : fusion `HLC` N1/N2 via `hlcFieldMerger.ts`, concaténation texte long `Option B` déterministe/idempotente, `purge_brique_facet`, `delete_tombstone`, `skipSyncJournal: true` (zéro boucle d'écho `sync_journal`), report `vault_scope` verrouillé (`deferredVaultCount`).
-  • `runDeltaSyncCycle(driver, transport, zipCodec, opts)` : pull distant ➔ contrôle `tombstone_horizon_hlc` ➔ application atomique ➔ push opérations locales non poussées (`pushed_mask = 0`) vers `deltas/dev_<sync_device_id>.jsonl` ➔ marquage `pushed_mask = 1` ➔ compaction `.pack` si seuils atteints ➔ mise à jour curseur `sync_cursors` en `local_device_kv`. Boucles strictement bornées `B1` (`MAX_*`, `checkAbort(signal)`), `onProgress`.
-
-TESTS & CAS E/S
-▸ Vérifier la compilation stricte `tsc -p tsconfig.worker.json` et l'absence de runtime dans `src/contracts/`. Tests dédiés complets couverts en `Prompt 3` (+ 1 test fumée `contractsZeroRuntime` & `test:guard`).
-
-VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 60s npm run test:domain`
-
-ACCEPTATION
-- `DeltaSync` cœur + `.pack` + garde `tombstone_horizon_hlc` + anti-écho compilent sous `tsconfig.worker.json`, chaque module `<= 22 Ko`, zéro `while (true)`.
-- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
-````
+> **Périmètre :** Tranche **`4.2`** (`PLAN_ETAPE_4_DAG_TRANCHES.md §3.1`) — Multi-instanciation `100 %` uniforme (`Option M1`), solde dette **`AG-09`**, Brique E `etats_personnalises` (paresseuse `import()`), Modale 3 multi-instances, `Affichage & Filtres` + Vue Liste par instance, et modèle canonique réutilisable « Zéro Trace » (`5` surfaces) : `7` prompts de code/tests courts + `1` seul court `Prompt 8 (N+1)` unique `[Neon]` (`GABARITS_AUDITS.md §1–§2`).
+> **Discipline :** `1` prompt = `1` nouveau chat vierge · Profil 1 (`ETAT_REPRISE.md`, `ARCHITECTURE_MAP.md`, `MEMO_EXECUTION_COURTE.md`) · **`APP_VERSION` = `v2.0.0.0` (inchangée)** · Progression visible `▶ <Lot/Test> — <repère bref> (max <N>s)` · Budget boot `dist/assets/index-*.js < 500 kB` · Push GitHub après chaque prompt.
 
 ---
 
-## Prompt 2 : Transport Local / Android SAF (`6` règles) & Gouverneur Énergie (`powerGovernor`) [Neon]
+## Prompt 1 : Socle `Option M1` 100 % uniforme, Contrats, `CommandBus`, `DataDictionary` & Solde `AG-09` [Helium]
 
 ````
-Prompt 2 : Transport Local / Android SAF (`6` règles) & Gouverneur Énergie (`powerGovernor`) [Neon]
-
-MODÈLE IA : Neon (Mode Max — Nouveau chat vierge obligatoire)
-COMPARTIMENT : `src/data-engine/` (Lot `4.1d.2`)
-VERSION : v2.0.0.0 (inchangée)
-
-OBJECTIF
-Transplanter chirurgicalement le transport Dossier local / Android SAF conforme aux `6` règles permanentes SAF (`safLocalTransport.ts`) et le gouverneur d'énergie (`powerGovernor.ts`) sans dépendance directe à `window`/`document` pour `tsconfig.worker.json`.
-
-LECTURES PRÉALABLES
-▸ Profil 1 + `src/data-engine/deltaSyncTypes.ts`, `[voir REGLES_CONCEPTION_DEV.md §5.1]` (`6` règles SAF intégrales).
-▸ Pointeurs `/reference_historique_v1/` (`grep` + fenêtre `150–250` l. uniquement) : `src/storage/connection/idbAndConnectionHelpers.ts`, `src/storage/ioAndSync/localAdapters.ts`, `src/storage/connection/powerGovernor.ts`.
-
-FICHIERS & SPÉCIFICATIONS
-▸ `src/data-engine/safLocalHelpers.ts` *(nouveau, `<= 16 Ko`, compatible `tsconfig.worker.json`)* :
-  • Interfaces duck-typées injectables (`SafFileHandleLike`, `SafDirectoryHandleLike`, `SafIdbHandleStore`, `SafHostAdapter` pour `showDirectoryPicker` / `showSaveFilePicker` / geste utilisateur).
-  • `readSafCompatibleBytes()` & `readSafCompatibleText()` avec repli `FileReader` pour flux pipe `content://`.
-  • `openSafCompatibleWritable()` en `3` tentatives (`{ keepExistingData: false }` ➔ `{ keepExistingData: false, mode: 'siloed' }` ➔ `createWritable()`), détection `isAndroidSafWriteBlockedError()`, capture geste utilisateur `prepareFsaUserGestureIfActive` avant tout `await`.
-  • Clés IndexedDB rétrocompatibles `writable_file_v1:<folderKey>:<filename>` (`ensureWritableOverridesLoaded`, `listFsaFileHandlesByPrefix`) + dossier racine par défaut `'Cami-le-Carmalin'` (zéro chemin absolu supposé).
-▸ `src/data-engine/safLocalTransport.ts` *(nouveau, `<= 20 Ko`)* :
-  • Classe `SafLocalSyncTransport` implémentant `SyncTransportAdapter` sur un `SafDirectoryHandleLike` (racine `'Cami-le-Carmalin'`, `manifest.json`, `snapshots/base_active.pack`, `deltas/dev_<id>.jsonl`, `medias/`).
-  • Règle 3 : sur erreur d'écriture SAF (`FLAG_SUPPORTS_WRITE` absent), sauvegarde `.bak`, test `typeof dir.removeEntry === 'function'`, suppression puis recréation ; si `create: true` bloqué ➔ bascule `showSaveFilePicker({ startIn: root })` + persistance `writable_file_v1:*`.
-  • Règles 4 & 5 : gestion `medias/` protégée contre `isAndroidSafWriteBlockedError` sans interrompre la synchro ; repli racine `writeBackupZipToVirtualRoot` si `backups/` bloqué en excluant `VALID_BACKUP_FILENAME_REGEX` du scan JSON/Delta.
-▸ `src/data-engine/powerGovernor.ts` *(nouveau, `<= 12 Ko`)* :
-  • Transplantation `PowerAndSyncGovernor` (`ADAPTIVE_SYNC_BACKOFF_STEPS_MS`, `ADAPTIVE_SYNC_MAX_IDLE_MS = 300_000`, seuil batterie `< 20 %` ➔ multiplicateur `×3`, pause visibilité masquée / hors-ligne, reprise immédiate sur réveil, hôte injectable sans `window`/`document` direct, zéro fuite d'écouteurs `dispose()`).
-
-TESTS & CAS E/S
-▸ Vérification compilation Worker + garde-fous ; suite complète des `6` familles SAF et bi-appareils livrée au `Prompt 3` suivant.
-
-VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard`
-
-ACCEPTATION
-- Les `6` règles permanentes SAF (`REGLES_CONCEPTION_DEV.md §5.1`) et `PowerAndSyncGovernor` sont implantés proprement (`<= 20 Ko`/fichier, zéro `localStorage`, zéro `window.open`, `tsconfig.worker.json` vert).
-- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
-````
-
----
-
-## Prompt 3 : Doublures Hors-Ligne `MockSafFs`/`MockSyncTransport` & Suite `deltaSyncAndSaf.test.ts` (Option 1) [Helium]
-
-````
-Prompt 3 : Doublures Hors-Ligne `MockSafFs`/`MockSyncTransport` & Suite `deltaSyncAndSaf.test.ts` (Option 1) [Helium]
+Prompt 1 : Socle `Option M1` 100 % uniforme, Contrats, `CommandBus`, `DataDictionary` & Solde `AG-09` [Helium]
 
 MODÈLE IA : Helium (Mode Défaut — Nouveau chat vierge)
-COMPARTIMENT : `src/__tests__/` (Lot `4.1d.3` — Validation Option 1 `100 %` hors-ligne avant Google Drive)
+COMPARTIMENT : `src/contracts/` ➔ `src/compute/` ➔ `src/kernel/` ➔ `src/i18n/` + `templateRegistry.ts` (Lot `4.2.1`)
 VERSION : v2.0.0.0 (inchangée)
 
 OBJECTIF
-Construire les doublures déterministes hors-ligne (`mockSafFs.ts`, `mockSyncTransport.ts`) et prouver de bout en bout sur `node:sqlite` réel la conformité des `6` familles SAF, la synchronisation `DeltaSync` bi-appareils, la compaction `.pack`, la garde `> 180` j et les conflits `Option B`.
+Rendre la multi-instanciation `100 %` uniforme dès la 1ʳᵉ instance (`<briqueId>:<uuidv7>` + `instanceLabel` libre éditable) sur les contrats, `moduleKeyUtils` (solde `AG-09`), `CommandBus`, `DataDictionary` et `createCarnetFromBlueprint()`.
 
 LECTURES PRÉALABLES
-▸ Profil 1 + `src/data-engine/deltaSyncTypes.ts`, `src/data-engine/deltaSyncEngine.ts`, `src/data-engine/deltaSyncSnapshotHelpers.ts`, `src/data-engine/safLocalTransport.ts`, `src/data-engine/powerGovernor.ts`, `src/__tests__/helpers/nodeSqliteTestDriver.ts`, `package.json`.
-▸ `[voir REGLES_CONCEPTION_DEV.md §5.1 & §6]` (règles anti-gel harnais + `6` familles SAF).
+▸ Profil 1 + `src/contracts/plugins.ts` (l. 1–165), `src/compute/moduleKeyUtils.ts`, `src/kernel/commandBusBriquesAndTrash.ts` (l. 1–230), `src/i18n/dataDictionary.ts` (l. 120–260), `src/renderer/templateRegistry.ts` (l. 1–145), `src/__tests__/architectureCanonicalGuard.ts` (l. 220–290).
+▸ `[voir REGLES_CONCEPTION_DEV.md §4.2]` et `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §3.1]` (`4.2` + `AG-09`).
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/__tests__/helpers/mockSafFs.ts` *(nouveau, `<= 16 Ko`, conforme anti-gel `inspect.custom`)* : système de fichiers virtuel SAF injectable simulant : lecture normale & flux pipe `FileReader` (`content://`), `createWritable` modes `1/2/3`, blocage `FLAG_SUPPORTS_WRITE` (`isAndroidSafWriteBlockedError`), blocage `create: true` + `showSaveFilePicker`, sous-dossier `backups/` ou `medias/` bloqué, et store mémoire `writable_file_v1:*`.
-▸ `src/__tests__/helpers/mockSyncTransport.ts` *(nouveau, `<= 12 Ko`)* : implémentation déterministe de `SyncTransportAdapter` avec simulation `ETag`/`If-Match`, erreurs `409`/`412`, coupures réseau, latence contrôlée et vérification `AbortSignal`.
-▸ `src/__tests__/deltaSyncAndSaf.test.ts` *(nouveau, `< 1 500` l., `try ... finally`)* + inscription dans `package.json` (`test` et `test:storage`) :
-  • Couture réelle `2` bases SQLite (`Appareil A` & `Appareil B` sur `node:sqlite` + `nativeZipCodec`) reliées par `SafLocalSyncTransport(mockSafFs)` : création/édition/suppression/purge brique propagées sans duplication ni boucle d'écho `sync_journal`.
-  • `6` familles SAF vérifiées une par une (`content://` `FileReader`, `writable_file_v1:*`, `.bak` + `removeEntry` + `showSaveFilePicker`, repli `medias/` bloqué, repli racine `backup_*.zip` exclu du scan Delta, capture geste utilisateur).
-  • Compaction `.pack` dès `>= 500` ops ou `>= 512 Ko` + reconnexion d'un appareil `> 180` j (`localLastSyncHlc < tombstone_horizon_hlc` ➔ réconciliation `.pack` sans ressusciter l'élément purgé + rejeu local `pushed_mask = 0`).
-  • Conflit texte long concurrent `Option B` déterministe et idempotent + report `vault_scope` verrouillé + tests négatifs (`ETag` `412`, `AbortSignal`, `PowerAndSyncGovernor` batterie `< 20 %` & veille).
+▸ `src/contracts/plugins.ts` (`0` o runtime) :
+  • Ajouter `ViewEtatBadgeItem` (`id`, `label`, `toneId: CarnetToneId`, `order: number`) et `ViewEtatBadgeDescriptor` (`instanceId`, `instanceLabel`, `showBadgeBeforeStatus: boolean`, `items: readonly ViewEtatBadgeItem[]`), puis exposer `readonly etatInstances?: readonly ViewEtatBadgeDescriptor[]` sur `ViewMountContext` (zéro import `views ➔ briques`).
+  • Exposer `readonly instanceLabel?: string` optionnel sur le contexte de montage de brique (`BriqueMountContext`) pour afficher l'intitulé libre de l'instance.
+▸ `src/compute/moduleKeyUtils.ts` *(solde `AG-09`)* :
+  • Aligner `MULTI_INSTANCE_BRIQUE_IDS` et sa JSDoc sur `REGLES_CONCEPTION_DEV.md §4.2` (conserver les IDs canoniques vérifiés par `architectureCanonicalGuard.ts` et `kernelFoundation.test.ts`), ajouter `ACTIVE_MULTI_INSTANCE_BRIQUE_IDS_V2 = ['etats_personnalises', 'categories'] as const`.
+  • Ajouter les helpers purs : `ensureCanonicalModuleKey(briqueIdOrKey, uuidFactory?)` (force `<briqueId>:<uuidv7>` dès la 1ʳᵉ instance pour toute brique multi-instance), `listInstanceKeysForBrique(enabledModules, briqueId)` et `normalizeInstanceLabel(raw, fallback, maxLen = 48)`.
+▸ `src/kernel/commandBusBriquesAndTrash.ts` :
+  • Dans `execBriqueEnableStep`, si `isMultiInstanceBrique(parsed.briqueId)` et `parsed.instanceId === null`, générer automatiquement `buildBriqueInstanceKey(parsed.briqueId, generateUuidV7())` pour garantir `Option M1` `100 %` uniforme dès la 1ʳᵉ instance ; initialiser `space.payload[moduleKey].instanceLabel` si absent.
+  • Garantir que `brique.purge_zero_trace` retire strictement la seule `moduleKey` ciblée de `enabledModules` et `space.payload` sans affecter les autres instances de la même brique.
+▸ `src/i18n/dataDictionary.ts` :
+  • Dans `isEntryVisibleInScope`, lorsque `entry.briqueId.includes(':')`, exiger la présence exacte `enabledBriques.has(entry.briqueId)` (sans repli sur le `briqueId` nu qui fuiterait une instance purgée).
+  • Dans `purgeBriqueEntries(carnetId, target)`, supprimer toutes les entrées dont `entry.briqueId === target || entry.fieldId.startsWith(`${target}.`)` en préservant toute autre instance (`categories:<uuid2>`, `etats_personnalises:<uuid2>`).
+▸ `src/renderer/templateRegistry.ts` :
+  • Dans `createCarnetFromBlueprint()`, convertir automatiquement toute brique multi-instance en `<briqueId>:<uuidv7>` avec `instanceLabel` par défaut dans `payload[instanceKey]` ; vérifier que le modèle `#1` (`01-carnet-echeances.json`) ne pré-coche PAS `etats_personnalises`.
+
+TESTS & CAS E/S
+▸ Étendre `src/__tests__/computeTimeAndModules.test.ts`, `src/__tests__/commandBusAndUndo.test.ts`, `src/__tests__/i18nAndDictionary.test.ts` et `src/__tests__/templateCarnet1.test.ts` :
+  • Activation de `etats_personnalises` ou `categories` sans `instanceId` produit toujours `<briqueId>:<uuidv7>` ; création de `2` instances puis purge `inst1` laisse `inst2` intacte dans `enabledModules` et `DataDictionary` ; `createCarnetFromBlueprint()` sur `#1` qualifie `categories:<uuidv7>` et laisse `etats_personnalises` absente.
 
 VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 90s npm run test:storage`
+▸ Avant chaque exécution, afficher `▶ <Lot/Test> — <repère bref> (max <N>s)` :
+  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 35s npm run test:guard` ➔ `timeout -k 3 45s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=40000 src/__tests__/contractsZeroRuntime.test.ts src/__tests__/computeTimeAndModules.test.ts src/__tests__/commandBusAndUndo.test.ts src/__tests__/i18nAndDictionary.test.ts src/__tests__/templateCarnet1.test.ts`
 
 ACCEPTATION
-- Option 1 validée `100 %` hors-ligne : `6` familles SAF + synchro bi-appareils + `.pack` + `> 180` j + `Option B` + négatifs passent sans mock de SQLite.
+- `Option M1` `100 %` uniforme actif dès la 1ʳᵉ instance, `AG-09` aligné côté code, `contractsZeroRuntime` & `test:guard` verts, chaque fichier `<= 22 Ko`, `APP_VERSION` inchangée `v2.0.0.0`.
 - `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
 
-## Prompt 4 : Session Google Drive OAuth2 PKCE Résiliente (`4` mécanismes & `AES-GCM-256`) [Neon]
+## Prompt 2 : Scission préventive `recordsRepository ➔ briqueFacetMaintenance`, Migration `categories ➔ categories:<uuidv7>` & Filtres Facettes [Neon]
 
 ````
-Prompt 4 : Session Google Drive OAuth2 PKCE Résiliente (`4` mécanismes & `AES-GCM-256`) [Neon]
+Prompt 2 : Scission préventive `recordsRepository ➔ briqueFacetMaintenance`, Migration `categories ➔ categories:<uuidv7>` & Filtres Facettes [Neon]
 
 MODÈLE IA : Neon (Mode Max — Nouveau chat vierge obligatoire)
-COMPARTIMENT : `src/data-engine/` (Lot `4.1d.4`)
+COMPARTIMENT : `src/data-engine/` + `src/briques/categories/categoriesHelpers.ts` (Lot `4.2.2`)
 VERSION : v2.0.0.0 (inchangée)
 
 OBJECTIF
-Transplanter l'authentification OAuth2 PKCE Google Drive sans secret client avec ses `4` mécanismes de robustesse (`CryptoKey` `AES-GCM-256` non-extractable en `IndexedDB`, renouvellement silencieux `~50ᵉ min`, contrôle au réveil, interception douce `401`/`403` + `Reconnecter Drive`).
+Scinder préventivement `recordsRepository.ts` (`24,7 Ko ➔ <= 19,5 Ko`) vers `briqueFacetMaintenance.ts`, livrer la migration transparente et idempotente des modules `categories` nus (`4.1b`) vers `categories:<uuidv7>`, renforcer la purge « Zéro Trace » (`enabledModules` + `links` scopés) et activer le filtrage multi-valeurs sur facettes dans `DataWorker`.
 
 LECTURES PRÉALABLES
-▸ Profil 1 + `src/data-engine/spacesRepository.ts` (`getDeviceKv`/`setDeviceKv`/`deleteDeviceKv`), `src/contracts/workers.ts` (`DeltaSyncStatus`).
-▸ `[voir ARCHITECTURE_TECHNIQUE.md §12.3]` (`4` mécanismes Google Drive) et pointeurs `/reference_historique_v1/` (`grep` + fenêtre `150–250` l.) : `src/storage/connection/googleDriveAccountSession.ts` & `googleWorkspaceAuth.ts`.
+▸ Profil 1 + `src/data-engine/recordsRepository.ts` (l. 390–498), `src/data-engine/dataWorkerHandlers.ts` (l. 130–185, 340–410), `src/data-engine/recordsQueryRamHelpers.ts`, `src/briques/categories/categoriesHelpers.ts` (l. 130–239).
+▸ `[voir REGLES_CONCEPTION_DEV.md §3.3 & §4.2]` (zéro interpolation SQL de nom de table, compatible `tsconfig.worker.json`).
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/data-engine/googleDriveKeyStore.ts` *(nouveau, `<= 12 Ko`, compatible `tsconfig.worker.json`, zéro `localStorage`, zéro `window.open`)* :
-  • Gestion de la `CryptoKey` locale `AES-GCM-256` générée avec `extractable: false` et stockée dans `IndexedDB` (`store` dédié, injectable pour tests Node sans navigateur).
-  • `encryptGdriveSessionPayload` / `decryptGdriveSessionPayload` (IV aléatoire `96` bits unique par écriture, format versionné `v2` stocké sous la clé `gdrive_session_enc` dans `local_device_kv`, jamais exporté dans `spaces` ni `.zip`).
-▸ `src/data-engine/googleDriveAuthSession.ts` *(nouveau, `<= 20 Ko`, compatible `tsconfig.worker.json`, zéro `localStorage`, zéro `window.open`)* :
-  • PKCE `S256` (`createOAuthPkcePair`, `buildGoogleDriveAuthUrl`, `consumeOAuthCallback` via `OAuthHostAdapter` injectable — navigation/redirect ou GIS token client sans jamais appeler `window.open(`).
-  • Mécanisme 1 : persistance chiffrée `gdrive_session_enc` dans `local_device_kv` (zéro secret/clé en dur, zéro `localStorage`).
-  • Mécanisme 2 : renouvellement silencieux proactif avant expiration (`~50ᵉ min` ou `< 5 min` restantes) via timer borné nettoyé au `dispose()`, avec anti-réentrance `inFlight` (`B1`).
-  • Mécanisme 3 : `handleWakeUpCheck()` déclenché sur `visibilitychange`/`focus`/`online` (via hôte injectable) vérifiant la validité et rafraîchissant silencieusement.
-  • Mécanisme 4 : `notifyHttpAuthFailure(401 | 403)` basculant doucement en état `'auth_expired'` (`needsReconnectDrive: true`) sans perte locale + `signOutAndRevokeBestEffort()`.
+▸ `src/data-engine/briqueFacetMaintenance.ts` *(nouveau, `<= 18 Ko`, compatible `tsconfig.worker.json`, zéro interpolation SQL de nom de table)* :
+  • Reprendre `purgeBriqueFacetZeroTrace(driver, carnetId, briqueIdOrInstanceId, ctx)` depuis `recordsRepository.ts` et l'enrichir sur deux points Zéro Trace :
+    1) Retirer aussi `facetKey` de `space.payload.enabledModules` (et `field_hlc_json` correspondant) afin qu'un rejeu `DeltaSync` distant soit `100 %` Zéro Trace ;
+    2) Poser un tombstone (`deleted_at = ctx.hlc`) sur tout lien scopé (`scope_carnet_id = carnetId AND deleted_at IS NULL`) dont `relation_type = facetKey` ou `relation_type LIKE '<escaped>:%'` (en plus des branches `acteurs`/`ressources`).
+  • Ajouter `migrateLegacyBareMultiInstanceModules(driver, carnetId, ctx)` et `migrateAllLegacyBareMultiInstanceModules(driver, resolveCtx)` :
+    - Détecte tout module multi-instance nu (ex. `'categories'`) dans `spaces.payload.enabledModules`, `spaces.payload['categories']` ou `records.facets_json['categories']`.
+    - Convertit atomiquement dans une transaction SQLite vers `'categories:<uuidv7>'` : `spaces.payload.enabledModules`, `spaces.payload[newKey]` (avec `instanceLabel` par défaut si absent), `spaces.field_hlc_json`, `records.facets_json`, `records.field_hlc_json` et `derived_field_values` (`field_key`), puis ré-indexe `records_fts`.
+    - Strictement idempotent : `0` écriture SQL et `0` op `sync_journal` si aucun module nu n'existe.
+▸ `src/data-engine/recordsRepository.ts` *(réduit à `<= 19,5 Ko`)* :
+  • Retirer l'implémentation déplacée et ré-exporter `purgeBriqueFacetZeroTrace` (et `PurgeBriqueFacetResult`) depuis `./briqueFacetMaintenance.ts` pour rétrocompatibilité totale.
+▸ `src/data-engine/dataWorkerHandlers.ts` *(+4 l., rester `<= 20 Ko`)* :
+  • Appeler `migrateAllLegacyBareMultiInstanceModules(driver, () => deps.resolveSyncContext(driver))` dans `handleInit` (si `isHealthy`, juste après `purgeExpiredFormDrafts`) et après `importCanonicalBackupZip`.
+▸ `src/data-engine/recordsQueryRamHelpers.ts` :
+  • Dans `matchesFacetFilters`, accepter un tableau non vide de valeurs attendues (sémantique OU, ex. `facetFilters: { 'etats_personnalises:<uuid>.etatId': ['en_cours', 'bloque'] }`) quand la valeur de la facette est scalaire (ou intersection si tableau), en conservant le comportement exact existant pour les scalaires.
+▸ `src/briques/categories/categoriesHelpers.ts` :
+  • Enregistrer `briqueId: facetKey` (au lieu de `'categories'` nu) dans `registerCategoriesDataDictionaryEntries` afin que la purge `DataDictionary` d'une instance `categories:<uuid1>` n'efface ni ne laisse aucune trace vis-à-vis de `categories:<uuid2>`.
+  • Lire/préserver `instanceLabel` dans la configuration de l'instance `categories:<uuid>`.
 
 TESTS & CAS E/S
-▸ `src/__tests__/googleDriveAuthSession.test.ts` *(nouveau)* + `package.json` (`test`, `test:storage`) : cycle chiffrement/déchiffrement `CryptoKey` non-extractable (`exportKey` échoue), zéro écriture `localStorage`, renouvellement proactif `< 5 min`, réveil `online`/`focus`, `401`/`403` ➔ `needsReconnectDrive: true`, corruption `gdrive_session_enc` gérée proprement, `dispose()` propre.
+▸ Étendre `src/__tests__/storageRepositories.test.ts` et `src/__tests__/briquesCategoriesRecurrences.test.ts` :
+  • Carnet `4.1b` avec `'categories'` nu (`spaces.payload`, `records.facets`, `derived_field_values`) migré vers `'categories:<uuidv7>'` à l'init `DataWorker`, `0` écriture au 2ᵉ appel (idempotence), données intactes ;
+  • `purgeBriqueFacetZeroTrace` sur `inst1` nettoie `records.facets`, `spaces.payload`, `enabledModules`, `derived_field_values` et `links` scopés de `inst1` en laissant `inst2` intacte ;
+  • `queryRecordsPage` filtre correctement sur tableau multi-valeurs `facetFilters` et trie par `sortBy: 'facet'` sur `sortFacetKey: '<instanceId>.order'`.
 
 VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 90s npm run test:storage`
+▸ Avant chaque exécution, afficher `▶ <Lot/Test> — <repère bref> (max <N>s)` :
+  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 35s npm run test:guard` ➔ `timeout -k 3 50s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=45000 src/__tests__/storageRepositories.test.ts src/__tests__/dataWorkerRpc.test.ts src/__tests__/briquesCategoriesRecurrences.test.ts`
 
 ACCEPTATION
-- `4` mécanismes Google Drive prouvés par tests ; zéro `localStorage`, zéro `window.open(`, `CryptoKey` non-extractable vérifiée ; `<= 20 Ko`/module.
+- `recordsRepository.ts <= 20 Ko`, `briqueFacetMaintenance.ts <= 18 Ko`, `tsconfig.worker.json` vert, zéro interpolation SQL de nom de table, migration `4.1b ➔ 4.2` idempotente prouvée sur `node:sqlite`, `APP_VERSION` inchangée `v2.0.0.0`.
 - `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
 
-## Prompt 5 : Transport REST Google Drive (`googleDriveTransport`) & Câblage RPC `DataWorker` [Neon]
+## Prompt 3 : Brique E `src/briques/etats-personnalises/` (Paresseuse `import()`), Clés `fr.json` & Styles `src/theme/` [Helium]
 
 ````
-Prompt 5 : Transport REST Google Drive (`googleDriveTransport`) & Câblage RPC `DataWorker` [Neon]
+Prompt 3 : Brique E `src/briques/etats-personnalises/` (Paresseuse `import()`), Clés `fr.json` & Styles `src/theme/` [Helium]
 
-MODÈLE IA : Neon (Mode Max — Nouveau chat vierge obligatoire)
-COMPARTIMENT : `src/data-engine/` (Lot `4.1d.5`)
+MODÈLE IA : Helium (Mode Défaut — Nouveau chat vierge)
+COMPARTIMENT : `src/briques/etats-personnalises/` + `src/i18n/fr.json` + `src/theme/` (Lot `4.2.3`)
 VERSION : v2.0.0.0 (inchangée)
 
 OBJECTIF
-Livrer l'adaptateur REST Google Drive (`googleDriveTransport.ts`) conforme à `SyncTransportAdapter` et exposer les commandes RPC `DeltaSync` dans `DataWorker` (`deltaSyncRpcHandlers.ts`, `dataWorkerHandlers.ts`, `dataWorkerClient.ts`).
+Implémenter la Brique E autonome `etats_personnalises` (`allowMultipleInstances: true`, chargement paresseux, `5` modèles prédéfinis + `Vierge`, couleurs via tokens `src/theme/` `toneId: '1'..'12'` sans hex en dur, badge configurable avant le statut, double confirmation changement modèle, `unmount()` `0 ms`, `DataDictionary`), ses clés `fr.json` et son habillage CSS.
 
 LECTURES PRÉALABLES
-▸ Profil 1 + `src/contracts/workerQueries.ts`, `src/data-engine/deltaSyncTypes.ts`, `src/data-engine/deltaSyncEngine.ts`, `src/data-engine/googleDriveAuthSession.ts`, `src/data-engine/dataWorkerHandlers.ts` (l. 270–436), `src/data-engine/dataWorkerClient.ts` (l. 390–460).
-▸ Pointeur `/reference_historique_v1/` (`grep` + fenêtre `150–250` l.) : `src/storage/ioAndSync/cloudRestAdapter.ts`.
+▸ Profil 1 + `src/briques/categories/index.ts` (l. 1–160), `src/briques/categories/categoriesHelpers.ts` (l. 1–120), `src/theme/tokens.css` (l. 1–95), `src/theme/base.css` (fin 80 l.), `src/i18n/fr.json` (fin 80 l.).
+▸ Pointeur métier optionnel : `/reference_historique_v1/src/domain/modulesAndStates.ts` (l. 1–110 uniquement, pour les `5` modèles métier — convertir impérativement toute couleur hex en `toneId: '1'..'12'`).
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/data-engine/googleDriveTransport.ts` *(nouveau, `<= 20 Ko`, compatible `tsconfig.worker.json`)* :
-  • Implémente `SyncTransportAdapter` sur Google Drive REST v3 via `fetch` injectable + `GoogleDriveAuthSession` (en-tête `Authorization: Bearer`).
-  • Résolution/création paresseuse du dossier racine (`rootFolderName` défaut `'Cami-le-Carmalin'`) et sous-dossiers `snapshots/`, `deltas/`, `medias/`.
-  • Support `ETag`/`If-Match` (conflit `412` remonté proprement), pagination `nextPageToken` bornée `B1` (`visitedTokens` + `MAX_PAGES`), retry backoff borné `B1` sur `429`/`503` respectant `Retry-After` et `AbortSignal`.
-  • Interception `401`/`403` ➔ `authSession.notifyHttpAuthFailure(status)` + erreur typée `'AUTH_EXPIRED'` sans jamais altérer la base locale.
-▸ `src/data-engine/deltaSyncRpcHandlers.ts` *(nouveau, `<= 14 Ko`)* : implémente les `6` handlers RPC `DeltaSync` (`sync_pull_pending_ops`, `sync_mark_ops_pushed`, `sync_apply_remote_ops`, `sync_export_pack`, `sync_import_pack`, `sync_get_state`) en invalidant `state.cachedDeviceId`/`state.hlcClock` après import `.pack` (`A2`).
-▸ `src/data-engine/dataWorkerHandlers.ts` *(garder `<= 22 Ko`)* : déléguer les `6` nouveaux `case` à `deltaSyncRpcHandlers.ts`.
-▸ `src/data-engine/dataWorkerClient.ts` *(garder `<= 22 Ko`)* : ajouter les méthodes typées correspondantes (`pullPendingSyncOps`, `markSyncOpsPushed`, `applyRemoteSyncOps`, `exportDeltaPack`, `importDeltaPack`, `getSyncState`).
+▸ `src/briques/etats-personnalises/etatsHelpers.ts` *(nouveau, `<= 16 Ko`, zéro hex en dur)* :
+  • Types `EtatTemplateId = 'vierge' | 'standard' | 'achats_ventes' | 'locations_prets' | 'etat_materiel'`, `EtatItem` (`id`, `label`, `toneId: CarnetToneId`, `order`), `EtatInstanceConfig` (`instanceLabel`, `templateId`, `showBadgeBeforeStatus: boolean`, `items: EtatItem[]`), `EtatRecordFacet` (`etatId`, `label`, `toneId: CarnetToneId`, `order`).
+  • Catalogue `ETAT_TEMPLATES` (`vierge` vide + `4` modèles prédéfinis complets avec `toneId` `'1'..'12'` uniquement).
+  • Helpers purs : `normalizeEtatInstanceConfig(raw, fallbackLabel)`, `applyEtatTemplate(config, templateId)`, `upsertEtatItem` / `removeEtatItem` / `reorderEtatItem`, `extractRecordEtatFacet(record, facetKey)`, `registerEtatsDataDictionaryEntries(dict, carnetId, facetKey, config)` (`briqueId: facetKey`, champs `<facetKey>.etatId`, `<facetKey>.label`, `<facetKey>.order`), `detecterUsageDansDonnees`, `preparerDestinationAvantTransfert` (clonage config/états si absent sur destination).
+▸ `src/briques/etats-personnalises/index.ts` *(nouveau, `<= 18 Ko`, export `default` + nommé, zéro singleton global)* :
+  • `BriquePlugin` avec `id: 'etats_personnalises'`, `allowMultipleInstances: true`, `defaultEnabledOnBlankCarnet: false`.
+  • Stockage des montages actifs dans une `Map<string, { container: HTMLElement; abort: AbortController }>` indexée par `instanceKey` (permettant `N` instances simultanées indépendantes).
+  • Mode sélecteur d'élément : libellé de l'instance (`instanceLabel`), boutons/puces d'états accessibles (`aria-pressed`, `data-carnet-tone`), bouton *Aucun*, respect strict `ctx.readOnly` (zéro écriture si vrai).
+  • Mode configuration (`ctx.mode === 'settings'`) : édition `instanceLabel`, sélecteur de modèle avec **double confirmation** (`openConfirmModal` injecté ou callback `onConfirmTemplateChange`) avant écrasement si `items.length > 0`, case *Afficher en badge juste à gauche du statut*, ajout/renommage/couleur (`1..12`)/réordonnancement/suppression d'état.
+  • `unmount(instanceId?)` : `abort()`, `container.replaceChildren()`, retrait de la `Map` (`0` nœud, `0` écouteur, `0 ms`).
+▸ `src/i18n/fr.json` : ajouter les clés `brique.etats_personnalises.*`, `modal3.add_instance`, `modal3.instance_label`, `modal3.purge_instance_*`, `modal3.confirm_template_change_*`, `filters.etat_*` (zéro texte métier en dur en TS).
+▸ `src/theme/base.css` (+ `src/theme/print.css` `4` l.) : styles `.cami-brique-etat-*`, `.cami-list-etat-badge` (badge compact à gauche du statut coloré via `[data-carnet-tone="1..12"]`), `.cami-module-instance-*` (contraste `>= 4,5:1`, cible `>= 44×44 px` mobile, impression propre).
 
 TESTS & CAS E/S
-▸ `src/__tests__/googleDriveTransport.test.ts` *(nouveau)* + couture réelle dans `src/__tests__/dataWorkerRpc.test.ts` + `package.json` (`test`, `test:storage`) : pagination multi-pages + anti-cycle `nextPageToken`, backoff `429`, conflit `412`, `401`/`403` ➔ `auth_expired`, `AbortSignal`, et aller-retour RPC `DataWorker` réel (`sync_pull_pending_ops` ➔ `sync_apply_remote_ops` ➔ `sync_export_pack`/`sync_import_pack`).
+▸ Créer `src/__tests__/briqueEtatsPersonnalises.test.ts` et l'ajouter à `package.json` (`test`, `test:ui`) :
+  • `5` modèles (dont `vierge`), zéro couleur hex dans les configs/facets, `2` instances simultanées isolées (`inst1` et `inst2`), double confirmation refusée ➔ modèle inchangé / acceptée ➔ modèle appliqué, `readOnly: true` bloque toute mutation, `unmount(inst1)` libère `inst1` (`0` nœud / `0` écouteur) sans toucher `inst2`, `DataDictionary` scopé par `facetKey`, `preparerDestinationAvantTransfert`.
 
 VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 90s npm run test:storage`
+▸ Avant chaque exécution, afficher `▶ <Lot/Test> — <repère bref> (max <N>s)` :
+  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 35s npm run test:guard` ➔ `timeout -k 3 45s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=40000 src/__tests__/briqueEtatsPersonnalises.test.ts src/__tests__/i18nAndDictionary.test.ts src/__tests__/themeAndZoom.test.ts`
 
 ACCEPTATION
-- `GoogleDriveSyncTransport` + `6` RPC `DataWorker` testés en couture réelle ; tous les modules `data-engine` `<= 22 Ko` et `tsconfig.worker.json` vert.
+- Brique E `100 %` autonome (`<= 18 Ko`/fichier), `0` import inter-briques, `0` couleur hex en TS, `unmount()` `0 ms`, `test:guard` vert, `APP_VERSION` inchangée `v2.0.0.0`.
 - `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
 
-## Prompt 6 : Gestionnaire Profils d'Appareil `Solution 2` (`deviceProfileManager`) [Helium]
+## Prompt 4 : Modale 3 Multi-Instances (`[ + Ajouter une instance ]`, Renommage, Purge `Option B` Isolée) & Pont Carnet [Hydrogen]
 
 ````
-Prompt 6 : Gestionnaire Profils d'Appareil `Solution 2` (`deviceProfileManager`) [Helium]
+Prompt 4 : Modale 3 Multi-Instances (`[ + Ajouter une instance ]`, Renommage, Purge `Option B` Isolée) & Pont Carnet [Hydrogen]
 
-MODÈLE IA : Helium (Nouveau chat vierge obligatoire)
-COMPARTIMENT : `src/kernel/` (Lot `4.1d.6`)
+MODÈLE IA : Hydrogen (Mode Défaut — Nouveau chat vierge)
+COMPARTIMENT : `src/ui-kit/` + `src/renderer/shellCarnetSettingsMapper.ts` & `shellModalsBridge.ts` (Lot `4.2.4`)
 VERSION : v2.0.0.0 (inchangée)
 
 OBJECTIF
-Implémenter le gestionnaire de profils d'appareil `Solution 2` (`src/kernel/deviceProfileManager.ts`) dans le noyau (`src/kernel/ < 15 %`), en séparant strictement `sync_device_id` (technique, jamais restauré) de `device_profile_id` (confort, synchronisable via HLC Niveau 2).
+Doter Modale 3 (*Sélection de modules*) de la gestion multi-instances complète (`[ + Ajouter une instance ]` sur `etats_personnalises` et `categories`, renommage `instanceLabel`, configuration d'états avec double confirmation avant changement de modèle, purge chirurgicale `Option B` strictement isolée par instance) tout en préservant le chargement paresseux de Modale 3 (`0` o dans le bundle boot).
 
 LECTURES PRÉALABLES
-▸ Profil 1 + `src/contracts/store.ts` (`DeviceProfileEntry`, `DeviceProfileMap`), `src/data-engine/hlcFieldMerger.ts` (`device_profiles`), `src/data-engine/spacesRepository.ts` (tombstone `null` Niveau 2), `src/kernel/commandBus.ts`, `src/kernel/queryBus.ts`.
-▸ `/regles-evolutions/PLAN_ETAPE_4_DAG_TRANCHES.md` (`§2.4` — `Solution 2`).
+▸ Profil 1 + `src/ui-kit/modalCarnetTypes.ts`, `src/ui-kit/modalCarnetConfigTabs.ts` (l. 1–120), `src/ui-kit/modalsCarnetAndShared.ts`, `src/renderer/shellCarnetSettingsMapper.ts`, `src/renderer/shellModalsBridge.ts` (l. 220–415).
+▸ `[voir REGLES_UI_UX.md §1–§2.4]` (double confirmation purge `Option B`, `.trash-icon-svg`, cibles tactiles `>= 44×44 px`, zéro texte en dur).
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/kernel/deviceProfileManager.ts` *(nouveau, `<= 14 Ko`, zéro import `renderer`/`views`/`briques`/`templates`)* :
-  • Séparation absolue : `sync_device_id` (`local_device_kv.device_id`, `UUIDv7` toujours généré neuf sur OPFS vierge, jamais copié ni synchronisé) ≠ `device_profile_id` (`UUIDv7` + `shortCode` `4` car. tiré dans l'alphabet non ambigu `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` excluant `0/O/1/I` + `deviceName` éditable).
-  • Liste blanche stricte de préférences de confort : `density`, `zoomPrefs`, `buttonLabelMode`, `showUnsecuredBadge`, `calendarMonthPrefs`, `mapProvider`, `interactiveEntitiesHeuristicEnabled`. Filtrage négatif garanti : interdit explicitement `deviceId`, `sync_device_id`, `activeUserId`, jetons OAuth, `gdrive_session_enc`, clés API, `sync_cursors`, `devMode`, `devTierSim`, `sensorConsents`, permissions OS.
-  • Stockage synchronisable dans `app_global_preferences.payload.device_profiles[deviceProfileId]` via `CommandBus`/`QueryBus` (fusion HLC Niveau 2) + suppression d'un profil obsolète par tombstone `null` Niveau 2.
-  • Actions : `ensureActiveDeviceProfile()`, `saveActiveProfilePrefs(prefs)`, `renameActiveDeviceProfile(name)`, `listRemoteDeviceProfiles()`, `detectAvailableProfilesForRecovery()` (OPFS vierge après 1re synchro), `resumeDeviceProfile(profileId)` (*Reprendre ce profil* : adopte `deviceProfileId` + confort en gardant `sync_device_id` neuf), `copyDeviceProfileForNewDevice(sourceProfileId, newName?)` (*Copier ces réglages* : crée nouveau `deviceProfileId` + nouveau `shortCode` en gardant `sync_device_id` neuf), `deleteDeviceProfile(profileId)`.
+▸ `src/ui-kit/modalCarnetTypes.ts` :
+  • Ajouter `CarnetModuleInstanceDraft` (`instanceId: string`, `briqueId: 'etats_personnalises' | 'categories'`, `instanceLabel: string`, `config: JsonObject`) et `readonly moduleInstances?: readonly CarnetModuleInstanceDraft[]` dans `CarnetSettingsData`.
+  • Ajouter les callbacks optionnels `onPurgeModuleInstance?: (instanceId: string) => Promise<void> | void` et `createInstanceId?: (briqueId: 'etats_personnalises' | 'categories') => string`.
+▸ `src/ui-kit/modalCarnetInstancesTab.ts` *(nouveau, `<= 18 Ko`, chargé uniquement en paresseux via `modalsCarnetAndShared.ts`, zéro import `src/briques/`)* :
+  • Pour chaque brique multi-instance active v2 (`etats_personnalises` et `categories`), afficher un bouton `[ + Ajouter une instance ]` et la liste de ses instances indépendantes :
+    - Champ texte éditable `instanceLabel` ;
+    - Panneau de configuration inline : pour `etats_personnalises`, sélecteur de modèle (`vierge`, `standard`, `achats_ventes`, `locations_prets`, `etat_materiel`) avec **double confirmation** (`openConfirmModal`) avant écrasement d'états existants, case *Afficher en badge juste à gauche du statut* (`showBadgeBeforeStatus`), ajout/édition libellé + palette `toneId` `'1'..'12'` + suppression d'un état ; pour `categories`, gestion des catégories de cette instance ;
+    - Bouton de purge chirurgicale `Option B` par instance utilisant `createTrashIconSvg()` (`.trash-icon-svg`) + **double confirmation** explicite « Zéro Trace » (`openConfirmModal`) appelant `onPurgeModuleInstance(instanceId)` et retirant uniquement cette instance du brouillon.
+▸ `src/ui-kit/modalsCarnetAndShared.ts` :
+  • Intégrer `renderMultiInstanceModulesSection(...)` de `modalCarnetInstancesTab.ts` dans l'onglet *Modules* de Modale 3 sans régression sur les modules mono-instance existants.
+▸ `src/renderer/shellCarnetSettingsMapper.ts` *(veiller `<= 21,5 Ko`)* :
+  • Mettre à jour `mapSpaceToCarnetSettingsData` et `buildSpaceUpdateFromCarnetSettings` pour conserver intégralement toutes les `moduleInstances` (`etats_personnalises:<uuid>` et `categories:<uuid>`) dans `enabledModules` et `space.payload[instanceId]` (ne plus dédupliquer en `briqueId` nu), en préservant `instanceLabel`, `showBadgeBeforeStatus`, `templateId` et `items`.
+▸ `src/renderer/shellModalsBridge.ts` *(veiller `<= 21,5 Ko` ; si proche de `21,5 Ko`, placer le helper d'orchestration dans `shellCarnetSettingsMapper.ts`)* :
+  • Brancher `onPurgeModuleInstance(instanceId)` vers `commandBus.dispatch({ kind: 'brique.purge_zero_trace', carnetId, briqueId, instanceId, confirmedDoubleCheck: true })` + `dataDictionary.purgeBriqueEntries(carnetId, instanceId)` + rafraîchissement du carnet ouvert.
 
 TESTS & CAS E/S
-▸ `src/__tests__/deviceProfileManager.test.ts` *(nouveau)* + `package.json` (`test`, `test:kernel`) : unicité `shortCode` sans `0/O/1/I`, allowlist anti-fuite de secrets/jetons/`sync_device_id`, reprise vs copie prouvant que `sync_device_id` reste distinct, suppression par tombstone `null` Niveau 2, détection OPFS vierge.
+▸ Étendre `src/__tests__/scopeModals.test.ts` (et `universalRenderer.test.ts` si utile) :
+  • Ajout de `2` instances `etats_personnalises` + `2` instances `categories` dans Modale 3, renommage indépendant, changement de modèle refusé puis confirmé à la double confirmation, purge `Option B` de `inst1` (double confirmation requise) ne supprime que `inst1` et préserve `inst2` ; round-trip `mapSpaceToCarnetSettingsData ⇄ buildSpaceUpdateFromCarnetSettings` sans perte.
 
 VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 60s npm run test:kernel`
+▸ Avant chaque exécution, afficher `▶ <Lot/Test> — <repère bref> (max <N>s)` :
+  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 35s npm run test:guard` ➔ `timeout -k 3 50s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=45000 src/__tests__/scopeModals.test.ts src/__tests__/universalRenderer.test.ts`
 
 ACCEPTATION
-- `DeviceProfileManager` livré (`<= 14 Ko`), ratio `src/kernel/ < 15 %` vérifié par `test:guard`, zéro fuite de secret ou `sync_device_id`.
+- Modale 3 gère `[ + Ajouter une instance ]`, renommage, config états et purge `Option B` isolée ; zéro import `ui-kit ➔ briques` ; chaque fichier `<= 22 Ko` ; `APP_VERSION` inchangée `v2.0.0.0`.
+- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
+````
+
+
+---
+
+## Prompt 5 : `Affichage & Filtres` par Instance d'État & Vue Liste (Badge juste à gauche du Statut) [Hydrogen]
+
+````
+Prompt 5 : `Affichage & Filtres` par Instance d'État & Vue Liste (Badge juste à gauche du Statut) [Hydrogen]
+
+MODÈLE IA : Hydrogen (Mode Défaut — Nouveau chat vierge)
+COMPARTIMENT : `src/ui-kit/` + `src/views/list/` (Lot `4.2.5` — zéro import vers `src/briques/`)
+VERSION : v2.0.0.0 (inchangée)
+
+OBJECTIF
+Ajouter les filtres multi-sélection et options de tri par instance d'`etats_personnalises` dans `Affichage & Filtres`, et afficher dans la Vue Liste les badges d'états configurés **juste à gauche du statut**, sans aucun import croisé entre `views`/`ui-kit` et `briques`.
+
+LECTURES PRÉALABLES
+▸ Profil 1 + `src/contracts/plugins.ts` (`ViewEtatBadgeDescriptor`), `src/ui-kit/viewFiltersTypes.ts`, `src/ui-kit/viewFiltersSections.ts`, `src/ui-kit/viewFiltersAndZoomPanel.ts`, `src/views/list/listViewRowRenderer.ts` (l. 240–454), `src/views/list/index.ts` (l. 1–160).
+▸ `[voir REGLES_UI_UX.md §1–§2]` et `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §3.1]` (badge juste à gauche du statut, zéro import croisé).
+
+FICHIERS & SPÉCIFICATIONS
+▸ `src/ui-kit/viewFiltersTypes.ts` :
+  • Ajouter `EtatFilterItemOption` (`id`, `label`, `toneId: CarnetToneId`), `EtatFilterGroupOption` (`instanceId`, `instanceLabel`, `items: readonly EtatFilterItemOption[]`), `readonly etatFilterGroups?: readonly EtatFilterGroupOption[]` sur `ViewFiltersPanelOptions`.
+  • Étendre `ViewFiltersState` avec `readonly etatFilters: Readonly<Record<string, readonly string[]>>` et `readonly sortEtatInstanceId?: string | null` (défaut `{}` / `null` pour rétrocompatibilité totale).
+▸ `src/ui-kit/viewFiltersSections.ts` :
+  • Pour chaque groupe de `etatFilterGroups`, afficher un sous-bloc intitulé par `group.instanceLabel` listant ses états sous forme de puces cliquables (`aria-pressed`, `data-carnet-tone`, zéro hex en dur) permettant la multi-sélection indépendante par instance.
+  • Ajouter dans le sélecteur de tri une option par instance d'état active (*État : `<instanceLabel>`*) mettant à jour `sortEtatInstanceId`.
+▸ `src/ui-kit/viewFiltersAndZoomPanel.ts` :
+  • Propager `etatFilters` et `sortEtatInstanceId` dans le state et les callbacks, inclure `etatFilters` dans le compteur de filtres actifs et dans la réinitialisation *Effacer les filtres*.
+▸ `src/views/list/listViewRowRenderer.ts` *(zéro import `src/briques/`)* :
+  • Lire `ctx.etatInstances` (issu de `ViewMountContext`) ; pour chaque descripteur où `showBadgeBeforeStatus === true`, résoudre la facette `record.facets[desc.instanceId]` (libellé + `toneId`) et insérer un `<span class="cami-list-etat-badge" data-carnet-tone="...">` **immédiatement à gauche de `createStatusBadge(...)`** dans la cellule méta (avant le statut aussi sur mobile compact).
+  • Si `showBadgeBeforeStatus === false` ou aucun état affecté sur l'élément, ne rendre aucun badge pour cette instance.
+▸ `src/views/list/index.ts` :
+  • Transmettre `ctx.etatInstances` à `renderListViewRow` et maintenir la propreté intégrale au `unmount()`.
+
+TESTS & CAS E/S
+▸ Étendre `src/__tests__/viewFiltersAndZoomPanel.test.ts` et `src/__tests__/listView.test.ts` :
+  • Multi-sélection sur `2` instances d'états distinctes, tri par `sortEtatInstanceId`, *Effacer les filtres* remet `etatFilters` à `{}` ;
+  • Dans `listView.test.ts`, prouver que le nœud `.cami-list-etat-badge` précède immédiatement le badge de statut dans le DOM (`compareDocumentPosition` / ordre `children`) quand `showBadgeBeforeStatus: true`, disparaît quand `false`, et affiche `2` badges ordonnés quand `2` instances actives l'activent.
+
+VÉRIFICATIONS
+▸ Avant chaque exécution, afficher `▶ <Lot/Test> — <repère bref> (max <N>s)` :
+  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 35s npm run test:guard` ➔ `timeout -k 3 50s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=45000 src/__tests__/viewFiltersAndZoomPanel.test.ts src/__tests__/listView.test.ts`
+
+ACCEPTATION
+- Zéro import `views ➔ briques` ni `ui-kit ➔ briques` (`test:guard` vert), badge exactement à gauche du statut, filtres & tris indépendants par instance, chaque fichier `<= 22 Ko`, `APP_VERSION` inchangée `v2.0.0.0`.
 - `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
 
-## Prompt 7 : UI Profils `Solution 2` (Modale 2), Connexion Synchro (Modale 1), `i18n` & CSS [Hydrogen]
+## Prompt 6 : Câblage Paresseux `appEntry`, Éditeur Multi-Instances & Routage `WorkspaceCycle` [Helium]
 
 ````
-Prompt 7 : UI Profils `Solution 2` (Modale 2), Connexion Synchro (Modale 1), `i18n` & CSS [Hydrogen]
+Prompt 6 : Câblage Paresseux `appEntry`, Éditeur Multi-Instances & Routage `WorkspaceCycle` [Helium]
 
-MODÈLE IA : Hydrogen (Nouveau chat vierge obligatoire)
-COMPARTIMENT : `src/ui-kit/`, `src/i18n/`, `src/theme/` (Lot `4.1d.7`)
+MODÈLE IA : Helium (Mode Défaut — Nouveau chat vierge)
+COMPARTIMENT : `src/ui-kit/elementEditorSections.ts` + `src/renderer/` + `src/appEntry.ts` (Lot `4.2.6`)
 VERSION : v2.0.0.0 (inchangée)
 
 OBJECTIF
-Construire les composants UI de gestion des profils d'appareil `Solution 2` (section Modale 2 + modale de reprise OPFS vierge), enrichir Modale 1 pour la connexion Local/SAF et Google Drive (`REGLES_UI_UX.md §1.3`), et ajouter les clés `i18n` et styles CSS.
+Brancher la Brique E `etats_personnalises` en chargement strictement paresseux (`import()`) dans `appEntry.ts`, rendre l'éditeur d'élément multi-instances (`categories:*` et `etats_personnalises:*` indépendants par `instanceId`) et relier `Affichage & Filtres` / `ViewMountContext.etatInstances` dans le cycle de rendu tout en maintenant le bundle boot `dist/assets/index-*.js < 500 kB`.
 
 LECTURES PRÉALABLES
-▸ Profil 1 + `src/ui-kit/modalDeviceSettings.ts`, `src/ui-kit/modalsGlobalAndDevice.ts`, `src/ui-kit/confirmDialog.ts`, `src/i18n/fr.json`, `src/theme/base.css`, `src/theme/print.css`.
-▸ `/regles-evolutions/REGLES_UI_UX.md` (`§1.3`, `§2`, `§5`, `§6`).
+▸ Profil 1 + `src/appEntry.ts` (l. 1–120), `src/ui-kit/elementEditorSections.ts` (l. 1–140), `src/renderer/carnetEditorAndNotice.ts` (l. 260–446), `src/renderer/rendererHelpers.ts` (l. 360–478), `src/renderer/rendererWorkspaceCycle.ts` (l. 180–420), `src/renderer/rendererWorkspaceCycleHelpers.ts`.
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/ui-kit/modalDeviceProfilesSection.ts` *(nouveau, `<= 14 Ko`, zéro import `data-engine`/`kernel`/`compute`)* :
-  • Section intégrable dans Modale 2 : profil actif (`deviceName` éditable + badge `shortCode` `4` car.), liste des autres profils disponibles avec boutons `[ Reprendre ]`, `[ Copier pour cet appareil ]`, `[ Supprimer ]` (obligatoirement via `openConfirmDialog` `REGLES_UI_UX.md §2`).
-  • Modale `openDeviceProfileRecoveryModal(...)` (`1` clic après 1re synchro sur OPFS vierge) : présente les profils trouvés (*Reprendre ce profil* vs *Copier ces réglages pour ce nouvel appareil* vs *Partir d'un profil neuf*) avec focus trap et `Escape`.
-▸ `src/ui-kit/modalDeviceSettings.ts` *(garder `<= 20 Ko`)* : monter `modalDeviceProfilesSection` dans Modale 2 en préservant l'annulation transactionnelle `A4` (`Annuler` ne persiste ni renommage ni changement local non validé).
-▸ `src/ui-kit/modalsGlobalAndDevice.ts` *(garder `<= 21 Ko`)* :
-  • Masquer les transports non implémentés (`onedrive`, `php_server`) conformément à `REGLES_UI_UX.md §1.3` (en conservant un champ déjà enregistré en Pass-Through sans écrasement silencieux).
-  • Afficher distinctement l'état Authentification vs Synchronisation, avec actions explicites : `[ Choisir dossier local / SAF ]`, `[ Connecter Google Drive ]`, `[ Reconnecter Drive ]` (si `needsReconnectDrive`), `[ Synchroniser maintenant ]`, `[ Déconnecter ]`.
-▸ `src/i18n/fr.json` : clés `sync.*`, `profileDevice.*`, `modal1.sync_*`, `modal2.profile_*` (français naturel, zéro jargon interne).
-▸ `src/theme/base.css` & `src/theme/print.css` : classes `.cami-sync-*` et `.cami-device-profile-*` (contrastes `>= 4,5:1`, cibles `>= 44×44 px` mobile, masquage impression).
+▸ `src/appEntry.ts` *(+2 l., chargement strictement paresseux)* :
+  • Enregistrer `registerBriquePlugin('etats_personnalises', () => import('./briques/etats-personnalises/index.ts').then((m) => m.default))` — **jamais d'import statique** afin de conserver `0` o de Brique E dans le chunk boot.
+▸ `src/ui-kit/elementEditorSections.ts` :
+  • Remplacer le montage unique `'categories'` par une boucle sur toutes les instances actives `categories:<uuid>` et `etats_personnalises:<uuid>` du carnet, affichant pour chacune son `instanceLabel` et appelant `onMountBriqueSection(instanceId, host, draft, onPatch)` avec la clé exacte `<briqueId>:<uuidv7>`.
+▸ `src/renderer/carnetEditorAndNotice.ts` :
+  • Dans `onMountBriqueSection(instanceIdOrBriqueId, ...)`, résoudre `parseBriqueModuleKey(instanceIdOrBriqueId)` pour charger paresseusement le plugin correspondant (`categories` ou `etats_personnalises`), passer la configuration exacte `space.payload[instanceKey]` et son `instanceLabel`, et enregistrer ses clés dans `DataDictionary` ; garantir le `unmount(instanceKey)` de chaque section montée à la fermeture de la modale éditeur.
+▸ `src/renderer/rendererHelpers.ts` *(veiller `<= 21,5 Ko`)* :
+  • Ajouter les helpers purs (sans import `src/briques/`) : `extractEtatBadgeDescriptors(space)` ➔ `readonly ViewEtatBadgeDescriptor[]` et `extractEtatFilterGroups(space)` ➔ `readonly EtatFilterGroupOption[]`.
+  • Dans `draftToFacets(...)`, préserver indépendamment chaque clé `categories:<uuid>` et `etats_personnalises:<uuid>` présente dans `draft.facets` (ne plus supprimer toutes les instances `categories:*` quand un champ hérité est vide).
+▸ `src/renderer/rendererWorkspaceCycle.ts` & `src/renderer/rendererWorkspaceCycleHelpers.ts` :
+  • Passer `etatFilterGroups` au panneau `Affichage & Filtres`, convertir `etatFilters` en `facetFilters: { '<instanceId>.etatId': [...] }` et `sortEtatInstanceId` en `sortBy: 'facet'` + `sortFacetKey: '<instanceId>.order'` dans `PaginatedRecordsQuery`, et transmettre `etatInstances` dans `ViewMountContext` de la vue active.
 
 TESTS & CAS E/S
-▸ Enrichir `src/__tests__/scopeModals.test.ts` : annulation `A4` Modale 2, `3` catégories négatives (liste vide, nom vide/trop long, `needsReconnectDrive` actif), `ConfirmDialog` obligatoire avant suppression profil, `unmount()` sans fuite DOM/listeners, masquage `onedrive`/`php_server` sans perte Pass-Through.
+▸ Étendre `src/__tests__/elementEditorModal.test.ts` et `src/__tests__/carnet1CoreFlow.test.ts` :
+  • Édition d'un élément sur un carnet ayant `2` instances `etats_personnalises` + `2` instances `categories` : chaque instance écrit dans sa propre clé `facets[instanceId]` sans écraser l'autre, filtrage + tri par instance dans `WorkspaceCycle`, et fermeture éditeur démonte proprement toutes les sections (`0` fuite).
 
 VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 60s node scripts/runTestsSafe.mjs src/__tests__/scopeModals.test.ts src/__tests__/i18nAndDictionary.test.ts`
+▸ Avant chaque exécution, afficher `▶ <Lot/Test> — <repère bref> (max <N>s)` :
+  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 60s npm run build` ➔ `timeout -k 3 35s npm run test:guard` ➔ `timeout -k 3 50s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=45000 src/__tests__/elementEditorModal.test.ts src/__tests__/carnet1CoreFlow.test.ts src/__tests__/appShell.test.ts`
+▸ Vérifier explicitement la taille du chunk boot `dist/assets/index-*.js` (`< 500 kB`) et la présence d'un chunk séparé pour `etats-personnalises`.
 
 ACCEPTATION
-- Modale 1, Modale 2 (`Solution 2`) et `openDeviceProfileRecoveryModal` propres (`<= 21 Ko`/fichier), `0` fuite DAG `ui-kit`, `i18n` & `print.css` conformes.
+- Chunk boot `dist/assets/index-*.js < 500 kB`, Brique E isolée en chunk paresseux `import()`, multi-instances `100 %` opérationnelles de Modale 3 à la Vue Liste et l'Éditeur, `test:guard` vert, `APP_VERSION` inchangée `v2.0.0.0`.
 - `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
 
-## Prompt 8 : Scission `shellModalsBridge ➔ shellSyncAndProfileBridge`, En-Tête, First-Run & `appEntry.ts` [Helium]
+## Prompt 7 : Modèle Canonique Réutilisable « Zéro Trace » (`5` surfaces), E2E `4.2` & Recette Chromium [Helium]
 
 ````
-Prompt 8 : Scission `shellModalsBridge ➔ shellSyncAndProfileBridge`, En-Tête, First-Run & `appEntry.ts` [Helium]
+Prompt 7 : Modèle Canonique Réutilisable « Zéro Trace » (`5` surfaces), E2E `4.2` & Recette Chromium [Helium]
 
-MODÈLE IA : Helium (Nouveau chat vierge obligatoire)
-COMPARTIMENT : `src/renderer/` & `src/appEntry.ts` (Lot `4.1d.8`)
+MODÈLE IA : Helium (Mode Défaut — Nouveau chat vierge)
+COMPARTIMENT : `src/__tests__/helpers/` & `src/__tests__/` + Recette Navigateur Réel (Lot `4.2.7`)
 VERSION : v2.0.0.0 (inchangée)
 
 OBJECTIF
-Scinder préventivement `src/renderer/shellModalsBridge.ts` (`> 22 Ko`) vers `src/renderer/shellSyncAndProfileBridge.ts` et raccorder de bout en bout `DeltaSync` (Local/SAF & Google Drive), `PowerAndSyncGovernor`, `DeviceProfileManager`, l'en-tête (`headerOptionM1`), l'écran First-Run et `appEntry.ts`.
+Livrer le modèle canonique réutilisable de test automatisé « Zéro Trace » (`src/__tests__/helpers/zeroTraceAssertionHelper.ts`) prouvant `S1 === S0` sur les **`5` surfaces**, exécuter la suite E2E `zeroTraceAndEtatsFlow.test.ts` (couvrant `etats_personnalises`, `categories` et la migration `4.1b ➔ 4.2`), la batterie complète et la recette Chromium desktop + mobile.
 
 LECTURES PRÉALABLES
-▸ Profil 1 + `src/renderer/shellModalsBridge.ts`, `src/renderer/rendererChromeMount.ts`, `src/renderer/rendererWorkspaceCycle.ts`, `src/renderer/universalRenderer.ts`, `src/appEntry.ts`, `src/ui-kit/headerOptionM1.ts` (props existantes — ne pas alourdir), `src/ui-kit/firstRunScreen.ts`.
+▸ Profil 1 + `src/__tests__/helpers/nodeSqliteTestDriver.ts`, `src/data-engine/briqueFacetMaintenance.ts`, `src/data-engine/backupZipExporter.ts`, `src/data-engine/deltaSyncEngine.ts`, `src/i18n/dataDictionary.ts`, `src/briques/etats-personnalises/index.ts`, `package.json`.
+▸ `[voir PLAN_ETAPE_4_DAG_TRANCHES.md §3.1]` (exigence des `5` surfaces Zéro Trace).
 
 FICHIERS & SPÉCIFICATIONS
-▸ `src/renderer/shellSyncAndProfileBridge.ts` *(nouveau, `<= 20 Ko`)* :
-  • Orchestre `SafLocalSyncTransport`, `GoogleDriveAuthSession`, `GoogleDriveSyncTransport`, `PowerAndSyncGovernor` et `DeviceProfileManager` face aux `6` RPC `DataWorker`.
-  • Pilote `ProgressBus` (opérations synchro manuelles/initiales) et `NotificationStack` : toast succès/erreur douce, avis de conflit texte long `Option B` avec bouton `[ Ouvrir l'élément ]`, et invalidation de la pile `Undo` après application distante (`4B`).
-  • Maintient l'état découplé `{ authState, needsReconnectDrive, syncState, syncTransport }` transmis à `headerOptionM1` (sans modifier `headerOptionM1.ts` qui expose déjà `#btn-header-auth`, `needsReconnectDrive` et `#header-sync-badge`).
-▸ `src/renderer/shellModalsBridge.ts` *(ramener `<= 20 Ko`)* : déléguer la partie synchro & profils `Solution 2` à `shellSyncAndProfileBridge.ts`.
-▸ `src/renderer/rendererChromeMount.ts` *(garder `<= 21 Ko`)* : brancher `onAuthClick`, `onReconnectDrive`, `onSyncBadgeClick` (découplés : Auth vs Synchro) et les callbacks Modale 1 / Modale 2.
-▸ `src/renderer/rendererWorkspaceCycle.ts` & `src/renderer/universalRenderer.ts` *(garder `<= 21 Ko` chacun)* :
-  • First-Run `[ J'ai déjà mes données (Restaurer / Synchroniser) ]` (`onRestoreOrSync`) propose le choix clair entre **Restaurer une archive `.zip`** et **Connecter une synchronisation (`Dossier local / SAF` ou `Google Drive`)**.
-  • Après 1re synchro réussie sur OPFS vierge, ouvrir `openDeviceProfileRecoveryModal` si des profils `Solution 2` distants existent.
-▸ `src/appEntry.ts` *(garder `<= 21 Ko`)* : exposer les `6` méthodes RPC `DeltaSync` sur `rendererDataPort` et `createNodeFallbackWorkerPort()`, et gérer `dispose()` complet du pont synchro.
-
-TESTS & CAS E/S
-▸ Enrichir `src/__tests__/universalRenderer.test.ts` & `src/__tests__/navigationShell.test.ts` : câblage découplé Auth vs Synchro, choix First-Run (`.zip` vs Synchro), invalidation `Undo` (`4B`) post-synchro distante, `dispose()` propre.
-
-VÉRIFICATIONS
-▸ `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 40s npm run test:guard` ➔ `timeout -k 3 90s node scripts/runTestsSafe.mjs src/__tests__/universalRenderer.test.ts src/__tests__/navigationShell.test.ts`
-
-ACCEPTATION
-- `shellModalsBridge.ts <= 20 Ko`, `shellSyncAndProfileBridge.ts <= 20 Ko`, zéro ajout dans `headerOptionM1.ts`, câblage First-Run + en-tête + `appEntry.ts` complet et testé.
-- `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
-````
-
----
-
-## Prompt 9 : Tests E2E `googleDriveAndProfiles.test.ts`, Batterie Fin de Lot & Recette Chromium [Helium]
-
-````
-Prompt 9 : Tests E2E `googleDriveAndProfiles.test.ts`, Batterie Fin de Lot & Recette Chromium [Helium]
-
-MODÈLE IA : Helium (Nouveau chat vierge obligatoire)
-COMPARTIMENT : `src/__tests__/` & Recette Navigateur Réel (Lot `4.1d.9`)
-VERSION : v2.0.0.0 (inchangée)
-
-OBJECTIF
-Valider la couture complète de `4.1d` (Google Drive résilient, `DeltaSync`, Profils `Solution 2`, anti-fuite de secrets) via `src/__tests__/googleDriveAndProfiles.test.ts`, exécuter la batterie mécanique de fin de lot et mener la recette navigateur réel Chromium desktop + mobile.
-
-LECTURES PRÉALABLES
-▸ Profil 1 + `src/renderer/shellSyncAndProfileBridge.ts`, `src/data-engine/googleDriveAuthSession.ts`, `src/data-engine/googleDriveTransport.ts`, `src/kernel/deviceProfileManager.ts`, `src/__tests__/deltaSyncAndSaf.test.ts`, `package.json`.
-
-FICHIERS & SPÉCIFICATIONS
-▸ `src/__tests__/googleDriveAndProfiles.test.ts` *(nouveau)* + `package.json` (`test`, `test:ui`) :
-  • Couture réelle (`node:sqlite` + `DataWorker` RPC + `GoogleDriveAuthSession` `AES-GCM` `IndexedDB` + `GoogleDriveSyncTransport` HTTP mocké + `DeviceProfileManager` + `UniversalRenderer`) :
-    1. Chiffrement/déchiffrement session `gdrive_session_enc` avec `CryptoKey` non-extractable et zéro `localStorage`.
-    2. Dégradation douce sur `401`/`403` : bascule locale sans perte, affichage `Reconnecter Drive`, reprise propre après reconnexion.
-    3. Scénario OPFS vierge ➔ 1re synchro ➔ `openDeviceProfileRecoveryModal` : *Reprendre* vs *Copier* en prouvant que `sync_device_id` reste neuf et distinct sur les deux appareils.
-    4. Anti-fuite absolue : aucun jeton OAuth ni `gdrive_session_enc` ni `sync_device_id` dans `spaces.payload`, export `.zip`, ou rapport de diagnostic.
-    5. Notification de conflit texte long `Option B` (`[ Ouvrir l'élément ]`) + invalidation `Undo` (`4B`).
+▸ `src/__tests__/helpers/zeroTraceAssertionHelper.ts` *(nouveau, réutilisable par toutes les futures briques des Tranches `4.3`–`4.8`, `<= 18 Ko`)* :
+  • Capturer un instantané canonique `captureFiveSurfaceSnapshot(ctx)` couvrant strictement les **`5` surfaces** :
+    1) **SQLite** : `records.facets_json`, `spaces.payload_json` (hors clés techniques horodatées), `derived_field_values`, `links` actifs scopés (`scope_carnet_id = carnetId AND deleted_at IS NULL`) ;
+    2) **`sync_journal` / `DeltaSync`** : vérifier que la purge émet une opération `purge_brique_facet` ciblée et qu'après rejeu `applyRemoteSyncOps` sur un 2ᵉ appareil SQLite répliqué, ce 2ᵉ appareil converge lui aussi vers `0` trace de l'instance purgée ;
+    3) **Archive `.zip` (`JSONL` + `CSV`)** : exporter une archive canonique via `exportCanonicalBackupZip`, décompresser et prouver `0` occurrence de la `facetKey` purgée ni de ses libellés exclusifs dans `spaces.jsonl`, `records.jsonl` et tous les fichiers `.csv` ;
+    4) **`DataDictionary`** : `0` entrée résiduelle pour `instanceId` dans `getEntriesForCarnet` / `resolveFieldLabel` ;
+    5) **DOM** : `unmount(instanceId)` laisse `0` nœud enfant dans le conteneur et `0` écouteur actif (preuve via dispatch d'événement synthétique).
+  • Exposer `runCanonicalZeroTraceCycle(scenario)` orchestrant automatiquement : `Capture S0` ➔ `Installation 2 instances (inst1, inst2)` + `brique témoin` ➔ `Usage intensif` (`records.facets`, `derived_field_values`, `links` scopés, `DataDictionary`, montage DOM) ➔ `Purge Option B inst1` (prouver `0` trace `inst1` ET intégrité `100 %` de `inst2` + brique témoin sur les `5` surfaces) ➔ `Purge Option B inst2` ➔ **Assertion stricte `S1 === S0`** sur les `5` surfaces.
+▸ `src/__tests__/zeroTraceAndEtatsFlow.test.ts` *(nouveau)* + `package.json` (`test`, `test:ui`) :
+  • Exécuter `runCanonicalZeroTraceCycle` sur `etats_personnalises` (avec `categories` comme témoin) ET sur `categories` (avec `etats_personnalises` comme témoin) ;
+  • Prouver la migration transparente d'un carnet `4.1b` avec `'categories'` nu vers `'categories:<uuidv7>'` (idempotente) + non-pré-cochage d'`etats_personnalises` sur un carnet `#1` vierge ;
+  • Prouver le flux E2E complet : Modale 3 (`[ + Ajouter une instance ]` ×2, renommage, double confirmation changement modèle, badge avant statut) ➔ Éditeur ➔ `Affichage & Filtres` (filtre multi-valeurs + tri par instance) ➔ Vue Liste (badge juste à gauche du statut).
 
 VÉRIFICATIONS & RECETTE CHROMIUM OBLIGATOIRE
-▸ Batterie fin de lot (commandes bornées) :
+▸ Avant chaque exécution, afficher `▶ <Lot/Test> — <repère bref> (max <N>s)` :
   `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 180s npm test` ➔ `timeout -k 3 20s npm run check-version` ➔ `timeout -k 3 60s npm run build` ➔ `timeout -k 3 40s npm run test:guard`
-▸ Recette navigateur réel Chromium (`playwright-cli close-all` avant et après, `dist/` ou serveur local `127.0.0.1` fermé proprement, `0` erreur console) :
-  • Desktop `1280×800` + Mobile `390×844` : écran First-Run (`[ J'ai déjà mes données ]` ➔ choix `.zip` / Synchro), Modale 1 Synchro (Local/SAF & Google Drive, `onedrive`/`php_server` masqués), Modale 2 Profil `Solution 2` (nom éditable + badge `shortCode` `4` car.), en-tête badges Auth & Synchro découplés.
+▸ Vérifier budget boot `dist/assets/index-*.js < 500 kB`.
+▸ Recette navigateur réel Chromium (`timeout -k 3 20s playwright-cli close-all` avant et après, serveur local `127.0.0.1` fermé proprement, `0` erreur console) :
+  • Desktop `1280×800` + Mobile `390×844` : carnet `#1` vierge (`etats_personnalises` non pré-cochée) ➔ Modale 3 ➔ `[ + Ajouter une instance ]` sur `etats_personnalises` (×2 avec modèles/libellés distincts, `showBadgeBeforeStatus` actif sur la 1ʳᵉ) et `categories` ➔ affectation dans l'éditeur ➔ badge visible **juste à gauche du statut** dans la Vue Liste ➔ filtrage & tri dans `Affichage & Filtres` ➔ purge `Option B` de l'instance 1 avec double confirmation (vérifier que l'instance 2 reste intacte).
 
 ACCEPTATION
-- Batterie complète verte (`lint`, `npm test`, `check-version`, `build`, `test:guard` sur `dist/`) et recette Chromium desktop + mobile **`0` erreur console**.
+- Modèle canonique `zeroTraceAssertionHelper.ts` réutilisable validé sur les `5` surfaces (`S1 === S0`), batterie complète verte, `dist/assets/index-*.js < 500 kB`, recette Chromium desktop + mobile `0` erreur console, `APP_VERSION` inchangée `v2.0.0.0`.
 - `/ARCHITECTURE_MAP.md` & `/regles-evolutions/ETAT_REPRISE.md` synchronisés.
 ````
 
 ---
 
-## Prompt 10 : Audit complet & Assainissement de `4.1d` + Clôture `Tranche 4.1` [Neon]
+## Prompt 8 : Audit complet & Assainissement de la Tranche `4.2` + Solde `AG-09` [Neon]
 
 ````
-Prompt 10 : Audit complet & Assainissement de `4.1d` + Clôture `Tranche 4.1` [Neon]
+Prompt 8 : Audit complet & Assainissement de la Tranche `4.2` + Solde `AG-09` [Neon]
 
 MODÈLE IA : Neon (Mode Max — Nouveau chat vierge obligatoire)
-PÉRIMÈTRE : Audit complet en 6 étapes de `4.1d` (Prompts 1 à 9) et clôture de `Tranche 4.1` — protocole `/regles-evolutions/GABARITS_AUDITS.md` (§1 & §2)
+PÉRIMÈTRE : Audit complet en 6 étapes de la Tranche `4.2` (Prompts 1 à 7) + Solde officiel `AG-09` — protocole `/regles-evolutions/GABARITS_AUDITS.md` (§1 & §2)
 VERSION : Ne pas incrémenter APP_VERSION (conserver v2.0.0.0)
 
 OBJECTIF
-Auditer en lecture seule `4.1d` (Prompts 1 à 9), consigner les constats dans `/regles-evolutions/Audit_Etat_Situation_4_1d.md`, soumettre les options d'arbitrage et STOPPER avant tout assainissement (Étapes 1–4), puis appliquer le périmètre arbitré, consolider la clôture de `4.1d` et de `Tranche 4.1` dans `HISTORIQUE_ETAPES_AUDITS.md` et capitaliser (Étapes 5–6).
+Auditer en lecture seule la Tranche `4.2` (Prompts 1 à 7), consigner les constats dans `/regles-evolutions/Audit_Etat_Situation_4_2.md`, soumettre les options d'arbitrage et STOPPER avant tout assainissement (Étapes 1–4), puis après accord appliquer le périmètre arbitré, solder officiellement la dette **`AG-09`** et clore la Tranche `4.2` dans `HISTORIQUE_ETAPES_AUDITS.md` et capitaliser (Étapes 5–6).
 
 LECTURES & CIBLES
-▸ Profil 2 ciblé : `/regles-evolutions/REGLES_PROJET.md`, `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/METHODOLOGIE_EVOLUTION.md`, `/regles-evolutions/GABARITS_AUDITS.md` (§1–§2) et les seuls fichiers créés/modifiés en `4.1d` : `src/contracts/{workers,workerQueries}.ts`, `src/data-engine/{deltaSync*,safLocal*,powerGovernor,googleDrive*,dataWorkerHandlers,dataWorkerClient}.ts`, `src/kernel/deviceProfileManager.ts`, `src/ui-kit/{modalDeviceProfilesSection,modalDeviceSettings,modalsGlobalAndDevice}.ts`, `src/renderer/{shellSyncAndProfileBridge,shellModalsBridge,rendererChromeMount,rendererWorkspaceCycle,universalRenderer}.ts`, `src/appEntry.ts`, `src/i18n/fr.json`, `src/theme/{base,print}.css`, tests `4.1d`.
-▸ Points de vigilance spécifiques de `4.1d` : (1) `6` règles SAF & validation `Option 1` sans dépendance cloud, (2) `4` mécanismes Google Drive (`CryptoKey` non-extractable, zéro `localStorage`/`window.open`, dégradation douce `401`/`403`), (3) séparation stricte `sync_device_id` ≠ `device_profile_id` + liste blanche `Solution 2` sans fuite dans `spaces`/`.zip`/diagnostic, (4) scission `shellModalsBridge <= 20 Ko`, plafonds `<= 22 Ko` et `src/kernel/ < 15 %`, (5) cohérence finale `Tranche 4.1` (`4.1a`–`4.1d`) et prêt pour `4.2`.
+▸ Profil 2 ciblé : `/regles-evolutions/REGLES_PROJET.md`, `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/METHODOLOGIE_EVOLUTION.md`, `/regles-evolutions/GABARITS_AUDITS.md` (§1–§2) et les seuls fichiers créés/modifiés en `4.2` : `src/contracts/plugins.ts`, `src/compute/moduleKeyUtils.ts`, `src/kernel/commandBusBriquesAndTrash.ts`, `src/i18n/{dataDictionary.ts,fr.json}`, `src/data-engine/{recordsRepository,briqueFacetMaintenance,dataWorkerHandlers,recordsQueryRamHelpers}.ts`, `src/briques/{categories/categoriesHelpers,etats-personnalises/*}.ts`, `src/ui-kit/{modalCarnetTypes,modalCarnetInstancesTab,modalsCarnetAndShared,elementEditorSections,viewFilters*}.ts`, `src/views/list/{listViewRowRenderer,index}.ts`, `src/renderer/{templateRegistry,shellCarnetSettingsMapper,shellModalsBridge,carnetEditorAndNotice,rendererHelpers,rendererWorkspaceCycle*}.ts`, `src/appEntry.ts`, `src/theme/{base,print}.css`, `src/__tests__/helpers/zeroTraceAssertionHelper.ts`, tests `4.2`.
+▸ Points de vigilance spécifiques de `4.2` : (1) `Option M1` `100 %` uniforme `<briqueId>:<uuidv7>` + migration transparente `categories` + solde complet **`AG-09`**, (2) Brique E `etats_personnalises` `100 %` paresseuse (`dist/assets/index-*.js < 500 kB`), `0` couleur hex en TS, `0` import croisé `views/ui-kit/briques`, (3) `0` interpolation SQL de nom de table & plafonds `<= 22 Ko` (`recordsRepository.ts`, `shellModalsBridge.ts`, `src/kernel/ < 15 %`), (4) preuve `S1 === S0` sur les `5` surfaces via `zeroTraceAssertionHelper.ts`, (5) double confirmation changement modèle & purge `Option B` + badge juste à gauche du statut.
 
 DÉROULEMENT (6 ÉTAPES — `/regles-evolutions/GABARITS_AUDITS.md §1`)
-1. Batterie mécanique bornée (`lint`, `npm test`, `check-version`, `build`, `test:guard` sur `dist/`) + inspection lecture seule des fichiers ciblés + recette navigateur réel Chromium (`1280×800` + `390×844`, `playwright-cli close-all` avant/après, `0` erreur console) + contrôle par exception `Règles ➔ Code`.
-2. Sauvegarder `/regles-evolutions/Audit_Etat_Situation_4_1d.md` (`EN ATTENTE D'ARBITRAGE`), afficher synthèse + options A/B/C/D + message de commit, et STOPPER à l'Étape 4.
-3. Après accord explicite : exécuter Étapes 5–6 (micro-passes `<= 5–6` fichiers si nécessaire, consolidation `HISTORIQUE_ETAPES_AUDITS.md` + clôture `Tranche 4.1`, suppression rapport temporaire, synchro doc, puis Porte d'arrêt Étape 6 Capitalisation).
+1. Batterie mécanique bornée (`▶ <Lot/Test> — <repère bref> (max <N>s)` avant chaque lot : `lint`, `npm test`, `check-version`, `build`, `test:guard` sur `dist/`, taille `dist/assets/index-*.js < 500 kB`) + inspection lecture seule des fichiers ciblés + recette navigateur réel Chromium (`1280×800` + `390×844`, `playwright-cli close-all` avant/après, `0` erreur console) + contrôle par exception `Règles ➔ Code`.
+2. Sauvegarder `/regles-evolutions/Audit_Etat_Situation_4_2.md` (`EN ATTENTE D'ARBITRAGE`), afficher synthèse + options A/B/C/D + message de commit, et STOPPER à l'Étape 4.
+3. Après accord explicite : exécuter Étapes 5–6 (micro-passes `<= 5–6` fichiers si nécessaire, solde officiel **`AG-09`** & clôture `Tranche 4.2` dans `HISTORIQUE_ETAPES_AUDITS.md`, suppression rapport temporaire, synchro doc, puis Porte d'arrêt Étape 6 Capitalisation).
 ````
