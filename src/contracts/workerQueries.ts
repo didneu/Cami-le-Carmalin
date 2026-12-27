@@ -6,6 +6,7 @@
  */
 
 import type {
+  HlcTimestamp,
   IsoDateOnly,
   JsonValue,
   PriorityCode,
@@ -20,6 +21,7 @@ import type {
   CanonicalSpace,
   RecordKind,
   SpaceKind,
+  SyncJournalEntry,
 } from './store.ts';
 
 // ---------------------------------------------------------------------------
@@ -302,18 +304,158 @@ export interface DataWorkerDeleteCarnetResponse {
   readonly deletedLinksCount: number;
 }
 
-/** Union des 5 requêtes RPC étendues intégrées à `DataWorkerRequest`. */
+// ---------------------------------------------------------------------------
+// 6. COMMANDES RPC DELTASYNC (`4.1d.1` — 0 OCTET RUNTIME)
+// ---------------------------------------------------------------------------
+
+/** Compte-rendu structuré de l'application atomique d'opérations distantes `DeltaSync`. */
+export interface DeltaSyncApplyResult {
+  readonly appliedCount: number;
+  readonly longTextConflictRecordIds: readonly UUIDv7[];
+  readonly deferredVaultCount: number;
+  readonly latestHlc: HlcTimestamp | null;
+}
+
+/** Requête RPC `sync_pull_pending_ops` : lit les opérations locales non poussées (`pushed_mask = 0`). */
+export interface DataWorkerSyncPullPendingOpsRequest {
+  readonly requestId: string;
+  readonly kind: 'sync_pull_pending_ops';
+  readonly sinceHlc?: HlcTimestamp | null;
+  readonly limit?: number;
+}
+
+/** Réponse RPC de succès `sync_pull_pending_ops`. */
+export interface DataWorkerSyncPullPendingOpsResponse {
+  readonly requestId: string;
+  readonly kind: 'sync_pull_pending_ops';
+  readonly ok: true;
+  readonly ops: readonly SyncJournalEntry[];
+  readonly hasMore: boolean;
+  readonly deviceId: UUIDv7;
+}
+
+/** Requête RPC `sync_mark_ops_pushed` : acquitte des opérations locales poussées (`pushed_mask`). */
+export interface DataWorkerSyncMarkOpsPushedRequest {
+  readonly requestId: string;
+  readonly kind: 'sync_mark_ops_pushed';
+  readonly opIds: readonly UUIDv7[];
+  readonly pushedMaskBit?: number;
+}
+
+/** Réponse RPC de succès `sync_mark_ops_pushed`. */
+export interface DataWorkerSyncMarkOpsPushedResponse {
+  readonly requestId: string;
+  readonly kind: 'sync_mark_ops_pushed';
+  readonly ok: true;
+  readonly markedCount: number;
+}
+
+/** Requête RPC `sync_apply_remote_ops` : fusionne atomiquement des deltas distants (`skipSyncJournal`). */
+export interface DataWorkerSyncApplyRemoteOpsRequest {
+  readonly requestId: string;
+  readonly kind: 'sync_apply_remote_ops';
+  readonly ops: readonly SyncJournalEntry[];
+  readonly vaultLocked?: boolean;
+  readonly conflictSeparator?: string;
+  readonly longTextMinLength?: number;
+}
+
+/** Réponse RPC de succès `sync_apply_remote_ops`. */
+export interface DataWorkerSyncApplyRemoteOpsResponse {
+  readonly requestId: string;
+  readonly kind: 'sync_apply_remote_ops';
+  readonly ok: true;
+  readonly result: DeltaSyncApplyResult;
+}
+
+/** Requête RPC `sync_export_pack` : génère un snapshot compacté `.pack` (`DeflateRaw` + `SHA-256`). */
+export interface DataWorkerSyncExportPackRequest {
+  readonly requestId: string;
+  readonly kind: 'sync_export_pack';
+  readonly appVersion?: string;
+  readonly nowMs?: number;
+  readonly tombstoneRetentionDays?: number;
+}
+
+/** Réponse RPC de succès `sync_export_pack`. */
+export interface DataWorkerSyncExportPackResponse {
+  readonly requestId: string;
+  readonly kind: 'sync_export_pack';
+  readonly ok: true;
+  readonly packBytes: Uint8Array;
+  readonly sha256: string;
+  readonly snapshotHlc: HlcTimestamp;
+  readonly tombstoneHorizonHlc: HlcTimestamp;
+  readonly recordCount: number;
+  readonly spaceCount: number;
+  readonly linkCount: number;
+  readonly mediaBlobCount: number;
+}
+
+/** Requête RPC `sync_import_pack` : réconciliation complète depuis `.pack` + rejeu `pushed_mask = 0`. */
+export interface DataWorkerSyncImportPackRequest {
+  readonly requestId: string;
+  readonly kind: 'sync_import_pack';
+  readonly packBytes: Uint8Array;
+  readonly expectedSha256?: string;
+  readonly replayUnpushedLocalOps?: boolean;
+}
+
+/** Réponse RPC de succès `sync_import_pack`. */
+export interface DataWorkerSyncImportPackResponse {
+  readonly requestId: string;
+  readonly kind: 'sync_import_pack';
+  readonly ok: true;
+  readonly snapshotHlc: HlcTimestamp;
+  readonly tombstoneHorizonHlc: HlcTimestamp;
+  readonly replayedLocalOpsCount: number;
+  readonly rebuiltFtsCount: number;
+}
+
+/** Requête RPC `sync_get_state` : lit l'état local `DeltaSync` (identifiant, curseurs, opérations en attente). */
+export interface DataWorkerSyncGetStateRequest {
+  readonly requestId: string;
+  readonly kind: 'sync_get_state';
+  readonly transportId?: string;
+}
+
+/** Réponse RPC de succès `sync_get_state`. */
+export interface DataWorkerSyncGetStateResponse {
+  readonly requestId: string;
+  readonly kind: 'sync_get_state';
+  readonly ok: true;
+  readonly deviceId: UUIDv7;
+  readonly pendingOpsCount: number;
+  readonly latestLocalHlc: HlcTimestamp | null;
+  readonly lastSyncHlc: HlcTimestamp | null;
+  readonly lastCompactedAtMs: number | null;
+  readonly cursors: Record<string, HlcTimestamp>;
+}
+
+/** Union des 11 requêtes RPC étendues intégrées à `DataWorkerRequest`. */
 export type DataWorkerExtendedRequest =
   | DataWorkerGetRecordRequest
   | DataWorkerGetSpaceRequest
   | DataWorkerListSpacesRequest
   | DataWorkerQueryLinksRequest
-  | DataWorkerDeleteCarnetRequest;
+  | DataWorkerDeleteCarnetRequest
+  | DataWorkerSyncPullPendingOpsRequest
+  | DataWorkerSyncMarkOpsPushedRequest
+  | DataWorkerSyncApplyRemoteOpsRequest
+  | DataWorkerSyncExportPackRequest
+  | DataWorkerSyncImportPackRequest
+  | DataWorkerSyncGetStateRequest;
 
-/** Union des 5 réponses RPC de succès étendues intégrées à `DataWorkerSuccessResponse`. */
+/** Union des 11 réponses RPC de succès étendues intégrées à `DataWorkerSuccessResponse`. */
 export type DataWorkerExtendedSuccessResponse =
   | DataWorkerGetRecordResponse
   | DataWorkerGetSpaceResponse
   | DataWorkerListSpacesResponse
   | DataWorkerQueryLinksResponse
-  | DataWorkerDeleteCarnetResponse;
+  | DataWorkerDeleteCarnetResponse
+  | DataWorkerSyncPullPendingOpsResponse
+  | DataWorkerSyncMarkOpsPushedResponse
+  | DataWorkerSyncApplyRemoteOpsResponse
+  | DataWorkerSyncExportPackResponse
+  | DataWorkerSyncImportPackResponse
+  | DataWorkerSyncGetStateResponse;

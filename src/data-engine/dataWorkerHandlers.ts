@@ -32,6 +32,7 @@ import {
   getSpaceById, listSpacesByKind, setDeviceKv, upsertSpace,
 } from './spacesRepository.ts';
 import type { SqlStorageDriver } from './sqlDriver.ts';
+import { dispatchDeltaSyncWorkerRequest } from './deltaSyncEngine.ts';
 import { appendSyncOp, type SyncWriteContext } from './syncJournalWriter.ts';
 
 const ALL_SPACE_KINDS: readonly SpaceKind[] = [
@@ -417,6 +418,18 @@ export async function dispatchDataWorkerRequest(
       state.lastQuickCheck = check === 'ok' ? { status: 'ok' } : { status: 'corrupted', details: check };
       return { requestId: request.requestId, kind: 'restore_pre_migration_backup', ok: true };
     }
+    case 'sync_pull_pending_ops':
+    case 'sync_mark_ops_pushed':
+    case 'sync_apply_remote_ops':
+    case 'sync_export_pack':
+    case 'sync_import_pack':
+    case 'sync_get_state':
+      return await dispatchDeltaSyncWorkerRequest(request, {
+        requireDriver: deps.requireDriver,
+        requireZipCodec: deps.requireZipCodec,
+        now: deps.now,
+        appVersion: state.runtimeAppVersion,
+      });
     case 'shutdown_for_handoff':
       if (state.activeDriver) {
         state.activeDriver.close();
