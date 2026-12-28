@@ -109,6 +109,7 @@ export function buildCapacityEvaluator(
 
 export interface BuildListViewDataParams {
   readonly doc: Document;
+  readonly win?: Window;
   readonly activeSpace: CanonicalSpace;
   readonly activeTableId: UUIDv7 | null;
   readonly readOnly: boolean;
@@ -135,10 +136,49 @@ export interface BuildListViewDataParams {
   readonly onRequestRefresh: () => Promise<void>;
 }
 
-/** Construit les données et callbacks de `ViewPlugin` Liste (`P0.6`, `P1.3`). */
+/** Détection légère `SpeechRecognition` (`0` octet de logique vocale au boot). */
+function hasSpeechRecognition(win?: Window): boolean {
+  const target = (win ?? (typeof window !== 'undefined' ? window : undefined)) as
+    | { readonly SpeechRecognition?: unknown; readonly webkitSpeechRecognition?: unknown }
+    | undefined;
+  return (
+    typeof target?.SpeechRecognition === 'function' ||
+    typeof target?.webkitSpeechRecognition === 'function'
+  );
+}
+
+/** Construit les données et callbacks de `ViewPlugin` Liste (`P0.6`, `P1.3`, `4.1e`). */
 export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetViewLiveData {
   const catalogs = extractCarnetCatalogs(p.activeSpace, p.i18nSvc);
   const defaultPrio = readNonEmptyStr(p.activeSpace.payload?.defaultPriority, 'normale');
+  const supportsVoiceInput = !p.readOnly && !p.includeTrashed && hasSpeechRecognition(p.win);
+
+  const createQuickRecord = async (title: string, statusCode: SystemStatusCode): Promise<boolean> => {
+    const cleanTitle = title.trim();
+    if (cleanTitle.length === 0) return false;
+    const ts = p.nowFn();
+    const rec = createBlankCanonicalRecord({
+      ownerCarnetId: p.activeSpace.id,
+      tableId: p.activeTableId,
+      title: cleanTitle,
+      statusCode,
+      priorityCode: defaultPrio as PriorityCode,
+      actorId: p.userContext.getActiveUser()?.userId ?? null,
+      timestampMs: ts,
+    });
+    const out = await p.runInternalDispatch(() => p.commandBus.dispatch({
+      kind: 'record.create',
+      targetCarnetId: p.activeSpace.id,
+      record: rec,
+    }));
+    if (!out.ok) {
+      p.pushBlockedResult(out);
+      return false;
+    }
+    p.pushUndoToast('workspace.element_created');
+    void p.onRequestRefresh();
+    return true;
+  };
 
   return {
     records: p.items,
@@ -146,34 +186,34 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
     includeTrashed: p.includeTrashed,
     hasActiveFilters: p.hasFilters,
     hiddenByDefaultsCount: p.hiddenByDefaultsCount,
+    supportsVoiceInput,
     customFields: catalogs.customFields,
     categoryLabels: catalogs.categoryLabels,
     statusLabels: catalogs.statusLabels,
     priorityLabels: catalogs.priorityLabels,
     nowMs: p.nowFn(),
     onQuickCreate: (title: string, statusCode: SystemStatusCode) => {
-      const ts = p.nowFn();
-      const rec = createBlankCanonicalRecord({
-        ownerCarnetId: p.activeSpace.id,
-        tableId: p.activeTableId,
-        title,
-        statusCode,
-        priorityCode: defaultPrio as PriorityCode,
-        actorId: p.userContext.getActiveUser()?.userId ?? null,
-        timestampMs: ts,
-      });
-      void p.runInternalDispatch(() => p.commandBus.dispatch({
-        kind: 'record.create',
-        targetCarnetId: p.activeSpace.id,
-        record: rec,
-      })).then((out) => {
-        if (!out.ok) {
-          p.pushBlockedResult(out);
-          return;
-        }
-        p.pushUndoToast('workspace.element_created');
-        void p.onRequestRefresh();
-      });
+      void createQuickRecord(title, statusCode);
+    },
+    onVoiceInputRequest: (signal?: AbortSignal) => {
+      if (p.readOnly || p.includeTrashed || p.isDisposed() || signal?.aborted) return;
+      const triggerEl = p.doc.querySelector?.('[data-list-voice-create="true"]') as HTMLElement | null;
+      void import('./quickVoiceCreate.ts')
+        .then(({ startQuickVoiceCreate }) => {
+          if (p.isDisposed() || signal?.aborted) return;
+          return startQuickVoiceCreate({
+            win: p.win,
+            doc: p.doc,
+            stack: p.stack,
+            i18nService: p.i18nSvc,
+            signal,
+            triggerEl,
+            onCreateNouveau: (title: string) => createQuickRecord(title, 'nouveau'),
+          });
+        })
+        .catch(() => {
+          /* ignore lazy voice chunk load abort */
+        });
     },
     onOpenRecord: (recordId: UUIDv7) => {
       const target = p.items.find((r) => r.id === recordId);

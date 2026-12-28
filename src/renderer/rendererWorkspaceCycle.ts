@@ -425,6 +425,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
         viewLoader: loader,
         viewData: buildListViewDataPayload({
           doc,
+          win: d.win,
           activeSpace,
           activeTableId: d.getActiveTableId(),
           readOnly,

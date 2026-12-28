@@ -4102,4 +4102,139 @@ textarea.cami-field-control {
   line-height: 1.45;
 }
 
+/* --------------------------------------------------------------------------
+ * Dictée vocale rapide « Nouveau » (4.1e, Option 1 + Choix A)
+ * -------------------------------------------------------------------------- */
+.cami-voice-btn {
+  flex-shrink: 0;
+}
 
+.cami-voice-btn--listening {
+  border-color: var(--cami-danger);
+  outline: 2px solid var(--cami-danger);
+  outline-offset: 2px;
+}
+
+@keyframes cami-voice-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.cami-voice-listening-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--cami-space-4) * var(--cami-scale-ui));
+  transform: translateX(-50%);
+  z-index: 390;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+  max-width: min(560px, calc(100vw - 24px));
+  width: max-content;
+  padding: calc(var(--cami-space-2) * var(--cami-scale-ui)) calc(var(--cami-space-3) * var(--cami-scale-ui));
+  background-color: var(--cami-surface);
+  color: var(--cami-ink);
+  border: 1px solid var(--cami-danger);
+  border-radius: var(--cami-radius-lg);
+  box-shadow: var(--cami-shadow-md);
+}
+
+.cami-voice-listening-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  animation: cami-voice-pulse 1.2s ease-in-out infinite;
+}
+
+.cami-voice-listening-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cami-voice-listening-status {
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-ui));
+  font-weight: 700;
+  color: var(--cami-ink);
+}
+
+.cami-voice-listening-interim {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.cami-voice-fallback-modal {
+  max-width: 480px;
+}
+
+.cami-voice-fallback-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+}
+
+.cami-voice-fallback-reason {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-1) * var(--cami-scale-ui));
+}
+
+.cami-voice-fallback-reason-text {
+  margin: 0;
+  font-weight: 600;
+  color: var(--cami-ink);
+}
+
+.cami-voice-fallback-hint {
+  margin: 0;
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+}
+
+.cami-voice-fallback-field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-1) * var(--cami-scale-ui));
+}
+
+.cami-voice-fallback-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.cami-voice-fallback-error {
+  margin: 0;
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-danger);
+  font-weight: 600;
+}
+
+.cami-voice-fallback-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+@media (max-width: 640px) {
+  .cami-list-quick-create {
+    flex-wrap: nowrap;
+  }
+
+  .cami-list-quick-input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .cami-voice-listening-bar {
+    width: calc(100vw - 24px);
+    justify-content: space-between;
+  }
+}

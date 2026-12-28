@@ -160,6 +160,8 @@ export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly onShowHiddenDefaults?: () => void;
   readonly onBackToCarnet?: () => void;
   readonly onSelectionChange?: (selectedIds: ReadonlySet<string>) => void;
+  readonly supportsVoiceInput?: boolean;
+  readonly onVoiceInputRequest?: (signal?: AbortSignal) => void;
   readonly commandBus?: CommandBusContract;
   readonly progressBus?: ProgressBusContract;
   readonly queryBus?: QueryBusContract;

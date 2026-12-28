@@ -59,7 +59,7 @@ export interface ListViewMountContext extends ViewMountContext<HTMLElement> {
   readonly onResetFilters?: () => void;
   readonly onShowHiddenDefaults?: () => void;
   readonly onBackToCarnet?: () => void;
-  readonly onVoiceInputRequest?: () => void;
+  readonly onVoiceInputRequest?: (signal?: AbortSignal) => void;
 }
 
 /** Contrôleur retourné par `createListViewController`. */
@@ -180,16 +180,21 @@ export function createListViewController(initialCtx: ListViewMountContext): List
     addBtn.element.setAttribute('data-list-quick-create-add', 'true');
     trackButton(addBtn, bar);
 
-    if (ctx.supportsVoiceInput === true) {
+    if (ctx.supportsVoiceInput === true && !ctx.readOnly && !ctx.includeTrashed) {
       const voiceBtn = createButton({
         label: i18nSvc.t('listView.voice_create_label'),
-        variant: 'neutral',
-        labelMode: 'text_only',
+        variant: 'icon-only',
+        iconId: '26B',
+        labelMode: 'icon_only',
+        className: 'cami-voice-btn',
         title: i18nSvc.t('listView.voice_create_label'),
         ariaLabel: i18nSvc.t('listView.voice_create_label'),
         doc,
         onClick: () => {
-          ctx.onVoiceInputRequest?.();
+          if (ctx.onVoiceInputRequest) {
+            ctx.onVoiceInputRequest(ctx.signal);
+            return;
+          }
           if (handleQuickCreate(input.value, 'nouveau')) {
             input.value = '';
           }
