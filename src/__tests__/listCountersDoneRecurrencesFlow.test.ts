@@ -713,7 +713,11 @@ test('Flux 6 — Correctifs post-4.1 : réconciliation email sync, Terminé à d
       'select_all', 'dnd_nesting', 'toggle_expand_all', 'sort_order',
       'quick_zoom', 'print', 'vault_lock', 'trash',
     ]) {
-      assert.notEqual(env.root.querySelector(`.cami-header [data-action-id="${id}"]`), null, `bouton manquant: ${id}`);
+      const tbBtn = env.root.querySelector(`.cami-header [data-action-id="${id}"]`) as HTMLElement | null;
+      assert.notEqual(tbBtn, null, `bouton manquant: ${id}`);
+      assert.equal(tbBtn?.querySelector('.cami-btn-label'), null, `libellé visible inattendu sur: ${id}`);
+      assert.ok((tbBtn?.getAttribute('title') ?? '').trim().length > 0, `infobulle title manquante sur: ${id}`);
+      assert.ok((tbBtn?.getAttribute('aria-label') ?? '').trim().length > 0, `aria-label manquant sur: ${id}`);
     }
     assert.notEqual(env.root.querySelector('[data-header-view-selector="true"]'), null);
     assert.equal((env.root.querySelector('.cami-filters-trigger-wrap') as HTMLElement | null)?.hidden, true);

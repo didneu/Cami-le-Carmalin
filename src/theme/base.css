@@ -4379,6 +4379,14 @@ textarea.cami-field-control {
   background-color: var(--cami-surface-active);
 }
 
+.cami-toolbar-trash-count {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  font-weight: 700;
+  line-height: 1;
+  color: var(--cami-ink);
+  font-variant-numeric: tabular-nums;
+}
+
 .cami-voice-btn--listening {
   border-color: var(--cami-danger);
   outline: 2px solid var(--cami-danger);

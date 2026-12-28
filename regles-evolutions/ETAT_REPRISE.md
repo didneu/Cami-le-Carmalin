@@ -2,6 +2,6 @@
 
 - **STATUT** : `INACTIF`
 - **Version courante** : `v2.0.0.0` (inchangée)
-- **Dernier chantier clôturé** : Correctif UX/Synchro post-4.1 (7 points approuvés — icônes Clay 3D via `visibility: hidden`, case « Terminé » à droite, cases tactiles mobile `20×20px` avec zone de toucher `::before`, entités interactives inline paresseuses hors coffre-fort, réconciliation email après synchro contre la lecture seule, bouton micro `26B` toujours visible avec repli modale, `menuPrefs` + boutons V1 + sélecteur de vue compact + suppression doublon « Affichage & Filtres », et découpage paresseux `carnetEditorAndNotice` pour boot `< 500 kB`).
-- **Tests & Build** : `npm run lint` OK · `npm run check-version` OK (`v2.0.0.0`) · `npm run build` OK (`dist/assets/index-BG_j7Jk2.js` `471.28 kB < 500 kB`) · `npm run test:guard` `15/15` · `npm test` `54/54` fichiers · `407/407` tests passés, `0` échec.
-- **Recette Chromium** : Desktop `1280×800` & Mobile `390×844` validés (`0` erreur console, captures `.playwright-cli/post41-r2-desktop.png` et `.playwright-cli/post41-r2-mobile.png`).
+- **Dernier chantier clôturé** : Barre d'outils d'en-tête en icônes seules (`labelMode: 'icon_only'` forcé sur tout bouton icôné dans `headerOptionM1.ts`), infobulles `title` et `aria-label` conservées à l'identique, badge numérique compact `(.cami-toolbar-trash-count)` quand la Corbeille est non vide.
+- **Tests & Build** : `npm run lint` OK · `npm run build` OK (`dist/assets/index-DQBGgHs4.js` `471.45 kB < 500 kB`) · `npm run test:guard` `15/15` · tests ciblés (`navigationShell`, `listCountersDoneRecurrencesFlow`, `quickVoiceCreate`, `universalRenderer`) `27/27` passés.
+- **Recette Chromium** : Desktop `1280×800` (1 ligne unique pour les 16 icônes + sélecteur `Vue Liste`) & Mobile `390×844` validés (`0` erreur console, captures `.playwright-cli/icon-only-r2-desktop.png` et `.playwright-cli/icon-only-r2-mobile.png`).

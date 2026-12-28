@@ -237,6 +237,8 @@ export function createHeaderOptionM1(
         const hasTrashCount =
           item.trashIcon && typeof item.counter === 'number' && item.counter > 0;
         const label = hasTrashCount ? `${item.label} (${item.counter})` : item.label;
+        const hasIcon = Boolean(item.iconId || item.trashIcon);
+        const tooltip = item.title ?? label;
         const cls = [item.className, item.pressed ? 'cami-toolbar-action--active' : '']
           .filter(Boolean)
           .join(' ');
@@ -245,10 +247,10 @@ export function createHeaderOptionM1(
           iconId: item.iconId,
           trashIcon: item.trashIcon,
           variant: item.variant ?? 'neutral',
-          labelMode: item.variant === 'icon-only' ? 'icon_only' : labelMode,
+          labelMode: hasIcon || item.variant === 'icon-only' ? 'icon_only' : labelMode,
           className: cls || undefined,
-          title: item.title ?? item.label,
-          ariaLabel: item.title ?? label,
+          title: tooltip,
+          ariaLabel: tooltip,
           disabled: item.disabled,
           doc,
           onClick: () => {
@@ -256,6 +258,16 @@ export function createHeaderOptionM1(
             props.onToolbarAction?.(item.id);
           },
         });
+        if (hasTrashCount) {
+          const countBadge = mkEl(
+            doc,
+            'span',
+            'cami-toolbar-trash-count',
+            `(${item.counter})`
+          );
+          countBadge.setAttribute('data-trash-count', String(item.counter));
+          btn.element.appendChild(countBadge);
+        }
         btn.element.setAttribute('data-action-id', item.id);
         if (typeof item.pressed === 'boolean') {
           btn.element.setAttribute('aria-pressed', item.pressed ? 'true' : 'false');
