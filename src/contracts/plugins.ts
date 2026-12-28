@@ -170,7 +170,9 @@ export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly hiddenRecurrencesCount?: number;
   readonly activeRecordId?: string | null;
   readonly selectedIds?: ReadonlySet<string>;
+  readonly expandedIds?: ReadonlySet<string>;
   readonly expandedDetailIds?: ReadonlySet<string>;
+  readonly dndNestingEnabled?: boolean;
   readonly useExternalActionBar?: boolean;
   readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
   readonly customFields?: readonly FieldDefinition[];
@@ -184,6 +186,7 @@ export interface ViewMountContext<TContainer = DomContainerLike> {
     occurrenceKey?: RecurrenceIdempotencyKey | null
   ) => void;
   readonly onActivateRecord?: (recordId: string | null) => void;
+  readonly onToggleExpand?: (recordId: UUIDv7, expandedIds: ReadonlySet<string>) => void;
   readonly onToggleDetails?: (recordId: string, expanded: boolean) => void;
   readonly onToggleDone?: (recordId: string, done: boolean) => void;
   readonly onCompleteOccurrence?: (

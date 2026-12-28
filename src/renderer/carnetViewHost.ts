@@ -27,11 +27,9 @@ import {
   type ViewFiltersCategoryOption,
   type ViewFiltersState,
 } from '../ui-kit/viewFiltersAndZoomPanel.ts';
-import {
-  openCarnetEditorModal,
-  openTemplateNoticeIfNeeded,
-  type CarnetEditorOpenParams,
-  type EditorAndNoticeDeps,
+import type {
+  CarnetEditorOpenParams,
+  EditorAndNoticeDeps,
 } from './carnetEditorAndNotice.ts';
 import {
   extractCarnetCatalogs,
@@ -142,6 +140,7 @@ export interface CarnetFiltersMountParams {
   readonly initialFilters: ViewFiltersState;
   readonly initialZoomPrefs: DeviceZoomPrefs;
   readonly isSmallScreen?: boolean;
+  readonly hideFiltersTrigger?: boolean;
   readonly onApplyFilters: (next: ViewFiltersState) => void;
 }
 
@@ -154,7 +153,7 @@ export interface CarnetViewHostController {
     enabledModules?: readonly string[],
     categoryOptions?: readonly ViewFiltersCategoryOption[]
   ): void;
-  openEditorModal(params: CarnetEditorOpenParams): ElementEditorModalController;
+  openEditorModal(params: CarnetEditorOpenParams): Promise<ElementEditorModalController | null>;
   maybeOpenTemplateNotice(doc: Document, space: CanonicalSpace, currentTheme: string): Promise<void>;
   teardownViewContent(): void;
   disposeFiltersPanel(): void;
@@ -187,6 +186,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
   let lastModulesSig = '';
   let lastCategoriesSig = '';
   let mountSeq = 0;
+  let editorSeq = 0;
   let hostDisposed = false;
   const shownNoticeTemplates = new Set<string>();
 
@@ -207,6 +207,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     activeBriques.clear();
     activeBriqueSlots.clear();
     for (const bp of mountedList) safeUnmount(bp);
+    editorSeq += 1;
     if (activeEditorModal) {
       const modal = activeEditorModal;
       activeEditorModal = null;
@@ -412,6 +413,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
       enabledModules: initialModules,
       categoryOptions: initialCategories,
       isSmallScreen: params.isSmallScreen,
+      hideTrigger: params.hideFiltersTrigger,
       doc: params.doc,
       win: params.win,
       stack,
@@ -484,8 +486,14 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
         }
       }
     },
-    openEditorModal(params): ElementEditorModalController {
-      if (activeEditorModal) void activeEditorModal.close('programmatic');
+    async openEditorModal(params): Promise<ElementEditorModalController | null> {
+      const mySeq = ++editorSeq;
+      if (activeEditorModal) {
+        void activeEditorModal.close('programmatic');
+        activeEditorModal = null;
+      }
+      const { openCarnetEditorModal } = await import('./carnetEditorAndNotice.ts');
+      if (hostDisposed || mySeq !== editorSeq) return null;
       const ctrl = openCarnetEditorModal(editorDeps, params, (closed) => {
         if (activeEditorModal === closed) activeEditorModal = null;
       });
@@ -493,8 +501,14 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
       return ctrl;
     },
     async maybeOpenTemplateNotice(doc, space, currentTheme): Promise<void> {
+      const hasNotice = typeof space.payload?.templateNoticeKey === 'string'
+        || typeof space.payload?.templateNoticeBody === 'string'
+        || Boolean(space.templateId);
+      if (!hasNotice || hostDisposed) return;
+      const { openTemplateNoticeIfNeeded } = await import('./carnetEditorAndNotice.ts');
+      if (hostDisposed) return;
       const modal = await openTemplateNoticeIfNeeded(editorDeps, shownNoticeTemplates, doc, space, currentTheme);
-      if (modal) activeNoticeModal = modal;
+      if (modal && !hostDisposed) activeNoticeModal = modal;
     },
     teardownViewContent,
     disposeFiltersPanel,

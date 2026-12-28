@@ -35,6 +35,10 @@ export interface HeaderAuthState {
 export interface HeaderToolbarAction {
   readonly id: string;
   readonly label: string;
+  readonly title?: string;
+  readonly className?: string;
+  readonly pressed?: boolean;
+  readonly disabled?: boolean;
   readonly iconId?: string;
   readonly trashIcon?: boolean;
   readonly variant?: ButtonVariant;
@@ -42,6 +46,20 @@ export interface HeaderToolbarAction {
   readonly essential?: boolean;
   readonly counter?: number;
   readonly onClick?: () => void;
+}
+
+export interface HeaderViewSelectorOption {
+  readonly id: string;
+  readonly label: string;
+  readonly disabled?: boolean;
+  readonly title?: string;
+}
+
+export interface HeaderViewSelector {
+  readonly activeViewId: string;
+  readonly ariaLabel: string;
+  readonly options: readonly HeaderViewSelectorOption[];
+  readonly onChange: (viewId: string) => void;
 }
 
 export interface HeaderOptionM1Props {
@@ -57,6 +75,7 @@ export interface HeaderOptionM1Props {
   readonly authState?: HeaderAuthState;
   readonly syncStatus?: DeltaSyncStatus;
   readonly toolbarActions?: readonly HeaderToolbarAction[];
+  readonly viewSelector?: HeaderViewSelector;
   readonly showToolbar?: boolean;
   readonly toolbarCollapsed?: boolean;
   readonly trashCount?: number;

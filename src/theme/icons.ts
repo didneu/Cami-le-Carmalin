@@ -140,10 +140,12 @@ export function ensureIconSpriteMounted(doc?: Document): SVGSVGElement | null {
   sprite.setAttribute('height', '0');
   sprite.setAttribute('class', 'cami-sr-sprite');
   if (sprite.style) {
-    sprite.style.display = 'none';
     sprite.style.position = 'absolute';
+    sprite.style.left = '-9999px';
+    sprite.style.top = '-9999px';
     sprite.style.width = '0';
     sprite.style.height = '0';
+    sprite.style.visibility = 'hidden';
     sprite.style.overflow = 'hidden';
     sprite.style.pointerEvents = 'none';
   }

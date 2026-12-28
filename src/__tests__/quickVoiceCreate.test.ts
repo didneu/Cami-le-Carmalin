@@ -220,7 +220,8 @@ test('quickVoiceCreate — détection supportée vs absente, icône Clay 3D 26B 
       onRequestRefresh: async () => undefined,
     };
 
-    assert.equal(buildListViewDataPayload({ ...commonParams, win: {} as unknown as Window }).supportsVoiceInput, false);
+    // Mic button remains always visible (like V1) and falls back to modal when SpeechRecognition is absent
+    assert.equal(buildListViewDataPayload({ ...commonParams, win: {} as unknown as Window }).supportsVoiceInput, true);
     assert.equal(
       buildListViewDataPayload({
         ...commonParams,

@@ -143,7 +143,7 @@ export function createUniversalRenderer(
     notifyUndoToast(notifications, titleKey, nowFn);
   };
 
-  async function hydrateInitialPreferences(): Promise<void> {
+  async function hydrateInitialPreferences(notifyOnReconcile = false): Promise<void> {
     if (!doc || !bridge) return;
     const res = await hydrateShellPreferences({
       doc,
@@ -159,6 +159,14 @@ export function createUniversalRenderer(
     if (res.theme) currentTheme = res.theme;
     currentZoomPrefs = { ...res.zoomPrefs };
     devMode = res.devMode;
+    if (res.reconciled && notifyOnReconcile) {
+      notifications?.push({
+        id: `reconcile-${nowFn()}`,
+        level: 'info',
+        titleKey: 'nav.sync_profile_reconciled',
+        persistent: false,
+      });
+    }
   }
 
   async function handleFirstRunCreate(draft?: FirstRunProfileDraft): Promise<void> {
@@ -339,9 +347,38 @@ export function createUniversalRenderer(
       onUndo: () => { void handleUndoRedo('undo'); },
       onAfterRestore: async () => {
         homeMode = false;
-        await hydrateInitialPreferences();
+        await hydrateInitialPreferences(true);
         await syncBridge?.hydrate();
         await requestRefresh();
+      },
+      onAfterSyncReload: async () => {
+        await hydrateInitialPreferences(true);
+        await requestRefresh();
+      },
+      onHeaderToolbarAction: (actionId) => {
+        if (actionId === 'show_completed') {
+          filtersState = { ...filtersState, showCompleted: !filtersState.showCompleted };
+          offset = 0;
+          void requestRefresh();
+        } else if (actionId === 'show_recurrences') {
+          filtersState = { ...filtersState, showRecurrences: !filtersState.showRecurrences };
+          offset = 0;
+          void requestRefresh();
+        } else if (actionId === 'select_all') {
+          cycle.selectAllVisible();
+        } else if (actionId === 'dnd_nesting') {
+          const on = cycle.toggleDndNesting();
+          notifications?.push({
+            id: `dnd-${nowFn()}`,
+            level: 'info',
+            titleKey: on ? 'nav.dnd_nesting_on' : 'nav.dnd_nesting_off',
+            persistent: false,
+          });
+          void requestRefresh();
+        } else if (actionId === 'toggle_expand_all') {
+          cycle.toggleExpandAll();
+          void requestRefresh();
+        }
       },
       onRequestRefresh: requestRefresh, runInternalDispatch, pushBlockedResult, pushUndoToast,
     });

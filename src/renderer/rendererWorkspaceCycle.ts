@@ -17,15 +17,8 @@ import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
 import type { UserContext } from '../kernel/userContext.ts';
 import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
 import type { PermanentBannerStackController } from '../ui-kit/bannersAndOpfsScreens.ts';
-import {
-  createCarnetsHubScreen,
-  type CarnetsHubScreenController,
-} from '../ui-kit/carnetsHubScreen.ts';
-import {
-  createFirstRunScreen,
-  type FirstRunProfileDraft,
-  type FirstRunScreenController,
-} from '../ui-kit/firstRunScreen.ts';
+import type { CarnetsHubScreenController } from '../ui-kit/carnetsHubScreen.ts';
+import type { FirstRunProfileDraft, FirstRunScreenController } from '../ui-kit/firstRunScreen.ts';
 import type { HeaderOptionM1Controller } from '../ui-kit/headerOptionM1.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
@@ -39,25 +32,14 @@ import {
   type CarnetViewHostController,
   type ViewPluginLoader,
 } from './carnetViewHost.ts';
-import {
-  extractCarnetCatalogs,
-  readNonEmptyStr,
-} from './rendererHelpers.ts';
+import { buildWorkspaceHeaderUpdate, collectWbsParentIds } from './headerToolbarBuilder.ts';
+import { extractCarnetCatalogs, readNonEmptyStr } from './rendererHelpers.ts';
 import { toHeaderSummary } from './rendererPreferences.ts';
-import {
-  buildListViewDataPayload,
-  loadWorkspaceCountsAndKeys,
-  queryAndProjectPluginView,
-} from './rendererWorkspaceCycleHelpers.ts';
+import { buildListViewDataPayload, loadWorkspaceCountsAndKeys, queryAndProjectPluginView } from './rendererWorkspaceCycleHelpers.ts';
 import { isCarnetSpaceReadOnly } from './shellModalsBridge.ts';
-import {
-  loadAndRenderRecordsBody,
-  type RenderedRecordsBodyHandle,
-} from './workspaceRecordsList.ts';
-import {
-  createPersistentWorkspaceShell,
-  type PersistentWorkspaceShellHandle,
-} from './workspaceViewBuilder.ts';
+import { loadAndRenderRecordsBody, type RenderedRecordsBodyHandle } from './workspaceRecordsList.ts';
+import { mountCarnetsHubEntry, mountFirstRunEntry } from './workspaceEntryScreens.ts';
+import { createPersistentWorkspaceShell, type PersistentWorkspaceShellHandle } from './workspaceViewBuilder.ts';
 
 export interface WorkspaceCycleDeps {
   readonly appVersion: string;
@@ -122,6 +104,9 @@ export interface WorkspaceCycleController {
   syncBanners(): void;
   syncLiveViewState(): void;
   getProjectedOccurrences(): Readonly<Record<string, ProjectedListOccurrenceMeta>>;
+  toggleExpandAll(): void;
+  toggleDndNesting(): boolean;
+  selectAllVisible(): void;
   mountFirstRun(): void;
   mountCarnetsHub(carnets: readonly CanonicalSpace[], activeCarnetId: UUIDv7 | null): void;
   renderWorkspace(
@@ -158,6 +143,9 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
   let activeWorkspaceShell: PersistentWorkspaceShellHandle | null = null;
   let activeRecordsBody: RenderedRecordsBodyHandle | null = null;
   const expandedDetailIds = new Set<string>();
+  const expandedWbsIds = new Set<string>();
+  let dndNestingEnabled = false;
+  let lastTrashCount = 0;
   let lastScopeKey = '';
   let latestProjectedOccurrences: Readonly<Record<string, ProjectedListOccurrenceMeta>> = {};
   let liveViewCache: LivePluginViewCache | null = null;
@@ -241,7 +229,9 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       hiddenRecurrencesCount: cache.hiddenRecurrencesCount,
       activeRecordId,
       selectedIds,
+      expandedIds: new Set<string>(expandedWbsIds),
       expandedDetailIds: new Set<string>(expandedDetailIds),
+      dndNestingEnabled,
       projectedOccurrences: cache.projectedOccurrences,
       filters: cache.filters,
       viewHost,
@@ -270,6 +260,11 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
           syncingLiveView = false;
         }
         syncSnapshot(cache.activeSpace);
+        syncLiveViewState();
+      },
+      onToggleExpand: (_recordId, nextExpanded) => {
+        expandedWbsIds.clear();
+        for (const id of nextExpanded) expandedWbsIds.add(id);
         syncLiveViewState();
       },
       onToggleDetails: (recordId, expanded) => {
@@ -325,30 +320,20 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     lastScopeKey = '';
     d.setCurrentReadOnly(false);
     d.setTotalCount(0);
-    d.getHeader()?.update({
-      activeCarnet: null,
-      showToolbar: false,
-      securityState: 'unsecured',
-      trashCount: 0,
-      totalElementsCount: undefined,
-    });
-    d.getActionBar()?.deactivateRecord();
-    d.getActionBar()?.clearSelection();
     syncBanners();
-    const u = d.userContext.getActiveUser();
-    activeFirstRun = createFirstRunScreen({
+    activeFirstRun = mountFirstRunEntry({
       appVersion: d.appVersion,
       doc,
       win: d.win,
-      i18n: d.i18nSvc,
-      initialProfile: u ? { displayName: u.displayName, email: u.email ?? '' } : undefined,
-      onCreateFirstCarnet: (draft) => {
-        void d.onFirstRunCreate(draft);
-      },
+      mainViewportEl,
+      i18nSvc: d.i18nSvc,
+      userContext: d.userContext,
+      header: d.getHeader(),
+      actionBar: d.getActionBar(),
+      onFirstRunCreate: d.onFirstRunCreate,
       onRestoreOrSync: d.onRestoreOrSync ?? d.onOpenBackupModal,
-      onImportBackup: d.onOpenBackupModal,
+      onOpenBackupModal: d.onOpenBackupModal,
     });
-    activeFirstRun.mount(mainViewportEl);
     syncSnapshot(null);
   }
 
@@ -362,37 +347,23 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     lastScopeKey = '';
     d.setCurrentReadOnly(false);
     d.setTotalCount(0);
-    const summaries = carnets.map((c) => toHeaderSummary(c, d.userContext, d.entitlementGate));
-    const canCreate = d.entitlementGate.getSnapshot().mode !== 'downgraded_readonly';
-    d.getHeader()?.update({
-      activeCarnet: null,
-      carnets: summaries,
-      showToolbar: false,
-      canCreateCarnet: canCreate,
-      securityState: 'unsecured',
-      trashCount: 0,
-      totalElementsCount: undefined,
-    });
-    d.getActionBar()?.deactivateRecord();
-    d.getActionBar()?.clearSelection();
     syncBanners();
-    activeCarnetsHub = createCarnetsHubScreen({
-      carnets: summaries,
+    activeCarnetsHub = mountCarnetsHubEntry({
+      carnets,
       activeCarnetId,
-      canCreateCarnet: canCreate,
       doc,
-      i18n: d.i18nSvc,
-      onOpenCarnet: (carnetId) => {
-        void d.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId });
-      },
-      onCreateCarnet: () => {
-        if (d.onCreateCarnet) d.onCreateCarnet();
-        else void d.onFirstRunCreate();
-      },
+      mainViewportEl,
+      i18nSvc: d.i18nSvc,
+      userContext: d.userContext,
+      entitlementGate: d.entitlementGate,
+      uiActionBus: d.uiActionBus,
+      header: d.getHeader(),
+      actionBar: d.getActionBar(),
+      onCreateCarnet: d.onCreateCarnet,
+      onFirstRunCreate: d.onFirstRunCreate,
       onOpenCarnetSettings: d.onOpenCarnetSettings,
       onOpenBackupModal: d.onOpenBackupModal,
     });
-    activeCarnetsHub.mount(mainViewportEl);
     syncSnapshot(null);
   }
 
@@ -470,6 +441,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       initialFilters: d.getFiltersState(),
       initialZoomPrefs: d.getZoomPrefs(),
       isSmallScreen: d.isSmallScreen,
+      hideFiltersTrigger: true,
       onApplyFilters: (next) => {
         d.applyFiltersFromPanel(next);
         void d.onRequestRefresh();
@@ -505,12 +477,24 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       d.entitlementGate.getSnapshot().mode !== 'downgraded_readonly'
     );
     const activeSummary = summaries.find((s) => s.id === activeSpace.id) ?? null;
-    d.getHeader()?.update({
-      activeCarnet: activeSummary,
-      carnets: summaries,
-      showToolbar: true,
-      canCreateCarnet: canCreate,
-    });
+    const pushHdr = (tc: number, tot?: number): void => {
+      lastTrashCount = tc;
+      const flt = d.getFiltersState();
+      d.getHeader()?.update(buildWorkspaceHeaderUpdate({
+        i18nSvc: d.i18nSvc, activeSummary, summaries, canCreateCarnet: canCreate,
+        menuPrefs: d.userContext.getActiveUser()?.menuPrefs,
+        multiUserEnabled: d.userContext.listUsers().length > 1,
+        trashCount: tc, totalElementsCount: tot, includeTrashed, readOnly,
+        items: liveViewCache?.items ?? [],
+        selectedCount: d.getActionBar()?.getState().selectedIds.size ?? 0,
+        showCompleted: flt.showCompleted, showRecurrences: flt.showRecurrences,
+        dndNestingEnabled, expandedWbsIds,
+        activeViewId: normalizeViewId(d.getActiveViewId()),
+        onOpenTrash: () => { void d.uiActionBus.dispatchUiAction({ kind: 'apply_filters', includeTrashed: !d.getIncludeTrashed() }); },
+        onSelectView: (vid) => { void d.uiActionBus.dispatchUiAction({ kind: 'switch_view', viewId: vid }); },
+      }));
+    };
+    pushHdr(lastTrashCount);
     d.getActionBar()?.setReadOnly(readOnly);
     syncBanners();
 
@@ -544,17 +528,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       latestProjectedOccurrences = loaded.projectedOccurrences;
 
       d.setTotalCount(loaded.visibleCount);
-      d.getHeader()?.update({
-        activeCarnet: activeSummary,
-        carnets: summaries,
-        showToolbar: true,
-        canCreateCarnet: canCreate,
-        trashCount: loaded.trashCount,
-        totalElementsCount: loaded.headerTotalCount,
-        totalElementsTitle: d.i18nSvc.t('nav.header_total_elements_title', {
-          count: loaded.headerTotalCount,
-        }),
-      });
+      pushHdr(loaded.trashCount, loaded.headerTotalCount);
 
       const currentActiveId = d.getActionBar()?.getState().activeRecordId ?? null;
       if (currentActiveId && !loaded.records.some((r) => r.id === currentActiveId)) {
@@ -587,7 +561,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
         filters,
       };
       liveViewCache = nextCache;
-
+      pushHdr(loaded.trashCount, loaded.headerTotalCount);
       await viewHost.mountView({
         doc,
         hostEl: activeWorkspaceShell.bodyHostEl,
@@ -675,6 +649,30 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     syncBanners,
     syncLiveViewState,
     getProjectedOccurrences: () => latestProjectedOccurrences,
+    toggleExpandAll(): void {
+      const parents = collectWbsParentIds(liveViewCache?.items ?? []);
+      const allExp = parents.length > 0 && parents.every((id) => expandedWbsIds.has(id));
+      expandedWbsIds.clear();
+      if (!allExp) for (const id of parents) expandedWbsIds.add(id);
+      syncLiveViewState();
+    },
+    toggleDndNesting(): boolean {
+      dndNestingEnabled = !dndNestingEnabled;
+      syncLiveViewState();
+      return dndNestingEnabled;
+    },
+    selectAllVisible(): void {
+      const bar = d.getActionBar();
+      const items = liveViewCache?.items ?? [];
+      if (!bar || items.length === 0) return;
+      const cur = bar.getState().selectedIds;
+      const allSel = cur.size >= items.length;
+      syncingLiveView = true;
+      try { bar.setSelectedIds(allSel ? new Set() : new Set(items.map((r) => r.id))); }
+      finally { syncingLiveView = false; }
+      if (liveViewCache) syncSnapshot(liveViewCache.activeSpace);
+      syncLiveViewState();
+    },
     mountFirstRun,
     mountCarnetsHub,
     renderWorkspace,

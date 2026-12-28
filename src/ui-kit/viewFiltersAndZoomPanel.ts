@@ -114,6 +114,9 @@ export function createViewFiltersAndZoomPanel(
   triggerCtrl.element.setAttribute('aria-controls', panelId);
   triggerCtrl.element.appendChild(badgeEl);
   triggerCtrl.mount(wrapEl);
+  if (options.hideTrigger) {
+    wrapEl.hidden = true;
+  }
 
   function syncTriggerBadge(): void {
     const count = countActiveViewFilters(state);

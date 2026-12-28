@@ -237,12 +237,19 @@ export function createHeaderOptionM1(
         const hasTrashCount =
           item.trashIcon && typeof item.counter === 'number' && item.counter > 0;
         const label = hasTrashCount ? `${item.label} (${item.counter})` : item.label;
+        const cls = [item.className, item.pressed ? 'cami-toolbar-action--active' : '']
+          .filter(Boolean)
+          .join(' ');
         const btn = createButton({
           label,
           iconId: item.iconId,
           trashIcon: item.trashIcon,
           variant: item.variant ?? 'neutral',
-          labelMode,
+          labelMode: item.variant === 'icon-only' ? 'icon_only' : labelMode,
+          className: cls || undefined,
+          title: item.title ?? item.label,
+          ariaLabel: item.title ?? label,
+          disabled: item.disabled,
           doc,
           onClick: () => {
             item.onClick?.();
@@ -250,6 +257,9 @@ export function createHeaderOptionM1(
           },
         });
         btn.element.setAttribute('data-action-id', item.id);
+        if (typeof item.pressed === 'boolean') {
+          btn.element.setAttribute('aria-pressed', item.pressed ? 'true' : 'false');
+        }
         btn.mount(itemsHost);
         mountedButtons.push(btn);
       }
@@ -291,6 +301,25 @@ export function createHeaderOptionM1(
         moreBtn.mount(itemsHost);
         mountedButtons.push(moreBtn);
       }
+
+      if (props.viewSelector && props.viewSelector.options.length > 0) {
+        const selCfg = props.viewSelector;
+        const selectEl = mkEl(doc, 'select', 'cami-field-control cami-header-view-select') as HTMLSelectElement;
+        selectEl.setAttribute('data-header-view-selector', 'true');
+        selectEl.setAttribute('aria-label', selCfg.ariaLabel);
+        for (const opt of selCfg.options) {
+          const optEl = mkEl(doc, 'option', undefined, opt.label) as HTMLOptionElement;
+          optEl.value = opt.id;
+          if (opt.disabled) optEl.disabled = true;
+          if (opt.title) optEl.title = opt.title;
+          if (opt.id === selCfg.activeViewId) optEl.selected = true;
+          selectEl.appendChild(optEl);
+        }
+        selectEl.value = selCfg.activeViewId;
+        listen(selectEl, 'change', () => selCfg.onChange(selectEl.value));
+        itemsHost.appendChild(selectEl);
+      }
+
       toolbarWrap.appendChild(itemsHost);
     }
 

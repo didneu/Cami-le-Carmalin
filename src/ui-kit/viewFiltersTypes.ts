@@ -57,6 +57,7 @@ export interface ViewFiltersAndZoomPanelOptions {
   readonly isSmallScreen?: boolean;
   readonly isZoomShortcutPinned?: boolean;
   readonly triggerLabelMode?: ButtonLabelMode;
+  readonly hideTrigger?: boolean;
   readonly validateSearchQuery?: (
     query: string,
     mode: ViewSearchMode

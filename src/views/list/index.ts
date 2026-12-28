@@ -431,6 +431,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
       activeRecordId,
       readOnly: ctx.readOnly,
       includeTrashed: Boolean(ctx.includeTrashed),
+      dndNestingEnabled: Boolean(ctx.dndNestingEnabled),
       enabledModules: ctx.enabledModules,
       visibleFieldIds: ctx.visibleFieldIds ?? ctx.savedView?.visibleFieldIds ?? [],
       customFields: ctx.customFields ?? [],

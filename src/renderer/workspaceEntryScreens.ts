@@ -1,0 +1,121 @@
+/**
+ * @file src/renderer/workspaceEntryScreens.ts
+ * @description Helpers de montage des écrans d'entrée (`First-Run` et hub multi-Carnets)
+ *   extraits de `rendererWorkspaceCycle.ts` pour garder chaque module aéré (`<= 24 Ko`).
+ *   Zéro import de `views`, `briques`, `templates`.
+ */
+
+import type { UUIDv7 } from '../contracts/core.ts';
+import type { CanonicalSpace } from '../contracts/store.ts';
+import type { I18nContract } from '../contracts/workers.ts';
+import type { EntitlementGate } from '../kernel/entitlementGate.ts';
+import type { UiActionBus } from '../kernel/queryAndUiBus.ts';
+import type { UserContext } from '../kernel/userContext.ts';
+import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
+import {
+  createCarnetsHubScreen,
+  type CarnetsHubScreenController,
+} from '../ui-kit/carnetsHubScreen.ts';
+import {
+  createFirstRunScreen,
+  type FirstRunProfileDraft,
+  type FirstRunScreenController,
+} from '../ui-kit/firstRunScreen.ts';
+import type { HeaderOptionM1Controller } from '../ui-kit/headerOptionM1.ts';
+import { toHeaderSummary } from './rendererPreferences.ts';
+
+export interface MountFirstRunParams {
+  readonly appVersion: string;
+  readonly doc: Document;
+  readonly win?: Window;
+  readonly mainViewportEl: HTMLElement;
+  readonly i18nSvc: I18nContract;
+  readonly userContext: UserContext;
+  readonly header: HeaderOptionM1Controller | null;
+  readonly actionBar: FixedContextActionBarController | null;
+  readonly onFirstRunCreate: (draft?: FirstRunProfileDraft) => Promise<void>;
+  readonly onRestoreOrSync: () => void;
+  readonly onOpenBackupModal: () => void;
+}
+
+export function mountFirstRunEntry(params: MountFirstRunParams): FirstRunScreenController {
+  params.header?.update({
+    activeCarnet: null,
+    showToolbar: false,
+    securityState: 'unsecured',
+    trashCount: 0,
+    totalElementsCount: undefined,
+  });
+  params.actionBar?.deactivateRecord();
+  params.actionBar?.clearSelection();
+  const activeUser = params.userContext.getActiveUser();
+  const controller = createFirstRunScreen({
+    appVersion: params.appVersion,
+    doc: params.doc,
+    win: params.win,
+    i18n: params.i18nSvc,
+    initialProfile: activeUser
+      ? { displayName: activeUser.displayName, email: activeUser.email ?? '' }
+      : undefined,
+    onCreateFirstCarnet: (draft) => {
+      void params.onFirstRunCreate(draft);
+    },
+    onRestoreOrSync: params.onRestoreOrSync,
+    onImportBackup: params.onOpenBackupModal,
+  });
+  controller.mount(params.mainViewportEl);
+  return controller;
+}
+
+export interface MountCarnetsHubParams {
+  readonly carnets: readonly CanonicalSpace[];
+  readonly activeCarnetId: UUIDv7 | null;
+  readonly doc: Document;
+  readonly mainViewportEl: HTMLElement;
+  readonly i18nSvc: I18nContract;
+  readonly userContext: UserContext;
+  readonly entitlementGate: EntitlementGate;
+  readonly uiActionBus: UiActionBus;
+  readonly header: HeaderOptionM1Controller | null;
+  readonly actionBar: FixedContextActionBarController | null;
+  readonly onCreateCarnet?: () => void;
+  readonly onFirstRunCreate: () => Promise<void>;
+  readonly onOpenCarnetSettings?: (carnetId: UUIDv7) => void;
+  readonly onOpenBackupModal: () => void;
+}
+
+export function mountCarnetsHubEntry(params: MountCarnetsHubParams): CarnetsHubScreenController {
+  const summaries = params.carnets.map((c) =>
+    toHeaderSummary(c, params.userContext, params.entitlementGate)
+  );
+  const canCreate = params.entitlementGate.getSnapshot().mode !== 'downgraded_readonly';
+  params.header?.update({
+    activeCarnet: null,
+    carnets: summaries,
+    showToolbar: false,
+    canCreateCarnet: canCreate,
+    securityState: 'unsecured',
+    trashCount: 0,
+    totalElementsCount: undefined,
+  });
+  params.actionBar?.deactivateRecord();
+  params.actionBar?.clearSelection();
+  const controller = createCarnetsHubScreen({
+    carnets: summaries,
+    activeCarnetId: params.activeCarnetId,
+    canCreateCarnet: canCreate,
+    doc: params.doc,
+    i18n: params.i18nSvc,
+    onOpenCarnet: (carnetId) => {
+      void params.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId });
+    },
+    onCreateCarnet: () => {
+      if (params.onCreateCarnet) params.onCreateCarnet();
+      else void params.onFirstRunCreate();
+    },
+    onOpenCarnetSettings: params.onOpenCarnetSettings,
+    onOpenBackupModal: params.onOpenBackupModal,
+  });
+  controller.mount(params.mainViewportEl);
+  return controller;
+}

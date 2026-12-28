@@ -53,7 +53,11 @@ import {
   createCarnetViewHost,
   type CarnetViewHostController,
 } from './carnetViewHost.ts';
-import { detectIsSmallViewport } from './rendererHelpers.ts';
+import {
+  createBlankCanonicalRecord,
+  detectIsSmallViewport,
+  readNonEmptyStr,
+} from './rendererHelpers.ts';
 import { executeActionBarCommand, persistDevModeFlag } from './rendererShellActions.ts';
 import {
   createShellModalsBridge,
@@ -109,6 +113,8 @@ export interface BuildShellChromeParams {
   readonly onActionBarStateChange: () => void;
   readonly onUndo: () => void;
   readonly onAfterRestore: () => Promise<void>;
+  readonly onAfterSyncReload?: () => Promise<void>;
+  readonly onHeaderToolbarAction?: (actionId: string) => void;
   readonly onRequestRefresh: () => Promise<void>;
   readonly runInternalDispatch: <T>(fn: () => Promise<T>) => Promise<T>;
   readonly pushBlockedResult: (res: CommandExecutionResult) => void;
@@ -182,7 +188,9 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     stack: p.stack,
     i18n: p.i18nSvc,
     now: p.nowFn,
-    onReloadView: p.onRequestRefresh,
+    onReloadView: async () => {
+      await (p.onAfterSyncReload ? p.onAfterSyncReload() : p.onRequestRefresh());
+    },
     onOpenGlobalModal: async () => { await bridge?.openGlobalModal(); },
     onOpenBackupModal: () => { bridge?.openBackupModal(); },
     onApplyComfortPrefs: (prefs) => {
@@ -389,7 +397,46 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
             parentCandidates: pageRes.page.items.map((r) => ({ id: r.id, title: r.title })),
           });
         });
-      } else if (actionId === 'display_filters') {
+      } else if (actionId === 'quick_voice' && !p.getReadOnly() && !p.getIncludeTrashed() && space) {
+        const triggerEl = header?.element.querySelector('[data-action-id="quick_voice"]') as HTMLElement | null;
+        void import('./quickVoiceCreate.ts').then(({ startQuickVoiceCreate }) => {
+          if (p.isDisposed()) return;
+          return startQuickVoiceCreate({
+            win: p.win, doc: p.doc, stack: p.stack, i18nService: p.i18nSvc, triggerEl,
+            onCreateNouveau: async (title) => {
+              const clean = title.trim();
+              if (!clean) return false;
+              const rec = createBlankCanonicalRecord({
+                ownerCarnetId: space.id,
+                tableId: p.getActiveTableId(),
+                title: clean,
+                statusCode: 'nouveau',
+                priorityCode: readNonEmptyStr(space.payload?.defaultPriority, 'normale') as CanonicalRecord['priorityCode'],
+                actorId: p.userContext.getActiveUser()?.userId ?? null,
+                timestampMs: p.nowFn(),
+              });
+              const out = await p.runInternalDispatch(() => p.commandBus.dispatch({
+                kind: 'record.create',
+                targetCarnetId: space.id,
+                record: rec,
+              }));
+              if (!out.ok) {
+                p.pushBlockedResult(out);
+                return false;
+              }
+              p.pushUndoToast('workspace.element_created');
+              void p.onRequestRefresh();
+              return true;
+            },
+          });
+        }).catch(() => {
+          /* ignore lazy voice chunk abort */
+        });
+      } else if (
+        actionId === 'display_filters' ||
+        actionId === 'sort_order' ||
+        actionId === 'quick_zoom'
+      ) {
         viewHost.openFiltersPanel();
       } else if (actionId === 'tools') {
         const triggerEl = (
@@ -400,6 +447,25 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
           carnetId: p.getActiveCarnetId(),
           readOnly: p.getReadOnly(),
         });
+      } else if (actionId === 'rename_carnet' && space && !p.getReadOnly()) {
+        void bridge?.openCarnetModal(space.id);
+      } else if (actionId === 'save_now') {
+        if (syncBridge.getHeaderSnapshot().syncTransport === 'none') {
+          notifications.push({
+            id: `save-${p.nowFn()}`,
+            level: 'info',
+            titleKey: 'nav.save_now_done',
+            persistent: false,
+          });
+        } else {
+          void syncBridge.runSyncNow({ manual: true });
+        }
+      } else if (actionId === 'print') {
+        p.win?.print?.();
+      } else if (actionId === 'vault_lock') {
+        void bridge?.openGlobalModal();
+      } else {
+        p.onHeaderToolbarAction?.(actionId);
       }
     },
   });

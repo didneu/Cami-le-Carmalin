@@ -584,8 +584,8 @@ textarea.cami-field-control {
 
 .cami-header-toolbar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-wrap: nowrap;
+  align-items: flex-start;
   gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
   width: 100%;
   padding-top: calc(var(--cami-space-2) * var(--cami-scale-ui));
@@ -1090,6 +1090,7 @@ textarea.cami-field-control {
   align-items: center;
   gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
   flex: 1 1 auto;
+  min-width: 0;
 }
 
 .cami-toolbar-toggle {
@@ -3282,6 +3283,15 @@ textarea.cami-field-control {
   flex-wrap: wrap;
   align-items: center;
   gap: calc(var(--cami-space-2) * var(--cami-scale-data));
+  margin-left: auto;
+}
+
+.cami-list-done-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: calc(var(--cami-space-2) * var(--cami-scale-data));
+  flex-shrink: 0;
 }
 
 .cami-list-due,
@@ -3353,6 +3363,34 @@ textarea.cami-field-control {
   overflow-wrap: anywhere;
 }
 
+.cami-list-row-details-entities {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-1) * var(--cami-scale-data));
+}
+
+.cami-list-row-details-entity-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--cami-space-1) * var(--cami-scale-data));
+}
+
+.cami-list-entity-link {
+  text-decoration: none;
+  color: var(--cami-accent);
+  border-color: var(--cami-border-strong);
+  background-color: var(--cami-surface-alt);
+  padding: 2px 8px;
+  border-radius: var(--cami-radius-sm);
+  border: 1px solid var(--cami-border);
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-data));
+}
+
+.cami-list-entity-link:hover {
+  border-color: var(--cami-accent);
+  background-color: var(--cami-surface-active);
+}
+
 .cami-list-row-details-actions {
   display: flex;
   flex-wrap: wrap;
@@ -3377,10 +3415,25 @@ textarea.cami-field-control {
   .cami-list-row-main {
     flex: 0 0 auto;
     width: 100%;
+    padding-right: 34px;
+    box-sizing: border-box;
+  }
+
+  .cami-list-row {
+    position: relative;
   }
 
   .cami-list-row-meta {
     justify-content: flex-start;
+    margin-left: 0;
+    padding-right: 34px;
+  }
+
+  .cami-list-done-slot {
+    position: absolute;
+    top: calc(var(--cami-space-2) * var(--cami-scale-data));
+    right: calc(var(--cami-space-2) * var(--cami-scale-data));
+    margin-left: 0;
   }
 
   .cami-list-row-details {
@@ -3395,17 +3448,28 @@ textarea.cami-field-control {
 
 @media (pointer: coarse) {
   .cami-list-expand,
-  .cami-list-select,
-  .cami-list-done-checkbox,
   .cami-list-title-btn {
-    min-width: 44px;
-    min-height: 44px;
+    min-height: 36px;
+  }
+
+  .cami-list-expand {
+    min-width: 32px;
   }
 
   .cami-list-select,
   .cami-list-done-checkbox {
-    width: 24px;
-    height: 24px;
+    position: relative;
+    width: 20px;
+    height: 20px;
+    min-width: 20px;
+    min-height: 20px;
+  }
+
+  .cami-list-select::before,
+  .cami-list-done-checkbox::before {
+    content: "";
+    position: absolute;
+    inset: -10px;
   }
 }
 
@@ -4283,6 +4347,36 @@ textarea.cami-field-control {
  * -------------------------------------------------------------------------- */
 .cami-voice-btn {
   flex-shrink: 0;
+  background: linear-gradient(180deg, var(--cami-btn-danger-bg-top) 0%, var(--cami-btn-danger-bg-bottom) 100%);
+  border-color: var(--cami-btn-danger-border);
+  color: var(--cami-btn-danger-fg);
+}
+
+.cami-voice-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--cami-btn-danger-bg-top) 0%, var(--cami-danger-solid) 100%);
+  border-color: var(--cami-ink);
+  filter: brightness(1.06);
+}
+
+.cami-header-view-select {
+  width: auto;
+  max-width: 210px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 calc(var(--cami-space-2) * var(--cami-scale-ui));
+  border: 1px solid var(--cami-border-strong);
+  border-radius: var(--cami-radius-sm);
+  background-color: var(--cami-surface);
+  color: var(--cami-ink);
+  font-family: var(--cami-font-sans);
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cami-toolbar-action--active {
+  border-color: var(--cami-accent);
+  background-color: var(--cami-surface-active);
 }
 
 .cami-voice-btn--listening {

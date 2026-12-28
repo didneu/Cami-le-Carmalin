@@ -619,3 +619,128 @@ test('Flux 5 — 3 catégories négatives (annulation WBS 0 écriture, readOnly 
     teardown(env, renderer);
   }
 });
+
+test('Flux 6 — Correctifs post-4.1 : réconciliation email sync, Terminé à droite, barre V1 & sélecteur, filtre sans doublon, entités inline', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const pcUserId = '01950000-0000-7000-8000-00000000aa01';
+    const phoneUserId = '01950000-0000-7000-8000-00000000bb02';
+    const otherUserId = '01950000-0000-7000-8000-00000000cc03';
+
+    await env.client.upsertSpace({
+      id: pcUserId,
+      kind: 'user_profile',
+      name: 'Camille PC',
+      templateId: null,
+      payload: { userId: pcUserId, displayName: 'Camille PC', email: 'Camille@Example.org', role: 'admin' },
+      fieldHlc: {},
+      schemaVersion: 1,
+      hlcUpdated: '',
+      deletedAt: null,
+    });
+    await env.client.upsertSpace({
+      id: phoneUserId,
+      kind: 'user_profile',
+      name: 'Camille Mobile',
+      templateId: null,
+      payload: { userId: phoneUserId, displayName: 'Camille Mobile', email: '  camille@example.org  ', role: 'admin' },
+      fieldHlc: {},
+      schemaVersion: 1,
+      hlcUpdated: '',
+      deletedAt: null,
+    });
+    await env.client.upsertSpace({
+      id: otherUserId,
+      kind: 'user_profile',
+      name: 'Autre',
+      templateId: null,
+      payload: { userId: otherUserId, displayName: 'Autre', email: 'autre@example.org', role: 'admin' },
+      fieldHlc: {},
+      schemaVersion: 1,
+      hlcUpdated: '',
+      deletedAt: null,
+    });
+    await env.client.setDeviceKv('active_user_id', phoneUserId);
+    await env.client.setDeviceKv('device_settings', { activeUserId: phoneUserId });
+
+    const ownCarnet = makeCarnet(pcUserId, 'Carnet Synchro PC');
+    const foreignCarnet = makeCarnet(otherUserId, 'Carnet Tiers');
+    await env.client.upsertSpace(ownCarnet);
+    await env.client.upsertSpace(foreignCarnet);
+
+    const recEntity = makeRec(ownCarnet.id, {
+      title: 'Contact support',
+      rankKey: 'a0',
+      facets: { core: { description: 'Site https://example.org et mail contact@example.org' } },
+    });
+    const recVault = {
+      ...makeRec(ownCarnet.id, {
+        title: 'Secret coffre',
+        rankKey: 'a1',
+        facets: { core: { description: 'Ne pas exposer https://secret.example.org' } },
+      }),
+      vaultScope: 'vault-main',
+    };
+    await env.client.upsertRecord(recEntity);
+    await env.client.upsertRecord(recVault);
+
+    renderer = createRenderer(env);
+    await renderer.mount(env.root);
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: ownCarnet.id });
+    await waitUntil('carnet synchronisé déverrouillé en écriture', () => {
+      return env.root.querySelector(`[data-record-id="${recEntity.id}"]`) !== null;
+    });
+
+    // 1. Profil mobile réconcilié avec PC (même email normalisé) => écriture rétablie
+    assert.equal(env.userContext.getActiveUser()?.userId, pcUserId);
+    assert.equal(renderer.getState().readOnly, false);
+
+    // 2. Case Terminé placée à l'extrême droite (.cami-list-row-meta .cami-list-done-slot)
+    assert.equal(
+      env.root.querySelector(`[data-record-id="${recEntity.id}"] .cami-list-row-main [data-list-toggle-done="true"]`),
+      null
+    );
+    assert.notEqual(
+      env.root.querySelector(`[data-record-id="${recEntity.id}"] .cami-list-row-meta .cami-list-done-slot [data-list-toggle-done="true"]`),
+      null
+    );
+
+    // 3. Barre d'outils V1 complète + micro visible + sélecteur de vue + zéro doublon Filtres
+    for (const id of [
+      'new_element', 'quick_voice', 'display_filters', 'tools',
+      'rename_carnet', 'save_now', 'show_completed', 'show_recurrences',
+      'select_all', 'dnd_nesting', 'toggle_expand_all', 'sort_order',
+      'quick_zoom', 'print', 'vault_lock', 'trash',
+    ]) {
+      assert.notEqual(env.root.querySelector(`.cami-header [data-action-id="${id}"]`), null, `bouton manquant: ${id}`);
+    }
+    assert.notEqual(env.root.querySelector('[data-header-view-selector="true"]'), null);
+    assert.equal((env.root.querySelector('.cami-filters-trigger-wrap') as HTMLElement | null)?.hidden, true);
+
+    // 4. Entités interactives lazy inline : visibles sur élément normal, bloquées sur vaultScope
+    (env.root.querySelector(`[data-record-id="${recEntity.id}"] [data-list-title="true"]`) as HTMLElement).click();
+    await waitUntil('liens entités inline affichés', () => {
+      return env.root.querySelector(`[data-record-id="${recEntity.id}"] [data-list-row-entities="true"] a.cami-list-entity-link`) !== null;
+    });
+    const entityHrefs = Array.from(
+      env.root.querySelectorAll(`[data-record-id="${recEntity.id}"] a.cami-list-entity-link`)
+    ).map((a) => a.getAttribute('href'));
+    assert.ok(entityHrefs.some((h) => h?.startsWith('https://example.org')));
+    assert.ok(entityHrefs.some((h) => h === 'mailto:contact@example.org'));
+
+    (env.root.querySelector(`[data-record-id="${recVault.id}"] [data-list-title="true"]`) as HTMLElement).click();
+    await waitUntil('détails coffre dépliés', () => {
+      return env.root.querySelector(`[data-record-id="${recVault.id}"] [data-list-row-details="true"]`) !== null;
+    });
+    assert.equal(env.root.querySelector(`[data-record-id="${recVault.id}"] [data-list-row-entities="true"]`), null);
+
+    // 5. Isolation conservée pour un autre email distinct
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: foreignCarnet.id });
+    await waitUntil('carnet tiers ouvert en lecture seule', () => {
+      return renderer?.getState().activeCarnetId === foreignCarnet.id && renderer?.getState().readOnly === true;
+    });
+  } finally {
+    teardown(env, renderer);
+  }
+});

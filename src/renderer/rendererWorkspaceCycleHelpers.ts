@@ -358,7 +358,9 @@ export interface BuildListViewDataParams {
   readonly hiddenRecurrencesCount?: number;
   readonly activeRecordId?: string | null;
   readonly selectedIds?: ReadonlySet<string>;
+  readonly expandedIds?: ReadonlySet<string>;
   readonly expandedDetailIds?: ReadonlySet<string>;
+  readonly dndNestingEnabled?: boolean;
   readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
   readonly filters: ViewFiltersState;
   readonly viewHost: CarnetViewHostController;
@@ -373,6 +375,7 @@ export interface BuildListViewDataParams {
   readonly getActionBar: () => FixedContextActionBarController | null;
   readonly syncSnapshot: (space: CanonicalSpace) => void;
   readonly onActivateRecord?: (recordId: string | null) => void;
+  readonly onToggleExpand?: (recordId: UUIDv7, expandedIds: ReadonlySet<string>) => void;
   readonly onToggleDetails?: (recordId: string, expanded: boolean) => void;
   readonly onSelectionChange?: (selectedIds: ReadonlySet<string>) => void;
   readonly applyFiltersFromPanel: (next: ViewFiltersState) => void;
@@ -382,22 +385,11 @@ export interface BuildListViewDataParams {
   readonly onRequestRefresh: () => Promise<void>;
 }
 
-/** Détection légère `SpeechRecognition` (`0` octet de logique vocale au boot). */
-function hasSpeechRecognition(win?: Window): boolean {
-  const target = (win ?? (typeof window !== 'undefined' ? window : undefined)) as
-    | { readonly SpeechRecognition?: unknown; readonly webkitSpeechRecognition?: unknown }
-    | undefined;
-  return (
-    typeof target?.SpeechRecognition === 'function' ||
-    typeof target?.webkitSpeechRecognition === 'function'
-  );
-}
-
 /** Construit les données et callbacks de `ViewPlugin` Liste (`4.1` correctif). */
 export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetViewLiveData {
   const catalogs = extractCarnetCatalogs(p.activeSpace, p.i18nSvc);
   const defaultPrio = readNonEmptyStr(p.activeSpace.payload?.defaultPriority, 'normale');
-  const supportsVoiceInput = !p.readOnly && !p.includeTrashed && hasSpeechRecognition(p.win);
+  const supportsVoiceInput = !p.readOnly && !p.includeTrashed;
 
   const createQuickRecord = async (title: string, statusCode: SystemStatusCode): Promise<boolean> => {
     const cleanTitle = title.trim();
@@ -459,7 +451,9 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
     hiddenRecurrencesCount: p.hiddenRecurrencesCount ?? 0,
     activeRecordId: p.activeRecordId ?? null,
     selectedIds: p.selectedIds ?? new Set<string>(),
+    expandedIds: p.expandedIds,
     expandedDetailIds: p.expandedDetailIds ?? new Set<string>(),
+    dndNestingEnabled: p.dndNestingEnabled,
     useExternalActionBar: true,
     projectedOccurrences: projectedOccurrencesSafe,
     supportsVoiceInput,
@@ -492,6 +486,7 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
         });
     },
     onActivateRecord: p.onActivateRecord,
+    onToggleExpand: p.onToggleExpand,
     onToggleDetails: p.onToggleDetails,
     onSelectionChange: p.onSelectionChange,
     onToggleDone: (recordId: string, done: boolean) => {

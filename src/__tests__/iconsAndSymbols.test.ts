@@ -106,7 +106,8 @@ test('Sprite SVG — Montage idempotent dans le DOM et gestion sans document', (
     assert.equal(first.getAttribute('id'), SPRITE_ELEMENT_ID);
     assert.equal(first.getAttribute('aria-hidden'), 'true');
     assert.equal(first.classList.contains('cami-sr-sprite'), true);
-    assert.equal(first.style.display, 'none');
+    assert.equal(first.style.visibility, 'hidden');
+    assert.notEqual(first.style.display, 'none');
 
     // Deuxième appel idempotent : même nœud, un seul #cami-svg-sprite dans le DOM
     const second = ensureIconSpriteMounted(document as unknown as Document);

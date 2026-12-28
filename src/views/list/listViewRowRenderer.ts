@@ -61,6 +61,7 @@ export interface RenderRowsParams {
   readonly activeRecordId: string | null;
   readonly readOnly: boolean;
   readonly includeTrashed: boolean;
+  readonly dndNestingEnabled?: boolean;
   readonly enabledModules: readonly string[];
   readonly visibleFieldIds: readonly string[];
   readonly customFields: readonly FieldDefinition[];
@@ -300,6 +301,7 @@ export function renderListRows(params: RenderRowsParams): void {
 
   const listEl = mkEl(doc, 'ul', 'cami-list-rows');
   listEl.setAttribute('role', 'list');
+  if (params.dndNestingEnabled) listEl.setAttribute('data-dnd-nesting', 'true');
 
   for (const row of visibleRows) {
     const rec = row.record;
@@ -363,34 +365,6 @@ export function renderListRows(params: RenderRowsParams): void {
         { signal }
       );
       mainCell.appendChild(checkbox);
-    }
-
-    if (!params.readOnly && !params.includeTrashed) {
-      const doneCheckbox = mkEl(
-        doc,
-        'input',
-        'cami-list-done-checkbox cami-no-print'
-      ) as HTMLInputElement;
-      doneCheckbox.type = 'checkbox';
-      doneCheckbox.setAttribute('type', 'checkbox');
-      doneCheckbox.checked = isCompleted;
-      doneCheckbox.setAttribute('data-list-toggle-done', 'true');
-      const doneAria = i18nSvc.t(
-        isCompleted ? 'list.reopen_checkbox_aria' : 'list.done_checkbox_aria',
-        { title: rec.title }
-      );
-      doneCheckbox.setAttribute('aria-label', doneAria);
-      doneCheckbox.setAttribute('title', doneAria);
-      doneCheckbox.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
-      doneCheckbox.addEventListener(
-        'change',
-        (ev: Event) => {
-          ev.stopPropagation();
-          params.onToggleDone?.(rec.id, doneCheckbox.checked);
-        },
-        { signal }
-      );
-      mainCell.appendChild(doneCheckbox);
     }
 
     if (row.hasChildren) {
@@ -537,6 +511,37 @@ export function renderListRows(params: RenderRowsParams): void {
       purgeBtn.element.setAttribute('data-list-purge', rec.id);
       params.trackButton(purgeBtn, trashActions);
       metaCell.appendChild(trashActions);
+    }
+
+    if (!params.readOnly && !params.includeTrashed) {
+      const doneSlot = mkEl(doc, 'span', 'cami-list-done-slot cami-no-print');
+      doneSlot.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
+      const doneCheckbox = mkEl(
+        doc,
+        'input',
+        'cami-list-done-checkbox cami-no-print'
+      ) as HTMLInputElement;
+      doneCheckbox.type = 'checkbox';
+      doneCheckbox.setAttribute('type', 'checkbox');
+      doneCheckbox.checked = isCompleted;
+      doneCheckbox.setAttribute('data-list-toggle-done', 'true');
+      const doneAria = i18nSvc.t(
+        isCompleted ? 'list.reopen_checkbox_aria' : 'list.done_checkbox_aria',
+        { title: rec.title }
+      );
+      doneCheckbox.setAttribute('aria-label', doneAria);
+      doneCheckbox.setAttribute('title', doneAria);
+      doneCheckbox.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
+      doneCheckbox.addEventListener(
+        'change',
+        (ev: Event) => {
+          ev.stopPropagation();
+          params.onToggleDone?.(rec.id, doneCheckbox.checked);
+        },
+        { signal }
+      );
+      doneSlot.appendChild(doneCheckbox);
+      metaCell.appendChild(doneSlot);
     }
 
     li.appendChild(metaCell);

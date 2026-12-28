@@ -191,6 +191,7 @@ export async function hydrateShellPreferences(params: {
   readonly theme: string | null;
   readonly zoomPrefs: DeviceZoomPrefs;
   readonly devMode: boolean;
+  readonly reconciled: boolean;
 } | null> {
   const [prefsSpace, profiles, devSettings] = await Promise.all([
     params.queryBus.getSpace('app_global_preferences'),
@@ -214,9 +215,49 @@ export async function hydrateShellPreferences(params: {
     devSettings.activeUserId &&
     profiles.some((ps) => ps.id === devSettings.activeUserId)
   );
-  const uid = hasSavedActive ? devSettings.activeUserId : (profiles[0]?.id ?? null);
+  let uid = hasSavedActive ? devSettings.activeUserId : (profiles[0]?.id ?? null);
+  let reconciled = false;
+
+  const normEmail = (raw: unknown): string =>
+    typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  const activeSpace = uid ? profiles.find((ps) => ps.id === uid) : undefined;
+  const activeEmail = normEmail(activeSpace?.payload?.email);
+  if (activeEmail.length > 0) {
+    const matching = profiles.filter((ps) => normEmail(ps.payload?.email) === activeEmail);
+    if (matching.length > 1) {
+      const carnets = await params.queryBus.listSpaces('carnet');
+      if (params.isDisposed()) return null;
+      const ownedCount = new Map<string, number>();
+      for (const c of carnets) {
+        const access = isPlainRecord(c.payload?.access) ? c.payload.access : c.payload;
+        const ownerId = isPlainRecord(access) && typeof access.ownerUserId === 'string'
+          ? access.ownerUserId
+          : null;
+        if (ownerId) ownedCount.set(ownerId, (ownedCount.get(ownerId) ?? 0) + 1);
+      }
+      const best = [...matching].sort((a, b) => {
+        const ca = ownedCount.get(a.id) ?? 0;
+        const cb = ownedCount.get(b.id) ?? 0;
+        if (ca !== cb) return cb - ca;
+        if (a.id === uid) return -1;
+        if (b.id === uid) return 1;
+        return a.id.localeCompare(b.id);
+      })[0];
+      if (best && best.id !== uid) {
+        uid = best.id;
+        reconciled = true;
+      }
+    }
+  }
+
   if (uid) params.userContext.setActiveUser(uid);
   await params.dataPort.setDeviceKv('active_user_id', uid ?? null);
+  if (reconciled && uid) {
+    await params.dataPort.setDeviceKv('device_settings', {
+      ...devSettings,
+      activeUserId: uid,
+    } as unknown as JsonObject);
+  }
 
   const zoomPrefs: DeviceZoomPrefs = { ...devSettings.zoomPrefs };
   applyDensity(devSettings.density, params.doc);
@@ -227,7 +268,7 @@ export async function hydrateShellPreferences(params: {
   if (devSettings.devTierSim !== null) {
     params.entitlementGate.setDevSimulatedTier(devSettings.devTierSim);
   }
-  return { theme, zoomPrefs, devMode: devSettings.devMode };
+  return { theme, zoomPrefs, devMode: devSettings.devMode, reconciled };
 }
 
 export async function saveFirstRunProfile(params: {

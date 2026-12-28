@@ -413,6 +413,63 @@ export function buildListRowDetailsElement(params: RenderRowDetailsParams): HTML
     panel.appendChild(actionsBar);
   }
 
+  const rawDescForEntities = isPlainObj(facets.core) && typeof facets.core.description === 'string'
+    ? facets.core.description
+    : '';
+  const rawNotesForEntities = isPlainObj(facets.core) && typeof facets.core.notes === 'string'
+    ? facets.core.notes
+    : '';
+  const scanSource = `${record.title}\n${rawDescForEntities}\n${rawNotesForEntities}`.trim();
+  const isVaultScoped = typeof record.vaultScope === 'string' && record.vaultScope.trim().length > 0;
+  if (!isVaultScoped && scanSource.length > 0) {
+    const entitiesHost = mkEl(doc, 'div', 'cami-list-row-details-entities cami-no-print');
+    entitiesHost.setAttribute('data-list-row-entities', 'true');
+    entitiesHost.hidden = true;
+    panel.appendChild(entitiesHost);
+    void import('../../compute/interactiveEntitiesDetector.ts')
+      .then(({ detectInteractiveEntities, validateSafeActionUri }) => {
+        if (signal.aborted) return;
+        const safeEntities = detectInteractiveEntities(scanSource, {
+          isVaultScoped: false,
+          enabled: true,
+          locale: i18nSvc.getLocale(),
+        })
+          .map((e) => ({
+            entity: e,
+            safeHref: validateSafeActionUri(e.actionUri, { isVaultScoped: false }),
+          }))
+          .filter((item): item is { entity: typeof item.entity; safeHref: string } => item.safeHref !== null);
+        if (safeEntities.length === 0) return;
+        entitiesHost.replaceChildren();
+        entitiesHost.appendChild(
+          mkEl(doc, 'span', 'cami-list-row-details-label', i18nSvc.t('list.details_entities'))
+        );
+        const chipList = mkEl(doc, 'div', 'cami-list-row-details-entity-chips');
+        const seenHref = new Set<string>();
+        for (const { entity: ent, safeHref } of safeEntities) {
+          if (seenHref.has(safeHref)) continue;
+          seenHref.add(safeHref);
+          const link = mkEl(doc, 'a', 'cami-entity-chip cami-list-entity-link', ent.raw) as HTMLAnchorElement;
+          link.href = safeHref;
+          link.setAttribute('href', safeHref);
+          link.setAttribute('data-entity-kind', ent.kind);
+          if (safeHref.startsWith('http://') || safeHref.startsWith('https://')) {
+            link.target = '_blank';
+            link.setAttribute('target', '_blank');
+            link.rel = 'noopener noreferrer';
+            link.setAttribute('rel', 'noopener noreferrer');
+          }
+          link.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
+          chipList.appendChild(link);
+        }
+        entitiesHost.appendChild(chipList);
+        entitiesHost.hidden = false;
+      })
+      .catch(() => {
+        /* ignore lazy entity detector abort */
+      });
+  }
+
   if (!params.readOnly && !params.includeTrashed) {
     panel.appendChild(
       mkEl(doc, 'p', 'cami-list-row-details-hint cami-no-print', i18nSvc.t('list.details_edit_hint'))
