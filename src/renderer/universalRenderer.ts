@@ -247,6 +247,8 @@ export function createUniversalRenderer(
     pushBlockedResult,
     pushUndoToast,
     onFirstRunCreate: handleFirstRunCreate,
+    onCreateCarnet: () => { void bridge?.createQuickCarnet(); },
+    onOpenCarnetSettings: (carnetId) => { void bridge?.openCarnetModal(carnetId); },
     onRestoreOrSync: () => { syncBridge?.openFirstRunRestoreOrSyncModal(); },
     onOpenBackupModal: () => { bridge?.openBackupModal(); },
     onRequestRefresh: requestRefresh,
@@ -257,12 +259,14 @@ export function createUniversalRenderer(
     const seq = ++renderSeq;
     const carnets = await queryBus.listSpaces('carnet');
     if (disposed || seq !== renderSeq) return;
-    if (carnets.length === 0 || homeMode) {
-      activeCarnetId = carnets.length === 0 ? null : activeCarnetId;
-      header?.update({
-        carnets: carnets.map((c) => toHeaderSummary(c, userContext, entitlementGate)),
-      });
+    if (carnets.length === 0) {
+      activeCarnetId = null;
+      header?.update({ carnets: [] });
       cycle.mountFirstRun();
+      return;
+    }
+    if (homeMode) {
+      cycle.mountCarnetsHub(carnets, activeCarnetId);
       return;
     }
     const found = activeCarnetId ? carnets.find((c) => c.id === activeCarnetId) : undefined;
@@ -322,6 +326,7 @@ export function createUniversalRenderer(
       onSyncSnapshot: () => cycle.syncSnapshot(lastActiveSpace),
       onUndo: () => { void handleUndoRedo('undo'); },
       onAfterRestore: async () => {
+        homeMode = false;
         await hydrateInitialPreferences();
         await syncBridge?.hydrate();
         await requestRefresh();

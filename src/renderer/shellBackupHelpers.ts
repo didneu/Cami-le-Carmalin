@@ -128,9 +128,16 @@ export function openBackupZipModal(options: OpenBackupZipModalOptions): ModalCon
   });
   restoreDeletedField.control.setAttribute('data-backup-restore-deleted', 'true');
 
+  const modeHelpEl = doc.createElement('p');
+  modeHelpEl.className = 'cami-backup-mode-help';
+  modeHelpEl.setAttribute('data-backup-mode-help', 'true');
+
   const syncRestoreDeleted = (mode: 'smart_merge' | 'full_replace'): void => {
     const isMerge = mode === 'smart_merge';
     restoreDeletedField.setDisabled(!isMerge);
+    modeHelpEl.textContent = i18nSvc.t(
+      isMerge ? 'workspace.backup_mode_merge_help' : 'workspace.backup_mode_replace_help'
+    );
     if (isMerge) restoreDeletedField.element.removeAttribute('hidden');
     else { restoreDeletedField.setValue(false); restoreDeletedField.element.setAttribute('hidden', ''); }
   };
@@ -145,6 +152,7 @@ export function openBackupZipModal(options: OpenBackupZipModalOptions): ModalCon
     onChange: (val) => { syncRestoreDeleted(val === 'full_replace' ? 'full_replace' : 'smart_merge'); },
   });
   modeField.mount(content); fields.push(modeField);
+  content.appendChild(modeHelpEl);
   restoreDeletedField.mount(content); fields.push(restoreDeletedField);
   syncRestoreDeleted('smart_merge');
 
@@ -371,6 +379,62 @@ export interface RestoredBackupCounts {
   readonly records: number;
   readonly links: number;
   readonly mediaBlobs: number;
+  readonly resurrectedCarnets?: number;
+  readonly resurrectedRecords?: number;
+  readonly skippedDeletedCarnets?: number;
+  readonly skippedDeletedRecords?: number;
+  readonly unchangedCarnets?: number;
+  readonly unchangedRecords?: number;
+}
+
+export interface BackupRestoreToastDescriptor {
+  readonly titleKey: string;
+  readonly whyKey?: string;
+  readonly howToUnblockKey?: string;
+  readonly params: Record<string, string | number>;
+  readonly autoDismissMs: number;
+}
+
+/** Construit un bilan utilisateur explicite après une restauration `.zip` (fusion ou remplacement). */
+export function buildBackupRestoreToast(
+  mode: 'smart_merge' | 'full_replace',
+  counts: RestoredBackupCounts
+): BackupRestoreToastDescriptor {
+  const skippedDeleted = (counts.skippedDeletedCarnets ?? 0) + (counts.skippedDeletedRecords ?? 0);
+  const unchangedCarnets = counts.unchangedCarnets ?? 0;
+  const unchangedRecords = counts.unchangedRecords ?? 0;
+  const unchangedTotal = unchangedCarnets + unchangedRecords;
+  const appliedCarnets = mode === 'smart_merge' ? Math.max(0, counts.carnets - unchangedCarnets) : counts.carnets;
+  const appliedRecords = mode === 'smart_merge' ? Math.max(0, counts.records - unchangedRecords) : counts.records;
+  const appliedTotal = appliedCarnets + appliedRecords + counts.links + counts.mediaBlobs;
+  const params: Record<string, string | number> = {
+    carnets: appliedCarnets,
+    records: appliedRecords,
+    skipped: skippedDeleted,
+  };
+  if (mode === 'smart_merge' && skippedDeleted > 0) {
+    return {
+      titleKey: 'workspace.backup_merge_done_counts',
+      whyKey: 'workspace.backup_merge_skipped_deleted_why',
+      howToUnblockKey: 'workspace.backup_merge_skipped_deleted_how',
+      params,
+      autoDismissMs: 9_000,
+    };
+  }
+  if (mode === 'smart_merge' && appliedTotal === 0 && unchangedTotal > 0) {
+    return {
+      titleKey: 'workspace.backup_merge_noop_title',
+      whyKey: 'workspace.backup_merge_noop_why',
+      howToUnblockKey: 'workspace.backup_merge_noop_how',
+      params,
+      autoDismissMs: 9_000,
+    };
+  }
+  return {
+    titleKey: 'workspace.backup_restore_done_counts',
+    params,
+    autoDismissMs: 6_000,
+  };
 }
 
 export interface SharedCatalogLinkLike {

@@ -3954,3 +3954,152 @@ textarea.cami-field-control {
   }
 }
 
+/* --------------------------------------------------------------------------
+ * Sélecteur de Carnet en-tête (chevron + compteur) & Vue « Mes Carnets »
+ * -------------------------------------------------------------------------- */
+.cami-header-cartouche-count {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  font-weight: 600;
+  color: var(--cami-ink-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cami-header-cartouche-chevron {
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.cami-carnets-hub {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: calc(var(--cami-space-5) * var(--cami-scale-ui)) calc(var(--cami-space-4) * var(--cami-scale-ui));
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-4) * var(--cami-scale-ui));
+}
+
+.cami-carnets-hub-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+}
+
+.cami-carnets-hub-title-group {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-carnets-hub-title {
+  margin: 0;
+  font-size: calc(var(--cami-font-2xl) * var(--cami-scale-ui));
+  color: var(--cami-ink);
+}
+
+.cami-carnets-hub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-carnets-hub-hint {
+  margin: 0;
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+}
+
+.cami-carnets-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+}
+
+.cami-carnet-hub-card {
+  display: flex;
+  align-items: stretch;
+  gap: calc(var(--cami-space-1) * var(--cami-scale-ui));
+  background-color: var(--cami-surface);
+  border: 1px solid var(--cami-border-strong);
+  border-top: 4px solid var(--cami-carnet-tone, var(--cami-accent));
+  border-radius: var(--cami-radius-lg);
+  box-shadow: var(--cami-shadow-sm);
+  overflow: hidden;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.cami-carnet-hub-card:hover {
+  border-color: var(--cami-accent);
+  background-color: var(--cami-surface-alt);
+}
+
+.cami-carnet-hub-card--active {
+  box-shadow: var(--cami-shadow-md);
+}
+
+.cami-carnet-hub-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--cami-space-3) * var(--cami-scale-ui));
+  padding: calc(var(--cami-space-3) * var(--cami-scale-ui));
+  border: none;
+  background: transparent;
+  color: var(--cami-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cami-carnet-hub-text {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-1) * var(--cami-scale-ui));
+  min-width: 0;
+}
+
+.cami-carnet-hub-name {
+  font-size: calc(var(--cami-font-md) * var(--cami-scale-ui));
+  font-weight: 700;
+  color: var(--cami-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cami-carnet-hub-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cami-space-1) * var(--cami-scale-ui));
+}
+
+.cami-carnet-hub-category {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  color: var(--cami-ink-muted);
+}
+
+.cami-carnet-hub-settings {
+  flex-shrink: 0;
+  align-self: center;
+  margin-right: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-backup-mode-help {
+  margin: 0;
+  padding: calc(var(--cami-space-2) * var(--cami-scale-ui)) calc(var(--cami-space-3) * var(--cami-scale-ui));
+  border-radius: var(--cami-radius-md);
+  background-color: var(--cami-surface-alt);
+  border: 1px solid var(--cami-border);
+  color: var(--cami-ink-muted);
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-ui));
+  line-height: 1.45;
+}
+
+

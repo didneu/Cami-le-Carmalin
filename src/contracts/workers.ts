@@ -338,6 +338,12 @@ export type DataWorkerSuccessResponse =
         readonly records: number;
         readonly links: number;
         readonly mediaBlobs: number;
+        readonly resurrectedCarnets?: number;
+        readonly resurrectedRecords?: number;
+        readonly skippedDeletedCarnets?: number;
+        readonly skippedDeletedRecords?: number;
+        readonly unchangedCarnets?: number;
+        readonly unchangedRecords?: number;
       };
     }
   | {

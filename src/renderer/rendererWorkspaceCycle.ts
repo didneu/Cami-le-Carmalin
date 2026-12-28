@@ -18,6 +18,10 @@ import type { UserContext } from '../kernel/userContext.ts';
 import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
 import type { PermanentBannerStackController } from '../ui-kit/bannersAndOpfsScreens.ts';
 import {
+  createCarnetsHubScreen,
+  type CarnetsHubScreenController,
+} from '../ui-kit/carnetsHubScreen.ts';
+import {
   createFirstRunScreen,
   type FirstRunProfileDraft,
   type FirstRunScreenController,
@@ -103,6 +107,8 @@ export interface WorkspaceCycleDeps {
   readonly pushBlockedResult: (res: CommandExecutionResult) => void;
   readonly pushUndoToast: (titleKey: string) => void;
   readonly onFirstRunCreate: (draft?: FirstRunProfileDraft) => Promise<void>;
+  readonly onCreateCarnet?: () => void;
+  readonly onOpenCarnetSettings?: (carnetId: UUIDv7) => void;
   readonly onRestoreOrSync?: () => void;
   readonly onOpenBackupModal: () => void;
   readonly onRequestRefresh: () => Promise<void>;
@@ -113,6 +119,7 @@ export interface WorkspaceCycleController {
   syncSnapshot(carnetSpace: CanonicalSpace | null): void;
   syncBanners(): void;
   mountFirstRun(): void;
+  mountCarnetsHub(carnets: readonly CanonicalSpace[], activeCarnetId: UUIDv7 | null): void;
   renderWorkspace(
     carnets: readonly CanonicalSpace[],
     activeSpace: CanonicalSpace,
@@ -122,6 +129,7 @@ export interface WorkspaceCycleController {
 
 export function createWorkspaceCycleController(d: WorkspaceCycleDeps): WorkspaceCycleController {
   let activeFirstRun: FirstRunScreenController | null = null;
+  let activeCarnetsHub: CarnetsHubScreenController | null = null;
   let activeWorkspaceShell: PersistentWorkspaceShellHandle | null = null;
   let activeRecordsBody: RenderedRecordsBodyHandle | null = null;
 
@@ -134,6 +142,8 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     d.getViewHost()?.disposeFiltersPanel();
     activeFirstRun?.unmount();
     activeFirstRun = null;
+    activeCarnetsHub?.unmount();
+    activeCarnetsHub = null;
     activeRecordsBody?.dispose();
     activeRecordsBody = null;
     activeWorkspaceShell?.unmount();
@@ -203,6 +213,45 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       onImportBackup: d.onOpenBackupModal,
     });
     activeFirstRun.mount(mainViewportEl);
+    syncSnapshot(null);
+  }
+
+  function mountCarnetsHub(carnets: readonly CanonicalSpace[], activeCarnetId: UUIDv7 | null): void {
+    const doc = d.getDoc();
+    const mainViewportEl = d.getMainViewport();
+    if (!doc || !mainViewportEl) return;
+    teardownContent();
+    d.setCurrentReadOnly(false);
+    d.setTotalCount(0);
+    const summaries = carnets.map((c) => toHeaderSummary(c, d.userContext, d.entitlementGate));
+    const canCreate = d.entitlementGate.getSnapshot().mode !== 'downgraded_readonly';
+    d.getHeader()?.update({
+      activeCarnet: null,
+      carnets: summaries,
+      showToolbar: false,
+      canCreateCarnet: canCreate,
+      securityState: 'unsecured',
+    });
+    d.getActionBar()?.deactivateRecord();
+    d.getActionBar()?.clearSelection();
+    syncBanners();
+    activeCarnetsHub = createCarnetsHubScreen({
+      carnets: summaries,
+      activeCarnetId,
+      canCreateCarnet: canCreate,
+      doc,
+      i18n: d.i18nSvc,
+      onOpenCarnet: (carnetId) => {
+        void d.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId });
+      },
+      onCreateCarnet: () => {
+        if (d.onCreateCarnet) d.onCreateCarnet();
+        else void d.onFirstRunCreate();
+      },
+      onOpenCarnetSettings: d.onOpenCarnetSettings,
+      onOpenBackupModal: d.onOpenBackupModal,
+    });
+    activeCarnetsHub.mount(mainViewportEl);
     syncSnapshot(null);
   }
 
@@ -458,6 +507,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     syncSnapshot,
     syncBanners,
     mountFirstRun,
+    mountCarnetsHub,
     renderWorkspace,
   };
 }

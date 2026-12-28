@@ -126,6 +126,7 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
     const fallback = hasToolbar && !toolbarCollapsed ? 104 : 56;
     rootStyle.setProperty('--cami-header-total-height', `${measured > 0 ? measured : fallback}px`);
   };
+  let activeCartoucheEl: HTMLButtonElement | null = null;
   function cleanupPopoverResources(reason: OverlayCloseReason): void {
     for (const btn of popoverButtons) btn.unmount();
     popoverButtons = [];
@@ -135,6 +136,9 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
     activePopoverEl = null;
     const id = activePopoverId;
     activePopoverId = null;
+    if (id === 'cami-carnet-selector-5a' && activeCartoucheEl) {
+      activeCartoucheEl.setAttribute('aria-expanded', 'false');
+    }
     if (id) overlayStack.pop(id, reason);
   }
   const closePopovers = (): void => cleanupPopoverResources('programmatic');
@@ -182,6 +186,7 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
   }
   function openCarnetSelector5A(triggerEl: HTMLElement): void {
     openOverlayPopover('cami-carnet-selector-5a', t.t('nav.carnet_selector'), (panel) => {
+      triggerEl.setAttribute('aria-expanded', 'true');
       panel.setAttribute('data-selector-5a', 'true');
       const hasCat = props.carnets.some((c) => Boolean(c.categoryLabel?.trim() || c.categoryId?.trim()));
       const useCategorized = props.carnets.length > 3 && hasCat;
@@ -316,6 +321,9 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
     const cartouche = mkEl(doc, 'button', 'cami-header-cartouche') as HTMLButtonElement;
     cartouche.type = 'button';
     cartouche.setAttribute('data-selector-trigger', '5A');
+    cartouche.setAttribute('aria-haspopup', 'dialog');
+    cartouche.setAttribute('aria-expanded', activePopoverId === 'cami-carnet-selector-5a' ? 'true' : 'false');
+    cartouche.setAttribute('title', t.t('nav.carnet_selector'));
     if (active) {
       cartouche.setAttribute('data-carnet-tone', active.toneId);
       cartouche.appendChild(createIconSvg(active.iconId, { sizePx: 20, doc }));
@@ -324,6 +332,15 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
       cartouche.appendChild(createIconSvg('1B', { sizePx: 20, doc }));
       cartouche.appendChild(mkEl(doc, 'span', 'cami-header-cartouche-name', t.t('app.name')));
     }
+    if (props.carnets.length > 1) {
+      const countEl = mkEl(doc, 'span', 'cami-header-cartouche-count', `(${props.carnets.length})`);
+      countEl.setAttribute('data-carnets-count', String(props.carnets.length));
+      cartouche.appendChild(countEl);
+    }
+    const chevronEl = mkEl(doc, 'span', 'cami-header-cartouche-chevron', '▾');
+    chevronEl.setAttribute('aria-hidden', 'true');
+    cartouche.appendChild(chevronEl);
+    activeCartoucheEl = cartouche;
     listen(cartouche, 'click', () => openCarnetSelector5A(cartouche));
     leftZone.appendChild(cartouche);
     if (active && isReadOnly) {
@@ -395,7 +412,9 @@ export function createHeaderOptionM1(initialProps: HeaderOptionM1Props): HeaderO
       doc.documentElement?.style?.setProperty('--cami-header-total-height', '0px');
     },
     update(nextProps): void {
-      closePopovers();
+      const keys = Object.keys(nextProps) as Array<keyof HeaderOptionM1Props>;
+      const isSyncOrAuthOnly = keys.length > 0 && keys.every((k) => k === 'authState' || k === 'syncStatus');
+      if (!isSyncOrAuthOnly) closePopovers();
       props = { ...props, ...nextProps };
       if (typeof nextProps.toolbarCollapsed === 'boolean') toolbarCollapsed = nextProps.toolbarCollapsed;
       render();

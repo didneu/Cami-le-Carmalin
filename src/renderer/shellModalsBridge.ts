@@ -24,7 +24,7 @@ import type { LegalEntityRecord, PhysicalPersonRecord } from '../ui-kit/modalsCa
 import type { MainMenuDrawerController } from '../ui-kit/mainMenuDrawer.ts';
 import type { NotificationStackController } from '../ui-kit/notifications.ts';
 import {
-  confirmAndRestoreOpfsBackup, createPendingBlobCleanups, extractNonEmptyStrList,
+  buildBackupRestoreToast, confirmAndRestoreOpfsBackup, createPendingBlobCleanups, extractNonEmptyStrList,
   loadSharedCatalogsSnapshot, openBackupZipModal, openQuickCarnetPrompt,
   runExportBackupZipHelper, type BackupUrlApiLike, type RestoredBackupCounts,
 } from './shellBackupHelpers.ts';
@@ -368,7 +368,17 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     });
     try {
       const { restoredCounts } = await dataPort.importBackupZip({ zipBytes, mode, restoreDeletedItems });
-      pushInfo('progress.backup_import_done');
+      const summary = buildBackupRestoreToast(mode, restoredCounts);
+      options.notificationStack?.push({
+        id: `backup-restore-${nowFn()}`,
+        level: 'info',
+        titleKey: summary.titleKey,
+        whyKey: summary.whyKey,
+        howToUnblockKey: summary.howToUnblockKey,
+        params: summary.params,
+        persistent: false,
+        autoDismissMs: summary.autoDismissMs,
+      });
       await (options.onAfterRestore ? options.onAfterRestore() : options.onReloadView?.());
       return restoredCounts;
     } catch (err) {

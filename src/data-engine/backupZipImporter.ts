@@ -27,6 +27,7 @@ import {
   asStrOrNull, extractFtsBodyText, linkToUpsertParams, mediaToUpsertParams,
   recordToUpsertParams, rowToCanonicalRecord, rowToCanonicalSpace, spaceToUpsertParams,
 } from './recordMappers.ts';
+import { flattenSpacePayloadForHlc } from './hlcFieldMerger.ts';
 import { getDeviceKv } from './spacesRepository.ts';
 import type { SqlRow, SqlStorageDriver } from './sqlDriver.ts';
 import {
@@ -79,8 +80,12 @@ export interface ImportBackupZipResult {
     readonly records: number;
     readonly links: number;
     readonly mediaBlobs: number;
+    readonly resurrectedCarnets: number;
     readonly resurrectedRecords: number;
+    readonly skippedDeletedCarnets: number;
     readonly skippedDeletedRecords: number;
+    readonly unchangedCarnets: number;
+    readonly unchangedRecords: number;
   };
 }
 
@@ -195,6 +200,99 @@ const writeRecord = (d: SqlStorageDriver, r: CanonicalRecord): void => d.exec(UP
 const writeLink = (d: SqlStorageDriver, l: CanonicalLink): void => d.exec(UPSERT_LINK_SQL, linkToUpsertParams(l));
 const writeMedia = (d: SqlStorageDriver, m: MediaBlobMeta): void => d.exec(UPSERT_MEDIA_SQL, mediaToUpsertParams(m));
 
+function buildSpaceSyncPatch(s: CanonicalSpace): JsonObject {
+  return {
+    kind: s.kind,
+    name: s.name,
+    templateId: s.templateId,
+    deletedAt: s.deletedAt,
+    ...flattenSpacePayloadForHlc(s.payload),
+    ...(s.unknownFields && Object.keys(s.unknownFields).length > 0 ? { unknownFields: s.unknownFields } : {}),
+  };
+}
+
+function buildRecordSyncPatch(r: CanonicalRecord): JsonObject {
+  const patch: JsonObject = {
+    ownerCarnetId: r.ownerCarnetId,
+    parentId: r.parentId,
+    kind: r.kind,
+    rankKey: r.rankKey,
+    statusCode: r.statusCode,
+    priorityCode: r.priorityCode,
+    archivedAtMs: r.archivedAtMs,
+    archivePackId: r.archivePackId,
+    sealedHash: r.sealedHash,
+    recurrenceOriginKey: r.recurrenceOriginKey,
+    trashedAtMs: r.trashedAtMs,
+    deletedAt: r.deletedAt,
+    vaultScope: r.vaultScope,
+    updatedBy: r.updatedBy,
+    updatedAtMs: r.updatedAtMs,
+  };
+  if (r.vaultScope === null) {
+    patch.title = r.title;
+    patch.timeMode = r.timeMode;
+    patch.startLocal = r.startLocal;
+    patch.endLocal = r.endLocal;
+    patch.startTz = r.startTz;
+    patch.endTz = r.endTz;
+    patch.startUtcMs = r.startUtcMs;
+    patch.endUtcMs = r.endUtcMs;
+    patch.dueLocal = r.dueLocal;
+    patch.dueUtcMs = r.dueUtcMs;
+    patch.reminders = r.reminders as unknown as JsonObject;
+    patch.facets = r.facets as unknown as JsonObject;
+  } else if (r.encryptedPayload) {
+    patch.encryptedPayload = r.encryptedPayload as unknown as JsonObject;
+  }
+  if (r.unknownFields && Object.keys(r.unknownFields).length > 0) {
+    patch.unknownFields = r.unknownFields;
+  }
+  return patch;
+}
+
+function isSpaceBusinessEqual(a: CanonicalSpace, b: CanonicalSpace): boolean {
+  return (
+    a.name === b.name &&
+    a.templateId === b.templateId &&
+    a.deletedAt === b.deletedAt &&
+    JSON.stringify(a.payload) === JSON.stringify(b.payload) &&
+    JSON.stringify(a.unknownFields ?? null) === JSON.stringify(b.unknownFields ?? null)
+  );
+}
+
+function isRecordBusinessEqual(a: CanonicalRecord, b: CanonicalRecord): boolean {
+  return (
+    a.ownerCarnetId === b.ownerCarnetId &&
+    a.parentId === b.parentId &&
+    a.kind === b.kind &&
+    a.rankKey === b.rankKey &&
+    a.title === b.title &&
+    a.timeMode === b.timeMode &&
+    a.startLocal === b.startLocal &&
+    a.endLocal === b.endLocal &&
+    a.startTz === b.startTz &&
+    a.endTz === b.endTz &&
+    a.startUtcMs === b.startUtcMs &&
+    a.endUtcMs === b.endUtcMs &&
+    a.dueLocal === b.dueLocal &&
+    a.dueUtcMs === b.dueUtcMs &&
+    a.statusCode === b.statusCode &&
+    a.priorityCode === b.priorityCode &&
+    a.vaultScope === b.vaultScope &&
+    a.archivedAtMs === b.archivedAtMs &&
+    a.archivePackId === b.archivePackId &&
+    a.sealedHash === b.sealedHash &&
+    a.recurrenceOriginKey === b.recurrenceOriginKey &&
+    a.trashedAtMs === b.trashedAtMs &&
+    a.deletedAt === b.deletedAt &&
+    JSON.stringify(a.reminders) === JSON.stringify(b.reminders) &&
+    JSON.stringify(a.facets) === JSON.stringify(b.facets) &&
+    JSON.stringify(a.encryptedPayload) === JSON.stringify(b.encryptedPayload) &&
+    JSON.stringify(a.unknownFields ?? null) === JSON.stringify(b.unknownFields ?? null)
+  );
+}
+
 function rebuildDerivedFts(driver: SqlStorageDriver): number {
   driver.exec('DELETE FROM derived_fts;');
   const rows = driver.query<SqlRow>(
@@ -261,9 +359,32 @@ export async function importCanonicalBackupZip(
   const actorUserId = options.actorUserId ?? null;
   const hlcClock = createHlcClock(deviceId, nowFn);
   const counts = {
-    spaces: 0, carnets: 0, records: 0, links: 0, mediaBlobs: 0, resurrectedRecords: 0, skippedDeletedRecords: 0,
+    spaces: 0,
+    carnets: 0,
+    records: 0,
+    links: 0,
+    mediaBlobs: 0,
+    resurrectedCarnets: 0,
+    resurrectedRecords: 0,
+    skippedDeletedCarnets: 0,
+    skippedDeletedRecords: 0,
+    unchangedCarnets: 0,
+    unchangedRecords: 0,
   };
   let rebuiltFtsCount = 0;
+
+  const emitMergeSync = (
+    entityTable: 'spaces' | 'records' | 'links' | 'media_blobs',
+    entityId: UUIDv7,
+    schemaVersion: number,
+    hlc: string,
+    patch: JsonObject
+  ): void => {
+    appendSyncOp(driver, {
+      hlc, deviceId, actorUserId, entityTable, entityId, opKind: 'upsert_fields',
+      schemaVersion, nowMs: nowFn(), patch,
+    });
+  };
 
   const reviveSync = (
     entityTable: 'spaces' | 'records' | 'links' | 'media_blobs',
@@ -273,10 +394,7 @@ export async function importCanonicalBackupZip(
     patch: JsonObject
   ): string => {
     const hlc = nextFreshHlcAbove(hlcClock, deviceId, floors);
-    appendSyncOp(driver, {
-      hlc, deviceId, actorUserId, entityTable, entityId, opKind: 'upsert_fields',
-      schemaVersion, nowMs: nowFn(), patch,
-    });
+    emitMergeSync(entityTable, entityId, schemaVersion, hlc, patch);
     return hlc;
   };
 
@@ -304,32 +422,56 @@ export async function importCanonicalBackupZip(
     } else {
       for (const inc of bundle.spaces) {
         checkAbort(options.signal, emit);
+        const isCarnet = inc.kind === 'carnet' || inc.kind === 'meta_carnet';
         const exRow = driver.queryOne<SqlRow>('SELECT * FROM spaces WHERE id = ?;', [inc.id]);
         const local = exRow ? rowToCanonicalSpace(exRow) : null;
         const revive = restoreDeleted && ((!local && inc.deletedAt !== null) || (local !== null && local.deletedAt !== null));
         if (revive) {
+          const unknownFields = mergeUnknownFieldsBag(local?.unknownFields, inc.unknownFields);
+          const revivedDraft: CanonicalSpace = {
+            ...inc, deletedAt: null, hlcUpdated: inc.hlcUpdated, ...(unknownFields ? { unknownFields } : {}),
+          };
           const hlc = reviveSync('spaces', inc.id, inc.schemaVersion,
             [local?.hlcUpdated, local?.deletedAt, inc.hlcUpdated, inc.deletedAt],
-            { name: inc.name, deletedAt: null });
-          const unknownFields = mergeUnknownFieldsBag(local?.unknownFields, inc.unknownFields);
-          writeSpace(driver, { ...inc, deletedAt: null, hlcUpdated: hlc, ...(unknownFields ? { unknownFields } : {}) });
+            buildSpaceSyncPatch(revivedDraft));
+          writeSpace(driver, { ...revivedDraft, hlcUpdated: hlc });
           counts.spaces += 1;
+          if (isCarnet) {
+            counts.carnets += 1;
+            counts.resurrectedCarnets += 1;
+          }
         } else if (!local) {
           writeSpace(driver, inc);
-          counts.spaces += 1;
+          if (inc.deletedAt === null) {
+            emitMergeSync('spaces', inc.id, inc.schemaVersion, inc.hlcUpdated, buildSpaceSyncPatch(inc));
+            counts.spaces += 1;
+            if (isCarnet) counts.carnets += 1;
+          } else if (isCarnet) {
+            counts.skippedDeletedCarnets += 1;
+          }
         } else if (local.deletedAt === null && inc.deletedAt === null) {
-          writeSpace(driver, mergeActiveSpace(local, inc));
+          const merged = mergeActiveSpace(local, inc);
           counts.spaces += 1;
+          if (isCarnet) counts.carnets += 1;
+          if (!isSpaceBusinessEqual(local, merged)) {
+            writeSpace(driver, merged);
+            emitMergeSync('spaces', merged.id, merged.schemaVersion, merged.hlcUpdated, buildSpaceSyncPatch(merged));
+          } else if (isCarnet) {
+            counts.unchangedCarnets += 1;
+          }
+        } else if (isCarnet) {
+          counts.skippedDeletedCarnets += 1;
         }
-        if (inc.kind === 'carnet' || inc.kind === 'meta_carnet') counts.carnets += 1;
       }
 
       for (const inc of bundle.records) {
         checkAbort(options.signal, emit);
         const exRow = driver.queryOne<SqlRow>('SELECT * FROM records WHERE id = ?;', [inc.id]);
         const local = exRow ? rowToCanonicalRecord(exRow) : null;
-        const localDel = local !== null && (local.deletedAt !== null || local.statusCode === 'supprime');
-        const incDel = inc.deletedAt !== null || inc.statusCode === 'supprime';
+        const localDel = local !== null && (
+          local.deletedAt !== null || local.statusCode === 'supprime' || local.trashedAtMs !== null
+        );
+        const incDel = inc.deletedAt !== null || inc.statusCode === 'supprime' || inc.trashedAtMs !== null;
         if (localDel || (!local && incDel)) {
           if (!restoreDeleted) {
             if (!local) writeRecord(driver, inc);
@@ -337,31 +479,47 @@ export async function importCanonicalBackupZip(
             continue;
           }
           const statusCode = inc.statusCode === 'supprime' ? 'active' : inc.statusCode;
+          const unknownFields = mergeUnknownFieldsBag(local?.unknownFields, inc.unknownFields);
+          const revivedDraft: CanonicalRecord = {
+            ...inc,
+            statusCode,
+            trashedAtMs: null,
+            deletedAt: null,
+            updatedAtMs: Math.trunc(nowFn()),
+            ...(unknownFields ? { unknownFields } : {}),
+          };
           const hlc = reviveSync('records', inc.id, inc.schemaVersion,
             [local?.hlcUpdated, local?.deletedAt, inc.hlcUpdated, inc.deletedAt],
-            { statusCode, trashedAtMs: null, deletedAt: null, ...(inc.vaultScope === null ? { title: inc.title } : {}) });
-          const unknownFields = mergeUnknownFieldsBag(local?.unknownFields, inc.unknownFields);
+            buildRecordSyncPatch(revivedDraft));
           writeRecord(driver, {
-            ...inc, statusCode, trashedAtMs: null, deletedAt: null, hlcUpdated: hlc,
-            updatedAtMs: Math.trunc(nowFn()),
+            ...revivedDraft,
+            hlcUpdated: hlc,
             fieldHlc: { ...inc.fieldHlc, statusCode: hlc, trashedAtMs: hlc, deletedAt: hlc },
-            ...(unknownFields ? { unknownFields } : {}),
           });
           counts.resurrectedRecords += 1;
           counts.records += 1;
         } else if (!local) {
           writeRecord(driver, inc);
+          emitMergeSync('records', inc.id, inc.schemaVersion, inc.hlcUpdated, buildRecordSyncPatch(inc));
           counts.records += 1;
         } else if (incDel) {
-          if (restoreDeleted) counts.records += 1;
+          if (restoreDeleted) counts.unchangedRecords += 1;
           else if (compareHlc(inc.deletedAt ?? inc.hlcUpdated, local.hlcUpdated) > 0) {
             writeRecord(driver, inc);
             driver.exec('DELETE FROM derived_field_values WHERE record_id = ?;', [inc.id]);
             counts.skippedDeletedRecords += 1;
+          } else {
+            counts.unchangedRecords += 1;
           }
         } else {
-          writeRecord(driver, mergeActiveRecord(local, inc));
+          const merged = mergeActiveRecord(local, inc);
           counts.records += 1;
+          if (!isRecordBusinessEqual(local, merged)) {
+            writeRecord(driver, merged);
+            emitMergeSync('records', merged.id, merged.schemaVersion, merged.hlcUpdated, buildRecordSyncPatch(merged));
+          } else {
+            counts.unchangedRecords += 1;
+          }
         }
       }
 
@@ -380,10 +538,21 @@ export async function importCanonicalBackupZip(
           counts.links += 1;
         } else if (!ex) {
           writeLink(driver, inc);
+          if (inc.deletedAt === null) {
+            emitMergeSync('links', inc.id, inc.schemaVersion, inc.hlcUpdated, {
+              scopeCarnetId: inc.scopeCarnetId, sourceId: inc.sourceId, targetId: inc.targetId,
+              relationType: inc.relationType, meta: inc.meta as JsonObject, deletedAt: null,
+            });
+          }
           counts.links += 1;
         } else if (ex.deleted_at === null && compareHlc(inc.hlcUpdated, String(ex.hlc_updated)) > 0) {
           const { unknownFields } = unpackBagWithUnknown(ex.meta_json, false);
-          writeLink(driver, { ...inc, unknownFields: mergeUnknownFieldsBag(unknownFields, inc.unknownFields) });
+          const mergedLink = { ...inc, unknownFields: mergeUnknownFieldsBag(unknownFields, inc.unknownFields) };
+          writeLink(driver, mergedLink);
+          emitMergeSync('links', inc.id, inc.schemaVersion, inc.hlcUpdated, {
+            scopeCarnetId: inc.scopeCarnetId, sourceId: inc.sourceId, targetId: inc.targetId,
+            relationType: inc.relationType, meta: inc.meta as JsonObject, deletedAt: inc.deletedAt,
+          });
           counts.links += 1;
         }
       }
@@ -402,6 +571,11 @@ export async function importCanonicalBackupZip(
           counts.mediaBlobs += 1;
         } else if (!ex || (ex.deleted_at === null && compareHlc(inc.hlcUpdated, ex.hlc_updated) > 0)) {
           writeMedia(driver, inc);
+          if (inc.deletedAt === null) {
+            emitMergeSync('media_blobs', inc.id, inc.schemaVersion, inc.hlcUpdated, {
+              sha256: inc.sha256, storageState: inc.storageState, deletedAt: null,
+            });
+          }
           counts.mediaBlobs += 1;
         }
       }

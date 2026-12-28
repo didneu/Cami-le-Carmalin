@@ -386,8 +386,16 @@ export async function dispatchDataWorkerRequest(
       return {
         requestId: request.requestId, kind: 'import_backup_zip', ok: true,
         restoredCounts: {
-          carnets: res.restoredCounts.carnets, records: res.restoredCounts.records,
-          links: res.restoredCounts.links, mediaBlobs: res.restoredCounts.mediaBlobs,
+          carnets: res.restoredCounts.carnets,
+          records: res.restoredCounts.records,
+          links: res.restoredCounts.links,
+          mediaBlobs: res.restoredCounts.mediaBlobs,
+          resurrectedCarnets: res.restoredCounts.resurrectedCarnets,
+          resurrectedRecords: res.restoredCounts.resurrectedRecords,
+          skippedDeletedCarnets: res.restoredCounts.skippedDeletedCarnets,
+          skippedDeletedRecords: res.restoredCounts.skippedDeletedRecords,
+          unchangedCarnets: res.restoredCounts.unchangedCarnets,
+          unchangedRecords: res.restoredCounts.unchangedRecords,
         },
       };
     }
