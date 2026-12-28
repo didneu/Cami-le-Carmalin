@@ -971,15 +971,27 @@ test('Scénario F — P0.1 récurrences 6 gabarits, P0.2 *UtcMs, P0.5 M1 categor
     assert.deepEqual(catFacet?.categoryIds, ['cat-admin']);
     assert.equal(createdRec.facets.categories, undefined, 'Aucune clé nue categories dupliquée autorisée');
 
-    // P1.3 : ouvrir l'éditeur en mode édition -> bouton Supprimer présent -> clic met en Corbeille
-    const rowTitle = env.root.querySelector(`[data-record-id="${createdRec.id}"] [data-list-title="true"]`) as unknown as {
+    // P1.3 + Arbitrage n°25 : clic sur la ligne -> actif + déplié inline, puis bouton Modifier -> éditeur + Supprimer
+    const rowTitle = env.root.querySelector(
+      `[data-series-record-id="${createdRec.id}"] [data-list-title="true"], [data-record-id="${createdRec.id}"] [data-list-title="true"]`
+    ) as unknown as {
       click: () => void;
     };
     assert.ok(rowTitle !== null);
     rowTitle.click();
+    await waitUntil(() => env.root.querySelector('[data-list-row-details="true"]') !== null);
+    const editActionBtn = env.root.querySelector('[data-action-id="edit"]') as unknown as {
+      click: () => void;
+    } | null;
+    assert.ok(editActionBtn !== null);
+    editActionBtn.click();
     await waitUntil(() => doc.querySelector('[data-editor-action="delete"]') !== null);
     (doc.querySelector('[data-editor-action="delete"]') as unknown as { click: () => void }).click();
-    await waitUntil(() => env.root.querySelector(`[data-record-id="${createdRec.id}"]`) === null);
+    await waitUntil(
+      () =>
+        env.root.querySelector(`[data-series-record-id="${createdRec.id}"]`) === null &&
+        env.root.querySelector(`[data-record-id="${createdRec.id}"]`) === null
+    );
     const trashed = (await env.client.getRecord(createdRec.id)).record;
     assert.equal(trashed?.statusCode, 'supprime');
   } finally {

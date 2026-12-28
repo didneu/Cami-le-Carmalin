@@ -4,7 +4,14 @@
  *   de notice Template (`F.1`) déléguées par `carnetViewHost.ts` (`src/renderer/`).
  */
 
-import type { CarnetToneId, JsonObject, PriorityCode, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
+import type {
+  CarnetToneId,
+  JsonObject,
+  PriorityCode,
+  RecurrenceIdempotencyKey,
+  SystemStatusCode,
+  UUIDv7,
+} from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { FieldDefinition, UserProfile } from '../contracts/extensibility.ts';
 import type { BriquePlugin, FieldRegistryContract } from '../contracts/plugins.ts';
@@ -51,6 +58,7 @@ export interface CarnetEditorOpenParams {
   readonly space: CanonicalSpace;
   readonly activeTableId: UUIDv7 | null;
   readonly record?: CanonicalRecord;
+  readonly occurrenceKey?: RecurrenceIdempotencyKey | null;
   readonly readOnly: boolean;
   readonly customFields?: readonly FieldDefinition[];
   readonly parentCandidates?: readonly { readonly id: string; readonly title: string }[];
@@ -345,6 +353,9 @@ export function openCarnetEditorModal(
         doc: params.doc,
         syncDraftOnInput: true,
         record: params.record ?? { id: draft.id ?? '', facets: draft.facets, hlcUpdated: '' },
+        ...(parsed.briqueId === 'recurrences' && params.occurrenceKey
+          ? { occurrenceKey: params.occurrenceKey }
+          : {}),
         onFacetChange: (change: {
           readonly facetKey?: string;
           readonly briqueId?: string;
@@ -366,6 +377,14 @@ export function openCarnetEditorModal(
           return true;
         },
       };
+      const unsubscribeOccurrence =
+        parsed.briqueId === 'recurrences' && params.occurrenceKey
+          ? deps.commandBus.subscribe((ev) => {
+              if (ev.type === 'dispatch' && ev.carnetId === params.space.id) {
+                void deps.onRequestRefresh();
+              }
+            })
+          : null;
       void deps.mountSingleBrique(
         loader,
         params.space,
@@ -381,6 +400,7 @@ export function openCarnetEditorModal(
         extraCtx
       );
       return () => {
+        unsubscribeOccurrence?.();
         abort.abort();
         if (ref) {
           const p = ref;

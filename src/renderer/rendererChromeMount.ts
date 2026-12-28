@@ -7,9 +7,10 @@
 
 import type { UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
-import type { FieldRegistryContract } from '../contracts/plugins.ts';
+import type { FieldRegistryContract, ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
+import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
 import type { ComputeWorkerClient } from '../compute/computeWorkerClient.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { CrashGuardController } from '../kernel/crashGuard.ts';
@@ -101,8 +102,11 @@ export interface BuildShellChromeParams {
   readonly clearActiveCarnetId: () => void;
   readonly getActiveTableId: () => UUIDv7 | null;
   readonly getLastActiveSpace: () => CanonicalSpace | null;
+  readonly getFiltersState: () => ViewFiltersState;
+  readonly getProjectedOccurrences: () => Readonly<Record<string, ProjectedListOccurrenceMeta>>;
   readonly onUserToggledToolbar: () => void;
   readonly onSyncSnapshot: () => void;
+  readonly onActionBarStateChange: () => void;
   readonly onUndo: () => void;
   readonly onAfterRestore: () => Promise<void>;
   readonly onRequestRefresh: () => Promise<void>;
@@ -427,15 +431,27 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     batchActions: barActions.batchActions,
     i18nService: p.i18nSvc,
     doc: p.doc,
-    onStateChange: p.onSyncSnapshot,
+    onStateChange: () => {
+      p.onSyncSnapshot();
+      p.onActionBarStateChange();
+    },
     onAction: (actionId, barState) => {
       const carnetId = p.getActiveCarnetId();
       const space = p.getLastActiveSpace();
       if (!carnetId || !space) return;
+      const projectedOccurrences = p.getProjectedOccurrences();
       if (actionId === 'share') {
-        const targetIds = barState.activeRecordId
+        const rawIds = barState.activeRecordId
           ? [barState.activeRecordId]
           : Array.from(barState.selectedIds);
+        const targetIds = Array.from(
+          new Set(
+            rawIds.map((id) => {
+              const meta = projectedOccurrences[id];
+              return meta?.isVirtualOccurrence ? meta.seriesRecordId : id;
+            })
+          )
+        );
         if (targetIds.length === 0) return;
         void Promise.all(targetIds.map((id) => p.queryBus.getRecord(id))).then((loaded) => {
           if (p.isDisposed()) return;
@@ -459,6 +475,9 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
         commandBus: p.commandBus,
         queryBus: p.queryBus,
         userContext: p.userContext,
+        stack: p.stack,
+        filters: p.getFiltersState(),
+        projectedOccurrences,
         i18nSvc: p.i18nSvc,
         nowFn: p.nowFn,
         isDisposed: p.isDisposed,

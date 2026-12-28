@@ -1,0 +1,621 @@
+/**
+ * @file src/__tests__/listCountersDoneRecurrencesFlow.test.ts
+ * @description Tests de couture bout-en-bout sans aucun mock (Prompt Correctif 4.1) :
+ *   SQLite réel (`NodeSqliteTestDriver`) + `DataWorker` + `CommandBus` + `QueryBus`
+ *   + `UniversalRenderer` + `listViewPlugin` + Briques Carnet `#1`.
+ *   Vérifie : compteurs globaux/Corbeille/en-tête, élément actif unique + dépliage inline
+ *   (`Arbitrage n°25`), case « Terminé » (masquage + Undo + propagation WBS atomique),
+ *   récurrences/occurrences (`hideRecurrencesByDefault` <-> `showRecurrences`, projection,
+ *   complétion/détachement) et 3 catégories négatives.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import blueprintCarnet1Raw from '../templates/01-carnet-echeances.json' with { type: 'json' };
+import type { JsonObject } from '../contracts/core.ts';
+import type { CarnetBlueprint } from '../contracts/plugins.ts';
+import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
+import type { DataWorkerRequest } from '../contracts/workers.ts';
+import { registerDefaultCarnet1Plugins } from '../appEntry.ts';
+import { generateUuidV7 } from '../compute/uuidv7.ts';
+import {
+  createDataWorkerController,
+  type DataWorkerDriverLike,
+} from '../data-engine/data.worker.ts';
+import { createDataWorkerClient, type WorkerPortLike } from '../data-engine/dataWorkerClient.ts';
+import { createDataDictionary } from '../i18n/dataDictionary.ts';
+import { i18n } from '../i18n/i18n.ts';
+import { createCommandBus } from '../kernel/commandBus.ts';
+import { createCrashGuard } from '../kernel/crashGuard.ts';
+import { createEntitlementGate } from '../kernel/entitlementGate.ts';
+import { createProgressBus } from '../kernel/progressBus.ts';
+import { createQueryBus, createUiActionBus } from '../kernel/queryAndUiBus.ts';
+import { createUserContext } from '../kernel/userContext.ts';
+import { createCarnetFromBlueprint } from '../renderer/templateRegistry.ts';
+import {
+  clearRegisteredBriquePlugins,
+  clearRegisteredViewPlugins,
+  createUniversalRenderer,
+  type UniversalRendererController,
+} from '../renderer/universalRenderer.ts';
+import { navigationOverlayStack } from '../ui-kit/modalStack.ts';
+import {
+  installDomHarness,
+  MockEvent,
+  type DomHarnessInstance,
+} from './helpers/domTestHarness.ts';
+import {
+  createNodeSqliteTestDriver,
+  type NodeSqliteTestDriver,
+} from './helpers/nodeSqliteTestDriver.ts';
+
+const BLUEPRINT_CARNET_1 = blueprintCarnet1Raw as unknown as CarnetBlueprint;
+const FIXED_NOW_MS = Date.UTC(2026, 4, 15, 10, 0, 0);
+
+interface RealFlowEnv {
+  readonly harness: DomHarnessInstance;
+  readonly root: HTMLElement;
+  readonly driver: NodeSqliteTestDriver;
+  readonly client: ReturnType<typeof createDataWorkerClient>;
+  readonly commandBus: ReturnType<typeof createCommandBus>;
+  readonly queryBus: ReturnType<typeof createQueryBus>;
+  readonly uiActionBus: ReturnType<typeof createUiActionBus>;
+  readonly progressBus: ReturnType<typeof createProgressBus>;
+  readonly userContext: ReturnType<typeof createUserContext>;
+  readonly entitlementGate: ReturnType<typeof createEntitlementGate>;
+  readonly crashGuard: ReturnType<typeof createCrashGuard>;
+}
+
+function toWorkerDriver(driver: NodeSqliteTestDriver): DataWorkerDriverLike {
+  return {
+    exec: (sql, params) => driver.exec(sql, params),
+    query: (sql, params) => driver.query(sql, params),
+    queryOne: (sql, params) => driver.queryOne(sql, params),
+    transaction: (fn) => driver.transaction(fn),
+    getUserVersion: () => driver.getUserVersion(),
+    setUserVersion: (v) => driver.setUserVersion(v),
+    quickCheck: () => driver.quickCheck(),
+    close: () => {},
+    writePreMigrationSnapshot: async () => 'cami_pre_migration_v0.sqlite',
+    restorePreMigrationSnapshot: async () => true,
+  };
+}
+
+function flush(ms = 12): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitUntil(label: string, pred: () => boolean, maxAttempts = 80, stepMs = 12): Promise<void> {
+  for (let i = 0; i < maxAttempts; i += 1) {
+    if (pred()) return;
+    await flush(stepMs);
+  }
+  assert.ok(pred(), `Condition non satisfaite : ${label}`);
+}
+
+function clearOverlayStack(): void {
+  for (let i = 0; i < 20; i += 1) {
+    const top = navigationOverlayStack.getTop();
+    if (!top) break;
+    navigationOverlayStack.pop(top.id, 'programmatic');
+  }
+}
+
+async function setupEnv(): Promise<RealFlowEnv> {
+  registerDefaultCarnet1Plugins();
+  const harness = installDomHarness();
+  const root = harness.document.createElement('div');
+  root.id = 'cami-root';
+  harness.document.body.appendChild(root);
+
+  const driver = createNodeSqliteTestDriver();
+  let portRef: WorkerPortLike | null = null;
+  let closed = false;
+  const controller = createDataWorkerController({
+    openDriver: async () => toWorkerDriver(driver),
+    postMessage: (msg) => {
+      if (closed) return;
+      const cloned = structuredClone(msg);
+      queueMicrotask(() => {
+        if (!closed) portRef?.onmessage?.({ data: cloned });
+      });
+    },
+  });
+
+  const client = createDataWorkerClient({
+    timeoutMs: 5_000,
+    workerFactory: () => {
+      portRef = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(raw: unknown): void {
+          if (closed) return;
+          const cloned = structuredClone(raw) as DataWorkerRequest;
+          queueMicrotask(() => {
+            void (async () => {
+              if (closed) return;
+              const rawResp = await controller.handleRequest(cloned);
+              if (closed) return;
+              portRef?.onmessage?.({ data: structuredClone(rawResp) });
+            })();
+          });
+        },
+        terminate(): void {
+          closed = true;
+          if (portRef) portRef.onmessage = null;
+        },
+      };
+      return portRef;
+    },
+  });
+  await client.init('list-counters-done-recurrences.sqlite');
+
+  const userContext = createUserContext();
+  const baseUser = userContext.getActiveUser()!;
+  userContext.upsertUser({
+    ...baseUser,
+    displayName: 'Admin Correctif',
+    role: 'admin',
+    allowedAppMode: 'expert',
+    dismissedTemplateNotices: ['01-carnet-echeances'],
+  });
+  userContext.setActiveUser(baseUser.userId);
+
+  const entitlementGate = createEntitlementGate();
+  const dataDictionary = createDataDictionary(i18n);
+  const commandBus = createCommandBus({ dataPort: client, userContext, entitlementGate });
+  const queryBus = createQueryBus({ dataPort: client, dataDictionary });
+  const uiActionBus = createUiActionBus();
+  const progressBus = createProgressBus();
+  const crashGuard = createCrashGuard({
+    doc: harness.document as unknown as Document,
+    win: harness.window as unknown as Window,
+  });
+
+  return {
+    harness,
+    root: root as unknown as HTMLElement,
+    driver,
+    client,
+    commandBus,
+    queryBus,
+    uiActionBus,
+    progressBus,
+    userContext,
+    entitlementGate,
+    crashGuard,
+  };
+}
+
+let uuidSeed = 2000;
+
+function makeCarnet(
+  ownerId: string | null,
+  name: string,
+  payloadOverrides: JsonObject = {},
+  accessOverride?: { readonly visibility: 'private' | 'shared' | 'public'; readonly ownerUserId: string | null; readonly acl: Record<string, 'read' | 'write'> }
+): CanonicalSpace {
+  const created = createCarnetFromBlueprint(BLUEPRINT_CARNET_1, {
+    name,
+    generateUuid: () => generateUuidV7((uuidSeed += 10)),
+    access: accessOverride ?? { visibility: 'private', ownerUserId: ownerId, acl: {} },
+  });
+  return {
+    id: created.spaceId,
+    kind: 'carnet',
+    name: created.name,
+    templateId: created.templateId,
+    payload: {
+      ...created.payload,
+      ...payloadOverrides,
+    },
+    fieldHlc: {},
+    schemaVersion: 1,
+    hlcUpdated: '',
+    deletedAt: null,
+  };
+}
+
+function makeRec(
+  carnetId: string,
+  overrides: Partial<CanonicalRecord> & { title: string; rankKey: string }
+): CanonicalRecord {
+  return {
+    id: overrides.id ?? generateUuidV7((uuidSeed += 10)),
+    ownerCarnetId: carnetId,
+    parentId: overrides.parentId ?? null,
+    kind: 'element',
+    rankKey: overrides.rankKey,
+    title: overrides.title,
+    timeMode: overrides.timeMode ?? 'none',
+    startLocal: overrides.startLocal ?? null,
+    endLocal: overrides.endLocal ?? null,
+    startTz: overrides.startTz ?? null,
+    endTz: overrides.endTz ?? null,
+    startUtcMs: overrides.startUtcMs ?? null,
+    endUtcMs: overrides.endUtcMs ?? null,
+    dueLocal: overrides.dueLocal ?? null,
+    dueUtcMs: overrides.dueUtcMs ?? null,
+    reminders: overrides.reminders ?? [],
+    statusCode: overrides.statusCode ?? 'active',
+    priorityCode: overrides.priorityCode ?? 'normale',
+    facets: overrides.facets ?? {},
+    fieldHlc: {},
+    vaultScope: null,
+    encryptedPayload: null,
+    schemaVersion: 1,
+    createdBy: null,
+    updatedBy: null,
+    createdAtMs: FIXED_NOW_MS,
+    updatedAtMs: FIXED_NOW_MS,
+    hlcUpdated: '',
+    archivedAtMs: null,
+    archivePackId: null,
+    sealedHash: null,
+    recurrenceOriginKey: overrides.recurrenceOriginKey ?? null,
+    trashedAtMs: null,
+    deletedAt: null,
+  };
+}
+
+function createRenderer(env: RealFlowEnv): UniversalRendererController {
+  return createUniversalRenderer({
+    appVersion: '2.0.0.0',
+    dataPort: env.client,
+    commandBus: env.commandBus,
+    queryBus: env.queryBus,
+    uiActionBus: env.uiActionBus,
+    progressBus: env.progressBus,
+    userContext: env.userContext,
+    entitlementGate: env.entitlementGate,
+    crashGuard: env.crashGuard,
+    doc: env.harness.document as unknown as Document,
+    win: env.harness.window as unknown as Window,
+    now: () => FIXED_NOW_MS,
+  });
+}
+
+function teardown(env: RealFlowEnv, renderer: UniversalRendererController | null): void {
+  renderer?.unmount();
+  clearOverlayStack();
+  env.client.terminate();
+  env.driver.close();
+  clearRegisteredViewPlugins();
+  clearRegisteredBriquePlugins();
+  env.harness.cleanup();
+}
+
+test('Flux 1 & 2 — Compteurs synchronisés (#header-total-elements, Corbeille (N), en-tête) + actif unique & dépliage inline (Arbitrage n°25)', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const carnet = makeCarnet(ownerId, 'Carnet Compteurs');
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    const recA = makeRec(carnet.id, {
+      title: 'Dossier Alpha',
+      rankKey: 'a0',
+      dueLocal: '2026-05-20',
+      timeMode: 'date_only',
+      facets: { core: { description: 'Contenu complet Alpha' } },
+    });
+    const recB = makeRec(carnet.id, {
+      title: 'Dossier Bêta',
+      rankKey: 'a1',
+      facets: { core: { description: 'Contenu complet Bêta' } },
+    });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: recA });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: recB });
+
+    renderer = createRenderer(env);
+    await renderer.mount(env.root);
+    await waitUntil('liste montée avec 2 éléments', () => {
+      return env.root.querySelector('#header-total-elements')?.getAttribute('data-total-elements-count') === '2';
+    });
+
+    // Strictement 0 barre active tant qu'aucun élément n'est actif ni sélectionné
+    assert.equal(env.root.querySelectorAll('.cami-action-bar--fixed').length, 0);
+    assert.equal(
+      env.root.querySelector('[data-list-view-header="true"]')?.getAttribute('data-list-visible-count'),
+      '2'
+    );
+
+    // Clic A -> actif + déplié inline sans ouvrir l'éditeur + strictement 1 seule barre d'action fixe
+    (env.root.querySelector(`[data-record-id="${recA.id}"] [data-list-title="true"]`) as HTMLElement).click();
+    await waitUntil('Alpha actif et déplié', () => {
+      const row = env.root.querySelector(`[data-record-id="${recA.id}"]`);
+      return row?.getAttribute('data-active-element') === 'true' && row?.querySelector('[data-list-row-details="true"]') !== null;
+    });
+    assert.equal(env.root.querySelectorAll('.cami-action-bar--fixed').length, 1);
+    assert.equal(env.harness.document.querySelector('.cami-editor-modal'), null);
+    assert.equal(
+      env.root.querySelector(`[data-record-id="${recA.id}"] [data-list-row-details="true"]`)?.textContent?.includes('Contenu complet Alpha'),
+      true
+    );
+
+    // Clic B -> A perd instantanément son marquage actif, B devient actif & déplié
+    (env.root.querySelector(`[data-record-id="${recB.id}"] [data-list-title="true"]`) as HTMLElement).click();
+    await waitUntil('Bêta actif et Alpha désactivé', () => {
+      const rowA = env.root.querySelector(`[data-record-id="${recA.id}"]`);
+      const rowB = env.root.querySelector(`[data-record-id="${recB.id}"]`);
+      return rowA?.getAttribute('data-active-element') === null && rowB?.getAttribute('data-active-element') === 'true';
+    });
+    assert.equal(env.root.querySelectorAll('.cami-action-bar--fixed').length, 1);
+
+    // Clic « Modifier » dans la barre d'action active -> ouvre la modale d'édition sur Bêta
+    (env.root.querySelector('[data-action-id="edit"]') as HTMLElement).click();
+    await waitUntil('éditeur ouvert sur Bêta', () => {
+      const inp = env.harness.document.querySelector('[data-editor-field="title"]') as HTMLInputElement | null;
+      return inp?.value === 'Dossier Bêta';
+    });
+    (env.harness.document.querySelector('.cami-editor-modal .btn-modal-close') as unknown as HTMLElement).click();
+    await waitUntil('éditeur fermé', () => env.harness.document.querySelector('.cami-editor-modal') === null);
+
+    // Fermer la barre active (×) retire immédiatement le marquage actif visuel
+    (env.root.querySelector('.cami-action-bar--fixed [data-action-id="close-active"]') as HTMLElement).click();
+    await waitUntil('marquage actif retiré', () => env.root.querySelector('[data-active-element="true"]') === null);
+
+    // Mettre Alpha en Corbeille -> #header-total-elements passe à 1 et Corbeille (1)
+    await env.commandBus.dispatch({
+      kind: 'record.trash',
+      targetCarnetId: carnet.id,
+      recordIds: [recA.id],
+    });
+    await waitUntil('compteur global passe à 1', () => {
+      return env.root.querySelector('#header-total-elements')?.getAttribute('data-total-elements-count') === '1';
+    });
+    const trashBtnText = env.root.querySelector('[data-action-id="trash"]')?.textContent ?? '';
+    assert.equal(trashBtnText.includes('(1)'), true, `Corbeille (1) attendu, reçu: ${trashBtnText}`);
+
+    // Ouvrir Corbeille -> en-tête Corbeille (1) + .trash-icon-svg, puis restaurer -> retour à 2
+    await env.uiActionBus.dispatchUiAction({ kind: 'apply_filters', includeTrashed: true });
+    await waitUntil('en-tête Corbeille (1)', () => {
+      return (env.root.querySelector('[data-list-trash-header="true"]')?.textContent ?? '').includes('Corbeille (1)');
+    });
+    assert.ok(env.root.querySelector('[data-list-trash-header="true"] .trash-icon-svg'));
+    assert.equal((env.root.innerHTML ?? '').includes('🗑️'), false);
+
+    (env.root.querySelector(`[data-list-restore="${recA.id}"]`) as HTMLElement).click();
+    await waitUntil('Corbeille vide après restauration', () => {
+      return (env.root.querySelector('[data-list-trash-header="true"]')?.textContent ?? '').includes('Corbeille (0)');
+    });
+    assert.equal(
+      env.root.querySelector('#header-total-elements')?.getAttribute('data-total-elements-count'),
+      '2'
+    );
+  } finally {
+    teardown(env, renderer);
+  }
+});
+
+test('Flux 3 — Case Terminé (masquage immédiat + Undo) & propagation WBS (modale choix + 1 Undo atomique)', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const carnet = makeCarnet(ownerId, 'Carnet WBS', { hideCompletedByDefault: true });
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    const solo = makeRec(carnet.id, { title: 'Tâche Solo', rankKey: 'a0' });
+    const parent = makeRec(carnet.id, { title: 'Projet Parent', rankKey: 'a1' });
+    const child1 = makeRec(carnet.id, { title: 'Sous-tâche 1', rankKey: 'a0', parentId: parent.id });
+    const child2 = makeRec(carnet.id, { title: 'Sous-tâche 2', rankKey: 'a1', parentId: parent.id });
+    for (const r of [solo, parent, child1, child2]) {
+      await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: r });
+    }
+
+    renderer = createRenderer(env);
+    await renderer.mount(env.root);
+    await waitUntil('liste montée avec Solo et Parent', () => {
+      return env.root.querySelector(`[data-record-id="${solo.id}"]`) !== null;
+    });
+
+    // Cocher Terminé sur Solo -> disparaît immédiatement (hideCompletedByDefault) + toast Undo + hiddenCompletedCount = 1
+    const soloDoneCb = env.root.querySelector(
+      `[data-record-id="${solo.id}"] [data-list-toggle-done="true"]`
+    ) as HTMLInputElement;
+    soloDoneCb.checked = true;
+    soloDoneCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+
+    await waitUntil('Solo masqué immédiatement', () => {
+      return env.root.querySelector(`[data-record-id="${solo.id}"]`) === null;
+    });
+    assert.equal(
+      env.root.querySelector('[data-hidden-kind="completed"]')?.textContent?.includes('1'),
+      true
+    );
+
+    // Undo restaure Solo immédiatement
+    await env.commandBus.undo(carnet.id);
+    await waitUntil('Solo restauré par Undo', () => {
+      return env.root.querySelector(`[data-record-id="${solo.id}"]`) !== null;
+    });
+
+    // Cocher Terminé sur Parent avec 2 enfants actifs -> ouvre la modale choix WBS -> Clôturer branche
+    const parentDoneCb = env.root.querySelector(
+      `[data-record-id="${parent.id}"] [data-list-toggle-done="true"]`
+    ) as HTMLInputElement;
+    parentDoneCb.checked = true;
+    parentDoneCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+
+    await waitUntil('modale WBS ouverte', () => {
+      return env.harness.document.querySelector('[data-wbs-complete-choice="branch"]') !== null;
+    });
+    (env.harness.document.querySelector('[data-wbs-complete-choice="branch"]') as unknown as HTMLElement).click();
+
+    await waitUntil('Parent et 2 enfants terminés', () => {
+      return env.root.querySelector(`[data-record-id="${parent.id}"]`) === null;
+    });
+    const pAfter = (await env.client.getRecord(parent.id)).record;
+    const c1After = (await env.client.getRecord(child1.id)).record;
+    const c2After = (await env.client.getRecord(child2.id)).record;
+    assert.equal(pAfter?.statusCode, 'termine');
+    assert.equal(c1After?.statusCode, 'termine');
+    assert.equal(c2After?.statusCode, 'termine');
+
+    // 1 seul Undo restaure toute la branche atomiquement
+    await env.commandBus.undo(carnet.id);
+    const pUndone = (await env.client.getRecord(parent.id)).record;
+    const c1Undone = (await env.client.getRecord(child1.id)).record;
+    const c2Undone = (await env.client.getRecord(child2.id)).record;
+    assert.equal(pUndone?.statusCode, 'active');
+    assert.equal(c1Undone?.statusCode, 'active');
+    assert.equal(c2Undone?.statusCode, 'active');
+  } finally {
+    teardown(env, renderer);
+  }
+});
+
+test('Flux 4 — Récurrences (hideRecurrencesByDefault <-> showRecurrences, projection dueLocal seul, complétion occurrence & éditeur)', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const carnet = makeCarnet(ownerId, 'Carnet Récurrences', {
+      hideCompletedByDefault: true,
+      hideRecurrencesByDefault: true,
+    });
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    const normalRec = makeRec(carnet.id, { title: 'Tâche Ponctuelle', rankKey: 'a0' });
+    const recurringDueOnly = makeRec(carnet.id, {
+      title: 'Facture Hebdo',
+      rankKey: 'a1',
+      timeMode: 'date_only',
+      startLocal: null,
+      dueLocal: '2026-05-15',
+      facets: {
+        recurrences: {
+          rule: { frequency: 'weekly', interval: 1, endRule: { kind: 'none' } },
+        },
+      },
+    });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: normalRec });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: recurringDueOnly });
+
+    renderer = createRenderer(env);
+    await renderer.mount(env.root);
+
+    // Par défaut (hideRecurrencesByDefault: true), la série récurrente est masquée et comptée
+    await waitUntil('récurrence masquée par défaut', () => {
+      return env.root.querySelector('[data-hidden-kind="recurrences"]')?.textContent?.includes('1') === true;
+    });
+    assert.equal(env.root.querySelector(`[data-series-record-id="${recurringDueOnly.id}"]`), null);
+
+    // Activer « Afficher les récurrences » via Affichage & Filtres -> la 1re occurrence (2026-05-15) apparaît
+    (env.root.querySelector('.cami-filters-trigger') as HTMLElement).click();
+    await waitUntil('panneau filtres ouvert', () => {
+      return env.harness.document.querySelector('[data-filters-toggle="showRecurrences"]') !== null;
+    });
+    const recToggle = env.harness.document.querySelector(
+      '[data-filters-toggle="showRecurrences"]'
+    ) as unknown as HTMLInputElement;
+    recToggle.checked = true;
+    recToggle.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    (env.harness.document.querySelector('.cami-filters-panel .btn-modal-close') as unknown as HTMLElement).click();
+
+    await waitUntil('occurrence 2026-05-15 projetée', () => {
+      const row = env.root.querySelector(`[data-series-record-id="${recurringDueOnly.id}"]`);
+      return row?.getAttribute('data-occurrence-key') === `${recurringDueOnly.id}|2026-05-15|0`;
+    });
+
+    // Clic sur l'occurrence -> dépliage inline expose « Terminer l'occurrence » et « Détacher l'occurrence »
+    (env.root.querySelector(`[data-series-record-id="${recurringDueOnly.id}"] [data-list-title="true"]`) as HTMLElement).click();
+    await waitUntil('boutons occurrence visibles dans détails inline', () => {
+      return (
+        env.root.querySelector('[data-action="complete-occurrence"]') !== null &&
+        env.root.querySelector('[data-action="detach-occurrence"]') !== null
+      );
+    });
+
+    // Clic « Modifier » dans la barre d'action active -> éditeur ouvert avec boutons d'occurrence visibles
+    (env.root.querySelector('[data-action-id="edit"]') as HTMLElement).click();
+    await waitUntil('éditeur ouvert avec brique récurrences + boutons occurrence', () => {
+      return env.harness.document.querySelector('.cami-editor-modal [data-action="complete-occurrence"]') !== null;
+    });
+    (env.harness.document.querySelector('.cami-editor-modal .btn-modal-close') as unknown as HTMLElement).click();
+    await waitUntil('éditeur fermé', () => env.harness.document.querySelector('.cami-editor-modal') === null);
+
+    // Cliquer « Terminer l'occurrence » -> l'occurrence 2026-05-15 est matérialisée terminée et la suivante 2026-05-22 apparaît
+    (env.root.querySelector('[data-action="complete-occurrence"]') as HTMLElement).click();
+    await waitUntil('passage à occurrence suivante 2026-05-22', () => {
+      const row = env.root.querySelector(`[data-series-record-id="${recurringDueOnly.id}"]`);
+      return row?.getAttribute('data-occurrence-key') === `${recurringDueOnly.id}|2026-05-22|1`;
+    });
+    // La série parente reste active (non clôturée)
+    const seriesAfter = (await env.client.getRecord(recurringDueOnly.id)).record;
+    assert.equal(seriesAfter?.statusCode, 'active');
+  } finally {
+    teardown(env, renderer);
+  }
+});
+
+test('Flux 5 — 3 catégories négatives (annulation WBS 0 écriture, readOnly sans Terminé mais dépliage OK, changement Carnet + unmount propre)', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const carnet1 = makeCarnet(ownerId, 'Carnet Principal');
+    const roSpace = makeCarnet(ownerId, 'Carnet Lecture Seule', {}, {
+      visibility: 'shared',
+      ownerUserId: generateUuidV7(FIXED_NOW_MS - 1000),
+      acl: { [ownerId!]: 'read' },
+    });
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet1.id, space: carnet1 });
+    await env.client.upsertSpace(roSpace);
+
+    const parent = makeRec(carnet1.id, { title: 'Parent Annulable', rankKey: 'a0' });
+    const child = makeRec(carnet1.id, { title: 'Enfant Actif', rankKey: 'a0', parentId: parent.id });
+    const roRec = makeRec(roSpace.id, {
+      title: 'Archive Lecture Seule',
+      rankKey: 'a0',
+      facets: { core: { description: 'Détail lisible en readOnly' } },
+    });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet1.id, record: parent });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet1.id, record: child });
+    await env.client.upsertRecord(roRec);
+
+    renderer = createRenderer(env);
+    await renderer.mount(env.root);
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: carnet1.id });
+    await waitUntil('carnet1 monté', () => env.root.querySelector(`[data-record-id="${parent.id}"]`) !== null);
+
+    // Négatif (1) : Annuler la modale WBS -> 0 écriture en base
+    const cb = env.root.querySelector(
+      `[data-record-id="${parent.id}"] [data-list-toggle-done="true"]`
+    ) as HTMLInputElement;
+    cb.checked = true;
+    cb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    await waitUntil('modale WBS ouverte', () => {
+      return env.harness.document.querySelector('[data-wbs-complete-choice="cancel"]') !== null;
+    });
+    (env.harness.document.querySelector('[data-wbs-complete-choice="cancel"]') as unknown as HTMLElement).click();
+    await waitUntil('modale WBS fermée', () => {
+      return env.harness.document.querySelector('[data-wbs-complete-choice="cancel"]') === null;
+    });
+    assert.equal((await env.client.getRecord(parent.id)).record?.statusCode, 'active');
+    assert.equal((await env.client.getRecord(child.id)).record?.statusCode, 'active');
+
+    // Négatif (2) : Basculer vers le Carnet readOnly -> aucune case Terminé, mais dépliage inline lecture directe fonctionne
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: roSpace.id });
+    await waitUntil('carnet readOnly monté', () => {
+      return env.root.querySelector(`[data-record-id="${roRec.id}"]`) !== null;
+    });
+    assert.equal(env.root.querySelector('[data-list-toggle-done="true"]'), null);
+    (env.root.querySelector(`[data-record-id="${roRec.id}"] [data-list-title="true"]`) as HTMLElement).click();
+    await waitUntil('détails inline lisibles en readOnly', () => {
+      return (
+        env.root.querySelector('[data-list-row-details="true"]')?.textContent?.includes('Détail lisible en readOnly') === true
+      );
+    });
+    assert.equal(env.root.querySelectorAll('.cami-action-bar--fixed').length, 1);
+
+    // Négatif (3) : Cycle unmount() propre sans fuite DOM
+    renderer.unmount();
+    assert.equal(env.root.children.length, 0);
+  } finally {
+    teardown(env, renderer);
+  }
+});

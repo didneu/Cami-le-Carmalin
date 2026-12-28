@@ -6,6 +6,7 @@
 
 import type { JsonObject, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
+import type { ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
 import type { CanonicalSpace } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
@@ -15,7 +16,9 @@ import type { UserContext } from '../kernel/userContext.ts';
 import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import type { NotificationStackController } from '../ui-kit/notifications.ts';
+import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
 import type { CarnetViewHostController } from './carnetViewHost.ts';
+import { handleActionBarToggleDone } from './listCompletionHelpers.ts';
 import { buildDuplicateRecord, normalizeViewId } from './rendererHelpers.ts';
 import type { ShellModalsBridgeController } from './shellModalsBridge.ts';
 
@@ -32,6 +35,9 @@ export interface ActionBarDispatchDeps {
   readonly commandBus: CommandBus;
   readonly queryBus: QueryBus;
   readonly userContext: UserContext;
+  readonly stack: NavigationOverlayStack;
+  readonly filters: ViewFiltersState;
+  readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
   readonly i18nSvc: I18nContract;
   readonly nowFn: () => number;
   readonly isDisposed: () => boolean;
@@ -41,14 +47,59 @@ export interface ActionBarDispatchDeps {
   readonly requestRefresh: () => Promise<void>;
 }
 
+function resolveRealRecordIds(
+  targetIds: readonly string[],
+  projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>
+): UUIDv7[] {
+  const seen = new Set<string>();
+  const resolved: UUIDv7[] = [];
+  for (const id of targetIds) {
+    const meta = projectedOccurrences?.[id];
+    const realId = meta?.isVirtualOccurrence ? meta.seriesRecordId : id;
+    if (!seen.has(realId)) {
+      seen.add(realId);
+      resolved.push(realId);
+    }
+  }
+  return resolved;
+}
+
 export function executeActionBarCommand(deps: ActionBarDispatchDeps): void {
   const targetIds = deps.barState.activeRecordId
     ? [deps.barState.activeRecordId]
     : Array.from(deps.barState.selectedIds);
   if (targetIds.length === 0) return;
 
+  if (deps.actionId === 'toggle_done') {
+    void handleActionBarToggleDone(
+      {
+        doc: deps.doc,
+        stack: deps.stack,
+        i18nSvc: deps.i18nSvc,
+        nowFn: deps.nowFn,
+        activeSpace: deps.space,
+        activeTableId: deps.activeTableId,
+        items: [],
+        projectedOccurrences: deps.projectedOccurrences ?? {},
+        filters: deps.filters,
+        commandBus: deps.commandBus,
+        queryBus: deps.queryBus,
+        isDisposed: deps.isDisposed,
+        runInternalDispatch: deps.runInternalDispatch,
+        pushBlockedResult: deps.pushBlockedResult,
+        pushUndoToast: deps.pushUndoToast,
+        onRequestRefresh: deps.requestRefresh,
+      },
+      targetIds
+    );
+    return;
+  }
+
   if (deps.actionId === 'edit' && targetIds.length === 1) {
-    const recId = targetIds[0];
+    const rawId = targetIds[0];
+    const occMeta = deps.projectedOccurrences?.[rawId];
+    const recId = occMeta?.isVirtualOccurrence ? occMeta.seriesRecordId : rawId;
+    const occurrenceKey = occMeta?.occurrenceKey ?? null;
     void Promise.all([
       deps.queryBus.getRecord(recId),
       deps.queryBus.queryRecords({
@@ -81,11 +132,12 @@ export function executeActionBarCommand(deps: ActionBarDispatchDeps): void {
         space: deps.space,
         activeTableId: deps.activeTableId,
         record: rec,
+        occurrenceKey,
         readOnly: deps.readOnly,
         parentCandidates: items.map((r) => ({ id: r.id, title: r.title })),
         descendantIds,
         onSaved: (nextTitle) => {
-          deps.actionBar?.activateRecord(recId, nextTitle);
+          deps.actionBar?.activateRecord(rawId, nextTitle);
         },
         onDelete: deps.readOnly
           ? undefined
@@ -109,9 +161,12 @@ export function executeActionBarCommand(deps: ActionBarDispatchDeps): void {
     return;
   }
 
-  if (deps.actionId === 'duplicate' && targetIds.length === 1) {
+  const realTargetIds = resolveRealRecordIds(targetIds, deps.projectedOccurrences);
+  if (realTargetIds.length === 0) return;
+
+  if (deps.actionId === 'duplicate' && realTargetIds.length === 1) {
     void (async () => {
-      const src = await deps.queryBus.getRecord(targetIds[0]);
+      const src = await deps.queryBus.getRecord(realTargetIds[0]);
       if (!src || deps.isDisposed()) return;
       const ts = deps.nowFn();
       const actorId = deps.userContext.getActiveUser()?.userId ?? src.createdBy;
@@ -139,14 +194,14 @@ export function executeActionBarCommand(deps: ActionBarDispatchDeps): void {
           return deps.commandBus.dispatch({
             kind: 'record.trash',
             targetCarnetId: deps.activeCarnetId,
-            recordIds: targetIds,
+            recordIds: realTargetIds,
           });
         }
-        if (targetIds.length === 1) {
+        if (realTargetIds.length === 1) {
           return deps.commandBus.dispatch({
             kind: 'record.update',
             targetCarnetId: deps.activeCarnetId,
-            recordId: targetIds[0],
+            recordId: realTargetIds[0],
             patch: { statusCode: 'archivable', archivedAtMs: ts, updatedAtMs: ts },
           });
         }
@@ -154,7 +209,7 @@ export function executeActionBarCommand(deps: ActionBarDispatchDeps): void {
           batchId: generateUuidV7(ts),
           carnetId: deps.activeCarnetId,
           labelKey: 'action.archive',
-          commands: targetIds.map((rid) => ({
+          commands: realTargetIds.map((rid) => ({
             kind: 'record.update' as const,
             targetCarnetId: deps.activeCarnetId,
             recordId: rid,

@@ -1,15 +1,15 @@
 /**
  * @file src/renderer/rendererWorkspaceCycle.ts
  * @description Cycle de rendu de l'espace de travail (`First-Run`, coquille persistante de Carnet,
- *   panneau « Affichage & Filtres », montage `ViewPlugin`/`BriquePlugin` ou liste canonique).
- *   Zéro import de `views`, `briques`, `templates`.
+ *   compteurs globaux & Corbeille, projection récurrences, état actif/déplié unique et montage
+ *   `ViewPlugin`/`BriquePlugin`). Zéro import de `views`, `briques`, `templates`.
  */
 
 import type { CarnetToneId, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { AppContextSnapshot } from '../contracts/aiPilot.ts';
-import type { FieldRegistryContract } from '../contracts/plugins.ts';
-import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
+import type { FieldRegistryContract, ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
+import type { CanonicalRecord, CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { EntitlementGate } from '../kernel/entitlementGate.ts';
@@ -42,11 +42,13 @@ import {
 import {
   extractCarnetCatalogs,
   readNonEmptyStr,
-  resolveEffectiveStatusFilter,
-  SORT_FIELD_MAP,
 } from './rendererHelpers.ts';
 import { toHeaderSummary } from './rendererPreferences.ts';
-import { buildListViewDataPayload } from './rendererWorkspaceCycleHelpers.ts';
+import {
+  buildListViewDataPayload,
+  loadWorkspaceCountsAndKeys,
+  queryAndProjectPluginView,
+} from './rendererWorkspaceCycleHelpers.ts';
 import { isCarnetSpaceReadOnly } from './shellModalsBridge.ts';
 import {
   loadAndRenderRecordsBody,
@@ -118,6 +120,8 @@ export interface WorkspaceCycleController {
   teardownContent(): void;
   syncSnapshot(carnetSpace: CanonicalSpace | null): void;
   syncBanners(): void;
+  syncLiveViewState(): void;
+  getProjectedOccurrences(): Readonly<Record<string, ProjectedListOccurrenceMeta>>;
   mountFirstRun(): void;
   mountCarnetsHub(carnets: readonly CanonicalSpace[], activeCarnetId: UUIDv7 | null): void;
   renderWorkspace(
@@ -127,11 +131,37 @@ export interface WorkspaceCycleController {
   ): Promise<void>;
 }
 
+interface LivePluginViewCache {
+  readonly doc: Document;
+  readonly hostEl: HTMLElement;
+  readonly activeSpace: CanonicalSpace;
+  readonly activeTableId: UUIDv7 | null;
+  readonly viewId: string;
+  readonly readOnly: boolean;
+  readonly loader: ViewPluginLoader;
+  readonly items: readonly CanonicalRecord[];
+  readonly totalInCarnet: number;
+  readonly visibleCount: number;
+  readonly includeTrashed: boolean;
+  readonly hasFilters: boolean;
+  readonly hiddenByDefaultsCount: number;
+  readonly hiddenCompletedCount: number;
+  readonly hiddenArchivableCount: number;
+  readonly hiddenRecurrencesCount: number;
+  readonly projectedOccurrences: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
+  readonly filters: ViewFiltersState;
+}
+
 export function createWorkspaceCycleController(d: WorkspaceCycleDeps): WorkspaceCycleController {
   let activeFirstRun: FirstRunScreenController | null = null;
   let activeCarnetsHub: CarnetsHubScreenController | null = null;
   let activeWorkspaceShell: PersistentWorkspaceShellHandle | null = null;
   let activeRecordsBody: RenderedRecordsBodyHandle | null = null;
+  const expandedDetailIds = new Set<string>();
+  let lastScopeKey = '';
+  let latestProjectedOccurrences: Readonly<Record<string, ProjectedListOccurrenceMeta>> = {};
+  let liveViewCache: LivePluginViewCache | null = null;
+  let syncingLiveView = false;
 
   const computeHasFilters = (): boolean => (
     d.getSearchQuery().trim().length > 0 || countActiveViewFilters(d.getFiltersState()) > 0
@@ -148,6 +178,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     activeRecordsBody = null;
     activeWorkspaceShell?.unmount();
     activeWorkspaceShell = null;
+    liveViewCache = null;
     d.getMainViewport()?.replaceChildren();
   }
 
@@ -188,14 +219,119 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     }
   }
 
+  function buildCachedViewData(cache: LivePluginViewCache) {
+    const viewHost = d.getViewHost()!;
+    const barState = d.getActionBar()?.getState();
+    const activeRecordId = barState?.activeRecordId ?? null;
+    const selectedIds = barState ? new Set<string>(barState.selectedIds) : new Set<string>();
+    return buildListViewDataPayload({
+      doc: cache.doc,
+      win: d.win,
+      activeSpace: cache.activeSpace,
+      activeTableId: cache.activeTableId,
+      readOnly: cache.readOnly,
+      items: cache.items,
+      totalInCarnet: cache.totalInCarnet,
+      visibleCount: cache.visibleCount,
+      includeTrashed: cache.includeTrashed,
+      hasFilters: cache.hasFilters,
+      hiddenByDefaultsCount: cache.hiddenByDefaultsCount,
+      hiddenCompletedCount: cache.hiddenCompletedCount,
+      hiddenArchivableCount: cache.hiddenArchivableCount,
+      hiddenRecurrencesCount: cache.hiddenRecurrencesCount,
+      activeRecordId,
+      selectedIds,
+      expandedDetailIds: new Set<string>(expandedDetailIds),
+      projectedOccurrences: cache.projectedOccurrences,
+      filters: cache.filters,
+      viewHost,
+      commandBus: d.commandBus,
+      queryBus: d.queryBus,
+      uiActionBus: d.uiActionBus,
+      userContext: d.userContext,
+      i18nSvc: d.i18nSvc,
+      stack: d.stack,
+      nowFn: d.nowFn,
+      isDisposed: d.isDisposed,
+      getActionBar: d.getActionBar,
+      syncSnapshot,
+      onActivateRecord: (recordId) => {
+        const bar = d.getActionBar();
+        if (!bar) return;
+        syncingLiveView = true;
+        try {
+          if (recordId === null) {
+            bar.deactivateRecord();
+          } else {
+            const target = cache.items.find((r) => r.id === recordId);
+            bar.activateRecord(recordId, target?.title);
+          }
+        } finally {
+          syncingLiveView = false;
+        }
+        syncSnapshot(cache.activeSpace);
+        syncLiveViewState();
+      },
+      onToggleDetails: (recordId, expanded) => {
+        if (expanded) expandedDetailIds.add(recordId);
+        else expandedDetailIds.delete(recordId);
+        syncLiveViewState();
+      },
+      onSelectionChange: (nextSelected) => {
+        const bar = d.getActionBar();
+        if (!bar) return;
+        syncingLiveView = true;
+        try {
+          bar.setSelectedIds(nextSelected);
+        } finally {
+          syncingLiveView = false;
+        }
+        syncSnapshot(cache.activeSpace);
+        syncLiveViewState();
+      },
+      applyFiltersFromPanel: d.applyFiltersFromPanel,
+      runInternalDispatch: d.runInternalDispatch,
+      pushBlockedResult: d.pushBlockedResult,
+      pushUndoToast: d.pushUndoToast,
+      onRequestRefresh: d.onRequestRefresh,
+    });
+  }
+
+  function syncLiveViewState(): void {
+    if (syncingLiveView || !liveViewCache || d.isDisposed()) return;
+    const viewHost = d.getViewHost();
+    if (!viewHost) return;
+    const cache = liveViewCache;
+    void viewHost.mountView({
+      doc: cache.doc,
+      hostEl: cache.hostEl,
+      space: cache.activeSpace,
+      viewId: cache.viewId,
+      activeTableId: cache.activeTableId,
+      readOnly: cache.readOnly,
+      viewLoader: cache.loader,
+      viewData: buildCachedViewData(cache),
+      isStale: () => d.isDisposed(),
+    });
+  }
+
   function mountFirstRun(): void {
     const doc = d.getDoc();
     const mainViewportEl = d.getMainViewport();
     if (!doc || !mainViewportEl) return;
     teardownContent();
+    expandedDetailIds.clear();
+    latestProjectedOccurrences = {};
+    lastScopeKey = '';
     d.setCurrentReadOnly(false);
     d.setTotalCount(0);
-    d.getHeader()?.update({ activeCarnet: null, showToolbar: false, securityState: 'unsecured' });
+    d.getHeader()?.update({
+      activeCarnet: null,
+      showToolbar: false,
+      securityState: 'unsecured',
+      trashCount: 0,
+      totalElementsCount: undefined,
+    });
     d.getActionBar()?.deactivateRecord();
     d.getActionBar()?.clearSelection();
     syncBanners();
@@ -221,6 +357,9 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     const mainViewportEl = d.getMainViewport();
     if (!doc || !mainViewportEl) return;
     teardownContent();
+    expandedDetailIds.clear();
+    latestProjectedOccurrences = {};
+    lastScopeKey = '';
     d.setCurrentReadOnly(false);
     d.setTotalCount(0);
     const summaries = carnets.map((c) => toHeaderSummary(c, d.userContext, d.entitlementGate));
@@ -231,6 +370,8 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       showToolbar: false,
       canCreateCarnet: canCreate,
       securityState: 'unsecured',
+      trashCount: 0,
+      totalElementsCount: undefined,
     });
     d.getActionBar()?.deactivateRecord();
     d.getActionBar()?.clearSelection();
@@ -349,14 +490,23 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     const readOnly = isCarnetSpaceReadOnly(activeSpace, d.userContext, d.entitlementGate);
     d.setCurrentReadOnly(readOnly);
     d.setActiveCarnetId(activeSpace.id);
+    const includeTrashed = d.getIncludeTrashed();
+    const scopeKey = `${activeSpace.id}|${includeTrashed ? 'trash' : 'carnet'}`;
+    if (scopeKey !== lastScopeKey) {
+      lastScopeKey = scopeKey;
+      expandedDetailIds.clear();
+      d.getActionBar()?.deactivateRecord();
+    }
+
     const summaries = carnets.map((c) => toHeaderSummary(c, d.userContext, d.entitlementGate));
     const canCreate = (
       !readOnly ||
       carnets.length === 0 ||
       d.entitlementGate.getSnapshot().mode !== 'downgraded_readonly'
     );
+    const activeSummary = summaries.find((s) => s.id === activeSpace.id) ?? null;
     d.getHeader()?.update({
-      activeCarnet: summaries.find((s) => s.id === activeSpace.id) ?? null,
+      activeCarnet: activeSummary,
       carnets: summaries,
       showToolbar: true,
       canCreateCarnet: canCreate,
@@ -375,46 +525,69 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       const reqSeq = d.queryBus.nextRequestSeq();
       d.setLatestQuerySeq(reqSeq);
       const filters = d.getFiltersState();
-      const includeTrashed = d.getIncludeTrashed();
-      const effStatus = resolveEffectiveStatusFilter(activeSpace, d.getStatusFilter(), includeTrashed, filters);
-      const hasDate = Boolean(filters.dateRange.fromIso || filters.dateRange.toIso);
-      const res = await d.queryBus.queryRecords({
-        ownerCarnetId: activeSpace.id,
-        kind: d.getActiveTableId() ? `tbl_${d.getActiveTableId()}` : undefined,
-        searchQuery: d.getSearchQuery().trim() || undefined,
-        searchMode: filters.searchMode,
-        statusFilter: effStatus,
-        priorityFilter: filters.priorityFilter.length > 0 ? [...filters.priorityFilter] : undefined,
-        categoryIds: filters.categoryFilter.length > 0 ? [...filters.categoryFilter] : undefined,
-        dateRange: hasDate ? { field: 'any', fromIso: filters.dateRange.fromIso, toIso: filters.dateRange.toIso } : undefined,
-        sortBy: SORT_FIELD_MAP[filters.sortBy],
-        sortDirection: filters.sortDir,
+      const loaded = await queryAndProjectPluginView({
+        queryBus: d.queryBus,
+        activeSpace,
+        activeTableId: d.getActiveTableId(),
+        searchQuery: d.getSearchQuery(),
+        explicitStatus: d.getStatusFilter(),
+        filters,
         includeArchived: d.getIncludeArchived(),
-        includeTrashed: includeTrashed ? true : undefined,
-        onlyTrashed: includeTrashed ? true : undefined,
-        limit: d.pageLimit,
+        includeTrashed,
+        pageLimit: d.pageLimit,
         offset: d.getOffset(),
-        requestSeq: reqSeq,
+        reqSeq,
+        nowMs: d.nowFn(),
+        isStale: () => d.isDisposed() || d.isRenderStale(seq) || !d.isQuerySeqCurrent(reqSeq),
       });
-      if (d.isDisposed() || d.isRenderStale(seq) || !d.isQuerySeqCurrent(reqSeq)) return;
-      const items = res.page.items;
-      const hasFilters = computeHasFilters();
-      let totalInCarnet = res.page.totalCount;
-      let hiddenByDefaultsCount = 0;
-      if (items.length === 0 && !includeTrashed && !hasFilters) {
-        const allRes = await d.queryBus.queryRecords({
-          ownerCarnetId: activeSpace.id,
-          kind: d.getActiveTableId() ? `tbl_${d.getActiveTableId()}` : undefined,
-          includeArchived: true,
-          includeTrashed: false,
-          limit: 1,
-          offset: 0,
-        });
-        if (d.isDisposed() || d.isRenderStale(seq)) return;
-        totalInCarnet = allRes.page.totalCount;
-        hiddenByDefaultsCount = totalInCarnet;
+      if (!loaded) return;
+      latestProjectedOccurrences = loaded.projectedOccurrences;
+
+      d.setTotalCount(loaded.visibleCount);
+      d.getHeader()?.update({
+        activeCarnet: activeSummary,
+        carnets: summaries,
+        showToolbar: true,
+        canCreateCarnet: canCreate,
+        trashCount: loaded.trashCount,
+        totalElementsCount: loaded.headerTotalCount,
+        totalElementsTitle: d.i18nSvc.t('nav.header_total_elements_title', {
+          count: loaded.headerTotalCount,
+        }),
+      });
+
+      const currentActiveId = d.getActionBar()?.getState().activeRecordId ?? null;
+      if (currentActiveId && !loaded.records.some((r) => r.id === currentActiveId)) {
+        syncingLiveView = true;
+        try {
+          d.getActionBar()?.deactivateRecord();
+        } finally {
+          syncingLiveView = false;
+        }
       }
-      d.setTotalCount(res.page.totalCount);
+
+      const nextCache: LivePluginViewCache = {
+        doc,
+        hostEl: activeWorkspaceShell.bodyHostEl,
+        activeSpace,
+        activeTableId: d.getActiveTableId(),
+        viewId: normView,
+        readOnly,
+        loader,
+        items: loaded.records,
+        totalInCarnet: loaded.totalInCarnet,
+        visibleCount: loaded.visibleCount,
+        includeTrashed,
+        hasFilters: computeHasFilters(),
+        hiddenByDefaultsCount: loaded.hiddenByDefaultsCount,
+        hiddenCompletedCount: loaded.hiddenCompletedCount,
+        hiddenArchivableCount: loaded.hiddenArchivableCount,
+        hiddenRecurrencesCount: loaded.hiddenRecurrencesCount,
+        projectedOccurrences: loaded.projectedOccurrences,
+        filters,
+      };
+      liveViewCache = nextCache;
+
       await viewHost.mountView({
         doc,
         hostEl: activeWorkspaceShell.bodyHostEl,
@@ -423,34 +596,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
         activeTableId: d.getActiveTableId(),
         readOnly,
         viewLoader: loader,
-        viewData: buildListViewDataPayload({
-          doc,
-          win: d.win,
-          activeSpace,
-          activeTableId: d.getActiveTableId(),
-          readOnly,
-          items,
-          totalInCarnet,
-          includeTrashed,
-          hasFilters,
-          hiddenByDefaultsCount,
-          filters,
-          viewHost,
-          commandBus: d.commandBus,
-          uiActionBus: d.uiActionBus,
-          userContext: d.userContext,
-          i18nSvc: d.i18nSvc,
-          stack: d.stack,
-          nowFn: d.nowFn,
-          isDisposed: d.isDisposed,
-          getActionBar: d.getActionBar,
-          syncSnapshot,
-          applyFiltersFromPanel: d.applyFiltersFromPanel,
-          runInternalDispatch: d.runInternalDispatch,
-          pushBlockedResult: d.pushBlockedResult,
-          pushUndoToast: d.pushUndoToast,
-          onRequestRefresh: d.onRequestRefresh,
-        }),
+        viewData: buildCachedViewData(nextCache),
         isStale: () => d.isDisposed() || d.isRenderStale(seq),
       });
       if (d.isDisposed() || d.isRenderStale(seq)) return;
@@ -459,6 +605,8 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       return;
     }
 
+    liveViewCache = null;
+    latestProjectedOccurrences = {};
     viewHost.teardownViewContent();
     const reqSeq = d.queryBus.nextRequestSeq();
     d.setLatestQuerySeq(reqSeq);
@@ -472,7 +620,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       statusFilter: d.getStatusFilter(),
       filtersState: d.getFiltersState(),
       includeArchived: d.getIncludeArchived(),
-      includeTrashed: d.getIncludeTrashed(),
+      includeTrashed,
       offset: d.getOffset(),
       pageLimit: d.pageLimit,
       requestSeq: reqSeq,
@@ -496,7 +644,25 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       onRequestRefresh: d.onRequestRefresh,
     });
     if (!loaded || d.isDisposed() || d.isRenderStale(seq)) return;
+    const fallbackCounts = await loadWorkspaceCountsAndKeys({
+      queryBus: d.queryBus,
+      activeSpace,
+      activeTableId: d.getActiveTableId(),
+      includeTrashed,
+      explicitStatusFilter: d.getStatusFilter(),
+      filters: d.getFiltersState(),
+      pageTotalCount: loaded.totalCount,
+    });
+    if (d.isDisposed() || d.isRenderStale(seq)) return;
     d.setTotalCount(loaded.totalCount);
+    const headerTotalCount = includeTrashed ? fallbackCounts.activeCarnetCount : loaded.totalCount;
+    d.getHeader()?.update({
+      trashCount: fallbackCounts.trashCount,
+      totalElementsCount: headerTotalCount,
+      totalElementsTitle: d.i18nSvc.t('nav.header_total_elements_title', {
+        count: headerTotalCount,
+      }),
+    });
     activeRecordsBody?.dispose();
     activeRecordsBody = loaded.handle;
     syncSnapshot(activeSpace);
@@ -507,6 +673,8 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     teardownContent,
     syncSnapshot,
     syncBanners,
+    syncLiveViewState,
+    getProjectedOccurrences: () => latestProjectedOccurrences,
     mountFirstRun,
     mountCarnetsHub,
     renderWorkspace,

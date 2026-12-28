@@ -261,10 +261,28 @@ test('headerOptionM1 — Sélecteur 5A liste plate (<= 3) vs sections pliables A
     );
     header.closePopovers();
 
-    // 6. Cas limite : aucun Carnet actif -> pas de crash, pas d'engrenage, pas de barre d'outils factice
-    header.update({ activeCarnet: null, carnets: [], showToolbar: undefined });
+    // 5b. Compteur global d'éléments #header-total-elements (distinct du compteur Carnets du cartouche)
+    header.update({
+      activeCarnet: SAMPLE_CARNETS[0],
+      carnets: SAMPLE_CARNETS,
+      totalElementsCount: 14,
+      totalElementsTitle: '14 éléments affichés dans ce Carnet',
+    });
+    const totalBadge = harness.document.querySelector('#header-total-elements');
+    assert.ok(totalBadge, '#header-total-elements doit être rendu quand un Carnet est ouvert');
+    assert.equal(totalBadge.getAttribute('data-total-elements-count'), '14');
+    assert.equal(totalBadge.textContent?.trim(), '14');
+    assert.equal(
+      harness.document.querySelector('.cami-header-cartouche-count')?.textContent?.trim(),
+      `(${SAMPLE_CARNETS.length})`,
+      'Le compteur Carnets du cartouche reste distinct du compteur global éléments'
+    );
+
+    // 6. Cas limite : aucun Carnet actif -> pas de crash, pas d'engrenage, pas de barre d'outils factice, pas de #header-total-elements
+    header.update({ activeCarnet: null, carnets: [], showToolbar: undefined, totalElementsCount: undefined });
     assert.equal(harness.document.querySelector('[data-action="carnet-settings"]'), null);
     assert.equal(harness.document.querySelector('.cami-header-toolbar'), null);
+    assert.equal(harness.document.querySelector('#header-total-elements'), null);
 
     header.unmount();
     stack.dispose();

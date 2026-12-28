@@ -58,8 +58,13 @@ function isSeriesEligible(record: CanonicalRecord): ParsedIsoDateParts | null {
   if (record.statusCode === 'supprime') return null;
   if (record.trashedAtMs !== null && record.trashedAtMs !== undefined) return null;
   if (record.archivedAtMs !== null && record.archivedAtMs !== undefined) return null;
-  if (typeof record.startLocal !== 'string') return null;
-  return parseIsoDateParts(record.startLocal);
+  if (typeof record.startLocal === 'string') {
+    return parseIsoDateParts(record.startLocal);
+  }
+  if ((record.startLocal === null || record.startLocal === undefined) && typeof record.dueLocal === 'string') {
+    return parseIsoDateParts(record.dueLocal);
+  }
+  return null;
 }
 
 function buildSlotForOccurrence(
@@ -69,10 +74,11 @@ function buildSlotForOccurrence(
   occIdx: number
 ): VirtualOccurrenceSlot | null {
   const deltaDays = diffCalendarDays(d0Iso, originDate);
-  const startLocal = shiftLocalIso(record.startLocal, { deltaDays });
-  if (!startLocal) return null;
+  const shiftedStart = record.startLocal ? shiftLocalIso(record.startLocal, { deltaDays }) : null;
   const endLocal = record.endLocal ? shiftLocalIso(record.endLocal, { deltaDays }) : null;
   const dueLocal = record.dueLocal ? shiftLocalIso(record.dueLocal, { deltaDays }) : null;
+  const startLocal = shiftedStart ?? dueLocal;
+  if (!startLocal) return null;
 
   return {
     seriesRecordId: record.id,

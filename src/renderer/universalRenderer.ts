@@ -111,6 +111,7 @@ export function createUniversalRenderer(
   let searchQuery = '';
   let statusFilter: SystemStatusCode[] = [];
   let filtersState: ViewFiltersState = createDefaultViewFiltersState();
+  let lastHideRecSig: string | null = null;
   let lastActiveSpace: CanonicalSpace | null = null;
   let banners: PermanentBannerStackController | null = null;
   let ownsBanners = false;
@@ -276,6 +277,12 @@ export function createUniversalRenderer(
       activeViewId = normalizeViewId(active.payload?.defaultViewId);
       offset = 0;
     }
+    const hideRec = active.payload?.hideRecurrencesByDefault === true;
+    const nextHideRecSig = `${active.id}|${hideRec ? '1' : '0'}`;
+    if (nextHideRecSig !== lastHideRecSig) {
+      lastHideRecSig = nextHideRecSig;
+      filtersState = { ...filtersState, showRecurrences: !hideRec };
+    }
     await cycle.renderWorkspace(carnets, active, seq);
   }
 
@@ -293,6 +300,8 @@ export function createUniversalRenderer(
         passes += 1;
         await runRender();
       } while (pendingRefresh && passes < 10 && mounted && !disposed);
+    } catch (err) {
+      if (!disposed) throw err;
     } finally {
       renderInFlight = false;
       pendingRefresh = false;
@@ -322,8 +331,11 @@ export function createUniversalRenderer(
       clearActiveCarnetId: () => { activeCarnetId = null; },
       getActiveTableId: () => activeTableId,
       getLastActiveSpace: () => lastActiveSpace,
+      getFiltersState: () => filtersState,
+      getProjectedOccurrences: () => cycle.getProjectedOccurrences(),
       onUserToggledToolbar: () => { userToggledToolbar = true; },
       onSyncSnapshot: () => cycle.syncSnapshot(lastActiveSpace),
+      onActionBarStateChange: () => cycle.syncLiveViewState(),
       onUndo: () => { void handleUndoRedo('undo'); },
       onAfterRestore: async () => {
         homeMode = false;
@@ -380,7 +392,8 @@ export function createUniversalRenderer(
       resetAllFilters: () => {
         searchQuery = '';
         statusFilter = [];
-        filtersState = createDefaultViewFiltersState();
+        const hideRec = lastActiveSpace?.payload?.hideRecurrencesByDefault === true;
+        filtersState = createDefaultViewFiltersState({ showRecurrences: !hideRec });
         includeArchived = false;
         includeTrashed = false;
       },
@@ -404,6 +417,7 @@ export function createUniversalRenderer(
     renderSeq += 1;
     latestQuerySeq += 1;
     lastActiveSpace = null;
+    lastHideRecSig = null;
     for (const fn of cleanups.splice(0)) fn();
     cycle.teardownContent();
     viewHost?.unmountAll();

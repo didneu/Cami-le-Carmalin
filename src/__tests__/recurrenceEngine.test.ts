@@ -482,6 +482,7 @@ test('3 limites RecurrenceEndRule, exclusions, séries inéligibles et computeNe
   const undatedRec = makeSeriesRecord({
     id: 'ser-nodate',
     startLocal: null,
+    dueLocal: null,
     facets: { recurrences: { rule: { frequency: 'daily', interval: 1 } } },
   });
 
@@ -508,6 +509,85 @@ test('3 limites RecurrenceEndRule, exclusions, séries inéligibles et computeNe
   const nextAfterExcluded = computeNextOccurrenceAfter(excludedRec, '2026-04-01', 0);
   assert.equal(nextAfterExcluded?.originDate, '2026-04-03');
   assert.equal(nextAfterExcluded?.occIdx, 2);
+
+  // Série ancrée uniquement sur dueLocal (startLocal: null) + 3 limites de fin (Carnet #1)
+  const dueOnlyCount = makeSeriesRecord({
+    id: 'ser-due-count',
+    startLocal: null,
+    endLocal: null,
+    dueLocal: '2026-05-01T14:00',
+    facets: {
+      recurrences: {
+        rule: {
+          frequency: 'daily',
+          interval: 2,
+          endRule: { kind: 'count', maxOccurrences: 3 },
+        },
+      },
+    },
+  });
+  const dueOnlyDate = makeSeriesRecord({
+    id: 'ser-due-date',
+    startLocal: null,
+    endLocal: null,
+    dueLocal: '2026-05-01',
+    facets: {
+      recurrences: {
+        rule: {
+          frequency: 'daily',
+          interval: 2,
+          endRule: { kind: 'date', untilLocal: '2026-05-05' },
+        },
+      },
+    },
+  });
+  const dueOnlyDuration = makeSeriesRecord({
+    id: 'ser-due-dur',
+    startLocal: null,
+    endLocal: null,
+    dueLocal: '2026-05-01',
+    facets: {
+      recurrences: {
+        rule: {
+          frequency: 'daily',
+          interval: 3,
+          endRule: { kind: 'duration', amount: 6, unit: 'day' },
+        },
+      },
+    },
+  });
+  const dueCountOut = expandRecurrenceWindow({
+    seriesRecords: [dueOnlyCount],
+    windowStartIso: '2026-05-01',
+    windowEndIso: '2026-05-20',
+  });
+  assert.deepEqual(
+    dueCountOut.occurrences.map((o) => [o.originDate, o.dueLocal, o.occIdx]),
+    [
+      ['2026-05-01', '2026-05-01T14:00', 0],
+      ['2026-05-03', '2026-05-03T14:00', 1],
+      ['2026-05-05', '2026-05-05T14:00', 2],
+    ]
+  );
+  const dueDateOut = expandRecurrenceWindow({
+    seriesRecords: [dueOnlyDate],
+    windowStartIso: '2026-05-01',
+    windowEndIso: '2026-05-20',
+  });
+  assert.deepEqual(
+    dueDateOut.occurrences.map((o) => o.originDate),
+    ['2026-05-01', '2026-05-03', '2026-05-05']
+  );
+  const dueDurOut = expandRecurrenceWindow({
+    seriesRecords: [dueOnlyDuration],
+    windowStartIso: '2026-05-01',
+    windowEndIso: '2026-05-20',
+  });
+  assert.deepEqual(
+    dueDurOut.occurrences.map((o) => o.originDate),
+    ['2026-05-01', '2026-05-04', '2026-05-07']
+  );
+  assert.equal(computeNextOccurrenceAfter(dueOnlyCount, '2026-05-01', 0)?.dueLocal, '2026-05-03T14:00');
 });
 
 test('Tests négatifs (1/3) : règles corrompues, dates invalides, fenêtre inversée et byWeekdays vide', () => {

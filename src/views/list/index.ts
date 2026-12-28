@@ -1,14 +1,20 @@
 /**
  * @file src/views/list/index.ts
- * @description Vue Liste autonome `ViewPlugin` du Carnet `#1` (sous-tranche 4.1b.8) :
- *   orchestration du cycle de vie (`mount`/`update`/`unmount` à `0 ms`), création rapide
- *   clavier/micro (`'active'` vs `'nouveau'`), `ActionBar`, en-tête Corbeille
- *   `.trash-icon-svg`, cadrage `Option 8A` + `touch-action: pan-y`.
+ * @description Vue Liste autonome `ViewPlugin` du Carnet `#1` (correctif `4.1`) :
+ *   orchestration du cycle de vie (`mount`/`update`/`unmount` à `0 ms`), en-tête de vue sobre
+ *   avec compteurs visibles et masqués indépendants, mode Corbeille `Corbeille (N)` avec
+ *   `.trash-icon-svg`, création rapide clavier/micro, source unique d'élément actif & dépliage
+ *   inline (`Arbitrage n°25`), et cadrage `Option 8A` + `touch-action: pan-y`.
  */
 
-import type { SystemStatusCode, UUIDv7 } from '../../contracts/core.ts';
+import type { RecurrenceIdempotencyKey, SystemStatusCode, UUIDv7 } from '../../contracts/core.ts';
 import type { FieldDefinition } from '../../contracts/extensibility.ts';
-import type { ViewMountContext, ViewPlugin } from '../../contracts/plugins.ts';
+import type {
+  ProjectedListOccurrenceMeta,
+  ViewActionBarState,
+  ViewMountContext,
+  ViewPlugin,
+} from '../../contracts/plugins.ts';
 import type { CanonicalRecord } from '../../contracts/store.ts';
 import type { I18nContract } from '../../contracts/workers.ts';
 import { i18n } from '../../i18n/i18n.ts';
@@ -33,12 +39,19 @@ import { renderListEmptyState, renderListRows } from './listViewRowRenderer.ts';
 export interface ListViewMountContext extends ViewMountContext<HTMLElement> {
   readonly records?: readonly CanonicalRecord[];
   readonly totalInCarnet?: number;
+  readonly visibleCount?: number;
   readonly expandedIds?: ReadonlySet<string>;
+  readonly expandedDetailIds?: ReadonlySet<string>;
   readonly selectedIds?: ReadonlySet<string>;
   readonly activeRecordId?: string | null;
   readonly includeTrashed?: boolean;
   readonly hasActiveFilters?: boolean;
   readonly hiddenByDefaultsCount?: number;
+  readonly hiddenCompletedCount?: number;
+  readonly hiddenArchivableCount?: number;
+  readonly hiddenRecurrencesCount?: number;
+  readonly useExternalActionBar?: boolean;
+  readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
   readonly supportsVoiceInput?: boolean;
   readonly visibleFieldIds?: readonly string[];
   readonly customFields?: readonly FieldDefinition[];
@@ -51,11 +64,16 @@ export interface ListViewMountContext extends ViewMountContext<HTMLElement> {
   readonly onReorderRecord?: (recordId: UUIDv7, nextRankKey: string) => void;
   readonly onQuickCreate?: (title: string, statusCode: SystemStatusCode) => void;
   readonly onToggleExpand?: (recordId: UUIDv7, expandedIds: ReadonlySet<string>) => void;
+  readonly onActivateRecord?: (recordId: string | null) => void;
+  readonly onToggleDetails?: (recordId: string, expanded: boolean) => void;
+  readonly onToggleDone?: (recordId: string, done: boolean) => void;
+  readonly onCompleteOccurrence?: (seriesRecordId: UUIDv7, occKey: RecurrenceIdempotencyKey) => void;
+  readonly onDetachOccurrence?: (seriesRecordId: UUIDv7, occKey: RecurrenceIdempotencyKey) => void;
   readonly onSelectionChange?: (selectedIds: ReadonlySet<string>) => void;
-  readonly onOpenRecord?: (recordId: UUIDv7) => void;
+  readonly onOpenRecord?: (recordId: UUIDv7, occurrenceKey?: RecurrenceIdempotencyKey | null) => void;
   readonly onRestoreRecord?: (recordId: UUIDv7) => void;
   readonly onPurgeRecord?: (recordId: UUIDv7) => void;
-  readonly onAction?: (actionId: string, state: FixedBarState) => void;
+  readonly onAction?: (actionId: string, state: ViewActionBarState) => void;
   readonly onResetFilters?: () => void;
   readonly onShowHiddenDefaults?: () => void;
   readonly onBackToCarnet?: () => void;
@@ -67,7 +85,9 @@ export interface ListViewController {
   readonly element: HTMLElement;
   update(patch: Partial<ListViewMountContext>): void;
   getExpandedIds(): Set<string>;
+  getExpandedDetailIds(): Set<string>;
   getSelectedIds(): Set<string>;
+  getActiveRecordId(): string | null;
   getEmptyStateKind(): ListEmptyStateKind | null;
   unmount(): void;
 }
@@ -82,6 +102,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
   let ctx: ListViewMountContext = { ...initialCtx };
   let records: readonly CanonicalRecord[] = initialCtx.records ?? [];
   let expandedIds = new Set<string>(initialCtx.expandedIds ?? []);
+  let expandedDetailIds = new Set<string>(initialCtx.expandedDetailIds ?? []);
   let selectedIds = new Set<string>(initialCtx.selectedIds ?? []);
   let activeRecordId: string | null = initialCtx.activeRecordId ?? null;
   let draggingId: string | null = null;
@@ -137,6 +158,91 @@ export function createListViewController(initialCtx: ListViewMountContext): List
   const focusQuickCreate = (): void => {
     const inp = bodyHost.querySelector('[data-list-quick-create-input="true"]') as HTMLElement | null;
     inp?.focus?.();
+  };
+
+  const renderViewHeader = (): void => {
+    const visibleCount = ctx.visibleCount ?? records.length;
+
+    if (ctx.includeTrashed) {
+      const header = mkEl(doc, 'div', 'cami-list-view-header cami-list-trash-header');
+      header.setAttribute('data-list-view-header', 'true');
+      header.setAttribute('data-list-trash-header', 'true');
+      header.setAttribute('data-list-visible-count', String(visibleCount));
+      header.appendChild(createTrashIconSvg({ sizePx: 20, doc }));
+      header.appendChild(
+        mkEl(
+          doc,
+          'span',
+          'cami-list-trash-title',
+          i18nSvc.t('list.trash_header_title', { count: visibleCount })
+        )
+      );
+      if (ctx.onBackToCarnet && records.length > 0) {
+        const backBtn = createButton({
+          label: i18nSvc.t('listView.back_to_carnet'),
+          variant: 'neutral',
+          labelMode: 'text_only',
+          doc,
+          onClick: () => ctx.onBackToCarnet?.(),
+        });
+        backBtn.element.setAttribute('data-list-trash-back', 'true');
+        trackButton(backBtn, header);
+      }
+      bodyHost.appendChild(header);
+      return;
+    }
+
+    const header = mkEl(doc, 'div', 'cami-list-view-header');
+    header.setAttribute('data-list-view-header', 'true');
+    header.setAttribute('data-list-visible-count', String(visibleCount));
+
+    const countEl = mkEl(
+      doc,
+      'span',
+      'cami-list-view-count',
+      i18nSvc.t('action.elements_count', { count: visibleCount })
+    );
+    header.appendChild(countEl);
+
+    const hiddenCompleted = Math.max(0, ctx.hiddenCompletedCount ?? 0);
+    const hiddenArchivable = Math.max(0, ctx.hiddenArchivableCount ?? 0);
+    const hiddenRecurrences = Math.max(0, ctx.hiddenRecurrencesCount ?? 0);
+    if (hiddenCompleted > 0 || hiddenArchivable > 0 || hiddenRecurrences > 0) {
+      const hiddenBox = mkEl(doc, 'div', 'cami-list-view-hidden-counts');
+      if (hiddenCompleted > 0) {
+        const chip = mkEl(
+          doc,
+          'span',
+          'cami-list-view-hidden-chip',
+          i18nSvc.t('list.hidden_completed_count', { count: hiddenCompleted })
+        );
+        chip.setAttribute('data-hidden-kind', 'completed');
+        hiddenBox.appendChild(chip);
+      }
+      if (hiddenArchivable > 0) {
+        const chip = mkEl(
+          doc,
+          'span',
+          'cami-list-view-hidden-chip',
+          i18nSvc.t('list.hidden_archivable_count', { count: hiddenArchivable })
+        );
+        chip.setAttribute('data-hidden-kind', 'archivable');
+        hiddenBox.appendChild(chip);
+      }
+      if (hiddenRecurrences > 0) {
+        const chip = mkEl(
+          doc,
+          'span',
+          'cami-list-view-hidden-chip',
+          i18nSvc.t('list.hidden_recurrences_count', { count: hiddenRecurrences })
+        );
+        chip.setAttribute('data-hidden-kind', 'recurrences');
+        hiddenBox.appendChild(chip);
+      }
+      header.appendChild(hiddenBox);
+    }
+
+    bodyHost.appendChild(header);
   };
 
   const renderQuickCreate = (signal: AbortSignal): void => {
@@ -207,16 +313,18 @@ export function createListViewController(initialCtx: ListViewMountContext): List
     bodyHost.appendChild(bar);
   };
 
-  const renderTrashHeader = (): void => {
-    if (!ctx.includeTrashed) return;
-    const header = mkEl(doc, 'div', 'cami-list-trash-header');
-    header.setAttribute('data-list-trash-header', 'true');
-    header.appendChild(createTrashIconSvg({ sizePx: 20, doc }));
-    header.appendChild(mkEl(doc, 'span', 'cami-list-trash-title', i18nSvc.t('listView.trash_title')));
-    bodyHost.appendChild(header);
-  };
-
   const syncActionBar = (): void => {
+    if (ctx.useExternalActionBar === true) {
+      if (actionBarCtrl) {
+        actionBarCtrl.unmount();
+        actionBarCtrl = null;
+      }
+      actionBarHost.replaceChildren();
+      actionBarHost.hidden = true;
+      return;
+    }
+
+    actionBarHost.hidden = false;
     const activeTitle = activeRecordId
       ? records.find((r) => r.id === activeRecordId)?.title
       : undefined;
@@ -235,6 +343,8 @@ export function createListViewController(initialCtx: ListViewMountContext): List
         onAction: (actionId, barState) => ctx.onAction?.(actionId, barState),
         onDeactivate: () => {
           activeRecordId = null;
+          ctx.onActivateRecord?.(null);
+          render();
         },
         onClearSelection: () => {
           selectedIds = new Set();
@@ -259,6 +369,28 @@ export function createListViewController(initialCtx: ListViewMountContext): List
       readOnly: ctx.readOnly,
     });
 
+  const handleToggleRowActivation = (recordId: UUIDv7): void => {
+    const isAlreadyActiveAndExpanded =
+      activeRecordId === recordId && expandedDetailIds.has(recordId);
+
+    if (isAlreadyActiveAndExpanded) {
+      expandedDetailIds.delete(recordId);
+      activeRecordId = null;
+      ctx.onToggleDetails?.(recordId, false);
+      ctx.onActivateRecord?.(null);
+    } else {
+      expandedDetailIds.add(recordId);
+      activeRecordId = recordId;
+      ctx.onToggleDetails?.(recordId, true);
+      ctx.onActivateRecord?.(recordId);
+    }
+
+    if (ctx.useExternalActionBar !== true) {
+      syncActionBar();
+      render();
+    }
+  };
+
   const render = (): void => {
     if (unmounted) return;
     renderAbort?.abort();
@@ -266,7 +398,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
     const signal = renderAbort.signal;
     cleanupControls();
     bodyHost.replaceChildren();
-    renderTrashHeader();
+    renderViewHeader();
     renderQuickCreate(signal);
 
     const emptyKind = resolveCurrentEmpty();
@@ -294,6 +426,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
       host: bodyHost,
       records,
       expandedIds,
+      expandedDetailIds,
       selectedIds,
       activeRecordId,
       readOnly: ctx.readOnly,
@@ -304,6 +437,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
       categoryLabels: ctx.categoryLabels,
       statusLabels: ctx.statusLabels,
       priorityLabels: ctx.priorityLabels,
+      projectedOccurrences: ctx.projectedOccurrences,
       nowMs: ctx.nowMs,
       signal,
       getDraggingId: () => draggingId,
@@ -318,24 +452,27 @@ export function createListViewController(initialCtx: ListViewMountContext): List
         if (checked) next.add(recordId);
         else next.delete(recordId);
         selectedIds = next;
-        syncActionBar();
         ctx.onSelectionChange?.(new Set(selectedIds));
-        render();
+        if (ctx.useExternalActionBar !== true) {
+          syncActionBar();
+          render();
+        }
       },
       onToggleExpand: (recordId) => {
         const next = new Set(expandedIds);
         if (next.has(recordId)) next.delete(recordId);
         else next.add(recordId);
         expandedIds = next;
-        activeRecordId = next.has(recordId)
-          ? recordId
-          : activeRecordId === recordId
-            ? null
-            : activeRecordId;
         ctx.onToggleExpand?.(recordId, new Set(expandedIds));
-        syncActionBar();
+        if (ctx.useExternalActionBar !== true) {
+          syncActionBar();
+        }
         render();
       },
+      onToggleRowActivation: handleToggleRowActivation,
+      onToggleDone: ctx.onToggleDone,
+      onCompleteOccurrence: ctx.onCompleteOccurrence,
+      onDetachOccurrence: ctx.onDetachOccurrence,
       onOpenRecord: ctx.onOpenRecord,
       onRestoreRecord: ctx.onRestoreRecord,
       onPurgeRecord: ctx.onPurgeRecord,
@@ -355,6 +492,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
       ctx = { ...ctx, ...patch };
       if (patch.records) records = patch.records;
       if (patch.expandedIds) expandedIds = new Set(patch.expandedIds);
+      if (patch.expandedDetailIds) expandedDetailIds = new Set(patch.expandedDetailIds);
       if (patch.selectedIds) selectedIds = new Set(patch.selectedIds);
       if (patch.activeRecordId !== undefined) activeRecordId = patch.activeRecordId;
       syncActionBar();
@@ -363,8 +501,14 @@ export function createListViewController(initialCtx: ListViewMountContext): List
     getExpandedIds(): Set<string> {
       return new Set(expandedIds);
     },
+    getExpandedDetailIds(): Set<string> {
+      return new Set(expandedDetailIds);
+    },
     getSelectedIds(): Set<string> {
       return new Set(selectedIds);
+    },
+    getActiveRecordId(): string | null {
+      return activeRecordId;
     },
     getEmptyStateKind(): ListEmptyStateKind | null {
       return resolveCurrentEmpty();
@@ -379,6 +523,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
       actionBarCtrl = null;
       records = [];
       expandedIds.clear();
+      expandedDetailIds.clear();
       selectedIds.clear();
       ctx.container.replaceChildren();
     },

@@ -471,8 +471,10 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     let occInFlight = false;
     const completeBtn = mkEl(doc, 'button', 'cami-btn cami-btn--success', i18nSvc.t('brique.recurrences.complete_occ_btn')) as HTMLButtonElement;
     completeBtn.setAttribute('type', 'button');
+    completeBtn.setAttribute('data-action', 'complete-occurrence');
     const detachBtn = mkEl(doc, 'button', 'cami-btn', i18nSvc.t('brique.recurrences.detach_occ_btn')) as HTMLButtonElement;
     detachBtn.setAttribute('type', 'button');
+    detachBtn.setAttribute('data-action', 'detach-occurrence');
 
     const runOccurrenceAction = (action: () => Promise<{ readonly ok: boolean }>): void => {
       if (occInFlight || abortController.signal.aborted) return;

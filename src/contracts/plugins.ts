@@ -10,6 +10,7 @@ import type {
   JsonObject,
   JsonValue,
   PriorityCode,
+  RecurrenceIdempotencyKey,
   SchemaVersion,
   SystemStatusCode,
   TimeMode,
@@ -132,6 +133,23 @@ export interface BriquePlugin<TContainer = DomContainerLike> {
 // 3. VUES AUTONOMES (`ViewPlugin`)
 // ---------------------------------------------------------------------------
 
+/** État partagé de la barre d'action fixe (structurellement identique à `FixedBarState`). */
+export interface ViewActionBarState {
+  readonly activeRecordId: string | null;
+  readonly activeRecordTitle?: string;
+  readonly expandedIds: ReadonlySet<string>;
+  readonly selectedIds: ReadonlySet<string>;
+}
+
+/** Métadonnées d'occurrence projetée en Vue Liste (clé composite anti-ambiguïté `A1`). */
+export interface ProjectedListOccurrenceMeta {
+  readonly displayId: string;
+  readonly seriesRecordId: UUIDv7;
+  readonly occurrenceKey: RecurrenceIdempotencyKey;
+  readonly isVirtualOccurrence: boolean;
+  readonly isDetachedOccurrence?: boolean;
+}
+
 /** Contexte transmis à `ViewPlugin.mount()` / `update()` pour le rendu d'une vue de Carnet. */
 export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly carnetId: UUIDv7;
@@ -143,16 +161,40 @@ export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly savedView?: SavedViewConfig | null;
   readonly records?: readonly CanonicalRecord[];
   readonly totalInCarnet?: number;
+  readonly visibleCount?: number;
   readonly includeTrashed?: boolean;
   readonly hasActiveFilters?: boolean;
   readonly hiddenByDefaultsCount?: number;
+  readonly hiddenCompletedCount?: number;
+  readonly hiddenArchivableCount?: number;
+  readonly hiddenRecurrencesCount?: number;
+  readonly activeRecordId?: string | null;
+  readonly selectedIds?: ReadonlySet<string>;
+  readonly expandedDetailIds?: ReadonlySet<string>;
+  readonly useExternalActionBar?: boolean;
+  readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
   readonly customFields?: readonly FieldDefinition[];
   readonly statusLabels?: Readonly<Record<string, string>>;
   readonly priorityLabels?: Readonly<Record<string, string>>;
   readonly categoryLabels?: Readonly<Record<string, string>>;
   readonly nowMs?: number;
   readonly onQuickCreate?: (title: string, statusCode: SystemStatusCode) => void;
-  readonly onOpenRecord?: (recordId: UUIDv7) => void;
+  readonly onOpenRecord?: (
+    recordId: UUIDv7,
+    occurrenceKey?: RecurrenceIdempotencyKey | null
+  ) => void;
+  readonly onActivateRecord?: (recordId: string | null) => void;
+  readonly onToggleDetails?: (recordId: string, expanded: boolean) => void;
+  readonly onToggleDone?: (recordId: string, done: boolean) => void;
+  readonly onCompleteOccurrence?: (
+    seriesRecordId: UUIDv7,
+    occurrenceKey: RecurrenceIdempotencyKey
+  ) => void;
+  readonly onDetachOccurrence?: (
+    seriesRecordId: UUIDv7,
+    occurrenceKey: RecurrenceIdempotencyKey
+  ) => void;
+  readonly onAction?: (actionId: string, state: ViewActionBarState) => void;
   readonly onReorderRecord?: (recordId: UUIDv7, nextRankKey: string) => void;
   readonly onRestoreRecord?: (recordId: UUIDv7) => void;
   readonly onPurgeRecord?: (recordId: UUIDv7) => void;

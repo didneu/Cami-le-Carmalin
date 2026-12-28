@@ -546,10 +546,14 @@ test('4.1c.8 — Entités 6 langues, vCard 3.0, Partage (sms:/1500/vault_scope) 
     assert.equal(reopenedMapSel?.value, 'google');
     await reopened?.close('programmatic');
 
-    // Ouvrir la fiche -> vérifier puces entités Google Maps + bouton [ Partager ]
+    // Ouvrir la fiche via Arbitrage n°25 (clic titre -> actif + déplié, puis Modifier) -> vérifier puces entités + Partager
     const titleBtn = env.root.querySelector('[data-list-title="true"]') as HTMLElement | null;
     assert.ok(titleBtn, 'Bouton titre de fiche présent dans ListView');
     titleBtn.click();
+    await waitUntil('détails inline dépliés', () => env.root.querySelector('[data-list-row-details="true"]') !== null);
+    const editBtn = env.root.querySelector('[data-action-id="edit"]') as HTMLElement | null;
+    assert.ok(editBtn, 'Bouton Modifier présent dans la barre d’action active');
+    editBtn.click();
     await waitUntil('modale fiche ouverte', () => env.harness.document.querySelector('.cami-editor-modal') !== null);
     await waitUntil(
       'puces entités montées avec Google Maps',

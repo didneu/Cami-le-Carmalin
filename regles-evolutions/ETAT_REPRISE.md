@@ -2,5 +2,5 @@
 
 - **STATUT** : `INACTIF`
 - **Version courante** : `v2.0.0.0` (inchangée)
-- **Dernier jalon clôturé** : Sous-tranche **`4.1e`** (`✅`, `28/12/2026` — Dictée vocale rapide `Nouveau` `SpeechRecognition` paresseux `Option 1 + Choix A`, chunk `quickVoiceCreate-*.js` = `8,80 kB`, `dist/assets/index-*.js` = `474,21 kB` / `463,10 Ko < 500 Ko`, `src/kernel/` = `8,58 %`, `53/53` suites · `401/401` tests, recette Chromium desktop + mobile `0` erreur).
-- **Prochaine porte d'entrée** : Régénération complète à neuf (`Phase 8`) des prompts de la tranche **`4.2`** avec **`Neon`** *(les fichiers actuels `PROMPTS_ACTIFS.md` / `PLANNING_PROMPTS_FREETIER.md` devront être refaits à partir de zéro)*.
+- **Dernier chantier clôturé** : Prompt Correctif **`4.1`** (Compteurs `#header-total-elements` / masqués / Corbeille, élément actif unique & dépliage complet inline `Arbitrage n°25`, cases « Terminé » WBS/Undo, récurrences `dueLocal` seul & projection d'occurrences paresseuse)
+- **Vérification** : `lint` ✅, `check-version` ✅ (`v2.0.0.0`), `build` ✅ (`dist/` < 500 kB, `recurrenceEngine` en chunk paresseux), `test:guard` ✅, `npm test` (`54/54` suites · `406/406` tests ✅), recette Chromium desktop `1280×800` & mobile `390×844` (`0` erreur console ✅).

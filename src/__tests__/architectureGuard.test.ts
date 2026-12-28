@@ -713,6 +713,7 @@ test('Garde-fou v2 — Tables des matières enrichies, source unique SAF (§5.1)
     'ETAT_REPRISE.md',
     'PROMPTS_ACTIFS.md',
     'Audit_Global_Prompts.md',
+    'BILAN_ECARTS_COMPTEURS_TERMINE_RECURRENCES.md',
     'PLANNING_PROMPTS_FREETIER.md',
   ]);
 

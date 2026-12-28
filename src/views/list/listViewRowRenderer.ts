@@ -1,13 +1,15 @@
 /**
  * @file src/views/list/listViewRowRenderer.ts
  * @description Sous-module frère de rendu DOM de la Vue Liste autonome (`src/views/list/`) :
- *   rendu des 5 états vides `G.3`, lignes WBS avec indentation, drag-and-drop sans poignée
- *   visible, clavier `Alt+ArrowUp`/`Alt+ArrowDown`, badges Zéro Trace, champs dates libres
- *   et actions Corbeille (Restaurer / Supprimer définitivement).
+ *   rendu des 5 états vides `G.3`, lignes WBS avec indentation, case « Terminé » dédiée isolée,
+ *   marquage actif fiable (`Arbitrage n°25`), dépliage complet inline sous le titre, double-clic
+ *   édition PC, drag-and-drop sans poignée visible, clavier `Alt+ArrowUp`/`Alt+ArrowDown`,
+ *   badges Zéro Trace, champs dates libres et actions Corbeille.
  */
 
-import type { PriorityCode, UUIDv7 } from '../../contracts/core.ts';
+import type { PriorityCode, RecurrenceIdempotencyKey, UUIDv7 } from '../../contracts/core.ts';
 import type { FieldDefinition } from '../../contracts/extensibility.ts';
+import type { ProjectedListOccurrenceMeta } from '../../contracts/plugins.ts';
 import type { CanonicalRecord } from '../../contracts/store.ts';
 import type { I18nContract } from '../../contracts/workers.ts';
 import { createRecurrenceIconSvg, createTrashIconSvg } from '../../theme/icons.ts';
@@ -19,6 +21,7 @@ import {
 } from '../../ui-kit/badge.ts';
 import { createButton, type ButtonController } from '../../ui-kit/button.ts';
 import { mkEl } from '../../ui-kit/domUtils.ts';
+import { buildListRowDetailsElement } from './listViewRowDetails.ts';
 import {
   buildVisibleWbsRows,
   getDirectSiblings,
@@ -53,6 +56,7 @@ export interface RenderRowsParams {
   readonly host: HTMLElement;
   readonly records: readonly CanonicalRecord[];
   readonly expandedIds: ReadonlySet<string>;
+  readonly expandedDetailIds: ReadonlySet<string>;
   readonly selectedIds: ReadonlySet<string>;
   readonly activeRecordId: string | null;
   readonly readOnly: boolean;
@@ -63,6 +67,7 @@ export interface RenderRowsParams {
   readonly categoryLabels?: Readonly<Record<string, string>>;
   readonly statusLabels?: Readonly<Record<string, string>>;
   readonly priorityLabels?: Readonly<Record<string, string>>;
+  readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
   readonly nowMs?: number;
   readonly signal: AbortSignal;
   readonly getDraggingId: () => string | null;
@@ -72,7 +77,11 @@ export interface RenderRowsParams {
   readonly onReorder: (movingId: string, targetIndex: number) => void;
   readonly onToggleSelect: (recordId: UUIDv7, checked: boolean) => void;
   readonly onToggleExpand: (recordId: UUIDv7) => void;
-  readonly onOpenRecord?: (recordId: UUIDv7) => void;
+  readonly onToggleRowActivation: (recordId: UUIDv7) => void;
+  readonly onToggleDone?: (recordId: UUIDv7, done: boolean) => void;
+  readonly onCompleteOccurrence?: (seriesRecordId: UUIDv7, occKey: RecurrenceIdempotencyKey) => void;
+  readonly onDetachOccurrence?: (seriesRecordId: UUIDv7, occKey: RecurrenceIdempotencyKey) => void;
+  readonly onOpenRecord?: (recordId: UUIDv7, occurrenceKey?: RecurrenceIdempotencyKey | null) => void;
   readonly onRestoreRecord?: (recordId: UUIDv7) => void;
   readonly onPurgeRecord?: (recordId: UUIDv7) => void;
 }
@@ -277,7 +286,7 @@ function attachReorderHandlers(
 
 /** Rend la liste arborescente WBS dans `params.host`. */
 export function renderListRows(params: RenderRowsParams): void {
-  const { doc, i18nSvc, host, records, expandedIds, selectedIds, signal } = params;
+  const { doc, i18nSvc, host, records, expandedIds, expandedDetailIds, selectedIds, signal } = params;
   const showPriority = hasEnabledModulePrefix(params.enabledModules, 'priorites');
   const showCategories = hasEnabledModulePrefix(params.enabledModules, 'categories');
   const showRecurrences = hasEnabledModulePrefix(params.enabledModules, 'recurrences');
@@ -286,20 +295,47 @@ export function renderListRows(params: RenderRowsParams): void {
     isFreeDateField(f, params.visibleFieldIds)
   );
   const visibleRows = buildVisibleWbsRows(records, expandedIds);
+  const recordsById = new Map<string, CanonicalRecord>();
+  for (const r of records) recordsById.set(r.id, r);
 
   const listEl = mkEl(doc, 'ul', 'cami-list-rows');
   listEl.setAttribute('role', 'list');
 
   for (const row of visibleRows) {
     const rec = row.record;
+    const occMeta = params.projectedOccurrences?.[rec.id] ?? null;
+    const isCompleted = rec.statusCode === 'termine';
+    const isActive = params.activeRecordId === rec.id;
+    const isDetailsExpanded = expandedDetailIds.has(rec.id);
+
     const li = mkEl(doc, 'li', 'cami-list-row');
     li.setAttribute('data-record-id', rec.id);
     li.setAttribute('data-depth', String(row.depth));
+    li.setAttribute('data-status-code', rec.statusCode);
     li.setAttribute('tabindex', '0');
     li.style?.setProperty('--cami-list-depth', String(row.depth));
     if (selectedIds.has(rec.id)) li.classList.add('cami-list-row--selected');
-    if (params.activeRecordId === rec.id) li.setAttribute('data-active-element', 'true');
+    if (isCompleted) li.classList.add('cami-list-row--completed');
+    if (isActive) {
+      li.setAttribute('data-active-element', 'true');
+      li.setAttribute('aria-current', 'true');
+    }
     if (row.isOrphanParent) li.setAttribute('data-orphan-parent', 'true');
+    if (occMeta) {
+      const ser =
+        occMeta.occurrenceKey.serialized ??
+        `${occMeta.occurrenceKey.seriesId}|${occMeta.occurrenceKey.originDate}|${occMeta.occurrenceKey.occIdx}`;
+      li.setAttribute('data-occurrence-key', ser);
+      li.setAttribute('data-series-record-id', occMeta.seriesRecordId);
+    }
+
+    li.addEventListener(
+      'click',
+      () => {
+        params.onToggleRowActivation(rec.id);
+      },
+      { signal }
+    );
 
     if (!params.readOnly && !params.includeTrashed) {
       attachReorderHandlers(li, rec, params);
@@ -317,12 +353,44 @@ export function renderListRows(params: RenderRowsParams): void {
         'aria-label',
         i18nSvc.t('listView.select_row_aria', { title: rec.title })
       );
+      checkbox.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
       checkbox.addEventListener(
         'change',
-        () => params.onToggleSelect(rec.id, checkbox.checked),
+        (ev: Event) => {
+          ev.stopPropagation();
+          params.onToggleSelect(rec.id, checkbox.checked);
+        },
         { signal }
       );
       mainCell.appendChild(checkbox);
+    }
+
+    if (!params.readOnly && !params.includeTrashed) {
+      const doneCheckbox = mkEl(
+        doc,
+        'input',
+        'cami-list-done-checkbox cami-no-print'
+      ) as HTMLInputElement;
+      doneCheckbox.type = 'checkbox';
+      doneCheckbox.setAttribute('type', 'checkbox');
+      doneCheckbox.checked = isCompleted;
+      doneCheckbox.setAttribute('data-list-toggle-done', 'true');
+      const doneAria = i18nSvc.t(
+        isCompleted ? 'list.reopen_checkbox_aria' : 'list.done_checkbox_aria',
+        { title: rec.title }
+      );
+      doneCheckbox.setAttribute('aria-label', doneAria);
+      doneCheckbox.setAttribute('title', doneAria);
+      doneCheckbox.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
+      doneCheckbox.addEventListener(
+        'change',
+        (ev: Event) => {
+          ev.stopPropagation();
+          params.onToggleDone?.(rec.id, doneCheckbox.checked);
+        },
+        { signal }
+      );
+      mainCell.appendChild(doneCheckbox);
     }
 
     if (row.hasChildren) {
@@ -336,7 +404,14 @@ export function renderListRows(params: RenderRowsParams): void {
         i18nSvc.t(row.isExpanded ? 'action.collapse' : 'action.expand')
       );
       chevron.textContent = row.isExpanded ? '▾' : '▸';
-      chevron.addEventListener('click', () => params.onToggleExpand(rec.id), { signal });
+      chevron.addEventListener(
+        'click',
+        (ev: Event) => {
+          ev.stopPropagation();
+          params.onToggleExpand(rec.id);
+        },
+        { signal }
+      );
       mainCell.appendChild(chevron);
     }
 
@@ -349,17 +424,34 @@ export function renderListRows(params: RenderRowsParams): void {
     titleBtn.type = 'button';
     titleBtn.setAttribute('type', 'button');
     titleBtn.setAttribute('data-list-title', 'true');
-    titleBtn.addEventListener('click', () => params.onOpenRecord?.(rec.id), { signal });
+    titleBtn.setAttribute('aria-expanded', isDetailsExpanded ? 'true' : 'false');
+    titleBtn.addEventListener(
+      'click',
+      (ev: Event) => {
+        ev.stopPropagation();
+        params.onToggleRowActivation(rec.id);
+      },
+      { signal }
+    );
+    titleBtn.addEventListener(
+      'dblclick',
+      (ev: Event) => {
+        ev.stopPropagation();
+        params.onOpenRecord?.(rec.id, occMeta?.occurrenceKey ?? null);
+      },
+      { signal }
+    );
     mainCell.appendChild(titleBtn);
 
     if (showRecurrences) {
       const recState = resolveRecordRecurrenceState(rec);
-      if (recState.isRecurring) {
+      if (recState.isRecurring || occMeta) {
+        const isException = recState.isException || Boolean(occMeta?.isDetachedOccurrence);
         const tip = i18nSvc.t(
-          recState.isException ? 'badge.recurrence_exception' : 'badge.recurrence_standard'
+          isException ? 'badge.recurrence_exception' : 'badge.recurrence_standard'
         );
         mainCell.appendChild(
-          createRecurrenceIconSvg(recState.isException, { title: tip, ariaLabel: tip, doc })
+          createRecurrenceIconSvg(isException, { title: tip, ariaLabel: tip, doc })
         );
       }
     }
@@ -422,6 +514,8 @@ export function renderListRows(params: RenderRowsParams): void {
 
     if (params.includeTrashed && !params.readOnly) {
       const trashActions = mkEl(doc, 'div', 'cami-list-trash-actions cami-no-print');
+      trashActions.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
+
       const restoreBtn = createButton({
         label: i18nSvc.t('action.restore'),
         variant: 'neutral',
@@ -446,6 +540,32 @@ export function renderListRows(params: RenderRowsParams): void {
     }
 
     li.appendChild(metaCell);
+
+    if (isDetailsExpanded) {
+      li.appendChild(
+        buildListRowDetailsElement({
+          doc,
+          i18nSvc,
+          record: rec,
+          recordsById,
+          childCount: row.childCount,
+          enabledModules: params.enabledModules,
+          customFields: params.customFields,
+          categoryLabels: params.categoryLabels,
+          statusLabels: params.statusLabels,
+          priorityLabels: params.priorityLabels,
+          occurrenceMeta: occMeta,
+          readOnly: params.readOnly,
+          includeTrashed: params.includeTrashed,
+          nowMs,
+          signal,
+          trackButton: params.trackButton,
+          onCompleteOccurrence: params.onCompleteOccurrence,
+          onDetachOccurrence: params.onDetachOccurrence,
+        })
+      );
+    }
+
     listEl.appendChild(li);
   }
 

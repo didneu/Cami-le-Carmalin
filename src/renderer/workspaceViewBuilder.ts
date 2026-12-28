@@ -28,12 +28,14 @@ export function createOperationalBarActions(i18nSvc: I18nContract): {
   return {
     individualActions: [
       { id: 'edit', label: i18nSvc.t('action.edit'), variant: 'primary', requiresWrite: true },
+      { id: 'toggle_done', label: i18nSvc.t('workspace.toggle_done'), variant: 'neutral', requiresWrite: true },
       { id: 'duplicate', label: i18nSvc.t('action.duplicate'), variant: 'neutral', requiresWrite: true },
       { id: 'share', label: i18nSvc.t('action.share'), variant: 'ghost', requiresWrite: false },
       { id: 'archive', label: i18nSvc.t('action.archive'), variant: 'ghost', requiresWrite: true },
       { id: 'delete', label: i18nSvc.t('action.remove'), trashIcon: true, variant: 'danger', requiresWrite: true },
     ],
     batchActions: [
+      { id: 'toggle_done', label: i18nSvc.t('workspace.toggle_done'), variant: 'primary', requiresWrite: true },
       { id: 'share', label: i18nSvc.t('action.share'), variant: 'neutral', requiresWrite: false },
       { id: 'archive', label: i18nSvc.t('action.archive'), variant: 'ghost', requiresWrite: true },
       { id: 'delete', label: i18nSvc.t('action.delete'), trashIcon: true, variant: 'danger', requiresWrite: true },

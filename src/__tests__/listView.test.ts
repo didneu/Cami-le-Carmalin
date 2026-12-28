@@ -479,9 +479,9 @@ test('listView — Négatif (3) Cycle mount -> unmount -> re-mount -> unmount & 
     listViewPlugin.unmount();
     assert.equal(host.children.length, 0, 'container.children.length === 0 après unmount');
 
-    // Re-mount puis unmount + contrôle écouteur neutralisé
+    // Re-mount puis unmount + contrôle écouteur neutralisé (quick-create + sélection + case Terminé = 3)
     listViewPlugin.mount({ ...ctx, readOnly: false });
-    assert.equal(host.querySelectorAll('input').length, 2);
+    assert.equal(host.querySelectorAll('input').length, 3);
     const activeRow = host.querySelector('[data-record-id="ro-1"]') as HTMLElement;
     listViewPlugin.unmount();
     assert.equal(host.children.length, 0);
@@ -558,3 +558,121 @@ test('listView — P0.3 ordre QueryBus préservé (Z->A) & P1.3 priorité dynami
     harness.cleanup();
   }
 });
+
+test('listView — Correctif 4.1 : actif fiable + dépliage inline complet, double-clic édition, en-tête compteurs et case Terminé isolée', () => {
+  const harness = installDomHarness();
+  const doc = harness.document as unknown as Document;
+
+  try {
+    const recA = makeRecord({
+      id: 'rec-a',
+      title: 'Tâche Alpha',
+      rankKey: 'a0',
+      dueLocal: '2026-12-30',
+      startLocal: '2026-12-28',
+      timeMode: 'date_only',
+      facets: {
+        core: { description: 'Notes détaillées Alpha' },
+        durees: { plannedMinutes: 45, actualMinutes: 30 },
+        categories: { categoryIds: ['cat-1'] },
+        custom: { lieu: 'Salle A' },
+      },
+    });
+    const recB = makeRecord({
+      id: 'rec-b',
+      title: 'Tâche Bêta',
+      rankKey: 'a1',
+      statusCode: 'termine',
+    });
+
+    const opened: string[] = [];
+    const doneToggled: Array<{ id: string; done: boolean }> = [];
+    const host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    const ctrl = createListViewController({
+      carnetId: '01950000-0000-7000-8000-000000000001',
+      space: makeSpace(),
+      container: host,
+      readOnly: false,
+      enabledModules: ['wbs', 'statuts', 'priorites', 'durees', 'categories', 'recurrences'],
+      records: [recA, recB],
+      visibleCount: 2,
+      hiddenCompletedCount: 3,
+      hiddenArchivableCount: 1,
+      hiddenRecurrencesCount: 2,
+      categoryLabels: { 'cat-1': 'Maison' },
+      customFields: [{ fieldId: 'lieu', type: 'text', customLabel: 'Lieu', order: 0 }],
+      doc,
+      onOpenRecord: (id) => opened.push(id),
+      onToggleDone: (id, done) => doneToggled.push({ id, done }),
+    });
+
+    // En-tête de vue sobre avec compteur visible + 3 compteurs masqués indépendants
+    const header = host.querySelector('[data-list-view-header="true"]');
+    assert.ok(header);
+    assert.equal(header.getAttribute('data-list-visible-count'), '2');
+    assert.equal(host.querySelector('[data-hidden-kind="completed"]')?.textContent?.includes('3'), true);
+    assert.equal(host.querySelector('[data-hidden-kind="archivable"]')?.textContent?.includes('1'), true);
+    assert.equal(host.querySelector('[data-hidden-kind="recurrences"]')?.textContent?.includes('2'), true);
+
+    // État visuel terminé + case Terminé isolée (ne déclenche pas l'activation)
+    const rowBInit = host.querySelector('[data-record-id="rec-b"]');
+    assert.equal(rowBInit?.classList.contains('cami-list-row--completed'), true);
+    assert.equal(rowBInit?.getAttribute('data-status-code'), 'termine');
+    const doneCbA = host.querySelector('[data-record-id="rec-a"] [data-list-toggle-done="true"]') as HTMLInputElement | null;
+    assert.ok(doneCbA);
+    assert.equal(doneCbA.checked, false);
+    doneCbA.checked = true;
+    doneCbA.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.deepEqual(doneToggled, [{ id: 'rec-a', done: true }]);
+    assert.equal(ctrl.getActiveRecordId(), null, 'Cocher Terminé ne doit pas activer la ligne');
+
+    // Arbitrage n°25 : clic A -> actif + déplié inline complet sans ouvrir la modale
+    (host.querySelector('[data-record-id="rec-a"] [data-list-title="true"]') as HTMLElement).click();
+    assert.deepEqual(opened, [], 'Simple clic ne doit jamais ouvrir la modale édition');
+    const rowA = host.querySelector('[data-record-id="rec-a"]');
+    assert.equal(rowA?.getAttribute('data-active-element'), 'true');
+    assert.equal(rowA?.getAttribute('aria-current'), 'true');
+    const detailsA = rowA?.querySelector('[data-list-row-details="true"]');
+    assert.ok(detailsA, 'Panneau détails inline complet rendu sous le titre');
+    assert.equal(detailsA.textContent?.includes('Notes détaillées Alpha'), true);
+    assert.equal(detailsA.textContent?.includes('45 min'), true);
+    assert.equal(detailsA.textContent?.includes('Maison'), true);
+    assert.equal(detailsA.textContent?.includes('Salle A'), true);
+
+    // Clic B -> A perd immédiatement son marquage actif et B devient actif + déplié
+    (host.querySelector('[data-record-id="rec-b"] [data-list-title="true"]') as HTMLElement).click();
+    const rowAAfter = host.querySelector('[data-record-id="rec-a"]');
+    const rowBAfter = host.querySelector('[data-record-id="rec-b"]');
+    assert.equal(rowAAfter?.getAttribute('data-active-element'), null);
+    assert.equal(rowAAfter?.getAttribute('aria-current'), null);
+    assert.equal(rowBAfter?.getAttribute('data-active-element'), 'true');
+    assert.equal(rowBAfter?.getAttribute('aria-current'), 'true');
+    assert.ok(rowBAfter?.querySelector('[data-list-row-details="true"]'));
+
+    // Re-clic B actif+déplié -> replie et désactive
+    (host.querySelector('[data-record-id="rec-b"] [data-list-title="true"]') as HTMLElement).click();
+    assert.equal(ctrl.getActiveRecordId(), null);
+    assert.equal(host.querySelector('[data-record-id="rec-b"] [data-list-row-details="true"]'), null);
+
+    // Double-clic PC sur le titre -> déclenche onOpenRecord (Modifier)
+    (host.querySelector('[data-record-id="rec-a"] [data-list-title="true"]') as HTMLElement).dispatchEvent(
+      new MockEvent('dblclick', { bubbles: true }) as unknown as Event
+    );
+    assert.deepEqual(opened, ['rec-a']);
+
+    // En-tête Corbeille (N) avec .trash-icon-svg et zéro emoji
+    ctrl.update({ includeTrashed: true, visibleCount: 2 });
+    const trashHeader = host.querySelector('[data-list-trash-header="true"]');
+    assert.ok(trashHeader?.querySelector('.trash-icon-svg'));
+    assert.equal(trashHeader?.textContent?.includes('Corbeille (2)'), true);
+    assert.equal((host.innerHTML ?? '').includes('🗑️'), false);
+    assert.equal(host.querySelector('[data-list-toggle-done="true"]'), null, 'Pas de case Terminé en Corbeille');
+
+    ctrl.unmount();
+  } finally {
+    harness.cleanup();
+  }
+});
+
