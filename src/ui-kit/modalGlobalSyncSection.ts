@@ -118,7 +118,7 @@ export function createGlobalSyncPanel(params: {
   let curTransport: DeltaSyncTransportKind = 'none';
   let curFolder = 'Cami-le-Carmalin';
 
-  const runAction = (handler?: () => void | Promise<void>): void => {
+  const runAction = (actionId: string, handler?: () => void | Promise<void>): void => {
     if (!handler || inFlight || disposed) return;
     inFlight = true;
     for (const b of buttons) b.setDisabled(true);
@@ -132,8 +132,19 @@ export function createGlobalSyncPanel(params: {
         inFlight = false;
         if (disposed) return;
         const fresh = readConn();
-        if (fresh.syncTransport) curTransport = fresh.syncTransport;
-        params.onConnectionRefreshed?.(fresh);
+        const shouldAdoptTransport =
+          actionId === 'disconnect' ||
+          Boolean(
+            fresh.syncTransport &&
+              fresh.syncTransport !== 'none' &&
+              (fresh.authenticated || fresh.hasLocalFolderHandle)
+          );
+        if (shouldAdoptTransport && fresh.syncTransport) {
+          curTransport = fresh.syncTransport;
+          params.onConnectionRefreshed?.(fresh);
+        } else {
+          params.onConnectionRefreshed?.({ ...fresh, syncTransport: curTransport });
+        }
         render(curTransport, curFolder);
       });
   };
@@ -202,7 +213,7 @@ export function createGlobalSyncPanel(params: {
       variant: ButtonVariant,
       handler?: () => void | Promise<void>
     ): void => {
-      const btn = createButton({ label: t.t(key), variant, doc, onClick: () => runAction(handler) });
+      const btn = createButton({ label: t.t(key), variant, doc, onClick: () => runAction(id, handler) });
       btn.element.setAttribute('data-sync-action', id);
       btn.mount(actionsEl);
       buttons.push(btn);

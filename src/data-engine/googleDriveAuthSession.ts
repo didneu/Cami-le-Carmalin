@@ -229,7 +229,7 @@ export class GoogleDriveAuthSession {
     return this.getSnapshot();
   }
 
-  /** Démarre le flux OAuth2 PKCE `S256` via l'adaptateur hôte (zéro secret client). */
+  /** Démarre le flux OAuth2 (popup navigateur `token` si `openInteractivePopup` est fourni, sinon PKCE `code` natif). */
   async startInteractiveAuth(options?: {
     readonly mode?: 'interactive' | 'reconnect';
     readonly loginHint?: string;
@@ -237,6 +237,8 @@ export class GoogleDriveAuthSession {
   }): Promise<{ readonly authUrl: string; readonly state: string; readonly codeChallenge: string }> {
     if (this.disposed) throw new Error('Session Google Drive fermée (disposed).');
     const pkce = await oauth.createOAuthPkcePair();
+    const usePopup = typeof this.cfg.host?.openInteractivePopup === 'function';
+    const responseType = options?.responseType ?? (usePopup ? 'token' : 'code');
     const pending: oauth.PendingPkceRecord = {
       state: pkce.state,
       codeVerifier: pkce.codeVerifier,
@@ -252,10 +254,23 @@ export class GoogleDriveAuthSession {
       state: pkce.state,
       scope: this.cfg.scope,
       mode: options?.mode ?? (this.needsReconnectDrive ? 'reconnect' : 'interactive'),
-      responseType: options?.responseType ?? 'code',
+      responseType,
       loginHint: options?.loginHint ?? this.session?.accountEmail,
     });
-    if (this.cfg.host?.navigateToAuthUrl) await this.cfg.host.navigateToAuthUrl(authUrl);
+    if (usePopup) {
+      const grant = await this.cfg.host!.openInteractivePopup!({
+        authUrl,
+        state: pkce.state,
+        responseType,
+      });
+      if (grant && oauth.trimStr(grant.accessToken)) {
+        this.pendingPkce = null;
+        deleteDeviceKv(this.cfg.driver, oauth.GDRIVE_PENDING_PKCE_KV_KEY);
+        await this.applyNewTokenGrant(grant);
+      }
+    } else if (this.cfg.host?.navigateToAuthUrl) {
+      await this.cfg.host.navigateToAuthUrl(authUrl);
+    }
     return { authUrl, state: pkce.state, codeChallenge: pkce.codeChallenge };
   }
 

@@ -73,6 +73,11 @@ export interface OAuthTokenGrantResult {
 
 export interface OAuthHostAdapter {
   navigateToAuthUrl?(authUrl: string): Promise<void> | void;
+  openInteractivePopup?(params: {
+    readonly authUrl: string;
+    readonly state: string;
+    readonly responseType: 'code' | 'token';
+  }): Promise<OAuthTokenGrantResult | null>;
   requestSilentToken?(params: {
     readonly clientId: string;
     readonly scope: string;

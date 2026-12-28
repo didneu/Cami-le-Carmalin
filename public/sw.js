@@ -391,14 +391,19 @@ self.addEventListener('fetch', (event) => {
         typeof self.navigator !== 'undefined' && self.navigator.onLine === false;
       const isUnhashedDevAsset =
         url.pathname.startsWith('/src/') || url.pathname.startsWith('/@');
+      const isRuntimeConfig =
+        url.pathname === '/cami-config.json' || url.pathname.endsWith('/cami-config.json');
 
-      if (!browserExplicitlyOffline && isUnhashedDevAsset) {
+      if (!browserExplicitlyOffline && (isUnhashedDevAsset || isRuntimeConfig)) {
         try {
           const fresh = await fetch(request);
           if (fresh && fresh.ok) {
             const safeFresh = sanitizeResponseForCache(fresh);
             void cache.put(cacheKeyHref, safeFresh.clone());
             return safeFresh;
+          }
+          if (isRuntimeConfig) {
+            return fresh;
           }
         } catch {
           // Repli sur le cache local si le réseau échoue

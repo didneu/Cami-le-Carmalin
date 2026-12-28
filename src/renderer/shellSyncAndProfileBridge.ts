@@ -383,11 +383,18 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
     await runSyncNow({ manual: true });
   }
 
+  function notifyDriveNotConfigured(): void {
+    pushToast('blocked', 'sync.drive_not_configured_title', {
+      whyKey: 'sync.drive_not_configured_why',
+      howToUnblockKey: 'sync.drive_not_configured_how',
+      dedupeKey: 'sync-drive-not-configured',
+    });
+  }
+
   async function connectGoogleDrive(): Promise<void> {
     await ensureGoogleDrive();
     if (!gdriveAuth) {
-      pushToast('info', 'sync.drive_auth_required');
-      await opts.onOpenGlobalModal?.();
+      notifyDriveNotConfigured();
       return;
     }
     await gdriveAuth.startInteractiveAuth?.();
@@ -401,7 +408,7 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
   async function handleHeaderReconnectDrive(): Promise<void> {
     await ensureGoogleDrive();
     if (!gdriveAuth) {
-      await opts.onOpenGlobalModal?.();
+      notifyDriveNotConfigured();
       return;
     }
     const refreshed = await gdriveAuth.refreshSilently?.({ reason: 'on_demand', force: true });
@@ -445,12 +452,24 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
     const prefs = await queryBus.getSpace('app_global_preferences');
     const saved = prefs?.payload?.syncTransport;
     if (typeof saved === 'string' && VALID_TRANSPORTS.has(saved)) syncTransport = saved as DeltaSyncTransportKind;
+    const loc = opts.win?.location;
+    const hasPendingOAuthReturn = Boolean(
+      loc &&
+        ((loc.search ?? '').includes('state=') || (loc.hash ?? '').includes('state=')) &&
+        ((loc.search ?? '').includes('code=') ||
+          (loc.hash ?? '').includes('access_token=') ||
+          (loc.search ?? '').includes('access_token='))
+    );
     if (syncTransport === 'local_folder' || syncTransport === 'android_saf') await ensureSafTransport();
-    else if (syncTransport === 'google_drive') await ensureGoogleDrive();
+    else if (syncTransport === 'google_drive' || hasPendingOAuthReturn) await ensureGoogleDrive();
     if (gdriveAuth) {
       authUnsub?.();
       authUnsub = gdriveAuth.subscribe(pullAuthFromSession);
       await gdriveAuth.restoreSession?.();
+      if (hasPendingOAuthReturn && gdriveAuth.getSnapshot().connected && syncTransport !== 'google_drive') {
+        syncTransport = 'google_drive';
+        await persistSyncTransportPreference(queryBus, commandBus, 'google_drive');
+      }
       pullAuthFromSession();
     }
     await refreshPendingCount();

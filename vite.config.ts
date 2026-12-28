@@ -222,6 +222,7 @@ function pwaOfflineBuildPlugin(): Plugin {
         'apple-touch-icon.png',
         'favicon.ico',
         'icon.svg',
+        'cami-config.json',
         'storage_bridge.php',
         '.htaccess',
       ]);

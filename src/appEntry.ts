@@ -341,6 +341,15 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
 }
 
 if (typeof document !== 'undefined') {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => void mountShell());
-  else void mountShell();
+  const bootIfNotOAuthRelay = async (): Promise<void> => {
+    const loc = typeof window !== 'undefined' ? window.location : undefined;
+    const rawParams = `${loc?.search ?? ''}${loc?.hash ?? ''}`;
+    if (rawParams.includes('state=') && (window.opener !== null || window.parent !== window)) {
+      const { relayBrowserGoogleDriveOAuthCallbackIfPresent } = await import('./renderer/googleDriveBrowserOAuth.ts');
+      if (relayBrowserGoogleDriveOAuthCallbackIfPresent(window)) return;
+    }
+    void mountShell();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => void bootIfNotOAuthRelay());
+  else void bootIfNotOAuthRelay();
 }

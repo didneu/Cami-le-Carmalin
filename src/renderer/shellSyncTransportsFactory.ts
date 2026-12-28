@@ -210,11 +210,37 @@ async function createKvBridgedSqlDriver(dataPort: SyncKvDataPort): Promise<SqlSt
   return driver;
 }
 
-function createBrowserOAuthHostAdapter(win?: Window, doc?: Document): OAuthHostAdapter {
+function createBrowserOAuthHostAdapter(
+  win: Window | undefined,
+  doc: Document | undefined,
+  browserOAuth: {
+    openGoogleDriveBrowserPopup: typeof import('./googleDriveBrowserOAuth.ts').openGoogleDriveBrowserPopup;
+    requestGoogleDriveSilentTokenInBrowser: typeof import('./googleDriveBrowserOAuth.ts').requestGoogleDriveSilentTokenInBrowser;
+  },
+  redirectUri: string
+): OAuthHostAdapter {
   return {
-    navigateToAuthUrl: (authUrl) => {
-      win?.location?.assign(authUrl);
-    },
+    openInteractivePopup: win
+      ? ({ authUrl, state }) =>
+          browserOAuth.openGoogleDriveBrowserPopup({
+            win,
+            authUrl,
+            expectedState: state,
+          })
+      : undefined,
+    requestSilentToken:
+      win && doc
+        ? ({ clientId, scope, loginHint, signal }) =>
+            browserOAuth.requestGoogleDriveSilentTokenInBrowser({
+              win,
+              doc,
+              clientId,
+              redirectUri,
+              scope,
+              loginHint,
+              signal,
+            })
+        : undefined,
     isOnline: () => (win?.navigator ? win.navigator.onLine !== false : true),
     isHidden: () => (doc ? doc.hidden === true : false),
     subscribeVisibility: doc
@@ -302,13 +328,6 @@ function createBrowserPowerHostAdapter(win?: Window, doc?: Document): PowerGover
   };
 }
 
-function resolveGoogleDriveClientId(override?: string): string {
-  if (override && override.trim().length > 0) return override.trim();
-  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
-  const fromEnv = env?.VITE_GOOGLE_DRIVE_CLIENT_ID;
-  return typeof fromEnv === 'string' ? fromEnv.trim() : '';
-}
-
 function resolveGoogleDriveRedirectUri(win?: Window, override?: string): string {
   if (override && override.trim().length > 0) return override.trim();
   if (win?.location?.origin && win.location.origin !== 'null') {
@@ -345,7 +364,11 @@ export function createLazyShellSyncOptions(
     },
 
     loadGoogleDrive: async () => {
-      const clientId = resolveGoogleDriveClientId(params.googleDriveClientId);
+      const browserOAuth = await import('./googleDriveBrowserOAuth.ts');
+      const clientId = await browserOAuth.loadRuntimeGoogleDriveClientId({
+        override: params.googleDriveClientId,
+        baseUrl: win?.location?.href,
+      });
       if (!clientId) return null;
       const [{ GoogleDriveAuthSession }, { GoogleDriveSyncTransport }, { createIndexedDbGdriveKeyBackend, createMemoryGdriveKeyBackend }] =
         await Promise.all([
@@ -358,17 +381,24 @@ export function createLazyShellSyncOptions(
       const keyBackend = idb
         ? createIndexedDbGdriveKeyBackend({ indexedDb: idb })
         : createMemoryGdriveKeyBackend();
+      const redirectUri = resolveGoogleDriveRedirectUri(win, params.googleDriveRedirectUri);
       const authSession = new GoogleDriveAuthSession({
         driver: kvDriver,
         clientId,
-        redirectUri: resolveGoogleDriveRedirectUri(win, params.googleDriveRedirectUri),
+        redirectUri,
         keyBackend,
-        host: createBrowserOAuthHostAdapter(win, doc),
+        host: createBrowserOAuthHostAdapter(win, doc, browserOAuth, redirectUri),
+        fetchAccountIdentityOnSignIn: true,
         now: nowFn,
       });
       const search = win?.location?.search ?? '';
-      if (search.includes('code=') && search.includes('state=')) {
-        await authSession.consumeOAuthCallback({ search }).catch(() => undefined);
+      const hash = win?.location?.hash ?? '';
+      const hasOAuthReturn =
+        (search.includes('state=') || hash.includes('state=')) &&
+        (search.includes('code=') || hash.includes('access_token=') || search.includes('access_token='));
+      if (hasOAuthReturn) {
+        await authSession.consumeOAuthCallback({ search, hash }).catch(() => undefined);
+        browserOAuth.stripOAuthParamsFromLocation(win);
       }
       const transport = new GoogleDriveSyncTransport({
         authSession,
