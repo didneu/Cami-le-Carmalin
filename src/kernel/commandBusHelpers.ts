@@ -356,7 +356,13 @@ export async function execRecurrenceStep(
         (r) => r.recurrenceOriginKey === originKey && r.deletedAt === null
       ) ?? null);
   const nowMs = cmd.kind === 'record.complete_recurrence' ? cmd.completedAtMs : ctx.now();
-  const deltaDays = computeCalendarDayDelta(series.startLocal, k.originDate);
+  const recFacet = isObj(series.facets.recurrences) ? series.facets.recurrences : null;
+  const recRule = recFacet && isObj(recFacet.rule) ? recFacet.rule : recFacet;
+  const preferDue = recRule?.anchor === 'due';
+  const anchorIso = preferDue
+    ? (series.dueLocal ?? series.startLocal)
+    : (series.startLocal ?? series.dueLocal);
+  const deltaDays = computeCalendarDayDelta(anchorIso, k.originDate);
 
   const buildMaterializedRecurrenceFacet = (
     sourceFacets: Record<string, JsonObject>,
@@ -384,7 +390,7 @@ export async function execRecurrenceStep(
       baseFacets,
       cmd.kind === 'record.detach_recurrence'
     );
-    const dated = deltaDays !== null && series.startLocal !== null
+    const dated = deltaDays !== null && anchorIso !== null
       ? shiftRecordDates(series, deltaDays, undefined)
       : { ...clone(series), startLocal: k.originDate, startUtcMs: localIsoToUtcMs(k.originDate, series.startTz) };
     base = {

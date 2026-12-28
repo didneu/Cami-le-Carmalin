@@ -228,7 +228,7 @@ export function spaceToCarnetSettings(space: CanonicalSpace, readOnly: boolean):
     id: space.id, name: space.name, categoryId: typeof p.categoryId === 'string' && p.categoryId ? p.categoryId : null,
     iconId: readStr(p.iconId, '1B'), toneId: readStr(p.toneId, '1') as CarnetToneId, defaultViewId: rawView === 'liste' ? 'list' : rawView,
     hideCompletedByDefault: readBool(p.hideCompletedByDefault, true), hideArchivableByDefault: readBool(p.hideArchivableByDefault, true),
-    hideRecurrencesByDefault: readBool(p.hideRecurrencesByDefault, false),
+    hideRecurrencesByDefault: readBool(p.hideRecurrencesByDefault, true),
     defaultPriority: p.defaultPriority === null ? null : (readStr(p.defaultPriority, 'normale') as PriorityCode),
     defaultStatus: readStr(p.defaultStatus, 'active') as SystemStatusCode, defaultDurationMinutes: readNum(p.defaultDurationMinutes, 30),
     maxMediaPerElement: readNum(p.maxMediaPerElement, 10), maxMediaFileSizeMb: readNum(p.maxMediaFileSizeMb, 10),
@@ -279,7 +279,7 @@ export async function buildQuickCarnetSpace(params: QuickCarnetBuildParams): Pro
   }
   return createSpaceShell(generateUuidV7(params.nowFn()), 'carnet', params.rawName?.trim() || params.i18n.t('workspace.default_carnet_name'), {
     categoryId: null, iconId: '1B', toneId: '1', timeMode: 'none', defaultViewId: 'list',
-    enabledModules: [], hideCompletedByDefault: true, hideArchivableByDefault: true, hideRecurrencesByDefault: false,
+    enabledModules: [], hideCompletedByDefault: true, hideArchivableByDefault: true, hideRecurrencesByDefault: true,
     customFields: [], savedViews: [], access: access as unknown as JsonObject,
     trashPolicy: { autoPurgeDays: null, warnMediaThresholdMb: 50, warnItemsThreshold: 200 },
     archivePolicy: { includeArchivesInSearchByDefault: false, autoSuggestAfterDays: null, coldMediaOffloadEnabled: false, requireSealForProbativeRecords: false },

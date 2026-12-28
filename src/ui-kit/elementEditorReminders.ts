@@ -19,6 +19,7 @@ export interface AccordionHandle {
   readonly panel: HTMLDivElement;
   setExpanded(open: boolean): void;
   setCount(count: number | null): void;
+  setSummary(text: string | null): void;
 }
 
 export function createAccordion(
@@ -36,7 +37,12 @@ export function createAccordion(
   const btn = mkEl(ctx.doc, 'button', 'cami-editor-accordion-btn') as HTMLButtonElement;
   btn.type = 'button';
   btn.setAttribute('aria-controls', panelId);
-  btn.appendChild(mkEl(ctx.doc, 'span', 'cami-editor-accordion-label', title));
+  const titleWrap = mkEl(ctx.doc, 'span', 'cami-editor-accordion-title-wrap');
+  titleWrap.appendChild(mkEl(ctx.doc, 'span', 'cami-editor-accordion-label', title));
+  const summarySpan = mkEl(ctx.doc, 'span', 'cami-editor-accordion-summary');
+  summarySpan.setAttribute('hidden', '');
+  titleWrap.appendChild(summarySpan);
+  btn.appendChild(titleWrap);
 
   const meta = mkEl(ctx.doc, 'span', 'cami-editor-accordion-meta');
   const badge = mkEl(ctx.doc, 'span', 'cami-badge cami-badge--counter');
@@ -65,6 +71,16 @@ export function createAccordion(
       badge.textContent = i18n.t('editor.section_count', { count: next });
     }
   };
+  const setSummary = (text: string | null): void => {
+    const clean = typeof text === 'string' ? text.trim() : '';
+    if (clean.length === 0) {
+      summarySpan.setAttribute('hidden', '');
+      summarySpan.textContent = '';
+    } else {
+      summarySpan.removeAttribute('hidden');
+      summarySpan.textContent = clean;
+    }
+  };
   const onToggle = (): void => {
     expanded = !expanded;
     sync();
@@ -83,6 +99,7 @@ export function createAccordion(
       sync();
     },
     setCount,
+    setSummary,
   };
 }
 

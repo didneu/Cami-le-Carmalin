@@ -498,13 +498,15 @@ test('Flux 4 — Récurrences (hideRecurrencesByDefault <-> showRecurrences, pro
     renderer = createRenderer(env);
     await renderer.mount(env.root);
 
-    // Par défaut (hideRecurrencesByDefault: true), la série récurrente est masquée et comptée
-    await waitUntil('récurrence masquée par défaut', () => {
-      return env.root.querySelector('[data-hidden-kind="recurrences"]')?.textContent?.includes('1') === true;
+    // Par défaut (hideRecurrencesByDefault: true), la fiche maître reste visible et seules les occurrences virtuelles sont masquées
+    await waitUntil('occurrences virtuelles masquées par défaut', () => {
+      const chip = env.root.querySelector('[data-hidden-kind="recurrences"]')?.textContent ?? '';
+      return chip.length > 0 && !chip.startsWith('0 ');
     });
-    assert.equal(env.root.querySelector(`[data-series-record-id="${recurringDueOnly.id}"]`), null);
+    assert.ok(env.root.querySelector(`[data-record-id="${recurringDueOnly.id}"]`), 'La fiche maître reste visible');
+    assert.equal(env.root.querySelector(`[data-virtual-occurrence="true"][data-series-record-id="${recurringDueOnly.id}"]`), null);
 
-    // Activer « Afficher les récurrences » via Affichage & Filtres -> la 1re occurrence (2026-05-15) apparaît
+    // Activer « Afficher les récurrences » via Affichage & Filtres -> les occurrences virtuelles (cyan) apparaissent
     (env.root.querySelector('.cami-filters-trigger') as HTMLElement).click();
     await waitUntil('panneau filtres ouvert', () => {
       return env.harness.document.querySelector('[data-filters-toggle="showRecurrences"]') !== null;
@@ -516,13 +518,14 @@ test('Flux 4 — Récurrences (hideRecurrencesByDefault <-> showRecurrences, pro
     recToggle.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
     (env.harness.document.querySelector('.cami-filters-panel .btn-modal-close') as unknown as HTMLElement).click();
 
-    await waitUntil('occurrence 2026-05-15 projetée', () => {
-      const row = env.root.querySelector(`[data-series-record-id="${recurringDueOnly.id}"]`);
-      return row?.getAttribute('data-occurrence-key') === `${recurringDueOnly.id}|2026-05-15|0`;
+    await waitUntil('occurrence virtuelle 2026-05-22 projetée en cyan', () => {
+      const row = env.root.querySelector(`[data-virtual-occurrence="true"][data-series-record-id="${recurringDueOnly.id}"]`);
+      return row?.getAttribute('data-occurrence-key') === `${recurringDueOnly.id}|2026-05-22|1`
+        && row.classList.contains('cami-list-row--virtual-occurrence');
     });
 
-    // Clic sur l'occurrence -> dépliage inline expose « Terminer l'occurrence » et « Détacher l'occurrence »
-    (env.root.querySelector(`[data-series-record-id="${recurringDueOnly.id}"] [data-list-title="true"]`) as HTMLElement).click();
+    // Clic sur l'occurrence virtuelle -> dépliage inline expose « Terminer l'occurrence » et « Détacher l'occurrence »
+    (env.root.querySelector(`[data-occurrence-key="${recurringDueOnly.id}|2026-05-22|1"] [data-list-title="true"]`) as HTMLElement).click();
     await waitUntil('boutons occurrence visibles dans détails inline', () => {
       return (
         env.root.querySelector('[data-action="complete-occurrence"]') !== null &&
@@ -530,19 +533,33 @@ test('Flux 4 — Récurrences (hideRecurrencesByDefault <-> showRecurrences, pro
       );
     });
 
-    // Clic « Modifier » dans la barre d'action active -> éditeur ouvert avec boutons d'occurrence visibles
+    // Clic « Modifier » dans la barre d'action active -> éditeur ouvert avec résumé FR dans l'en-tête Récurrences
     (env.root.querySelector('[data-action-id="edit"]') as HTMLElement).click();
-    await waitUntil('éditeur ouvert avec brique récurrences + boutons occurrence', () => {
-      return env.harness.document.querySelector('.cami-editor-modal [data-action="complete-occurrence"]') !== null;
+    await waitUntil('éditeur ouvert avec brique récurrences + résumé FR', () => {
+      const headerSummary = env.harness.document.querySelector(
+        '.cami-editor-modal [data-editor-section="recurrences"] .cami-editor-accordion-summary'
+      )?.textContent ?? '';
+      return env.harness.document.querySelector('.cami-editor-modal [data-action="complete-occurrence"]') !== null
+        && headerSummary.includes('Hebdomadaire');
     });
+    assert.equal(
+      env.harness.document.querySelector('.cami-editor-modal .cami-editor-essential .cami-editor-accordion-summary'),
+      null,
+      'Le résumé ne doit pas apparaître près des dates'
+    );
     (env.harness.document.querySelector('.cami-editor-modal .btn-modal-close') as unknown as HTMLElement).click();
     await waitUntil('éditeur fermé', () => env.harness.document.querySelector('.cami-editor-modal') === null);
 
-    // Cliquer « Terminer l'occurrence » -> l'occurrence 2026-05-15 est matérialisée terminée et la suivante 2026-05-22 apparaît
+    // Cliquer « Terminer l'occurrence » -> l'occurrence 2026-05-22 est matérialisée terminée et retirée des virtuelles
     (env.root.querySelector('[data-action="complete-occurrence"]') as HTMLElement).click();
-    await waitUntil('passage à occurrence suivante 2026-05-22', () => {
-      const row = env.root.querySelector(`[data-series-record-id="${recurringDueOnly.id}"]`);
-      return row?.getAttribute('data-occurrence-key') === `${recurringDueOnly.id}|2026-05-22|1`;
+    await waitUntil('occurrence 2026-05-22 retirée des virtuelles et 2026-05-29 présente', () => {
+      const doneVirtual = env.root.querySelector(
+        `[data-virtual-occurrence="true"][data-occurrence-key="${recurringDueOnly.id}|2026-05-22|1"]`
+      );
+      const nextVirtual = env.root.querySelector(
+        `[data-virtual-occurrence="true"][data-occurrence-key="${recurringDueOnly.id}|2026-05-29|2"]`
+      );
+      return doneVirtual === null && nextVirtual !== null;
     });
     // La série parente reste active (non clôturée)
     const seriesAfter = (await env.client.getRecord(recurringDueOnly.id)).record;

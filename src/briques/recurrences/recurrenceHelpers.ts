@@ -1,12 +1,19 @@
 /**
  * @file src/briques/recurrences/recurrenceHelpers.ts
- * @description Helpers purs, validation, sérialisation compatible `recurrenceEngine.ts`,
- *   badge SVG `#cami-ico-recurrence` / `#cami-ico-recurrence-exception` et pont `CommandBus`
- *   de la brique optionnelle « Récurrences » (`recurrences`).
+ * @description Helpers purs, validation, sérialisation compatible `recurrenceEngine.ts`
+ *   (4 modes de fin V2 : `never` / `until_date` / `max_count` / `duration`), badge SVG et
+ *   résumé en français naturel via `src/i18n/recurrenceSummary.ts`.
  */
 
 import type {
-  IsoDateOnly, JsonObject, JsonValue, RecurrenceEndRule, RecurrenceIdempotencyKey, SystemStatusCode, UUIDv7,
+  IsoDateOnly,
+  JsonObject,
+  JsonValue,
+  RecurrenceDurationUnit,
+  RecurrenceEndRule,
+  RecurrenceIdempotencyKey,
+  SystemStatusCode,
+  UUIDv7,
 } from '../../contracts/core.ts';
 import type { CommandBusContract, CommandExecutionResult } from '../../contracts/commands.ts';
 import type { DataDictionaryEntry } from '../../contracts/extensibility.ts';
@@ -15,13 +22,14 @@ import type { RecurrenceFrequency } from '../../contracts/workerQueries.ts';
 import type { I18nContract } from '../../contracts/workers.ts';
 import { extractRecurrenceRule } from '../../compute/recurrenceEngine.ts';
 import { i18n as defaultI18n } from '../../i18n/i18n.ts';
+import { formatRecurrenceHumanSummary } from '../../i18n/recurrenceSummary.ts';
 import { createRecurrenceIconSvg } from '../../theme/icons.ts';
 import { mkEl, resolveDoc } from '../../ui-kit/domUtils.ts';
 
 export const MAX_RECURRENCE_INTERVAL = 365;
 export const MAX_RECURRENCE_COUNT = 999;
 
-export type RecurrenceEndMode = 'never' | 'until_date' | 'max_count';
+export type RecurrenceEndMode = 'never' | 'until_date' | 'max_count' | 'duration';
 export type RecurrenceAnchor = 'due' | 'start';
 export type RecurrenceMonthlyMode = 'month_day' | 'nth_weekday';
 
@@ -38,6 +46,8 @@ export interface RecurrenceEditorRule {
   readonly endMode: RecurrenceEndMode;
   readonly untilDate: IsoDateOnly;
   readonly maxCount: number;
+  readonly durationAmount: number;
+  readonly durationUnit: RecurrenceDurationUnit;
 }
 
 export interface RecurrenceValidationResult {
@@ -78,6 +88,7 @@ export interface RecurrenceBadgeOptions {
 }
 
 export const FREQUENCIES: readonly RecurrenceFrequency[] = ['daily', 'weekly', 'monthly', 'yearly'];
+export const DURATION_UNITS: readonly RecurrenceDurationUnit[] = ['day', 'week', 'month', 'year'];
 export const ISO_WEEKDAYS: readonly number[] = [1, 2, 3, 4, 5, 6, 7];
 export const ORDINALS: readonly number[] = [1, 2, 3, 4, -1];
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -114,22 +125,38 @@ function defaultRule(startDateIso: string): RecurrenceEditorRule {
     endMode: 'never',
     untilDate: '',
     maxCount: 10,
+    durationAmount: 3,
+    durationUnit: 'month',
   };
 }
 
 export function readStartDateIso(
-  record: Pick<CanonicalRecord, 'startLocal' | 'dueLocal'> | null | undefined
+  record: Pick<CanonicalRecord, 'startLocal' | 'dueLocal'> | null | undefined,
+  anchor: RecurrenceAnchor = 'due'
 ): string {
-  const raw = record?.startLocal ?? record?.dueLocal ?? '';
+  const raw = anchor === 'due'
+    ? (record?.dueLocal ?? record?.startLocal ?? '')
+    : (record?.startLocal ?? record?.dueLocal ?? '');
   const trimmed = raw.trim().slice(0, 10);
   return isValidIsoDate(trimmed) ? trimmed : '';
+}
+
+/** Indique si la fiche porte déjà une règle de récurrence active. */
+export function hasActiveRecurrenceRule(
+  record: Pick<CanonicalRecord, 'facets'> | null | undefined
+): boolean {
+  if (!record) return false;
+  return extractRecurrenceRule(record as CanonicalRecord) !== null;
 }
 
 /** Convertit une fiche existante en modèle d'éditeur typé. */
 export function readRecurrenceEditorRule(
   record: Pick<CanonicalRecord, 'startLocal' | 'dueLocal' | 'facets'> | null | undefined
 ): RecurrenceEditorRule {
-  const startIso = readStartDateIso(record);
+  const facet = record?.facets?.recurrences;
+  const rawRule = isPlainObj(facet) && isPlainObj(facet.rule) ? facet.rule : facet;
+  const anchor: RecurrenceAnchor = isPlainObj(rawRule) && rawRule.anchor === 'start' ? 'start' : 'due';
+  const startIso = readStartDateIso(record, anchor);
   const base = defaultRule(startIso);
   if (!record) return base;
   const parsed = extractRecurrenceRule(record as CanonicalRecord);
@@ -137,16 +164,19 @@ export function readRecurrenceEditorRule(
   let endMode: RecurrenceEndMode = 'never';
   let untilDate = '';
   let maxCount = 10;
+  let durationAmount = 3;
+  let durationUnit: RecurrenceDurationUnit = 'month';
   if (parsed.endRule?.kind === 'date') {
     endMode = 'until_date';
     untilDate = parsed.endRule.untilLocal;
   } else if (parsed.endRule?.kind === 'count') {
     endMode = 'max_count';
     maxCount = Math.min(MAX_RECURRENCE_COUNT, Math.max(1, parsed.endRule.maxOccurrences));
+  } else if (parsed.endRule?.kind === 'duration') {
+    endMode = 'duration';
+    durationAmount = Math.min(MAX_RECURRENCE_COUNT, Math.max(1, parsed.endRule.amount));
+    durationUnit = parsed.endRule.unit;
   }
-  const facet = record.facets?.recurrences;
-  const rawRule = isPlainObj(facet) && isPlainObj(facet.rule) ? facet.rule : facet;
-  const anchor: RecurrenceAnchor = isPlainObj(rawRule) && rawRule.anchor === 'start' ? 'start' : 'due';
   const businessDaysOnly = isPlainObj(rawRule) && rawRule.businessDaysOnly === true;
   return {
     frequency: parsed.frequency,
@@ -156,15 +186,34 @@ export function readRecurrenceEditorRule(
     byMonthDay: parsed.byMonthDay ?? base.byMonthDay,
     nthOrdinal: parsed.nthWeekday?.ordinal ?? 1,
     nthWeekday: parsed.nthWeekday?.weekday ?? 1,
-    anchor,
+    anchor: parsed.anchor ?? anchor,
     businessDaysOnly,
     endMode,
     untilDate,
     maxCount,
+    durationAmount,
+    durationUnit,
   };
 }
 
-/** Valide strictement une règle avant persistance (`interval`, `maxCount`, `untilDate`, `weekly`). */
+function buildEndRuleFromDraft(draft: RecurrenceEditorRule): RecurrenceEndRule {
+  if (draft.endMode === 'until_date') {
+    return { kind: 'date', untilLocal: draft.untilDate.trim() };
+  }
+  if (draft.endMode === 'max_count') {
+    return { kind: 'count', maxOccurrences: Math.trunc(draft.maxCount) };
+  }
+  if (draft.endMode === 'duration') {
+    return {
+      kind: 'duration',
+      amount: Math.max(1, Math.trunc(draft.durationAmount)),
+      unit: draft.durationUnit,
+    };
+  }
+  return { kind: 'none' };
+}
+
+/** Valide strictement une règle avant persistance (`interval`, `maxCount`, `untilDate`, `duration`, `weekly`). */
 export function validateRecurrenceRuleDraft(
   draft: RecurrenceEditorRule,
   startDateIso = '',
@@ -212,6 +261,18 @@ export function validateRecurrenceRuleDraft(
     } else {
       endRule = { kind: 'count', maxOccurrences: draft.maxCount };
     }
+  } else if (draft.endMode === 'duration') {
+    if (
+      typeof draft.durationAmount !== 'number' ||
+      !Number.isInteger(draft.durationAmount) ||
+      draft.durationAmount < 1 ||
+      draft.durationAmount > MAX_RECURRENCE_COUNT ||
+      !DURATION_UNITS.includes(draft.durationUnit)
+    ) {
+      errors.push(i18nSvc.t('brique.recurrences.error_duration_amount', { max: MAX_RECURRENCE_COUNT }));
+    } else {
+      endRule = { kind: 'duration', amount: draft.durationAmount, unit: draft.durationUnit };
+    }
   }
   return errors.length > 0 ? { ok: false, errors } : { ok: true, errors: [], endRule };
 }
@@ -222,12 +283,7 @@ export function toCanonicalRecurrenceFacet(
   existingFacet?: JsonValue
 ): JsonObject {
   const base: JsonObject = isPlainObj(existingFacet) ? { ...existingFacet } : {};
-  const endRule: RecurrenceEndRule =
-    draft.endMode === 'until_date'
-      ? { kind: 'date', untilLocal: draft.untilDate.trim() }
-      : draft.endMode === 'max_count'
-        ? { kind: 'count', maxOccurrences: Math.trunc(draft.maxCount) }
-        : { kind: 'none' };
+  const endRule = buildEndRuleFromDraft(draft);
   const ruleObj: JsonObject = {
     frequency: draft.frequency,
     interval: Math.trunc(draft.interval),
@@ -242,7 +298,10 @@ export function toCanonicalRecurrenceFacet(
   }
   if (draft.frequency === 'monthly') {
     if (draft.monthlyMode === 'nth_weekday') {
-      ruleObj.nthWeekday = { ordinal: draft.nthOrdinal, weekday: normalizeWeekdayIso(draft.nthWeekday) ?? 1 };
+      ruleObj.nthWeekday = {
+        ordinal: draft.nthOrdinal,
+        weekday: normalizeWeekdayIso(draft.nthWeekday) ?? 1,
+      };
     } else {
       ruleObj.byMonthDay = Math.trunc(draft.byMonthDay);
     }
@@ -304,16 +363,36 @@ export function triggerDetachRecurrence(
   });
 }
 
-export function summarizeRecurrenceRule(rule: RecurrenceEditorRule, i18nSvc: I18nContract): string {
-  const freqLabel = i18nSvc.t(`brique.recurrences.freq_${rule.frequency}`);
-  const endLabel = rule.endMode === 'until_date'
-    ? i18nSvc.t('brique.recurrences.summary_until', { date: rule.untilDate })
-    : rule.endMode === 'max_count'
-      ? i18nSvc.t('brique.recurrences.summary_count', { count: rule.maxCount })
-      : i18nSvc.t('brique.recurrences.end_never');
-  return i18nSvc.t('brique.recurrences.summary_line', {
-    freq: freqLabel, interval: rule.interval, end: endLabel,
-  });
+/** Résumé clair en français naturel (partagé avec `listViewRowDetails` et `elementEditorSections`). */
+export function summarizeRecurrenceRule(
+  rule: RecurrenceEditorRule,
+  i18nSvc: I18nContract,
+  anchorDateIso?: string | null,
+  enabled = true
+): string {
+  if (!enabled) {
+    return i18nSvc.t('brique.recurrences.summary_none');
+  }
+  const safeInterval = Number.isFinite(rule.interval) && rule.interval >= 1 ? Math.trunc(rule.interval) : 1;
+  return formatRecurrenceHumanSummary(
+    {
+      enabled: true,
+      frequency: rule.frequency,
+      interval: safeInterval,
+      ...(rule.frequency === 'weekly' ? { byWeekdays: rule.byWeekdays } : {}),
+      ...(rule.frequency === 'monthly' && rule.monthlyMode === 'month_day'
+        ? { byMonthDay: rule.byMonthDay }
+        : {}),
+      ...(rule.frequency === 'monthly' && rule.monthlyMode === 'nth_weekday'
+        ? { nthWeekday: { ordinal: rule.nthOrdinal, weekday: rule.nthWeekday } }
+        : {}),
+      anchor: rule.anchor,
+      businessDaysOnly: rule.businessDaysOnly,
+      endRule: buildEndRuleFromDraft(rule),
+    },
+    i18nSvc,
+    anchorDateIso
+  );
 }
 
 export function getRecurrencesDictionaryEntries(carnetId: UUIDv7): readonly DataDictionaryEntry[] {

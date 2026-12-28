@@ -255,12 +255,22 @@ export function extractRecurrenceRule(record: CanonicalRecord): RecurrenceRuleSp
     maxWindowOccurrences = Math.min(HARD_MAX_OCCURRENCES_PER_SERIES, Math.trunc(rawMax));
   }
 
+  const anchor: 'due' | 'start' | undefined =
+    rawRule.anchor === 'start'
+      ? 'start'
+      : rawRule.anchor === 'due'
+        ? 'due'
+        : undefined;
+  const businessDaysOnly = rawRule.businessDaysOnly === true ? true : undefined;
+
   return {
     frequency,
     interval,
     ...(byWeekdays ? { byWeekdays } : {}),
     ...(byMonthDay !== undefined ? { byMonthDay } : {}),
     ...(nthWeekday ? { nthWeekday } : {}),
+    ...(anchor ? { anchor } : {}),
+    ...(businessDaysOnly ? { businessDaysOnly } : {}),
     ...(endRule ? { endRule } : {}),
     ...(excludedOriginDates ? { excludedOriginDates } : {}),
     ...(maxWindowOccurrences !== undefined ? { maxWindowOccurrences } : {}),

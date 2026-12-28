@@ -1,0 +1,352 @@
+/**
+ * @file src/__tests__/recurrenceV2SummariesAndAnchor.test.ts
+ * @description Tests unitaires ciblés des comportements V1+V2 ajoutés pour les récurrences :
+ *   - ancre `due` vs `start` et jours ouvrés (`businessDaysOnly`) dans `recurrenceEngine.ts` ;
+ *   - mode de fin `duration` (validation, sérialisation, round-trip) dans `recurrenceHelpers.ts` ;
+ *   - résumés en français naturel (longs et courts) dans `src/i18n/recurrenceSummary.ts` ;
+ *   - projection 12 mois glissants, filtrage `Du`/`Au` post-projection et masquage par défaut
+ *     des seules occurrences virtuelles dans `listRecurrenceProjection.ts`.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { CanonicalRecord } from '../contracts/store.ts';
+import { expandRecurrenceWindow } from '../compute/recurrenceEngine.ts';
+import {
+  readRecurrenceEditorRule,
+  toCanonicalRecurrenceFacet,
+  validateRecurrenceRuleDraft,
+  type RecurrenceEditorRule,
+} from '../briques/recurrences/recurrenceHelpers.ts';
+import { i18n } from '../i18n/i18n.ts';
+import {
+  formatRecurrenceHumanSummary,
+  formatRecurrenceShortLabel,
+  formatRecordRecurrenceShortLabel,
+} from '../i18n/recurrenceSummary.ts';
+import {
+  projectListRecordsWithRecurrences,
+  resolveRecurrenceWindowBounds,
+} from '../renderer/listRecurrenceProjection.ts';
+import { createDefaultViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
+
+function makeRecord(overrides: Partial<CanonicalRecord> & { id: string }): CanonicalRecord {
+  return {
+    ownerCarnetId: 'carnet-1',
+    parentId: null,
+    kind: 'element',
+    rankKey: 'a0',
+    title: 'Élément test',
+    timeMode: 'date_only',
+    startLocal: null,
+    endLocal: null,
+    startTz: null,
+    endTz: null,
+    startUtcMs: null,
+    endUtcMs: null,
+    dueLocal: null,
+    dueUtcMs: null,
+    reminders: [],
+    statusCode: 'active',
+    priorityCode: 'normale',
+    facets: {},
+    fieldHlc: {},
+    vaultScope: null,
+    encryptedPayload: null,
+    schemaVersion: 1,
+    createdBy: null,
+    updatedBy: null,
+    createdAtMs: 1_700_000_000_000,
+    updatedAtMs: 1_700_000_000_000,
+    hlcUpdated: '0000000000000-0000-dev',
+    archivedAtMs: null,
+    archivePackId: null,
+    sealedHash: null,
+    recurrenceOriginKey: null,
+    trashedAtMs: null,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+function makeDraftRule(overrides: Partial<RecurrenceEditorRule> = {}): RecurrenceEditorRule {
+  return {
+    frequency: 'monthly',
+    interval: 1,
+    byWeekdays: [1],
+    monthlyMode: 'month_day',
+    byMonthDay: 15,
+    nthOrdinal: 1,
+    nthWeekday: 1,
+    anchor: 'due',
+    businessDaysOnly: false,
+    endMode: 'never',
+    untilDate: '',
+    maxCount: 5,
+    durationAmount: 3,
+    durationUnit: 'month',
+    ...overrides,
+  };
+}
+
+test('recurrenceEngine : ancre due vs start quand les deux dates sont renseignées', () => {
+  const byDue = makeRecord({
+    id: 'ser-due',
+    startLocal: '2026-06-01',
+    dueLocal: '2026-06-05',
+    facets: {
+      recurrences: {
+        enabled: true,
+        rule: { frequency: 'weekly', interval: 1, anchor: 'due' },
+      },
+    },
+  });
+  const byStart = makeRecord({
+    id: 'ser-start',
+    startLocal: '2026-06-01',
+    dueLocal: '2026-06-05',
+    facets: {
+      recurrences: {
+        enabled: true,
+        rule: { frequency: 'weekly', interval: 1, anchor: 'start' },
+      },
+    },
+  });
+
+  const dueOut = expandRecurrenceWindow({
+    seriesRecords: [byDue],
+    windowStartIso: '2026-06-01',
+    windowEndIso: '2026-06-20',
+  });
+  assert.deepEqual(
+    dueOut.occurrences.map((o) => o.originDate),
+    ['2026-06-05', '2026-06-12', '2026-06-19']
+  );
+
+  const startOut = expandRecurrenceWindow({
+    seriesRecords: [byStart],
+    windowStartIso: '2026-06-01',
+    windowEndIso: '2026-06-20',
+  });
+  assert.deepEqual(
+    startOut.occurrences.map((o) => o.originDate),
+    ['2026-06-01', '2026-06-08', '2026-06-15']
+  );
+});
+
+test('recurrenceEngine : businessDaysOnly saute les week-ends (daily 1) et décale au lundi (monthly)', () => {
+  // 2026-06-05 = vendredi, 06 = samedi, 07 = dimanche, 08 = lundi
+  const dailyBiz = makeRecord({
+    id: 'ser-daily-biz',
+    startLocal: '2026-06-05',
+    facets: {
+      recurrences: {
+        enabled: true,
+        rule: { frequency: 'daily', interval: 1, businessDaysOnly: true },
+      },
+    },
+  });
+  const dailyOut = expandRecurrenceWindow({
+    seriesRecords: [dailyBiz],
+    windowStartIso: '2026-06-05',
+    windowEndIso: '2026-06-10',
+  });
+  assert.deepEqual(
+    dailyOut.occurrences.map((o) => o.originDate),
+    ['2026-06-05', '2026-06-08', '2026-06-09', '2026-06-10']
+  );
+
+  // 2026-08-01 = samedi -> décalé au lundi 2026-08-03
+  const monthlyBiz = makeRecord({
+    id: 'ser-monthly-biz',
+    startLocal: '2026-07-01',
+    facets: {
+      recurrences: {
+        enabled: true,
+        rule: { frequency: 'monthly', interval: 1, byMonthDay: 1, businessDaysOnly: true },
+      },
+    },
+  });
+  const monthlyOut = expandRecurrenceWindow({
+    seriesRecords: [monthlyBiz],
+    windowStartIso: '2026-07-01',
+    windowEndIso: '2026-08-10',
+  });
+  assert.deepEqual(
+    monthlyOut.occurrences.map((o) => o.originDate),
+    ['2026-07-01', '2026-08-03']
+  );
+});
+
+test('recurrenceHelpers : validation, sérialisation et round-trip du mode de fin duration', () => {
+  const invalidZero = makeDraftRule({ endMode: 'duration', durationAmount: 0, durationUnit: 'month' });
+  assert.equal(validateRecurrenceRuleDraft(invalidZero, '2026-05-01', i18n).ok, false);
+
+  const invalidNeg = makeDraftRule({ endMode: 'duration', durationAmount: -2, durationUnit: 'week' });
+  assert.equal(validateRecurrenceRuleDraft(invalidNeg, '2026-05-01', i18n).ok, false);
+
+  const valid = makeDraftRule({
+    frequency: 'monthly',
+    interval: 1,
+    byMonthDay: 1,
+    anchor: 'due',
+    businessDaysOnly: true,
+    endMode: 'duration',
+    durationAmount: 3,
+    durationUnit: 'month',
+  });
+  const check = validateRecurrenceRuleDraft(valid, '2026-05-01', i18n);
+  assert.equal(check.ok, true);
+  assert.deepEqual(check.endRule, { kind: 'duration', amount: 3, unit: 'month' });
+
+  const facet = toCanonicalRecurrenceFacet(valid);
+  const roundTrip = readRecurrenceEditorRule({
+    facets: { recurrences: facet },
+    startLocal: null,
+    dueLocal: '2026-05-01',
+  });
+  assert.equal(roundTrip.endMode, 'duration');
+  assert.equal(roundTrip.durationAmount, 3);
+  assert.equal(roundTrip.durationUnit, 'month');
+  assert.equal(roundTrip.anchor, 'due');
+  assert.equal(roundTrip.businessDaysOnly, true);
+});
+
+test('recurrenceSummary : résumés en français naturel (longs, courts et sans règle)', () => {
+  assert.equal(
+    formatRecurrenceHumanSummary(null, i18n),
+    i18n.t('brique.recurrences.summary_none')
+  );
+  assert.equal(
+    formatRecurrenceShortLabel(null, i18n),
+    i18n.t('brique.recurrences.short_none')
+  );
+
+  const weekly = formatRecurrenceHumanSummary(
+    {
+      frequency: 'weekly',
+      interval: 1,
+      byWeekdays: [1, 3],
+      endRule: { kind: 'duration', amount: 3, unit: 'month' },
+    },
+    i18n,
+    '2026-05-04'
+  );
+  assert.match(weekly, /lundi et mercredi/i);
+  assert.match(weekly, /pendant 3 mois/i);
+  assert.doesNotMatch(weekly, /\bmonth\b/i);
+
+  const yearly = formatRecurrenceHumanSummary(
+    { frequency: 'yearly', interval: 1 },
+    i18n,
+    '2026-07-14'
+  );
+  assert.match(yearly, /14 juillet/i);
+
+  const monthlyFirst = formatRecurrenceHumanSummary(
+    { frequency: 'monthly', interval: 1, byMonthDay: 1, businessDaysOnly: true },
+    i18n,
+    '2026-05-01'
+  );
+  assert.match(monthlyFirst, /1er/);
+  assert.match(monthlyFirst, /jours ouvrés/i);
+
+  const shortWeekly = formatRecordRecurrenceShortLabel(
+    {
+      dueLocal: '2026-05-04',
+      facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1 } } },
+    },
+    i18n
+  );
+  assert.equal(shortWeekly, i18n.t('brique.recurrences.short_weekly'));
+
+  const shortWithCount = formatRecordRecurrenceShortLabel(
+    {
+      dueLocal: '2026-05-04',
+      facets: {
+        recurrences: {
+          enabled: true,
+          rule: { frequency: 'daily', interval: 1, endRule: { kind: 'count', maxOccurrences: 5 } },
+        },
+      },
+    },
+    i18n
+  );
+  assert.match(shortWithCount, /5 occurrences/i);
+});
+
+test('listRecurrenceProjection : horizon 12 mois, showRecurrences=false par défaut et Du/Au post-projection', async () => {
+  const nowMs = new Date(2026, 4, 15, 10, 0, 0).getTime(); // 15 mai 2026 local
+  const defaultFilters = createDefaultViewFiltersState();
+  assert.equal(defaultFilters.showRecurrences, false);
+
+  const bounds = resolveRecurrenceWindowBounds(defaultFilters, nowMs);
+  assert.equal(bounds.windowStartIso, '2026-05-01');
+  assert.equal(bounds.windowEndIso, '2027-05-15');
+  assert.equal(bounds.hasExplicitDateRange, false);
+
+  const series = makeRecord({
+    id: 'ser-proj-1',
+    title: 'Loyer mensuel',
+    dueLocal: '2026-03-05',
+    facets: {
+      recurrences: {
+        enabled: true,
+        rule: {
+          frequency: 'monthly',
+          interval: 1,
+          byMonthDay: 5,
+          anchor: 'due',
+          endRule: { kind: 'duration', amount: 12, unit: 'month' },
+        },
+      },
+    },
+  });
+
+  // 1. Par défaut (showRecurrences: false) : la fiche maître reste visible, 0 occurrence virtuelle
+  const hiddenRes = await projectListRecordsWithRecurrences({
+    items: [series],
+    materializedOriginKeys: new Set(),
+    enabledModules: ['recurrences'],
+    includeTrashed: false,
+    filters: defaultFilters,
+    nowMs,
+  });
+  assert.equal(hiddenRes.records.length, 1);
+  assert.equal(hiddenRes.records[0].id, 'ser-proj-1');
+  assert.ok(hiddenRes.hiddenRecurrencesCount >= 1);
+
+  // 2. Activé (showRecurrences: true) : occurrences virtuelles projetées sur l'horizon 12 mois
+  const shownFilters = createDefaultViewFiltersState({ showRecurrences: true });
+  const shownRes = await projectListRecordsWithRecurrences({
+    items: [series],
+    materializedOriginKeys: new Set(),
+    enabledModules: ['recurrences'],
+    includeTrashed: false,
+    filters: shownFilters,
+    nowMs,
+  });
+  const virtuals = shownRes.records.filter((r) => shownRes.projectedOccurrences[r.id]?.isVirtualOccurrence);
+  assert.ok(virtuals.length >= 9);
+  assert.equal(shownRes.hiddenRecurrencesCount, 0);
+  // La date du maître (2026-03-05) n'est pas dupliquée en virtuel
+  assert.equal(virtuals.some((r) => r.dueLocal === '2026-03-05'), false);
+
+  // 3. Filtre Du/Au appliqué après projection sur une série démarrée AVANT fromIso
+  const rangedFilters = createDefaultViewFiltersState({
+    showRecurrences: true,
+    dateRange: { fromIso: '2026-06-01', toIso: '2026-08-31' },
+  });
+  const rangedRes = await projectListRecordsWithRecurrences({
+    items: [series],
+    materializedOriginKeys: new Set(),
+    enabledModules: ['recurrences'],
+    includeTrashed: false,
+    filters: rangedFilters,
+    nowMs,
+  });
+  assert.deepEqual(
+    rangedRes.records.map((r) => r.dueLocal),
+    ['2026-06-05', '2026-07-05', '2026-08-05']
+  );
+});

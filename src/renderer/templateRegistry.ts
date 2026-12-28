@@ -158,7 +158,7 @@ export function createCarnetFromBlueprint(
     defaultPriority: blueprint.defaultPriority ?? 'normale',
     hideCompletedByDefault: blueprint.hideCompletedByDefault ?? true,
     hideArchivableByDefault: blueprint.hideArchivableByDefault ?? true,
-    hideRecurrencesByDefault: blueprint.hideRecurrencesByDefault ?? false,
+    hideRecurrencesByDefault: blueprint.hideRecurrencesByDefault ?? true,
     noticeHtmlId: blueprint.noticeHtmlId,
     schemaVersion: blueprint.schemaVersion ?? 1,
     access: (opts.access ?? 'local_private') as unknown as JsonValue,

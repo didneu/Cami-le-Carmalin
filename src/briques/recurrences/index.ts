@@ -1,13 +1,13 @@
 /**
  * @file src/briques/recurrences/index.ts
  * @description Brique modulaire optionnelle « Récurrences » (`recurrences`, Carnet #1) :
- *   - éditeur structuré compatible `src/compute/recurrenceEngine.ts` + 3 limites `RecurrenceEndRule` ;
- *   - badge vectoriel via `src/theme/icons.ts` (`#cami-ico-recurrence` / `#cami-ico-recurrence-exception`) ;
- *   - pont transactionnel `CommandBus` (`record.complete_recurrence` / `record.detach_recurrence`) ;
- *   - cycle DOM pur `mount()` / `unmount()` à `0 ms` strictement Zéro Trace.
+ *   - éditeur structuré compatible `recurrenceEngine.ts` + 4 limites `RecurrenceEndRule`
+ *     (`never`, `until_date`, `max_count`, `duration`) ;
+ *   - résumé clair en français naturel mis à jour en direct (règle + dates de la fiche) ;
+ *   - badge vectoriel et pont transactionnel `CommandBus`, cycle `mount()`/`unmount()` Zéro Trace.
  */
 
-import type { JsonObject, RecurrenceIdempotencyKey, UUIDv7 } from '../../contracts/core.ts';
+import type { JsonObject, RecurrenceDurationUnit, RecurrenceIdempotencyKey, UUIDv7 } from '../../contracts/core.ts';
 import type { DataDictionaryEntry } from '../../contracts/extensibility.ts';
 import type {
   BriqueMountContext, BriquePlugin, BriqueTransferPreparationResult, BriqueUsageReport,
@@ -19,6 +19,7 @@ import { extractRecurrenceRule } from '../../compute/recurrenceEngine.ts';
 import { i18n as defaultI18n } from '../../i18n/i18n.ts';
 import { mkEl, resolveDoc } from '../../ui-kit/domUtils.ts';
 import {
+  DURATION_UNITS,
   FREQUENCIES,
   ISO_WEEKDAYS,
   MAX_RECURRENCE_COUNT,
@@ -26,6 +27,7 @@ import {
   ORDINALS,
   createRecurrenceBadgeElement,
   getRecurrencesDictionaryEntries,
+  hasActiveRecurrenceRule,
   isPlainObj,
   readRecurrenceEditorRule,
   readStartDateIso,
@@ -46,6 +48,7 @@ import {
 } from './recurrenceHelpers.ts';
 
 export {
+  DURATION_UNITS,
   MAX_RECURRENCE_COUNT,
   MAX_RECURRENCE_INTERVAL,
   createRecurrenceBadgeElement,
@@ -77,6 +80,8 @@ export interface RecurrencesMountContext extends BriqueMountContext<HTMLElement>
   readonly doc?: Document;
   readonly i18n?: I18nContract;
   readonly syncDraftOnInput?: boolean;
+  readonly getAnchorDateIso?: (anchor: RecurrenceAnchor) => string;
+  readonly subscribeDatesChange?: (listener: () => void) => () => void;
   readonly onFacetChange?: (change: RecurrenceFacetChange) => boolean | void | Promise<boolean | void>;
 }
 
@@ -149,11 +154,16 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
   const doc = resolveDoc(ctx.doc ?? container.ownerDocument ?? undefined, 'recurrencesBriquePlugin');
   const i18nSvc = ctx.i18n ?? defaultI18n;
   const abortController = new AbortController();
-  const startDateIso = readStartDateIso(ctx.record);
 
+  let committedEnabled = hasActiveRecurrenceRule(ctx.record);
+  let draftEnabled = committedEnabled;
   let committedRule = readRecurrenceEditorRule(ctx.record);
   let draftRule: RecurrenceEditorRule = { ...committedRule, byWeekdays: [...committedRule.byWeekdays] };
   let stateFacets: Record<string, JsonObject> = { ...(ctx.record?.facets ?? {}) };
+
+  const resolveAnchorIso = (anchor: RecurrenceAnchor): string => (
+    ctx.getAnchorDateIso ? ctx.getAnchorDateIso(anchor) : readStartDateIso(ctx.record, anchor)
+  );
 
   const onExternalAbort = (): void => destroySession(session);
   if (ctx.signal) {
@@ -171,7 +181,12 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
   rootEl.setAttribute('data-brique-id', 'recurrences');
   const headerEl = mkEl(doc, 'div', 'cami-brique-recurrence-header');
   const badgeWrap = mkEl(doc, 'div');
-  const summaryEl = mkEl(doc, 'span', 'cami-brique-recurrence-summary', summarizeRecurrenceRule(committedRule, i18nSvc));
+  const summaryEl = mkEl(
+    doc,
+    'span',
+    'cami-brique-recurrence-summary',
+    summarizeRecurrenceRule(committedRule, i18nSvc, resolveAnchorIso(committedRule.anchor), committedEnabled)
+  );
   const renderBadge = (): void => {
     badgeWrap.replaceChildren();
     const b = createRecurrenceBadgeElement(
@@ -197,6 +212,14 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     el.addEventListener(type, fn, { signal: abortController.signal });
     disposers.push(() => el.removeEventListener(type, fn));
   };
+
+  const noAnchorEl = mkEl(
+    doc,
+    'p',
+    'cami-callout-explain cami-editor-callout-info cami-brique-recurrence-anchor-hint',
+    i18nSvc.t('brique.recurrences.no_anchor_warning')
+  );
+  noAnchorEl.setAttribute('data-recurrence-warning', 'no-anchor');
 
   const gridEl = mkEl(doc, 'div', 'cami-brique-recurrence-grid');
   const errorEl = mkEl(doc, 'div', 'cami-field-error cami-brique-recurrence-error');
@@ -241,6 +264,7 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     btn.setAttribute('data-weekday', String(wd));
     btn.setAttribute('aria-pressed', draftRule.byWeekdays.includes(wd) ? 'true' : 'false');
     listen(btn, 'click', () => {
+      draftEnabled = true;
       const next = draftRule.byWeekdays.includes(wd)
         ? draftRule.byWeekdays.filter((d) => d !== wd)
         : [...draftRule.byWeekdays, wd].sort((a, b) => a - b);
@@ -289,6 +313,7 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
       ['never', i18nSvc.t('brique.recurrences.end_never')],
       ['until_date', i18nSvc.t('brique.recurrences.end_until_date')],
       ['max_count', i18nSvc.t('brique.recurrences.end_max_count')],
+      ['duration', i18nSvc.t('brique.recurrences.end_duration')],
     ],
     draftRule.endMode, i18nSvc.t('brique.recurrences.end_label')
   );
@@ -298,13 +323,28 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
   untilInput.setAttribute('name', 'untilDate');
   untilInput.value = draftRule.untilDate;
   const countInput = buildNumInput(doc, 'maxCount', 1, MAX_RECURRENCE_COUNT, draftRule.maxCount);
+  const durAmountInput = buildNumInput(doc, 'durationAmount', 1, MAX_RECURRENCE_COUNT, draftRule.durationAmount);
+  durAmountInput.setAttribute('aria-label', i18nSvc.t('brique.recurrences.duration_amount_label'));
+  const durUnitSel = buildSelect(
+    doc, 'durationUnit',
+    DURATION_UNITS.map((u) => [u, i18nSvc.t(`brique.recurrences.unit_${u}`)]),
+    draftRule.durationUnit,
+    i18nSvc.t('brique.recurrences.duration_unit_label')
+  );
   endRow.appendChild(endModeSel);
   endRow.appendChild(untilInput);
   endRow.appendChild(countInput);
+  endRow.appendChild(durAmountInput);
+  endRow.appendChild(durUnitSel);
 
   const setHidden = (el: HTMLElement, hide: boolean): void => {
     if (hide) el.setAttribute('hidden', '');
     else el.removeAttribute('hidden');
+  };
+  const syncSummary = (): void => {
+    const anchorIso = resolveAnchorIso(draftRule.anchor);
+    summaryEl.textContent = summarizeRecurrenceRule(draftRule, i18nSvc, anchorIso, draftEnabled);
+    setHidden(noAnchorEl, !draftEnabled || anchorIso.length > 0);
   };
   const syncVisibility = (): void => {
     setHidden(weekdaysRow, draftRule.frequency !== 'weekly');
@@ -314,6 +354,9 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     setHidden(nthWdSel, draftRule.monthlyMode !== 'nth_weekday');
     setHidden(untilInput, draftRule.endMode !== 'until_date');
     setHidden(countInput, draftRule.endMode !== 'max_count');
+    setHidden(durAmountInput, draftRule.endMode !== 'duration');
+    setHidden(durUnitSel, draftRule.endMode !== 'duration');
+    syncSummary();
   };
   const showErrors = (errs: readonly string[]): void => {
     errorEl.textContent = errs.join(' ');
@@ -331,6 +374,8 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     endModeSel.value = draftRule.endMode;
     untilInput.value = draftRule.untilDate;
     countInput.value = String(draftRule.maxCount);
+    durAmountInput.value = String(draftRule.durationAmount);
+    durUnitSel.value = draftRule.durationUnit;
     for (const btn of dayBtns) {
       btn.setAttribute('aria-pressed', draftRule.byWeekdays.includes(Number(btn.getAttribute('data-weekday'))) ? 'true' : 'false');
     }
@@ -338,11 +383,12 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
   };
 
   const syncDraftLive = (): void => {
+    syncSummary();
     if (!ctx.syncDraftOnInput || !ctx.onFacetChange) return;
-    const check = validateRecurrenceRuleDraft(draftRule, startDateIso, i18nSvc);
+    const anchorIso = resolveAnchorIso(draftRule.anchor);
+    const check = validateRecurrenceRuleDraft(draftRule, anchorIso, i18nSvc);
     if (!check.ok) return;
     const nextFacet = toCanonicalRecurrenceFacet(draftRule, stateFacets.recurrences);
-    summaryEl.textContent = summarizeRecurrenceRule(draftRule, i18nSvc);
     void ctx.onFacetChange({
       briqueId: 'recurrences',
       facetKey: 'recurrences',
@@ -352,53 +398,75 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     });
   };
 
+  const markMutated = (): void => {
+    draftEnabled = true;
+    syncDraftLive();
+  };
+
   listen(freqSel, 'change', () => {
     draftRule = { ...draftRule, frequency: freqSel.value as RecurrenceFrequency };
+    draftEnabled = true;
     syncVisibility();
     syncDraftLive();
   });
-  listen(intInput, 'change', () => {
-    draftRule = { ...draftRule, interval: Number(intInput.value) };
-    syncDraftLive();
-  });
+  for (const ev of ['input', 'change']) {
+    listen(intInput, ev, () => {
+      draftRule = { ...draftRule, interval: Number(intInput.value) };
+      markMutated();
+    });
+    listen(monthDayInput, ev, () => {
+      draftRule = { ...draftRule, byMonthDay: Number(monthDayInput.value) };
+      markMutated();
+    });
+    listen(untilInput, ev, () => {
+      draftRule = { ...draftRule, untilDate: untilInput.value };
+      markMutated();
+    });
+    listen(countInput, ev, () => {
+      draftRule = { ...draftRule, maxCount: Number(countInput.value) };
+      markMutated();
+    });
+    listen(durAmountInput, ev, () => {
+      draftRule = { ...draftRule, durationAmount: Number(durAmountInput.value) };
+      markMutated();
+    });
+  }
   listen(anchorSel, 'change', () => {
     draftRule = { ...draftRule, anchor: anchorSel.value === 'start' ? 'start' : 'due' };
-    syncDraftLive();
+    markMutated();
   });
   listen(monthlyModeSel, 'change', () => {
     draftRule = { ...draftRule, monthlyMode: monthlyModeSel.value === 'nth_weekday' ? 'nth_weekday' : 'month_day' };
+    draftEnabled = true;
     syncVisibility();
-    syncDraftLive();
-  });
-  listen(monthDayInput, 'change', () => {
-    draftRule = { ...draftRule, byMonthDay: Number(monthDayInput.value) };
     syncDraftLive();
   });
   listen(nthOrdSel, 'change', () => {
     draftRule = { ...draftRule, nthOrdinal: Number(nthOrdSel.value) };
-    syncDraftLive();
+    markMutated();
   });
   listen(nthWdSel, 'change', () => {
     draftRule = { ...draftRule, nthWeekday: Number(nthWdSel.value) };
-    syncDraftLive();
+    markMutated();
   });
   listen(bizCheck, 'change', () => {
     draftRule = { ...draftRule, businessDaysOnly: bizCheck.checked };
-    syncDraftLive();
+    markMutated();
   });
   listen(endModeSel, 'change', () => {
     draftRule = { ...draftRule, endMode: endModeSel.value as RecurrenceEndMode };
+    draftEnabled = true;
     syncVisibility();
     syncDraftLive();
   });
-  listen(untilInput, 'change', () => {
-    draftRule = { ...draftRule, untilDate: untilInput.value };
-    syncDraftLive();
+  listen(durUnitSel, 'change', () => {
+    draftRule = { ...draftRule, durationUnit: durUnitSel.value as RecurrenceDurationUnit };
+    markMutated();
   });
-  listen(countInput, 'change', () => {
-    draftRule = { ...draftRule, maxCount: Number(countInput.value) };
-    syncDraftLive();
-  });
+
+  if (ctx.subscribeDatesChange) {
+    disposers.push(ctx.subscribeDatesChange(() => syncSummary()));
+  }
 
   const actionsEl = mkEl(doc, 'div', 'cami-brique-recurrence-actions');
   const saveBtn = mkEl(doc, 'button', 'cami-btn cami-btn--primary', i18nSvc.t('brique.recurrences.save_btn'));
@@ -407,7 +475,8 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
   cancelBtn.setAttribute('type', 'button');
 
   listen(saveBtn, 'click', () => {
-    const check = validateRecurrenceRuleDraft(draftRule, startDateIso, i18nSvc);
+    const anchorIso = resolveAnchorIso(draftRule.anchor);
+    const check = validateRecurrenceRuleDraft(draftRule, anchorIso, i18nSvc);
     if (!check.ok) {
       showErrors(check.errors);
       return;
@@ -419,11 +488,7 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
       try {
         if (ctx.onFacetChange) {
           const res = await ctx.onFacetChange({
-            briqueId: 'recurrences',
-            facetKey: 'recurrences',
-            value: nextFacet,
-            rule: draftRule,
-            facet: nextFacet,
+            briqueId: 'recurrences', facetKey: 'recurrences', value: nextFacet, rule: draftRule, facet: nextFacet,
           });
           if (res === false) ok = false;
         } else if (ctx.commandBus && ctx.record) {
@@ -440,14 +505,17 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
         showErrors([i18nSvc.t('brique.recurrences.error_save')]);
         return;
       }
+      committedEnabled = true;
+      draftEnabled = true;
       committedRule = { ...draftRule, byWeekdays: [...draftRule.byWeekdays] };
       stateFacets = nextFacets;
       showErrors([]);
-      summaryEl.textContent = summarizeRecurrenceRule(committedRule, i18nSvc);
+      syncSummary();
       renderBadge();
     })();
   });
   listen(cancelBtn, 'click', () => {
+    draftEnabled = committedEnabled;
     draftRule = { ...committedRule, byWeekdays: [...committedRule.byWeekdays] };
     syncInputsFromDraft();
     showErrors([]);
@@ -518,6 +586,7 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
   }
 
   abortController.signal.addEventListener('abort', () => { for (const d of disposers) d(); }, { once: true });
+  rootEl.appendChild(noAnchorEl);
   rootEl.appendChild(gridEl);
   rootEl.appendChild(weekdaysRow);
   rootEl.appendChild(monthlyRow);

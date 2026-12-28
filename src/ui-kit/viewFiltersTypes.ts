@@ -145,7 +145,7 @@ export function createDefaultViewFiltersState(
     sortDir: overrides?.sortDir ?? 'asc',
     showCompleted: overrides?.showCompleted ?? false,
     showArchivable: overrides?.showArchivable ?? false,
-    showRecurrences: overrides?.showRecurrences ?? true,
+    showRecurrences: overrides?.showRecurrences ?? false,
   };
 }
 

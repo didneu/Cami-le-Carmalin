@@ -17,6 +17,10 @@ import type { FieldDefinition } from '../../contracts/extensibility.ts';
 import type { ProjectedListOccurrenceMeta } from '../../contracts/plugins.ts';
 import type { CanonicalRecord } from '../../contracts/store.ts';
 import type { I18nContract } from '../../contracts/workers.ts';
+import {
+  formatRecordRecurrenceHumanSummary,
+  readRecurrenceSummaryInput,
+} from '../../i18n/recurrenceSummary.ts';
 import { createButton, type ButtonController } from '../../ui-kit/button.ts';
 import { mkEl } from '../../ui-kit/domUtils.ts';
 import {
@@ -142,32 +146,9 @@ function readDescriptionText(record: CanonicalRecord): string {
 }
 
 function formatRecurrenceSummary(record: CanonicalRecord, i18nSvc: I18nContract): string {
-  const facets = isPlainObj(record.facets) ? record.facets : null;
-  const recFacet = facets && isPlainObj(facets.recurrences) ? facets.recurrences : null;
-  const rule = recFacet && isPlainObj(recFacet.rule) ? recFacet.rule : recFacet;
-  const frequency = typeof rule?.frequency === 'string' ? rule.frequency : '';
-  if (!frequency || !['daily', 'weekly', 'monthly', 'yearly'].includes(frequency)) return '';
-
-  const interval = typeof rule?.interval === 'number' && rule.interval >= 1 ? Math.floor(rule.interval) : 1;
-  let freqLabel = i18nSvc.t('brique.recurrences.freq_daily');
-  if (frequency === 'weekly') freqLabel = i18nSvc.t('brique.recurrences.freq_weekly');
-  else if (frequency === 'monthly') freqLabel = i18nSvc.t('brique.recurrences.freq_monthly');
-  else if (frequency === 'yearly') freqLabel = i18nSvc.t('brique.recurrences.freq_yearly');
-
-  const endRule = isPlainObj(rule?.endRule) ? rule.endRule : null;
-  let endLabel = i18nSvc.t('brique.recurrences.end_never');
-  if (endRule?.kind === 'date' && typeof endRule.untilLocal === 'string') {
-    endLabel = i18nSvc.t('brique.recurrences.summary_until', { date: endRule.untilLocal });
-  } else if (endRule?.kind === 'count' && typeof endRule.maxOccurrences === 'number') {
-    endLabel = i18nSvc.t('brique.recurrences.summary_count', { count: endRule.maxOccurrences });
-  } else if (endRule?.kind === 'duration' && typeof endRule.amount === 'number' && typeof endRule.unit === 'string') {
-    endLabel = `${endRule.amount} ${endRule.unit}`;
-  }
-  return i18nSvc.t('brique.recurrences.summary_line', {
-    freq: freqLabel,
-    interval,
-    end: endLabel,
-  });
+  const { input } = readRecurrenceSummaryInput(record);
+  if (!input) return '';
+  return formatRecordRecurrenceHumanSummary(record, i18nSvc);
 }
 
 function formatCustomValue(value: unknown): string {

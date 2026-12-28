@@ -1,25 +1,28 @@
 /**
  * @file src/renderer/listRecurrenceProjection.ts
- * @description Projection fenêtrée pure des occurrences récurrentes et filtrage
- *   `hideRecurrencesByDefault` / `showRecurrences` pour la Vue Liste (`4.1` correctif).
+ * @description Projection fenêtrée pure des occurrences récurrentes (V1 + fins V2) :
  *   - Charge `recurrenceEngine.ts` paresseusement via `import()` dynamique (`0` octet au boot) ;
- *   - Fenêtre bornée anti-saturation `B1` (`[J-30 .. J+90]` par défaut ou plage de filtre active) ;
- *   - Dédoublonnage strict contre toutes les occurrences déjà matérialisées (`recurrenceOriginKey`) ;
- *   - Identification par clé composite `ProjectedListOccurrenceMeta` (`A1`) et préservation du tri.
+ *   - Horizon V1 glissant de 12 mois (début du mois courant -> `+12 mois`), borné par les fins V2 ;
+ *   - Garde toujours la fiche maître visible ; `showRecurrences === false` masque uniquement
+ *     les occurrences virtuelles (comportement V1) et remonte leur nombre ;
+ *   - Filtrage `dateRange` appliqué APRÈS projection pour inclure les séries démarrées avant `fromIso`.
  */
 
 import type { IsoDateOnly, RecurrenceIdempotencyKey, UUIDv7 } from '../contracts/core.ts';
 import type { ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
 import type { CanonicalRecord } from '../contracts/store.ts';
-import { addCalendarDays } from '../compute/dateTimeMath.ts';
+import { addCalendarMonths } from '../compute/dateTimeMath.ts';
 import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
 
-const DEFAULT_LOOKBACK_DAYS = -30;
-const DEFAULT_LOOKAHEAD_DAYS = 90;
-const MAX_VIRTUAL_PER_SERIES_RANGE = 30;
-const MAX_EXPAND_PER_SERIES = 120;
+const DEFAULT_HORIZON_MONTHS = 12;
+const MAX_EXPAND_PER_SERIES = 400;
 
-const VALID_FREQUENCIES = new Set(['daily', 'weekly', 'monthly', 'yearly']);
+const VALID_FREQUENCIES = new Set([
+  'daily', 'jour',
+  'weekly', 'semaine',
+  'monthly', 'mois',
+  'yearly', 'annee', 'année',
+]);
 
 export interface ProjectListRecurrencesParams {
   readonly items: readonly CanonicalRecord[];
@@ -55,13 +58,15 @@ export function isRecurrencesModuleEnabled(enabledModules: readonly string[]): b
   return enabledModules.some((m) => m === 'recurrences' || m.startsWith('recurrences:'));
 }
 
-/** Vérification légère de présence d'une règle de récurrence sans charger `recurrenceEngine`. */
+/** Vérification légère de présence d'une règle active sans charger `recurrenceEngine`. */
 export function hasRecurrenceRuleFacet(record: CanonicalRecord): boolean {
   const facets = isPlainObj(record.facets) ? record.facets : null;
   const recFacet = facets && isPlainObj(facets.recurrences) ? facets.recurrences : null;
-  const rule = recFacet && isPlainObj(recFacet.rule) ? recFacet.rule : recFacet;
-  if (!rule) return false;
-  return typeof rule.frequency === 'string' && VALID_FREQUENCIES.has(rule.frequency);
+  if (!recFacet) return false;
+  if (recFacet.enabled === false || recFacet.isRecurring === false) return false;
+  const rule = isPlainObj(recFacet.rule) ? recFacet.rule : recFacet;
+  const rawFreq = rule.frequency ?? rule.unit;
+  return typeof rawFreq === 'string' && VALID_FREQUENCIES.has(rawFreq.trim().toLowerCase());
 }
 
 /** Indique si un enregistrement appartient à une série récurrente ou en est une occurrence. */
@@ -100,7 +105,7 @@ export function parseRecurrenceOriginKey(raw: string): RecurrenceIdempotencyKey 
   };
 }
 
-/** Calcule la fenêtre bornée `B1` (`[J-30 .. J+90]` ou plage de filtre active). */
+/** Calcule l'horizon glissant V1 (début du mois courant -> +12 mois) ou la plage explicite. */
 export function resolveRecurrenceWindowBounds(
   filters: ViewFiltersState,
   nowMs: number
@@ -110,19 +115,43 @@ export function resolveRecurrenceWindowBounds(
   readonly hasExplicitDateRange: boolean;
 } {
   const todayIso = localDateIsoFromMs(nowMs);
+  const monthStartIso = `${todayIso.slice(0, 7)}-01`;
   const rawFrom = filters.dateRange?.fromIso?.trim() || null;
   const rawTo = filters.dateRange?.toIso?.trim() || null;
   const hasExplicitDateRange = Boolean(rawFrom || rawTo);
-  const defaultStart = addCalendarDays(todayIso, DEFAULT_LOOKBACK_DAYS) ?? todayIso;
-  const defaultEnd = addCalendarDays(todayIso, DEFAULT_LOOKAHEAD_DAYS) ?? todayIso;
-  const windowStartIso = rawFrom ? rawFrom.slice(0, 10) : defaultStart;
+  const defaultEnd = addCalendarMonths(todayIso, DEFAULT_HORIZON_MONTHS) ?? todayIso;
+  const windowStartIso = rawFrom ? rawFrom.slice(0, 10) : monthStartIso;
   const windowEndIso = rawTo
     ? rawTo.slice(0, 10)
-    : (rawFrom ? (addCalendarDays(windowStartIso, DEFAULT_LOOKAHEAD_DAYS) ?? defaultEnd) : defaultEnd);
+    : (rawFrom ? (addCalendarMonths(windowStartIso, DEFAULT_HORIZON_MONTHS) ?? defaultEnd) : defaultEnd);
   if (windowEndIso < windowStartIso) {
     return { windowStartIso, windowEndIso: windowStartIso, hasExplicitDateRange };
   }
   return { windowStartIso, windowEndIso, hasExplicitDateRange };
+}
+
+function recordAnchorIso(record: CanonicalRecord, preferDue: boolean): IsoDateOnly | null {
+  const raw = preferDue
+    ? (record.dueLocal ?? record.startLocal)
+    : (record.startLocal ?? record.dueLocal);
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
+}
+
+function matchesExplicitDateRange(
+  record: CanonicalRecord,
+  fromIso: string | null,
+  toIso: string | null
+): boolean {
+  const min = fromIso ? fromIso.trim().slice(0, 10) : null;
+  const max = toIso ? toIso.trim().slice(0, 10) : null;
+  if (!min && !max) return true;
+  const candidates = [record.startLocal, record.dueLocal, record.endLocal]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length >= 10)
+    .map((v) => v.trim().slice(0, 10));
+  if (candidates.length === 0) return false;
+  return candidates.some((d) => (!min || d >= min) && (!max || d <= max));
 }
 
 function compareNullableIso(a: string | null, b: string | null, dir: 1 | -1): number {
@@ -151,36 +180,15 @@ function sortProjectedRecordsIfDateSorted(
 }
 
 /**
- * Applique le masquage des récurrences (`showRecurrences === false`) ou projette
- * les occurrences virtuelles dédoublonnées pour la Vue Liste (`import()` paresseux).
+ * Projette les occurrences virtuelles V1 + limites V2 pour la Vue Liste.
+ * - La fiche maître reste toujours visible (soumise au filtre `dateRange` post-projection).
+ * - Quand `showRecurrences === false`, seules les occurrences virtuelles sont masquées.
  */
 export async function projectListRecordsWithRecurrences(
   params: ProjectListRecurrencesParams
 ): Promise<ProjectListRecurrencesResult> {
   const { items, materializedOriginKeys, enabledModules, includeTrashed, filters, nowMs } = params;
-  if (includeTrashed) {
-    return { records: items, projectedOccurrences: {}, hiddenRecurrencesCount: 0 };
-  }
-
-  const moduleActive = isRecurrencesModuleEnabled(enabledModules);
-  if (!filters.showRecurrences) {
-    const visible: CanonicalRecord[] = [];
-    let hiddenRecurrencesCount = 0;
-    for (const rec of items) {
-      if (isRecurringRecord(rec)) {
-        hiddenRecurrencesCount += 1;
-      } else {
-        visible.push(rec);
-      }
-    }
-    return {
-      records: visible,
-      projectedOccurrences: {},
-      hiddenRecurrencesCount,
-    };
-  }
-
-  if (!moduleActive) {
+  if (includeTrashed || !isRecurrencesModuleEnabled(enabledModules)) {
     return { records: items, projectedOccurrences: {}, hiddenRecurrencesCount: 0 };
   }
 
@@ -217,43 +225,40 @@ export async function projectListRecordsWithRecurrences(
     filters,
     nowMs
   );
+  const fromIso = filters.dateRange?.fromIso ?? null;
+  const toIso = filters.dateRange?.toIso ?? null;
+  const hideVirtuals = !filters.showRecurrences;
   const projectedList: CanonicalRecord[] = [];
+  let hiddenRecurrencesCount = 0;
 
   for (const rec of items) {
-    const rule = extractRecurrenceRule(rec);
-    const isSeries = rule !== null && !rec.recurrenceOriginKey;
-    const hasAnchorDate = Boolean(rec.startLocal || rec.dueLocal);
-    if (!isSeries || !hasAnchorDate) {
+    if (!hasExplicitDateRange || matchesExplicitDateRange(rec, fromIso, toIso)) {
       projectedList.push(rec);
-      continue;
     }
 
-    const anchorDateIso = (rec.startLocal ?? rec.dueLocal)!.slice(0, 10);
-    const effStart = !hasExplicitDateRange && anchorDateIso < windowStartIso
-      ? anchorDateIso
-      : windowStartIso;
-    const effEnd = !hasExplicitDateRange && anchorDateIso > windowEndIso
-      ? (addCalendarDays(anchorDateIso, DEFAULT_LOOKAHEAD_DAYS) ?? anchorDateIso)
-      : windowEndIso;
+    const rule = extractRecurrenceRule(rec);
+    const isSeries = rule !== null && !rec.recurrenceOriginKey;
+    if (!isSeries) continue;
+
+    const anchorIso = recordAnchorIso(rec, rule.anchor === 'due');
+    if (!anchorIso) continue;
+
     const expanded = expandRecurrenceWindow({
       seriesRecords: [rec],
-      windowStartIso: effStart,
-      windowEndIso: effEnd,
+      windowStartIso,
+      windowEndIso,
       maxOccurrencesPerSeries: MAX_EXPAND_PER_SERIES,
     });
 
-    const unmaterialized = expanded.occurrences.filter(
-      (slot) => !allMaterialized.has(slot.originKey)
+    const virtualSlots = expanded.occurrences.filter(
+      (slot) => slot.originDate !== anchorIso && !allMaterialized.has(slot.originKey)
     );
-    if (unmaterialized.length === 0) {
+    if (hideVirtuals) {
+      hiddenRecurrencesCount += virtualSlots.length;
       continue;
     }
 
-    const chosenSlots = hasExplicitDateRange
-      ? unmaterialized.slice(0, MAX_VIRTUAL_PER_SERIES_RANGE)
-      : [unmaterialized[0]];
-
-    for (const slot of chosenSlots) {
+    for (const slot of virtualSlots) {
       const displayId = slot.originKey;
       const occKey: RecurrenceIdempotencyKey = {
         seriesId: slot.seriesRecordId,
@@ -268,6 +273,9 @@ export async function projectListRecordsWithRecurrences(
         endLocal: rec.endLocal ? slot.endLocal : null,
         dueLocal: rec.dueLocal ? slot.dueLocal : null,
       };
+      if (hasExplicitDateRange && !matchesExplicitDateRange(virtualRecord, fromIso, toIso)) {
+        continue;
+      }
       projectedOccurrences[displayId] = {
         displayId,
         seriesRecordId: rec.id,
@@ -282,6 +290,6 @@ export async function projectListRecordsWithRecurrences(
   return {
     records: sortProjectedRecordsIfDateSorted(projectedList, filters),
     projectedOccurrences,
-    hiddenRecurrencesCount: 0,
+    hiddenRecurrencesCount,
   };
 }

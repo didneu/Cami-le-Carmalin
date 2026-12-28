@@ -285,7 +285,7 @@ export function createUniversalRenderer(
       activeViewId = normalizeViewId(active.payload?.defaultViewId);
       offset = 0;
     }
-    const hideRec = active.payload?.hideRecurrencesByDefault === true;
+    const hideRec = active.payload?.hideRecurrencesByDefault !== false;
     const nextHideRecSig = `${active.id}|${hideRec ? '1' : '0'}`;
     if (nextHideRecSig !== lastHideRecSig) {
       lastHideRecSig = nextHideRecSig;
@@ -429,7 +429,7 @@ export function createUniversalRenderer(
       resetAllFilters: () => {
         searchQuery = '';
         statusFilter = [];
-        const hideRec = lastActiveSpace?.payload?.hideRecurrencesByDefault === true;
+        const hideRec = lastActiveSpace?.payload?.hideRecurrencesByDefault !== false;
         filtersState = createDefaultViewFiltersState({ showRecurrences: !hideRec });
         includeArchived = false;
         includeTrashed = false;

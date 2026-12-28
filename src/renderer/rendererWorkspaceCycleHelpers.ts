@@ -271,7 +271,10 @@ export async function queryAndProjectPluginView(params: {
     isStale,
   } = params;
   const effStatus = resolveEffectiveStatusFilter(activeSpace, explicitStatus, includeTrashed, filters);
+  const enabledModules = extractEnabledModules(activeSpace);
   const hasDate = Boolean(filters.dateRange.fromIso || filters.dateRange.toIso);
+  const deferDateRange =
+    hasDate && !includeTrashed && isRecurrencesModuleEnabled(enabledModules) && filters.showRecurrences;
   const res = await queryBus.queryRecords({
     ownerCarnetId: activeSpace.id,
     kind: activeTableId ? `tbl_${activeTableId}` : undefined,
@@ -280,7 +283,7 @@ export async function queryAndProjectPluginView(params: {
     statusFilter: effStatus,
     priorityFilter: filters.priorityFilter.length > 0 ? [...filters.priorityFilter] : undefined,
     categoryIds: filters.categoryFilter.length > 0 ? [...filters.categoryFilter] : undefined,
-    dateRange: hasDate
+    dateRange: hasDate && !deferDateRange
       ? { field: 'any', fromIso: filters.dateRange.fromIso, toIso: filters.dateRange.toIso }
       : undefined,
     sortBy: SORT_FIELD_MAP[filters.sortBy],
@@ -288,8 +291,8 @@ export async function queryAndProjectPluginView(params: {
     includeArchived,
     includeTrashed: includeTrashed ? true : undefined,
     onlyTrashed: includeTrashed ? true : undefined,
-    limit: pageLimit,
-    offset,
+    limit: deferDateRange ? Math.max(pageLimit, 500) : pageLimit,
+    offset: deferDateRange ? 0 : offset,
     requestSeq: reqSeq,
   });
   if (isStale()) return null;
@@ -308,16 +311,15 @@ export async function queryAndProjectPluginView(params: {
   const projected = await projectListRecordsWithRecurrences({
     items: res.page.items,
     materializedOriginKeys: counts.materializedOriginKeys,
-    enabledModules: extractEnabledModules(activeSpace),
+    enabledModules,
     includeTrashed,
     filters,
     nowMs,
   });
   if (isStale()) return null;
-  const visibleCount = Math.max(
-    0,
-    res.page.totalCount + (projected.records.length - res.page.items.length)
-  );
+  const visibleCount = deferDateRange
+    ? projected.records.length
+    : Math.max(0, res.page.totalCount + (projected.records.length - res.page.items.length));
   const hiddenByDefaultsCount =
     counts.hiddenCompletedCount +
     counts.hiddenArchivableCount +

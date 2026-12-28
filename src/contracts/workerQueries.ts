@@ -149,6 +149,8 @@ export interface RecurrenceRuleSpec {
   readonly byWeekdays?: readonly number[];
   readonly byMonthDay?: number | null;
   readonly nthWeekday?: RecurrenceNthWeekday | null;
+  readonly anchor?: 'due' | 'start';
+  readonly businessDaysOnly?: boolean;
   readonly endRule?: RecurrenceEndRule;
   readonly excludedOriginDates?: readonly IsoDateOnly[];
   readonly maxWindowOccurrences?: number;

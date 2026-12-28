@@ -35,7 +35,7 @@
   "defaultPriority": "normale",
   "hideCompletedByDefault": true,
   "hideArchivableByDefault": true,
-  "hideRecurrencesByDefault": false,
+  "hideRecurrencesByDefault": true,
   "requiredCapability": "template:01-carnet-echeances",
   "schemaVersion": 1
 }

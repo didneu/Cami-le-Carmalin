@@ -52,19 +52,41 @@ interface SeriesExpandResult {
   readonly truncated: boolean;
 }
 
-function isSeriesEligible(record: CanonicalRecord): ParsedIsoDateParts | null {
+function isSeriesEligible(
+  record: CanonicalRecord,
+  anchor?: 'due' | 'start'
+): ParsedIsoDateParts | null {
   if (!isPlainObject(record)) return null;
   if (record.deletedAt !== null && record.deletedAt !== undefined) return null;
   if (record.statusCode === 'supprime') return null;
   if (record.trashedAtMs !== null && record.trashedAtMs !== undefined) return null;
   if (record.archivedAtMs !== null && record.archivedAtMs !== undefined) return null;
-  if (typeof record.startLocal === 'string') {
-    return parseIsoDateParts(record.startLocal);
+  const preferDue = anchor === 'due';
+  const primary = preferDue ? record.dueLocal : record.startLocal;
+  const fallback = preferDue ? record.startLocal : record.dueLocal;
+  if (typeof primary === 'string') {
+    return parseIsoDateParts(primary);
   }
-  if ((record.startLocal === null || record.startLocal === undefined) && typeof record.dueLocal === 'string') {
-    return parseIsoDateParts(record.dueLocal);
+  if ((primary === null || primary === undefined) && typeof fallback === 'string') {
+    return parseIsoDateParts(fallback);
   }
   return null;
+}
+
+function adjustToBusinessDay(isoDate: IsoDateOnly): IsoDateOnly {
+  const parts = parseIsoDateParts(isoDate);
+  if (!parts) return isoDate;
+  const wd = getIsoWeekday(parts.year, parts.month, parts.day);
+  if (wd === 6) return addCalendarDays(isoDate, 2) ?? isoDate;
+  if (wd === 7) return addCalendarDays(isoDate, 1) ?? isoDate;
+  return isoDate;
+}
+
+function isWeekendIso(isoDate: IsoDateOnly): boolean {
+  const parts = parseIsoDateParts(isoDate);
+  if (!parts) return false;
+  const wd = getIsoWeekday(parts.year, parts.month, parts.day);
+  return wd === 6 || wd === 7;
 }
 
 function buildSlotForOccurrence(
@@ -128,25 +150,41 @@ function expandSingleSeries(
       ? Math.max(1, Math.trunc(rule.endRule.maxOccurrences))
       : null;
   const excludedSet = new Set<IsoDateOnly>(rule.excludedOriginDates ?? []);
+  const emittedDates = new Set<IsoDateOnly>();
   const slots: VirtualOccurrenceSlot[] = [];
+  const interval = Math.max(1, Math.trunc(rule.interval));
+  const bizOnly = rule.businessDaysOnly === true;
+  const skipWeekendDaily = bizOnly && rule.frequency === 'daily' && interval === 1;
   let truncated = false;
   let iterations = 0;
 
-  const tryEmit = (originDate: IsoDateOnly, occIdx: number): 'continue' | 'stop' => {
+  const tryEmit = (rawOriginDate: IsoDateOnly, occIdx: number): 'continue' | 'stop' => {
     if (maxCount !== null && occIdx >= maxCount) return 'stop';
-    if (originDate > effectiveEndIso) return 'stop';
+    if (skipWeekendDaily && isWeekendIso(rawOriginDate)) {
+      if (rawOriginDate > effectiveEndIso) return 'stop';
+      return 'continue';
+    }
+    const originDate = bizOnly && !skipWeekendDaily
+      ? adjustToBusinessDay(rawOriginDate)
+      : rawOriginDate;
+    if (originDate > effectiveEndIso) {
+      if (rawOriginDate > effectiveEndIso) return 'stop';
+      return 'continue';
+    }
     if (originDate < d0Iso || originDate < windowStartIso) return 'continue';
-    if (excludedSet.has(originDate)) return 'continue';
+    if (excludedSet.has(originDate) || excludedSet.has(rawOriginDate)) return 'continue';
+    if (emittedDates.has(originDate)) return 'continue';
     if (slots.length >= maxEmit) {
       truncated = true;
       return 'stop';
     }
     const slot = buildSlotForOccurrence(record, d0Iso, originDate, occIdx);
-    if (slot) slots.push(slot);
+    if (slot) {
+      emittedDates.add(originDate);
+      slots.push(slot);
+    }
     return 'continue';
   };
-
-  const interval = Math.max(1, Math.trunc(rule.interval));
 
   if (rule.frequency === 'daily') {
     const startDelta = diffCalendarDays(d0Iso, windowStartIso);
@@ -303,10 +341,10 @@ export function expandRecurrenceWindow(
   const truncatedSeriesIds: UUIDv7[] = [];
 
   for (const record of input.seriesRecords) {
-    const d0Parts = isSeriesEligible(record);
-    if (!d0Parts) continue;
     const rule = extractRecurrenceRule(record);
     if (!rule) continue;
+    const d0Parts = isSeriesEligible(record, rule.anchor);
+    if (!d0Parts) continue;
 
     const maxEmit = resolveEffectiveCap(rule, input.maxOccurrencesPerSeries);
     const expanded = expandSingleSeries(
@@ -347,10 +385,10 @@ export function computeNextOccurrenceAfter(
   afterOriginDate: string,
   currentOccIdx?: number
 ): VirtualOccurrenceSlot | null {
-  const d0Parts = isSeriesEligible(record);
-  if (!d0Parts) return null;
   const rule = extractRecurrenceRule(record);
   if (!rule) return null;
+  const d0Parts = isSeriesEligible(record, rule.anchor);
+  if (!d0Parts) return null;
 
   const afterIso = toDateOnlyIso(afterOriginDate);
   if (!afterIso) return null;

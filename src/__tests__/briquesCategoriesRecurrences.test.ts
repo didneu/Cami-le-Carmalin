@@ -205,6 +205,8 @@ function makeRule(overrides: Partial<RecurrenceEditorRule> = {}): RecurrenceEdit
     endMode: 'never',
     untilDate: '',
     maxCount: 10,
+    durationAmount: 3,
+    durationUnit: 'month',
     ...overrides,
   };
 }

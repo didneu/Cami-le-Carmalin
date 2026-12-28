@@ -2297,14 +2297,40 @@ textarea.cami-field-control {
   color: var(--cami-on-accent);
 }
 
-.cami-brique-recurrence-monthly,
-.cami-brique-recurrence-end-row {
+.cami-brique-recurrence-monthly {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
 }
 
+.cami-brique-recurrence-end-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  align-items: center;
+}
+
+.cami-brique-recurrence-end-row > :first-child {
+  flex: 1 1 215px;
+  min-width: 195px;
+}
+
+.cami-brique-recurrence-end-row > input[type="number"] {
+  flex: 0 1 88px;
+  min-width: 72px;
+}
+
+.cami-brique-recurrence-end-row > select:not(:first-child),
+.cami-brique-recurrence-end-row > input[type="date"] {
+  flex: 1 1 120px;
+  min-width: 108px;
+}
+
 .cami-brique-recurrence-error {
+  margin: 0;
+}
+
+.cami-brique-recurrence-anchor-hint {
   margin: 0;
 }
 
@@ -2529,9 +2555,26 @@ textarea.cami-field-control {
   background-color: var(--cami-surface-active);
 }
 
+.cami-editor-accordion-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .cami-editor-accordion-label {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.cami-editor-accordion-summary {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-data));
+  font-weight: 500;
+  color: var(--cami-recurrence-fg);
+  line-height: 1.3;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .cami-editor-accordion-meta {
@@ -3186,6 +3229,25 @@ textarea.cami-field-control {
   opacity: 0.65;
   border-style: dashed;
   border-color: var(--cami-accent);
+}
+
+.cami-list-row--virtual-occurrence {
+  background-color: var(--cami-recurrence-bg);
+  border-color: var(--cami-recurrence-border);
+  border-style: dashed;
+}
+
+.cami-list-row--virtual-occurrence .cami-list-title-btn {
+  color: var(--cami-recurrence-fg);
+}
+
+.cami-list-row--virtual-occurrence .cami-list-due {
+  color: var(--cami-recurrence-fg);
+}
+
+.cami-list-row--virtual-occurrence:hover {
+  background-color: var(--cami-recurrence-bg);
+  border-color: var(--cami-recurrence-fg);
 }
 
 .cami-list-row-main {

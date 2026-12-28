@@ -81,7 +81,8 @@ export type ElementEditorBriqueMounter = (
   briqueKey: string,
   host: HTMLElement,
   draft: ElementEditorDraft,
-  onPatch: (patch: Partial<ElementEditorDraft>) => void
+  onPatch: (patch: Partial<ElementEditorDraft>) => void,
+  subscribeDatesChange?: (listener: () => void) => () => void
 ) => (() => void) | void;
 
 export interface EditorSectionsContext {
@@ -97,6 +98,7 @@ export interface EditorSectionsContext {
   readonly fieldRegistry?: FieldRegistryContract<HTMLElement>;
   readonly links: readonly ElementLinkSummary[];
   readonly onMountBriqueSection?: ElementEditorBriqueMounter;
+  readonly subscribeDatesChange?: (listener: () => void) => () => void;
   readonly onOpenLinkedRecord?: (recordId: string) => void;
   readonly onPatch: (patch: Partial<ElementEditorDraft>) => void;
   readonly onMutate: () => void;

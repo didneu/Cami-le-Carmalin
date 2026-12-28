@@ -19,6 +19,7 @@ import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { localIsoToUtcMs } from '../compute/dateTimeMath.ts';
 import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
+import { readRecurrenceSummaryInput } from '../i18n/recurrenceSummary.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { ProgressBus } from '../kernel/progressBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
@@ -166,11 +167,19 @@ export async function saveCarnetEditorDraft(
   const actorId = deps.userContext.getActiveUser()?.userId ?? null;
   const enabledModules = extractEnabledModules(params.space);
   const facets = draftToFacets(draft, enabledModules);
-  const { startUtcMs, endUtcMs, dueUtcMs } = computeDraftUtcTimestamps(draft);
-  const startLocal = draft.timeMode === 'none' ? null : draft.startLocal;
-  const endLocal = draft.timeMode === 'none' ? null : draft.endLocal;
-  const startTz = draft.timeMode === 'zoned' ? draft.startTz : null;
-  const endTz = draft.timeMode === 'zoned' ? draft.endTz : null;
+  const hasRecurrence = readRecurrenceSummaryInput(draft).input !== null;
+  const effectiveTimeMode =
+    draft.timeMode === 'none' && hasRecurrence && (draft.startLocal || draft.endLocal)
+      ? 'date_only'
+      : draft.timeMode;
+  const effectiveDraft = effectiveTimeMode === draft.timeMode
+    ? draft
+    : { ...draft, timeMode: effectiveTimeMode };
+  const { startUtcMs, endUtcMs, dueUtcMs } = computeDraftUtcTimestamps(effectiveDraft);
+  const startLocal = effectiveTimeMode === 'none' ? null : effectiveDraft.startLocal;
+  const endLocal = effectiveTimeMode === 'none' ? null : effectiveDraft.endLocal;
+  const startTz = effectiveTimeMode === 'zoned' ? effectiveDraft.startTz : null;
+  const endTz = effectiveTimeMode === 'zoned' ? effectiveDraft.endTz : null;
 
   const res = await deps.runInternalDispatch(() => {
     if (params.mode === 'edit' && params.record) {
@@ -182,7 +191,7 @@ export async function saveCarnetEditorDraft(
           title: draft.title,
           statusCode: draft.statusCode,
           priorityCode: draft.priorityCode,
-          timeMode: draft.timeMode,
+          timeMode: effectiveTimeMode,
           startLocal,
           endLocal,
           startTz,
@@ -206,7 +215,7 @@ export async function saveCarnetEditorDraft(
       priorityCode: draft.priorityCode,
       actorId,
       timestampMs: ts,
-      timeMode: draft.timeMode,
+      timeMode: effectiveTimeMode,
       parentId: draft.parentId,
       facets,
     });
@@ -338,7 +347,7 @@ export function openCarnetEditorModal(
     doc: params.doc,
     stack: deps.stack,
     onDelete: params.onDelete ?? defaultDeleteHandler,
-    onMountBriqueSection: (briqueKey, host, draft, onPatch) => {
+    onMountBriqueSection: (briqueKey, host, draft, onPatch, subscribeDatesChange) => {
       const parsed = parseBriqueModuleKey(briqueKey);
       if (!parsed.isValid || !activeSet.has(parsed.briqueId)) return undefined;
       const loader = deps.getBriqueLoader(parsed.briqueId);
@@ -352,7 +361,25 @@ export function openCarnetEditorModal(
       const extraCtx: Record<string, unknown> = {
         doc: params.doc,
         syncDraftOnInput: true,
-        record: params.record ?? { id: draft.id ?? '', facets: draft.facets, hlcUpdated: '' },
+        record: params.record ?? {
+          id: draft.id ?? '',
+          startLocal: draft.startLocal,
+          dueLocal: draft.dueLocal,
+          facets: draft.facets,
+          hlcUpdated: '',
+        },
+        ...(parsed.briqueId === 'recurrences'
+          ? {
+              getAnchorDateIso: (anchor: 'due' | 'start') => {
+                const raw = anchor === 'due'
+                  ? (draft.dueLocal ?? draft.startLocal ?? '')
+                  : (draft.startLocal ?? draft.dueLocal ?? '');
+                const iso = raw.trim().slice(0, 10);
+                return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : '';
+              },
+              ...(subscribeDatesChange ? { subscribeDatesChange } : {}),
+            }
+          : {}),
         ...(parsed.briqueId === 'recurrences' && params.occurrenceKey
           ? { occurrenceKey: params.occurrenceKey }
           : {}),

@@ -135,7 +135,7 @@ test('Carnet #1 — createCarnetFromBlueprint(), conversion Option M1 & Parité 
   assert.equal(payload.defaultPriority, 'normale');
   assert.equal(payload.hideCompletedByDefault, true);
   assert.equal(payload.hideArchivableByDefault, true);
-  assert.equal(payload.hideRecurrencesByDefault, false);
+  assert.equal(payload.hideRecurrencesByDefault, true);
   assert.equal(payload.noticeHtmlId, '01-carnet-echeances');
   assert.equal(payload.access, 'local_private');
   assert.deepEqual(payload.enabledModules, created.instanceKeys);

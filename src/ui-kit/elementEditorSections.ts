@@ -5,6 +5,10 @@
  */
 
 import { i18n } from '../i18n/i18n.ts';
+import {
+  formatRecordRecurrenceShortLabel,
+  readRecurrenceSummaryInput,
+} from '../i18n/recurrenceSummary.ts';
 import { mkEl } from './domUtils.ts';
 import { buildRemindersSection, createAccordion } from './elementEditorReminders.ts';
 import {
@@ -40,6 +44,7 @@ export {
 export interface EditorSectionsHandle {
   readonly element: HTMLDivElement;
   setReminderError(message: string | null): void;
+  syncRecurrenceSummary(): void;
   dispose(): void;
 }
 
@@ -243,11 +248,11 @@ export function buildEditorSections(ctx: EditorSectionsContext): EditorSectionsH
   if (hasEditorModule(ctx.enabledModules, 'categories')) {
     root.appendChild(buildCategoriesSection(ctx, cleanups));
   }
+  let syncRecurrenceSummary = (): void => {
+    /* noop if recurrences disabled */
+  };
   if (hasEditorModule(ctx.enabledModules, 'recurrences')) {
-    const recFacet = ctx.draft.facets?.recurrences;
-    const hasRecurrenceRule = Boolean(
-      recFacet && typeof recFacet === 'object' && !Array.isArray(recFacet) && Object.keys(recFacet).length > 0
-    );
+    const hasRecurrenceRule = readRecurrenceSummaryInput(ctx.draft).input !== null;
     const recAcc = createAccordion(
       ctx,
       'recurrences',
@@ -256,10 +261,25 @@ export function buildEditorSections(ctx: EditorSectionsContext): EditorSectionsH
       null,
       cleanups
     );
+    syncRecurrenceSummary = (): void => {
+      const label = formatRecordRecurrenceShortLabel(ctx.draft, i18n);
+      recAcc.setSummary(label);
+    };
+    syncRecurrenceSummary();
     if (ctx.onMountBriqueSection) {
       const host = mkEl(ctx.doc, 'div', 'cami-editor-brique-host');
       recAcc.panel.appendChild(host);
-      const unmount = ctx.onMountBriqueSection('recurrences', host, ctx.draft, ctx.onPatch);
+      const patchedOnPatch = (patch: Partial<typeof ctx.draft>): void => {
+        ctx.onPatch(patch);
+        syncRecurrenceSummary();
+      };
+      const unmount = ctx.onMountBriqueSection(
+        'recurrences',
+        host,
+        ctx.draft,
+        patchedOnPatch,
+        ctx.subscribeDatesChange
+      );
       if (typeof unmount === 'function') cleanups.push(unmount);
     } else {
       recAcc.panel.appendChild(
@@ -316,6 +336,7 @@ export function buildEditorSections(ctx: EditorSectionsContext): EditorSectionsH
         reminders.errorEl.setAttribute('hidden', '');
       }
     },
+    syncRecurrenceSummary,
     dispose(): void {
       while (cleanups.length > 0) cleanups.pop()?.();
     },

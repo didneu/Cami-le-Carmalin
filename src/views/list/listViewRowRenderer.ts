@@ -12,6 +12,7 @@ import type { FieldDefinition } from '../../contracts/extensibility.ts';
 import type { ProjectedListOccurrenceMeta } from '../../contracts/plugins.ts';
 import type { CanonicalRecord } from '../../contracts/store.ts';
 import type { I18nContract } from '../../contracts/workers.ts';
+import { formatRecordRecurrenceHumanSummary } from '../../i18n/recurrenceSummary.ts';
 import { createRecurrenceIconSvg, createTrashIconSvg } from '../../theme/icons.ts';
 import {
   createBadge,
@@ -329,6 +330,10 @@ export function renderListRows(params: RenderRowsParams): void {
         `${occMeta.occurrenceKey.seriesId}|${occMeta.occurrenceKey.originDate}|${occMeta.occurrenceKey.occIdx}`;
       li.setAttribute('data-occurrence-key', ser);
       li.setAttribute('data-series-record-id', occMeta.seriesRecordId);
+      if (occMeta.isVirtualOccurrence) {
+        li.classList.add('cami-list-row--virtual-occurrence');
+        li.setAttribute('data-virtual-occurrence', 'true');
+      }
     }
 
     li.addEventListener(
@@ -421,9 +426,13 @@ export function renderListRows(params: RenderRowsParams): void {
       const recState = resolveRecordRecurrenceState(rec);
       if (recState.isRecurring || occMeta) {
         const isException = recState.isException || Boolean(occMeta?.isDetachedOccurrence);
-        const tip = i18nSvc.t(
+        const stateLabel = i18nSvc.t(
           isException ? 'badge.recurrence_exception' : 'badge.recurrence_standard'
         );
+        const humanSummary = formatRecordRecurrenceHumanSummary(rec, i18nSvc);
+        const tip = recState.isRecurring && humanSummary.length > 0
+          ? `${stateLabel} — ${humanSummary}`
+          : stateLabel;
         mainCell.appendChild(
           createRecurrenceIconSvg(isException, { title: tip, ariaLabel: tip, doc })
         );
@@ -458,8 +467,12 @@ export function renderListRows(params: RenderRowsParams): void {
       }
     }
 
-    if (typeof rec.dueLocal === 'string' && rec.dueLocal.trim().length > 0) {
-      const dueEl = mkEl(doc, 'span', 'cami-list-due', rec.dueLocal);
+    const displayDate =
+      typeof rec.dueLocal === 'string' && rec.dueLocal.trim().length > 0
+        ? rec.dueLocal
+        : (typeof rec.startLocal === 'string' && rec.startLocal.trim().length > 0 ? rec.startLocal : '');
+    if (displayDate.length > 0) {
+      const dueEl = mkEl(doc, 'span', 'cami-list-due', displayDate);
       dueEl.setAttribute('data-list-due', 'true');
       metaCell.appendChild(dueEl);
     }

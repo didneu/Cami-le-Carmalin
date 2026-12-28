@@ -115,6 +115,20 @@ export function createElementEditorModal(
   let nearDupCleanup: (() => void) | null = null;
   let nearDupSeq = 0;
   let entitiesCleanup: (() => void) | null = null;
+  const dateListeners = new Set<() => void>();
+  let sectionsHandle: ReturnType<typeof buildEditorSections> | null = null;
+  const subscribeDatesChange = (listener: () => void): (() => void) => {
+    dateListeners.add(listener);
+    return () => {
+      dateListeners.delete(listener);
+    };
+  };
+  const notifyDatesChange = (): void => {
+    sectionsHandle?.syncRecurrenceSummary();
+    for (const listener of Array.from(dateListeners)) {
+      listener();
+    }
+  };
 
   const isDirty = (): boolean => !readOnly && !savedFlag && JSON.stringify(draft) !== initialSnapshot;
 
@@ -199,8 +213,14 @@ export function createElementEditorModal(
     statusOptions: options.statusOptions,
     priorityOptions: options.priorityOptions,
     cleanups,
-    onTimeModeChange: renderTzRow,
-    onCapacityChange: updateCapacity,
+    onTimeModeChange: () => {
+      renderTzRow();
+      notifyDatesChange();
+    },
+    onCapacityChange: () => {
+      updateCapacity();
+      notifyDatesChange();
+    },
   };
   let refs: EssentialFieldRefs = {
     titleField: null,
@@ -306,10 +326,12 @@ export function createElementEditorModal(
     fieldRegistry: options.fieldRegistry,
     links: options.links ?? [],
     onMountBriqueSection: options.onMountBriqueSection,
+    subscribeDatesChange,
     onOpenLinkedRecord: options.onOpenLinkedRecord,
     onPatch: (patch) => Object.assign(draft, patch),
     onMutate: () => saveErrorEl.setAttribute('hidden', ''),
   });
+  sectionsHandle = sections;
   layout.appendChild(mainCol);
   layout.appendChild(sections.element);
   formRoot.appendChild(layout);
@@ -462,6 +484,7 @@ export function createElementEditorModal(
     }
     entitiesSlot?.replaceChildren();
     clearTzRow();
+    dateListeners.clear();
     sections.dispose();
     while (mountedButtons.length > 0) mountedButtons.pop()?.unmount();
     while (cleanups.length > 0) cleanups.pop()?.();
