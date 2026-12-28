@@ -331,7 +331,9 @@ function createBrowserPowerHostAdapter(win?: Window, doc?: Document): PowerGover
 function resolveGoogleDriveRedirectUri(win?: Window, override?: string): string {
   if (override && override.trim().length > 0) return override.trim();
   if (win?.location?.origin && win.location.origin !== 'null') {
-    return `${win.location.origin}${win.location.pathname || '/'}`;
+    const rawPath = win.location.pathname || '/';
+    const canonicalPath = rawPath.replace(/\/index\.html$/i, '/');
+    return `${win.location.origin}${canonicalPath || '/'}`;
   }
   return 'http://localhost:3000/';
 }
