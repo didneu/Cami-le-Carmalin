@@ -8,6 +8,7 @@ import type { CarnetToneId } from '../contracts/core.ts';
 import type { FieldDefinition } from '../contracts/extensibility.ts';
 import type { FieldRegistryContract } from '../contracts/plugins.ts';
 import { i18n } from '../i18n/i18n.ts';
+import { readRecurrenceSummaryInput } from '../i18n/recurrenceSummary.ts';
 import { createButton, type ButtonController } from './button.ts';
 import { mkEl, resolveDoc } from './domUtils.ts';
 import {
@@ -221,6 +222,7 @@ export function createElementEditorModal(
       updateCapacity();
       notifyDatesChange();
     },
+    onDatesChange: notifyDatesChange,
   };
   let refs: EssentialFieldRefs = {
     titleField: null,
@@ -327,6 +329,7 @@ export function createElementEditorModal(
     links: options.links ?? [],
     onMountBriqueSection: options.onMountBriqueSection,
     subscribeDatesChange,
+    onDatesChange: notifyDatesChange,
     onOpenLinkedRecord: options.onOpenLinkedRecord,
     onPatch: (patch) => Object.assign(draft, patch),
     onMutate: () => saveErrorEl.setAttribute('hidden', ''),
@@ -386,6 +389,14 @@ export function createElementEditorModal(
         ok = false;
       } else if (draft.actualMinutes > MAX_DURATION_MINUTES) {
         refs.actualField?.setError(i18n.t('editor.error_duration_max', { max: MAX_DURATION_MINUTES }));
+        ok = false;
+      }
+    }
+    if (hasEditorModule(options.enabledModules, 'recurrences')) {
+      const recCheck = readRecurrenceSummaryInput(draft);
+      if (recCheck.input !== null && !recCheck.anchorDateIso) {
+        saveErrorEl.textContent = i18n.t('brique.recurrences.error_anchor_required');
+        saveErrorEl.removeAttribute('hidden');
         ok = false;
       }
     }

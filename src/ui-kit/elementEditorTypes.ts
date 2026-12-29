@@ -99,6 +99,7 @@ export interface EditorSectionsContext {
   readonly links: readonly ElementLinkSummary[];
   readonly onMountBriqueSection?: ElementEditorBriqueMounter;
   readonly subscribeDatesChange?: (listener: () => void) => () => void;
+  readonly onDatesChange?: () => void;
   readonly onOpenLinkedRecord?: (recordId: string) => void;
   readonly onPatch: (patch: Partial<ElementEditorDraft>) => void;
   readonly onMutate: () => void;

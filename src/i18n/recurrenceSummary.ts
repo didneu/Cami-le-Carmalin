@@ -6,7 +6,7 @@
  */
 
 import type { IsoDateOnly, RecurrenceDurationUnit, RecurrenceEndRule } from '../contracts/core.ts';
-import type { RecurrenceFrequency } from '../contracts/workerQueries.ts';
+import type { RecurrenceAnchorKey, RecurrenceFrequency } from '../contracts/workerQueries.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 
 export interface RecurrenceSummaryInput {
@@ -16,14 +16,16 @@ export interface RecurrenceSummaryInput {
   readonly byWeekdays?: readonly number[];
   readonly byMonthDay?: number | null;
   readonly nthWeekday?: { readonly ordinal: number; readonly weekday: number } | null;
-  readonly anchor?: 'due' | 'start';
+  readonly anchor?: RecurrenceAnchorKey;
   readonly businessDaysOnly?: boolean;
   readonly endRule?: RecurrenceEndRule;
 }
 
 export interface RecurrenceRecordLike {
   readonly startLocal?: string | null;
+  readonly endLocal?: string | null;
   readonly dueLocal?: string | null;
+  readonly customFieldValues?: Readonly<Record<string, unknown>> | null;
   readonly facets?: Readonly<Record<string, unknown>> | null;
 }
 
@@ -182,9 +184,75 @@ export function formatRecurrenceDurationFr(
   );
 }
 
+function parseSummaryAnchor(raw: unknown): RecurrenceAnchorKey {
+  if (typeof raw !== 'string') return 'due';
+  const trimmed = raw.trim();
+  if (trimmed === 'start' || trimmed === 'end' || trimmed === 'due') return trimmed;
+  if (trimmed.startsWith('custom:') && trimmed.slice('custom:'.length).trim().length > 0) {
+    return `custom:${trimmed.slice('custom:'.length).trim()}`;
+  }
+  return 'due';
+}
+
+function readRawCustomDate(raw: unknown): string | null {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (isObj(raw)) {
+    const cand = raw.value ?? raw.date ?? raw.local;
+    if (typeof cand === 'string') {
+      const trimmed = cand.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    }
+  }
+  return null;
+}
+
+function pickFirstNonEmpty(...values: readonly (string | null | undefined)[]): string | null {
+  for (const raw of values) {
+    if (typeof raw === 'string' && raw.trim().length > 0) return raw.trim();
+  }
+  return null;
+}
+
+/**
+ * Miroir pur sans dépendance `src/compute/` de `resolveRecurrenceAnchorIso`
+ * (contrat DAG : `src/i18n/` ne peut importer que `contracts`/`theme`/`ui-kit`/`i18n`).
+ * Supporte `due` (défaut unique), `start`, `end` et `custom:<key>` (avec lecture live `customFieldValues`).
+ */
+export function resolveSummaryAnchorDateIso(
+  record: RecurrenceRecordLike | null | undefined,
+  anchor?: RecurrenceAnchorKey
+): string {
+  if (!record) return '';
+  const key = parseSummaryAnchor(anchor);
+  let raw: string | null = null;
+  if (key.startsWith('custom:')) {
+    const fieldKey = key.slice('custom:'.length).trim();
+    if (isObj(record.customFieldValues)) {
+      raw = readRawCustomDate(record.customFieldValues[fieldKey]);
+    }
+    if (!raw && isObj(record.facets)) {
+      if (isObj(record.facets.custom)) raw = readRawCustomDate(record.facets.custom[fieldKey]);
+      if (!raw && isObj(record.facets.customFields)) raw = readRawCustomDate(record.facets.customFields[fieldKey]);
+      if (!raw) raw = readRawCustomDate(record.facets[fieldKey]);
+    }
+  } else if (key === 'start') {
+    raw = pickFirstNonEmpty(record.startLocal, record.dueLocal);
+  } else if (key === 'end') {
+    raw = pickFirstNonEmpty(record.endLocal, record.dueLocal, record.startLocal);
+  } else {
+    raw = pickFirstNonEmpty(record.dueLocal, record.startLocal, record.endLocal);
+  }
+  const anchorParts = parseIsoParts(raw);
+  return anchorParts && raw ? raw.slice(0, 10) : '';
+}
+
 /** Extrait un modèle de résumé depuis une fiche canonique ou brouillon (tolérant, sans `compute`). */
 export function readRecurrenceSummaryInput(
-  record: RecurrenceRecordLike | null | undefined
+  record: RecurrenceRecordLike | null | undefined,
+  resolvedAnchorDateIso?: string | null
 ): { readonly input: RecurrenceSummaryInput | null; readonly anchorDateIso: string } {
   if (!record || !isObj(record.facets)) {
     return { input: null, anchorDateIso: '' };
@@ -202,12 +270,10 @@ export function readRecurrenceSummaryInput(
     typeof rawRule.interval === 'number' && Number.isFinite(rawRule.interval) && rawRule.interval >= 1
       ? Math.trunc(rawRule.interval)
       : 1;
-  const anchor: 'due' | 'start' = rawRule.anchor === 'start' ? 'start' : 'due';
-  const rawAnchor = anchor === 'due'
-    ? (record.dueLocal ?? record.startLocal ?? '')
-    : (record.startLocal ?? record.dueLocal ?? '');
-  const anchorParts = parseIsoParts(rawAnchor);
-  const anchorDateIso = anchorParts ? rawAnchor.trim().slice(0, 10) : '';
+  const anchor = parseSummaryAnchor(rawRule.anchor ?? recFacet.anchor);
+  const anchorDateIso = typeof resolvedAnchorDateIso === 'string' && resolvedAnchorDateIso.trim().length > 0
+    ? (parseIsoParts(resolvedAnchorDateIso) ? resolvedAnchorDateIso.trim().slice(0, 10) : '')
+    : resolveSummaryAnchorDateIso(record, anchor);
 
   const rawWeekdays = rawRule.byWeekdays ?? rawRule.daysOfWeek;
   const byWeekdays = Array.isArray(rawWeekdays)
@@ -390,16 +456,18 @@ export function formatRecurrenceShortLabel(
 /** Helpers directs depuis un `CanonicalRecord` ou un brouillon `ElementEditorDraft`. */
 export function formatRecordRecurrenceHumanSummary(
   record: RecurrenceRecordLike | null | undefined,
-  i18nSvc: I18nContract
+  i18nSvc: I18nContract,
+  resolvedAnchorDateIso?: string | null
 ): string {
-  const { input, anchorDateIso } = readRecurrenceSummaryInput(record);
+  const { input, anchorDateIso } = readRecurrenceSummaryInput(record, resolvedAnchorDateIso);
   return formatRecurrenceHumanSummary(input, i18nSvc, anchorDateIso);
 }
 
 export function formatRecordRecurrenceShortLabel(
   record: RecurrenceRecordLike | null | undefined,
-  i18nSvc: I18nContract
+  i18nSvc: I18nContract,
+  resolvedAnchorDateIso?: string | null
 ): string {
-  const { input, anchorDateIso } = readRecurrenceSummaryInput(record);
+  const { input, anchorDateIso } = readRecurrenceSummaryInput(record, resolvedAnchorDateIso);
   return formatRecurrenceShortLabel(input, i18nSvc, anchorDateIso);
 }

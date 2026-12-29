@@ -12,6 +12,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { CanonicalRecord } from '../contracts/store.ts';
 import { expandRecurrenceWindow } from '../compute/recurrenceEngine.ts';
+import { resolveRecurrenceAnchorIso } from '../compute/recurrenceMath.ts';
 import {
   readRecurrenceEditorRule,
   toCanonicalRecurrenceFacet,
@@ -22,7 +23,9 @@ import { i18n } from '../i18n/i18n.ts';
 import {
   formatRecurrenceHumanSummary,
   formatRecurrenceShortLabel,
+  formatRecordRecurrenceHumanSummary,
   formatRecordRecurrenceShortLabel,
+  resolveSummaryAnchorDateIso,
 } from '../i18n/recurrenceSummary.ts';
 import {
   projectListRecordsWithRecurrences,
@@ -350,3 +353,47 @@ test('listRecurrenceProjection : horizon 12 mois, showRecurrences=false par déf
     ['2026-06-05', '2026-07-05', '2026-08-05']
   );
 });
+
+test('recurrenceSummary : parité stricte avec resolveRecurrenceAnchorIso (due, start, end, custom:<key>) et erreur date requise', () => {
+  const rec = makeRecord({
+    id: 'ser-parity',
+    dueLocal: '2026-03-15',
+    startLocal: '2026-03-10',
+    endLocal: '2026-03-20',
+    facets: {
+      custom: { cf_target: '2026-04-08T09:00' },
+      recurrences: {
+        enabled: true,
+        rule: { frequency: 'yearly', interval: 1, anchor: 'custom:cf_target' },
+      },
+    },
+  });
+
+  for (const anchor of ['due', 'start', 'end', 'custom:cf_target', 'custom:missing'] as const) {
+    assert.equal(
+      resolveSummaryAnchorDateIso(rec, anchor),
+      resolveRecurrenceAnchorIso(rec, anchor) ?? '',
+      `Divergence d'ancre pour ${anchor}`
+    );
+  }
+
+  const endOnly = makeRecord({
+    id: 'ser-end-only',
+    dueLocal: null,
+    startLocal: null,
+    endLocal: '2026-09-25',
+  });
+  assert.equal(resolveSummaryAnchorDateIso(endOnly, 'end'), '2026-09-25');
+  assert.equal(resolveSummaryAnchorDateIso(endOnly, 'due'), resolveRecurrenceAnchorIso(endOnly, 'due') ?? '');
+
+  // Résumé avec ancre custom résolue via le moteur
+  const resolved = resolveRecurrenceAnchorIso(rec, 'custom:cf_target');
+  const summary = formatRecordRecurrenceHumanSummary(rec, i18n, resolved);
+  assert.match(summary, /8 avril/i);
+
+  // Validation pure : date de base vide rejetée avec erreur explicite
+  const noAnchorCheck = validateRecurrenceRuleDraft(makeDraftRule({ anchor: 'end' }), '', i18n);
+  assert.equal(noAnchorCheck.ok, false);
+  assert.ok(noAnchorCheck.errors.includes(i18n.t('brique.recurrences.error_anchor_required')));
+});
+

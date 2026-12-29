@@ -175,6 +175,9 @@ function buildCustomFieldsSection(ctx: EditorSectionsContext, cleanups: Array<()
           } else {
             values[field.fieldId] = String(ctrl.value ?? '');
           }
+          if (field.type === 'date' || field.type === 'datetime') {
+            ctx.onDatesChange?.();
+          }
           ctx.onMutate();
         };
         ctrl.addEventListener('input', syncVal);

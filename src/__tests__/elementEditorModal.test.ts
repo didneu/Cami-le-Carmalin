@@ -11,6 +11,22 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FieldDefinition } from '../contracts/extensibility.ts';
+import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
+import { recurrencesBriquePlugin } from '../briques/recurrences/index.ts';
+import { i18n } from '../i18n/i18n.ts';
+import { createCommandBus } from '../kernel/commandBus.ts';
+import { createEntitlementGate } from '../kernel/entitlementGate.ts';
+import { createProgressBus } from '../kernel/progressBus.ts';
+import { createQueryBus, createUiActionBus } from '../kernel/queryAndUiBus.ts';
+import { createUndoStack } from '../kernel/undoStack.ts';
+import { createUserContext } from '../kernel/userContext.ts';
+import {
+  createEmptyEditorDraft,
+  openCarnetEditorModal,
+  saveCarnetEditorDraft,
+  type EditorAndNoticeDeps,
+} from '../renderer/carnetEditorAndNotice.ts';
+import { createDefaultFieldRegistry } from '../ui-kit/fieldRegistry.ts';
 import { installDomHarness, MockEvent } from './helpers/domTestHarness.ts';
 import {
   createElementEditorModal,
@@ -620,3 +636,178 @@ test('ElementEditorModal — P1.7 : plafond MAX_DURATION_MINUTES, troncature dat
     harness.cleanup();
   }
 });
+
+test('Couture réelle modale éditeur → brique Récurrences sans mock : ancrage dynamique, synchro live, blocage sans date et cycle unmount', async () => {
+  const { harness, stack, doc } = createHarnessStack();
+  const createdRecords: CanonicalRecord[] = [];
+  const dataPortMock = {
+    init: async () => ({ ok: true as const, schemaVersion: 1, integrityOk: true, migratedFrom: 0, recoveredFromBackup: false }),
+    close: async () => {},
+    getRecord: async () => ({ record: null }),
+    queryRecords: async () => ({ page: { items: [], totalCount: 0, hasMore: false } }),
+    getSpace: async () => ({ space: null }),
+    listSpaces: async () => ({ spaces: [] }),
+    listLinks: async () => ({ links: [] }),
+    upsertRecord: async (rec: CanonicalRecord) => {
+      createdRecords.push(rec);
+      return { recordId: rec.id, hlc: '0000000000001-0000-dev' };
+    },
+    upsertSpace: async (sp: CanonicalSpace) => ({ spaceId: sp.id, hlc: '0000000000001-0000-dev' }),
+  };
+  const userContext = createUserContext();
+  const commandBus = createCommandBus({
+    dataPort: dataPortMock as never,
+    userContext,
+    entitlementGate: createEntitlementGate(),
+    undoStack: createUndoStack(),
+    now: () => 1_766_200_000_000,
+  });
+  const deps: EditorAndNoticeDeps = {
+    commandBus,
+    queryBus: createQueryBus({ dataPort: dataPortMock as never }),
+    uiActionBus: createUiActionBus(),
+    progressBus: createProgressBus(),
+    userContext,
+    fieldRegistry: createDefaultFieldRegistry(i18n),
+    stack,
+    i18nSvc: i18n,
+    nowFn: () => 1_766_200_000_000,
+    isDisposed: () => false,
+    getBriqueLoader: (id) => (id === 'recurrences' ? async () => recurrencesBriquePlugin : undefined),
+    mountSingleBrique: async (loader, space, slot, instanceId, readOnly, enabledModules, signal, _isAborted, onMounted, extraCtx) => {
+      const plugin = await loader();
+      plugin.mount({
+        container: slot,
+        carnetId: space.id,
+        space,
+        instanceId,
+        readOnly,
+        enabledModules,
+        signal,
+        ...(extraCtx ?? {}),
+      } as never);
+      onMounted(plugin);
+      return true;
+    },
+    safeUnmount: (p) => { void p.unmount(); },
+    onBlockedResult: () => {},
+    onSavedToast: () => {},
+    onRequestRefresh: async () => {},
+    runInternalDispatch: (fn) => fn(),
+  };
+
+  try {
+    const customFields: readonly FieldDefinition[] = [
+      { fieldId: 'cf_echeance_ext', customLabel: 'Échéance externe', type: 'date', order: 0 },
+    ];
+    const space: CanonicalSpace = {
+      id: 'carnet-couture-rec',
+      kind: 'carnet',
+      name: 'Carnet Couture',
+      templateId: '1',
+      payload: {
+        enabledModules: ['recurrences'],
+        defaultTimeMode: 'floating',
+        customFields: customFields as never,
+      },
+      fieldHlc: {},
+      schemaVersion: 1,
+      hlcUpdated: '',
+      deletedAt: null,
+    };
+
+    const ctrl = openCarnetEditorModal(deps, {
+      doc,
+      mode: 'create',
+      space,
+      activeTableId: null,
+      readOnly: false,
+      customFields,
+    }, () => {});
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    const root = ctrl.modal.element;
+    assert.equal(ctrl.getDraft().timeMode, 'floating', 'defaultTimeMode du Carnet doit être repris');
+
+    const anchorSel = root.querySelector('select[name="anchor"]') as unknown as HTMLSelectElement;
+    assert.ok(anchorSel, 'Le sélecteur dynamique d’ancrage doit être monté dans la modale');
+    assert.deepEqual(
+      Array.from(anchorSel.querySelectorAll('option')).map((o) => o.getAttribute('value')),
+      ['due', 'start', 'end', 'custom:cf_echeance_ext']
+    );
+    assert.equal(
+      Array.from(anchorSel.querySelectorAll('option'))[3].textContent,
+      'Échéance externe'
+    );
+
+    // Activation récurrence sans date -> erreur explicite + blocage sauvegarde
+    setControlValue(root.querySelector('[data-editor-field="title"]'), 'Récurrence sans date');
+    setControlValue(root.querySelector('select[name="frequency"]'), 'weekly', 'change');
+    const recErr = root.querySelector('.cami-brique-recurrence-error');
+    assert.ok(recErr && !recErr.hasAttribute('hidden'));
+    assert.equal(recErr.textContent, i18n.t('brique.recurrences.error_anchor_required'));
+    (root.querySelector('.cami-brique-recurrence-actions button.cami-btn--primary') as HTMLButtonElement).click();
+    await flushMicrotasks();
+    assert.equal(createdRecords.length, 0);
+
+    // Saisie de startLocal seul après ouverture -> présélection 'start', repère DD/MM/YYYY, synchro byMonthDay / byWeekdays
+    setControlValue(root.querySelector('[data-editor-field="startLocal"]'), '2026-06-11T14:00'); // jeudi (4), jour 11
+    assert.equal(anchorSel.value, 'start');
+    assert.equal(
+      Array.from(anchorSel.querySelectorAll('option'))[1].textContent,
+      'Date de début (11/06/2026)'
+    );
+    assert.equal((root.querySelector('input[name="byMonthDay"]') as unknown as HTMLInputElement).value, '11');
+    assert.equal(root.querySelector('button[data-weekday="4"]')?.getAttribute('aria-pressed'), 'true');
+    assert.ok(recErr.hasAttribute('hidden'), 'L’erreur d’ancre vide doit disparaître dès qu’une date est saisie');
+
+    // Fermeture propre -> démonte la brique et vide le DOM modal
+    await ctrl.close('programmatic');
+    assert.equal(doc.querySelectorAll('.cami-editor-modal').length, 0);
+
+    // Sans defaultTimeMode et sans récurrence : startLocal saisi n'est JAMAIS effacé silencieusement
+    const plainSpace: CanonicalSpace = {
+      ...space,
+      id: 'carnet-plain',
+      payload: { enabledModules: [] },
+    };
+    const emptyDraft = createEmptyEditorDraft(plainSpace);
+    assert.equal(emptyDraft.timeMode, 'none');
+
+    await saveCarnetEditorDraft(deps, {
+      doc,
+      mode: 'create',
+      space: plainSpace,
+      activeTableId: null,
+      readOnly: false,
+    }, {
+      ...emptyDraft,
+      title: 'Rendez-vous ponctuel',
+      startLocal: '2026-07-04',
+    });
+    assert.equal(createdRecords.length, 1);
+    assert.equal(createdRecords[0].timeMode, 'date_only');
+    assert.equal(createdRecords[0].startLocal, '2026-07-04');
+
+    await saveCarnetEditorDraft(deps, {
+      doc,
+      mode: 'create',
+      space: plainSpace,
+      activeTableId: null,
+      readOnly: false,
+    }, {
+      ...emptyDraft,
+      title: 'Réunion avec heure',
+      startLocal: '2026-07-04T09:30',
+    });
+    assert.equal(createdRecords.length, 2);
+    assert.equal(createdRecords[1].timeMode, 'floating');
+    assert.equal(createdRecords[1].startLocal, '2026-07-04T09:30');
+  } finally {
+    recurrencesBriquePlugin.unmount();
+    stack.dispose();
+    harness.cleanup();
+  }
+});
+

@@ -727,3 +727,123 @@ test('P0.1, P1.2 & P2.3 — Contrat facetKey/value recurrences, multi-conteneurs
     harness.cleanup();
   }
 });
+
+test('Sélecteur dynamique multi-dates, présélection probable, synchro live et blocage sans date', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const space = makeSpace({
+      id: 'c-anchor-dyn',
+      kind: 'carnet',
+      name: 'Carnet Anchor',
+      payload: {
+        enabledModules: ['recurrences'],
+        customFields: [
+          { fieldId: 'cf_event', customLabel: 'Date événement', type: 'date', order: 0 },
+          { fieldId: 'cf_ts', customLabel: 'Rendez-vous précis', type: 'datetime', order: 1 },
+          { fieldId: 'cf_note', customLabel: 'Libellé texte', type: 'text', order: 2 },
+        ],
+      },
+    });
+
+    // 1. Une seule date renseignée (startLocal) -> présélectionnée + repère (DD/MM/YYYY) + natifs & custom date/datetime
+    const singleBox = harness.document.createElement('div');
+    const draftState = {
+      dueLocal: null as string | null,
+      startLocal: '2026-03-18' as string | null, // mercredi (3), jour 18
+      endLocal: null as string | null,
+      cfEvent: '' as string,
+      cfTs: '' as string,
+    };
+    const listeners = new Set<() => void>();
+    const emitDates = () => { for (const fn of listeners) fn(); };
+    const savedChanges: RecurrenceFacetChange[] = [];
+    const abortCtrl = new AbortController();
+
+    recurrencesBriquePlugin.mount({
+      container: singleBox as unknown as HTMLElement,
+      carnetId: 'c-anchor-dyn',
+      space,
+      enabledModules: ['recurrences'],
+      readOnly: false,
+      doc,
+      signal: abortCtrl.signal,
+      getExactAnchorDateIso: (anchor) => {
+        if (anchor === 'due') return draftState.dueLocal ?? '';
+        if (anchor === 'start') return draftState.startLocal ?? '';
+        if (anchor === 'end') return draftState.endLocal ?? '';
+        if (anchor === 'custom:cf_event') return draftState.cfEvent.slice(0, 10);
+        if (anchor === 'custom:cf_ts') return draftState.cfTs.slice(0, 10);
+        return '';
+      },
+      getAnchorDateIso: (anchor) => {
+        if (anchor === 'start') return draftState.startLocal ?? draftState.dueLocal ?? '';
+        if (anchor === 'end') return draftState.endLocal ?? draftState.dueLocal ?? draftState.startLocal ?? '';
+        if (anchor === 'custom:cf_event') return draftState.cfEvent.slice(0, 10);
+        if (anchor === 'custom:cf_ts') return draftState.cfTs.slice(0, 10);
+        return draftState.dueLocal ?? draftState.startLocal ?? draftState.endLocal ?? '';
+      },
+      subscribeDatesChange: (fn) => {
+        listeners.add(fn);
+        return () => { listeners.delete(fn); };
+      },
+      onFacetChange: (ch) => { savedChanges.push(ch); },
+    });
+
+    const anchorSel = singleBox.querySelector('select[name="anchor"]') as unknown as HTMLSelectElement;
+    assert.ok(anchorSel);
+    const opts = Array.from(anchorSel.querySelectorAll('option'));
+    assert.deepEqual(opts.map((o) => o.getAttribute('value')), ['due', 'start', 'end', 'custom:cf_event', 'custom:cf_ts']);
+    assert.equal(anchorSel.value, 'start', 'Seule date renseignée doit être présélectionnée');
+    assert.equal(opts[1].textContent, 'Date de début (18/03/2026)');
+    assert.equal(opts[3].textContent, 'Date événement');
+    assert.equal(opts[4].textContent, 'Rendez-vous précis');
+
+    // Synchronisation initiale byMonthDay=18 et byWeekdays=[3] (mercredi)
+    const monthDayInput = singleBox.querySelector('input[name="byMonthDay"]') as unknown as HTMLInputElement;
+    assert.equal(monthDayInput.value, '18');
+    const wedBtn = singleBox.querySelector('button[data-weekday="3"]') as unknown as HTMLButtonElement;
+    assert.equal(wedBtn.getAttribute('aria-pressed'), 'true');
+
+    // 2. Changement de date live -> recale byMonthDay / byWeekdays tant que non modifiés manuellement
+    draftState.startLocal = '2026-03-20'; // vendredi (5), jour 20
+    emitDates();
+    assert.equal(monthDayInput.value, '20');
+    assert.equal(singleBox.querySelector('button[data-weekday="5"]')?.getAttribute('aria-pressed'), 'true');
+    assert.equal(singleBox.querySelector('button[data-weekday="3"]')?.getAttribute('aria-pressed'), 'false');
+
+    // 3. Modification manuelle de byWeekdays -> préservée lors d'un changement de date ultérieur
+    const monBtn = singleBox.querySelector('button[data-weekday="1"]') as unknown as HTMLButtonElement;
+    monBtn.dispatchEvent(new MockEvent('click', { bubbles: true }) as unknown as Event);
+    draftState.startLocal = '2026-03-25'; // mercredi, jour 25
+    emitDates();
+    assert.equal(monthDayInput.value, '25', 'byMonthDay non touché continue à suivre la date');
+    assert.equal(monBtn.getAttribute('aria-pressed'), 'true', 'byWeekdays touché manuellement reste préservé');
+
+    // 4. Sélection explicite d'une ancre vide (Date de fin) -> erreur claire & blocage de sauvegarde
+    anchorSel.value = 'end';
+    anchorSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const errEl = singleBox.querySelector('.cami-brique-recurrence-error');
+    assert.ok(errEl && errEl.getAttribute('hidden') === null);
+    assert.equal(errEl!.textContent, i18n.t('brique.recurrences.error_anchor_required'));
+
+    const saveBtn = singleBox.querySelector('button.cami-btn--primary')!;
+    saveBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(savedChanges.length, 0, 'Aucune récurrence fantôme ne doit être enregistrée sans date');
+
+    // 5. Annulation -> restaure l'ancre initiale valide et masque l'erreur
+    const cancelBtn = singleBox.querySelector('button.cami-btn--ghost')!;
+    cancelBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    assert.equal(anchorSel.value, 'start');
+    assert.ok(errEl!.getAttribute('hidden') !== null);
+
+    // 6. AbortSignal démonte proprement DOM + écouteurs subscribeDatesChange
+    abortCtrl.abort();
+    assert.equal(singleBox.children.length, 0);
+    assert.equal(listeners.size, 0);
+  } finally {
+    recurrencesBriquePlugin.unmount();
+    harness.cleanup();
+  }
+});

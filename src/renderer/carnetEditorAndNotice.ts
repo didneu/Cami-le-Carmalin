@@ -10,16 +10,22 @@ import type {
   PriorityCode,
   RecurrenceIdempotencyKey,
   SystemStatusCode,
+  TimeMode,
   UUIDv7,
 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { FieldDefinition, UserProfile } from '../contracts/extensibility.ts';
 import type { BriquePlugin, FieldRegistryContract } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
+import type { RecurrenceAnchorKey } from '../contracts/workerQueries.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { localIsoToUtcMs } from '../compute/dateTimeMath.ts';
 import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
-import { readRecurrenceSummaryInput } from '../i18n/recurrenceSummary.ts';
+import {
+  parseCustomAnchorFieldKey,
+  resolveRecurrenceAnchorIso,
+  toDateOnlyIso,
+} from '../compute/recurrenceMath.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { ProgressBus } from '../kernel/progressBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
@@ -110,12 +116,70 @@ export interface EditorAndNoticeDeps {
   readonly readEntityPreferences?: () => Promise<EditorEntityPrefs>;
 }
 
-function createEmptyEditorDraft(space: CanonicalSpace): ElementEditorDraft {
+function resolveDefaultTimeMode(space: CanonicalSpace): TimeMode {
+  const raw = space.payload?.defaultTimeMode;
+  if (raw === 'none' || raw === 'date_only' || raw === 'floating' || raw === 'zoned') {
+    return raw;
+  }
+  if (typeof raw === 'string' && raw.trim().length > 0) {
+    return 'floating';
+  }
+  return 'none';
+}
+
+function hasTimeComponent(raw: string | null | undefined): boolean {
+  return typeof raw === 'string' && /[T ]\d{2}:\d{2}/.test(raw.trim());
+}
+
+function readDraftAnchorSource(draft: ElementEditorDraft): {
+  readonly dueLocal: string | null;
+  readonly startLocal: string | null;
+  readonly endLocal: string | null;
+  readonly facets: Record<string, JsonObject>;
+} {
+  const nextFacets: Record<string, JsonObject> = { ...(draft.facets ?? {}) };
+  if (draft.customFieldValues && Object.keys(draft.customFieldValues).length > 0) {
+    nextFacets.custom = {
+      ...(nextFacets.custom && typeof nextFacets.custom === 'object' ? nextFacets.custom : {}),
+      ...draft.customFieldValues,
+    } as JsonObject;
+  }
+  return {
+    dueLocal: draft.dueLocal,
+    startLocal: draft.startLocal,
+    endLocal: draft.endLocal,
+    facets: nextFacets,
+  };
+}
+
+function readExactDraftAnchorIso(draft: ElementEditorDraft, anchor: RecurrenceAnchorKey): string {
+  const customKey = parseCustomAnchorFieldKey(anchor);
+  if (customKey) {
+    const liveVal = draft.customFieldValues?.[customKey];
+    if (typeof liveVal === 'string') return toDateOnlyIso(liveVal) ?? '';
+    const src = readDraftAnchorSource(draft);
+    const customObj = src.facets.custom as Record<string, unknown> | undefined;
+    const cfObj = src.facets.customFields as Record<string, unknown> | undefined;
+    const raw = customObj?.[customKey] ?? cfObj?.[customKey] ?? src.facets[customKey];
+    if (typeof raw === 'string') return toDateOnlyIso(raw) ?? '';
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const obj = raw as Record<string, unknown>;
+      const cand = obj.value ?? obj.date ?? obj.local;
+      if (typeof cand === 'string') return toDateOnlyIso(cand) ?? '';
+    }
+    return '';
+  }
+  if (anchor === 'start') return toDateOnlyIso(draft.startLocal) ?? '';
+  if (anchor === 'end') return toDateOnlyIso(draft.endLocal) ?? '';
+  return toDateOnlyIso(draft.dueLocal) ?? '';
+}
+
+export function createEmptyEditorDraft(space: CanonicalSpace): ElementEditorDraft {
   return {
     title: '',
     statusCode: readNonEmptyStr(space.payload?.defaultStatus, 'active') as SystemStatusCode,
     priorityCode: readNonEmptyStr(space.payload?.defaultPriority, 'normale') as PriorityCode,
-    timeMode: 'none',
+    timeMode: resolveDefaultTimeMode(space),
     startLocal: null,
     endLocal: null,
     startTz: null,
@@ -167,10 +231,10 @@ export async function saveCarnetEditorDraft(
   const actorId = deps.userContext.getActiveUser()?.userId ?? null;
   const enabledModules = extractEnabledModules(params.space);
   const facets = draftToFacets(draft, enabledModules);
-  const hasRecurrence = readRecurrenceSummaryInput(draft).input !== null;
-  const effectiveTimeMode =
-    draft.timeMode === 'none' && hasRecurrence && (draft.startLocal || draft.endLocal)
-      ? 'date_only'
+  const hasStartOrEnd = Boolean(draft.startLocal?.trim() || draft.endLocal?.trim());
+  const effectiveTimeMode: TimeMode =
+    draft.timeMode === 'none' && hasStartOrEnd
+      ? (hasTimeComponent(draft.startLocal) || hasTimeComponent(draft.endLocal) ? 'floating' : 'date_only')
       : draft.timeMode;
   const effectiveDraft = effectiveTimeMode === draft.timeMode
     ? draft
@@ -364,19 +428,20 @@ export function openCarnetEditorModal(
         record: params.record ?? {
           id: draft.id ?? '',
           startLocal: draft.startLocal,
+          endLocal: draft.endLocal,
           dueLocal: draft.dueLocal,
           facets: draft.facets,
           hlcUpdated: '',
         },
         ...(parsed.briqueId === 'recurrences'
           ? {
-              getAnchorDateIso: (anchor: 'due' | 'start') => {
-                const raw = anchor === 'due'
-                  ? (draft.dueLocal ?? draft.startLocal ?? '')
-                  : (draft.startLocal ?? draft.dueLocal ?? '');
-                const iso = raw.trim().slice(0, 10);
-                return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : '';
-              },
+              customDateFields: customFieldDefs
+                .filter((f) => f.type === 'date' || f.type === 'datetime')
+                .map((f) => ({ fieldId: f.fieldId, label: f.customLabel || f.fieldId })),
+              getExactAnchorDateIso: (anchor: RecurrenceAnchorKey) => readExactDraftAnchorIso(draft, anchor),
+              getAnchorDateIso: (anchor: RecurrenceAnchorKey) => (
+                resolveRecurrenceAnchorIso(readDraftAnchorSource(draft), anchor) ?? ''
+              ),
               ...(subscribeDatesChange ? { subscribeDatesChange } : {}),
             }
           : {}),

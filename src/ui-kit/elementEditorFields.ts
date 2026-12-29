@@ -32,6 +32,7 @@ export interface EssentialFieldsContext {
   readonly cleanups: Array<() => void>;
   readonly onTimeModeChange: () => void;
   readonly onCapacityChange: () => void;
+  readonly onDatesChange?: () => void;
 }
 
 export interface EssentialFieldRefs {
@@ -220,6 +221,7 @@ export function renderEssentialEditable(ctx: EssentialFieldsContext): EssentialF
     onValue: (val) => {
       draft.endLocal = val.trim() || null;
       endField?.setError(null);
+      ctx.onDatesChange?.();
     },
   });
   if (hasDurees) {
