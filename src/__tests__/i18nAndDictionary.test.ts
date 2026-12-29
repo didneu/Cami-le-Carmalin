@@ -548,3 +548,42 @@ test('Tokens CSS — Priorité Faible définie sur les 4 thèmes avec WCAG AA et
   const baseCss = fs.readFileSync(basePath, 'utf8');
   assert.ok(baseCss.includes('[data-priority="faible"]'), 'base.css doit contenir le sélecteur [data-priority="faible"]');
 });
+
+test('i18n & Tokens — Date principale et tokens framboise --cami-overdue-*', () => {
+  // Clés i18n Date principale
+  assert.equal(
+    i18n.t('modal3.primary_date_field'),
+    'Date principale du Carnet (affichage, tri & récurrences)'
+  );
+  assert.equal(i18n.t('modal3.primary_date_option_start'), 'Date de début');
+  assert.equal(i18n.t('modal3.primary_date_option_due'), 'Échéance');
+  assert.equal(i18n.t('modal3.primary_date_option_end'), 'Date de fin');
+  assert.equal(i18n.t('filters.sort_primary_date'), 'Date principale');
+  assert.match(
+    i18n.t('brique.recurrences.anchor_readonly_carnet', { field: 'Date de début' }),
+    /Ancrée sur la date principale du Carnet : Date de début/
+  );
+  assert.match(
+    i18n.t('brique.recurrences.anchor_empty_warning', { field: 'Date de début' }),
+    /Renseignez la date principale du Carnet \(Date de début\)/
+  );
+  assert.equal(
+    i18n.t('listView.primary_date_aria', { date: '15/05/2026' }),
+    'Date principale : 15/05/2026'
+  );
+  assert.equal(i18n.t('listView.overdue_aria'), 'En retard');
+
+  // Jetons --cami-overdue-*
+  const rootDir = process.cwd();
+  const tokensPath = path.join(rootDir, 'src/theme/tokens.css');
+  const tokensCss = fs.readFileSync(tokensPath, 'utf8');
+
+  const overdueFg = tokensCss.match(/--cami-overdue-fg:\s*#[0-9a-fA-F]{6};/g) ?? [];
+  const overdueBorder = tokensCss.match(/--cami-overdue-border:\s*#[0-9a-fA-F]{6};/g) ?? [];
+  const overdueBg = tokensCss.match(/--cami-overdue-bg:\s*rgba\([^)]+\);/g) ?? [];
+
+  assert.equal(overdueFg.length, 4, 'Doit définir --cami-overdue-fg sur les 4 thèmes');
+  assert.equal(overdueBorder.length, 4, 'Doit définir --cami-overdue-border sur les 4 thèmes');
+  assert.equal(overdueBg.length, 4, 'Doit définir --cami-overdue-bg sur les 4 thèmes');
+});
+

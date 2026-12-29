@@ -397,3 +397,56 @@ test('recurrenceSummary : parité stricte avec resolveRecurrenceAnchorIso (due, 
   assert.ok(noAnchorCheck.errors.includes(i18n.t('brique.recurrences.error_anchor_required')));
 });
 
+test('recurrenceSummary : ancre par défaut start et pilotage par carnetPrimaryDateField', () => {
+  const recDual = makeRecord({
+    id: 'ser-dual-dates',
+    startLocal: '2026-05-01',
+    dueLocal: '2026-05-15',
+    endLocal: '2026-05-30',
+    facets: {
+      custom: { target_date: '2026-06-10' },
+      recurrences: {
+        enabled: true,
+        rule: { frequency: 'yearly', interval: 1 },
+      },
+    },
+  });
+
+  // 1. Par défaut (sans ancre ni carnetPrimaryDateField) : repli sur 'start'
+  assert.equal(resolveSummaryAnchorDateIso(recDual), '2026-05-01');
+  const defaultSummary = formatRecordRecurrenceHumanSummary(recDual, i18n);
+  assert.match(defaultSummary, /1er mai/i);
+
+  // 2. carnetPrimaryDateField transmis : prévaut et sélectionne le champ correspondant
+  assert.equal(resolveSummaryAnchorDateIso(recDual, undefined, 'due'), '2026-05-15');
+  const dueSummary = formatRecordRecurrenceHumanSummary(recDual, i18n, undefined, 'due');
+  assert.match(dueSummary, /15 mai/i);
+
+  assert.equal(resolveSummaryAnchorDateIso(recDual, undefined, 'end'), '2026-05-30');
+  const endSummary = formatRecordRecurrenceHumanSummary(recDual, i18n, undefined, 'end');
+  assert.match(endSummary, /30 mai/i);
+
+  assert.equal(resolveSummaryAnchorDateIso(recDual, undefined, 'custom:target_date'), '2026-06-10');
+  const customSummary = formatRecordRecurrenceHumanSummary(recDual, i18n, undefined, 'custom:target_date');
+  assert.match(customSummary, /10 juin/i);
+
+  // 3. Priorité de carnetPrimaryDateField sur rule.anchor existant
+  const recWithDueRule = makeRecord({
+    id: 'ser-rule-due',
+    startLocal: '2026-05-01',
+    dueLocal: '2026-05-15',
+    facets: {
+      recurrences: {
+        enabled: true,
+        rule: { frequency: 'yearly', interval: 1, anchor: 'due' },
+      },
+    },
+  });
+  // Sans carnetPrimaryDateField : lit rule.anchor ('due')
+  assert.equal(resolveSummaryAnchorDateIso(recWithDueRule, 'due'), '2026-05-15');
+  // Avec carnetPrimaryDateField: 'start' : carnetPrimaryDateField l'emporte
+  assert.equal(resolveSummaryAnchorDateIso(recWithDueRule, 'due', 'start'), '2026-05-01');
+  const forcedStartSummary = formatRecordRecurrenceHumanSummary(recWithDueRule, i18n, undefined, 'start');
+  assert.match(forcedStartSummary, /1er mai/i);
+});
+

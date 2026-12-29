@@ -220,6 +220,11 @@
   --cami-recurrence-fg: #67e8f9;
   --cami-recurrence-border: #06b6d4;
 
+  /* Échéance dépassée / En retard (Rose/Magenta framboise) */
+  --cami-overdue-fg: #f472b6;
+  --cami-overdue-border: #ec4899;
+  --cami-overdue-bg: rgba(236, 72, 153, 0.14);
+
   /* Arborescence WBS */
   --cami-tree-branch-bg: #1e314b;
   --cami-tree-branch-border: #3d5a82;
@@ -380,6 +385,11 @@
   --cami-recurrence-bg: #042f2e;
   --cami-recurrence-fg: #5eead4;
   --cami-recurrence-border: #14b8a6;
+
+  /* Échéance dépassée / En retard (Rose/Magenta framboise) */
+  --cami-overdue-fg: #f472b6;
+  --cami-overdue-border: #ec4899;
+  --cami-overdue-bg: rgba(236, 72, 153, 0.14);
 
   /* Arborescence WBS */
   --cami-tree-branch-bg: #1c382f;
@@ -542,6 +552,11 @@
   --cami-recurrence-fg: #0e7490;
   --cami-recurrence-border: #0891b2;
 
+  /* Échéance dépassée / En retard (Rose/Magenta framboise) */
+  --cami-overdue-fg: #9d174d;
+  --cami-overdue-border: #db2777;
+  --cami-overdue-bg: rgba(219, 39, 119, 0.10);
+
   /* Arborescence WBS */
   --cami-tree-branch-bg: #eaf2ff;
   --cami-tree-branch-border: #86abe0;
@@ -702,6 +717,11 @@
   --cami-recurrence-bg: #cffafe;
   --cami-recurrence-fg: #155e75;
   --cami-recurrence-border: #0e7490;
+
+  /* Échéance dépassée / En retard (Rose/Magenta framboise) */
+  --cami-overdue-fg: #9d174d;
+  --cami-overdue-border: #db2777;
+  --cami-overdue-bg: rgba(219, 39, 119, 0.10);
 
   /* Arborescence WBS */
   --cami-tree-branch-bg: #dce7f7;

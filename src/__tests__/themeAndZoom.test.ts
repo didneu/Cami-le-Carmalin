@@ -478,3 +478,49 @@ test('DOM Harness — Simulation complète du DOM, des événements, de history 
   assert.ok(g.document === undefined);
   assert.ok(g.localStorage === undefined);
 });
+
+test('Theme — Tokens Rose/Magenta framboise --cami-overdue-* dans les 4 thèmes et styles 1.A', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+
+  const tokensCss = fs.readFileSync(path.join(process.cwd(), 'src/theme/tokens.css'), 'utf8');
+  const baseCss = fs.readFileSync(path.join(process.cwd(), 'src/theme/base.css'), 'utf8');
+
+  // 1. Présence des tokens Rose/Magenta framboise dans les 4 thèmes
+  // dark & forest
+  assert.ok(tokensCss.includes('--cami-overdue-fg: #f472b6;'), 'dark/forest doit définir --cami-overdue-fg #f472b6');
+  assert.ok(tokensCss.includes('--cami-overdue-border: #ec4899;'), 'dark/forest doit définir --cami-overdue-border #ec4899');
+  assert.ok(tokensCss.includes('--cami-overdue-bg: rgba(236, 72, 153, 0.14);'), 'dark/forest doit définir --cami-overdue-bg');
+
+  // light & leger
+  assert.ok(tokensCss.includes('--cami-overdue-fg: #9d174d;'), 'light/leger doit définir --cami-overdue-fg #9d174d');
+  assert.ok(tokensCss.includes('--cami-overdue-border: #db2777;'), 'light/leger doit définir --cami-overdue-border #db2777');
+  assert.ok(tokensCss.includes('--cami-overdue-bg: rgba(219, 39, 119, 0.10);'), 'light/leger doit définir --cami-overdue-bg');
+
+  // 2. Présence de .cami-list-primary-date avec tabular-nums
+  assert.ok(baseCss.includes('.cami-list-primary-date'), 'base.css doit définir .cami-list-primary-date');
+  assert.ok(baseCss.includes('font-variant-numeric: tabular-nums'), '.cami-list-primary-date doit utiliser tabular-nums');
+
+  // 3. Présence des 12 tons sémantiques 1.A sur .cami-list-row[data-row-tone]
+  const expectedTones = [
+    'supprime',
+    'termine',
+    'archivable',
+    'virtual',
+    'overdue',
+    'prio:faible',
+    'prio:normale',
+    'prio:important',
+    'prio:urgent',
+    'prio:critique',
+    'prio:super',
+    'default',
+  ];
+  for (const tone of expectedTones) {
+    assert.ok(
+      baseCss.includes(`[data-row-tone="${tone}"]`),
+      `base.css doit styler [data-row-tone="${tone}"]`
+    );
+  }
+});
+

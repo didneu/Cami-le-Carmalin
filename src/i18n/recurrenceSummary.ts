@@ -184,14 +184,24 @@ export function formatRecurrenceDurationFr(
   );
 }
 
-function parseSummaryAnchor(raw: unknown): RecurrenceAnchorKey {
-  if (typeof raw !== 'string') return 'due';
+function normalizeSummaryAnchor(raw: unknown): RecurrenceAnchorKey | null {
+  if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (trimmed === 'start' || trimmed === 'end' || trimmed === 'due') return trimmed;
   if (trimmed.startsWith('custom:') && trimmed.slice('custom:'.length).trim().length > 0) {
     return `custom:${trimmed.slice('custom:'.length).trim()}`;
   }
-  return 'due';
+  return null;
+}
+
+function parseSummaryAnchor(
+  raw: unknown,
+  carnetPrimaryDateField?: RecurrenceAnchorKey | string | null
+): RecurrenceAnchorKey {
+  if (carnetPrimaryDateField !== undefined && carnetPrimaryDateField !== null) {
+    return normalizeSummaryAnchor(carnetPrimaryDateField) ?? 'start';
+  }
+  return normalizeSummaryAnchor(raw) ?? 'start';
 }
 
 function readRawCustomDate(raw: unknown): string | null {
@@ -219,14 +229,21 @@ function pickFirstNonEmpty(...values: readonly (string | null | undefined)[]): s
 /**
  * Miroir pur sans dépendance `src/compute/` de `resolveRecurrenceAnchorIso`
  * (contrat DAG : `src/i18n/` ne peut importer que `contracts`/`theme`/`ui-kit`/`i18n`).
- * Supporte `due` (défaut unique), `start`, `end` et `custom:<key>` (avec lecture live `customFieldValues`).
+ * Supporte la date principale du Carnet (défaut `'start'`), `start`, `due`, `end`
+ * et `custom:<key>` (avec lecture live `customFieldValues`).
  */
 export function resolveSummaryAnchorDateIso(
   record: RecurrenceRecordLike | null | undefined,
-  anchor?: RecurrenceAnchorKey
+  anchor?: RecurrenceAnchorKey | string | null,
+  carnetPrimaryDateField?: RecurrenceAnchorKey | string | null
 ): string {
   if (!record) return '';
-  const key = parseSummaryAnchor(anchor);
+  const key =
+    carnetPrimaryDateField !== undefined && carnetPrimaryDateField !== null
+      ? (normalizeSummaryAnchor(carnetPrimaryDateField) ?? 'start')
+      : (anchor !== undefined && anchor !== null
+          ? (normalizeSummaryAnchor(anchor) ?? 'start')
+          : 'start');
   let raw: string | null = null;
   if (key.startsWith('custom:')) {
     const fieldKey = key.slice('custom:'.length).trim();
@@ -252,7 +269,8 @@ export function resolveSummaryAnchorDateIso(
 /** Extrait un modèle de résumé depuis une fiche canonique ou brouillon (tolérant, sans `compute`). */
 export function readRecurrenceSummaryInput(
   record: RecurrenceRecordLike | null | undefined,
-  resolvedAnchorDateIso?: string | null
+  resolvedAnchorDateIso?: string | null,
+  carnetPrimaryDateField?: RecurrenceAnchorKey | string | null
 ): { readonly input: RecurrenceSummaryInput | null; readonly anchorDateIso: string } {
   if (!record || !isObj(record.facets)) {
     return { input: null, anchorDateIso: '' };
@@ -270,10 +288,10 @@ export function readRecurrenceSummaryInput(
     typeof rawRule.interval === 'number' && Number.isFinite(rawRule.interval) && rawRule.interval >= 1
       ? Math.trunc(rawRule.interval)
       : 1;
-  const anchor = parseSummaryAnchor(rawRule.anchor ?? recFacet.anchor);
+  const anchor = parseSummaryAnchor(rawRule.anchor ?? recFacet.anchor, carnetPrimaryDateField);
   const anchorDateIso = typeof resolvedAnchorDateIso === 'string' && resolvedAnchorDateIso.trim().length > 0
     ? (parseIsoParts(resolvedAnchorDateIso) ? resolvedAnchorDateIso.trim().slice(0, 10) : '')
-    : resolveSummaryAnchorDateIso(record, anchor);
+    : resolveSummaryAnchorDateIso(record, anchor, carnetPrimaryDateField);
 
   const rawWeekdays = rawRule.byWeekdays ?? rawRule.daysOfWeek;
   const byWeekdays = Array.isArray(rawWeekdays)
@@ -457,17 +475,27 @@ export function formatRecurrenceShortLabel(
 export function formatRecordRecurrenceHumanSummary(
   record: RecurrenceRecordLike | null | undefined,
   i18nSvc: I18nContract,
-  resolvedAnchorDateIso?: string | null
+  resolvedAnchorDateIso?: string | null,
+  carnetPrimaryDateField?: RecurrenceAnchorKey | string | null
 ): string {
-  const { input, anchorDateIso } = readRecurrenceSummaryInput(record, resolvedAnchorDateIso);
+  const { input, anchorDateIso } = readRecurrenceSummaryInput(
+    record,
+    resolvedAnchorDateIso,
+    carnetPrimaryDateField
+  );
   return formatRecurrenceHumanSummary(input, i18nSvc, anchorDateIso);
 }
 
 export function formatRecordRecurrenceShortLabel(
   record: RecurrenceRecordLike | null | undefined,
   i18nSvc: I18nContract,
-  resolvedAnchorDateIso?: string | null
+  resolvedAnchorDateIso?: string | null,
+  carnetPrimaryDateField?: RecurrenceAnchorKey | string | null
 ): string {
-  const { input, anchorDateIso } = readRecurrenceSummaryInput(record, resolvedAnchorDateIso);
+  const { input, anchorDateIso } = readRecurrenceSummaryInput(
+    record,
+    resolvedAnchorDateIso,
+    carnetPrimaryDateField
+  );
   return formatRecurrenceShortLabel(input, i18nSvc, anchorDateIso);
 }
