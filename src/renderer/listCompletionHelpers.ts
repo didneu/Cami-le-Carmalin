@@ -15,6 +15,7 @@ import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
+import { normalizePrimaryDateField } from '../compute/primaryDateMath.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { QueryBus } from '../kernel/queryAndUiBus.ts';
@@ -260,7 +261,8 @@ export async function handleToggleRecordDone(
     );
     if (ctx.isDisposed()) return false;
     const rule = extractRecurrenceRule(record);
-    const anchorIso = rule ? resolveRecurrenceAnchorIso(record, rule.anchor) : null;
+    const primaryField = normalizePrimaryDateField(ctx.activeSpace.payload?.primaryDateField);
+    const anchorIso = rule ? resolveRecurrenceAnchorIso(record, primaryField) : null;
     if (anchorIso) {
       const occKey: RecurrenceIdempotencyKey = {
         seriesId: record.id,

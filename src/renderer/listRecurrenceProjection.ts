@@ -10,9 +10,10 @@
 
 import type { IsoDateOnly, JsonObject, RecurrenceIdempotencyKey, UUIDv7 } from '../contracts/core.ts';
 import type { ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
-import type { CanonicalRecord } from '../contracts/store.ts';
-import type { RecurrenceRuleSpec } from '../contracts/workerQueries.ts';
+import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
+import type { RecurrenceAnchorKey, RecurrenceRuleSpec } from '../contracts/workerQueries.ts';
 import { addCalendarMonths } from '../compute/dateTimeMath.ts';
+import { normalizePrimaryDateField } from '../compute/primaryDateMath.ts';
 import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
 
 const DEFAULT_HORIZON_MONTHS = 12;
@@ -33,6 +34,8 @@ export interface ProjectListRecurrencesParams {
   readonly includeTrashed: boolean;
   readonly filters: ViewFiltersState;
   readonly nowMs: number;
+  readonly space?: Pick<CanonicalSpace, 'payload'> | null;
+  readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
 }
 
 export interface ProjectListRecurrencesResult {
@@ -226,6 +229,13 @@ export async function projectListRecordsWithRecurrences(
   params: ProjectListRecurrencesParams
 ): Promise<ProjectListRecurrencesResult> {
   const { items, materializedOriginKeys, enabledModules, includeTrashed, filters, nowMs } = params;
+  const hasCarnetPrimaryOverride =
+    params.carnetPrimaryDateField !== undefined || params.space !== undefined;
+  const effectiveCarnetPrimary: RecurrenceAnchorKey | undefined = hasCarnetPrimaryOverride
+    ? normalizePrimaryDateField(
+        params.carnetPrimaryDateField ?? params.space?.payload?.primaryDateField
+      )
+    : undefined;
   if (includeTrashed || !isRecurrencesModuleEnabled(enabledModules)) {
     return { records: items, projectedOccurrences: {}, hiddenRecurrencesCount: 0 };
   }
@@ -267,7 +277,10 @@ export async function projectListRecordsWithRecurrences(
   const hasAnyEligibleSeries = items.some((rec) => {
     if (rec.recurrenceOriginKey) return false;
     const rule = extractRecurrenceRule(rec);
-    return rule !== null && resolveRecurrenceAnchorIso(rec, rule.anchor) !== null;
+    return (
+      rule !== null &&
+      resolveRecurrenceAnchorIso(rec, effectiveCarnetPrimary ?? rule.anchor) !== null
+    );
   });
   if (!hasAnyEligibleSeries) {
     return { records: items, projectedOccurrences, hiddenRecurrencesCount: 0 };
@@ -305,7 +318,7 @@ export async function projectListRecordsWithRecurrences(
     }
     let cursor = pivotIso;
     for (let i = 0; i < MIN_FUTURE_OCCURRENCES; i += 1) {
-      const nextSlot = computeNextOccurrenceAfter(rec, cursor);
+      const nextSlot = computeNextOccurrenceAfter(rec, cursor, undefined, effectiveCarnetPrimary);
       if (!nextSlot) break;
       cursor = nextSlot.originDate;
     }
@@ -314,7 +327,9 @@ export async function projectListRecordsWithRecurrences(
 
   for (const rec of items) {
     const rule = !rec.recurrenceOriginKey ? extractRecurrenceRule(rec) : null;
-    const anchorIso = rule ? resolveRecurrenceAnchorIso(rec, rule.anchor) : null;
+    const anchorIso = rule
+      ? resolveRecurrenceAnchorIso(rec, effectiveCarnetPrimary ?? rule.anchor)
+      : null;
 
     if (!hasExplicitDateRange || matchesExplicitDateRange(rec, fromIso, toIso, anchorIso)) {
       projectedList.push(rec);
@@ -331,6 +346,9 @@ export async function projectListRecordsWithRecurrences(
       windowStartIso: seriesWindowStartIso,
       windowEndIso: seriesWindowEndIso,
       maxOccurrencesPerSeries: MAX_EXPAND_PER_SERIES,
+      ...(effectiveCarnetPrimary !== undefined
+        ? { carnetPrimaryDateField: effectiveCarnetPrimary }
+        : {}),
     });
 
     const virtualSlots = expanded.occurrences.filter(

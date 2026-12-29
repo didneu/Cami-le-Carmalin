@@ -21,6 +21,7 @@ import type { RecurrenceAnchorKey } from '../contracts/workerQueries.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { localIsoToUtcMs } from '../compute/dateTimeMath.ts';
 import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
+import { normalizePrimaryDateField } from '../compute/primaryDateMath.ts';
 import {
   parseCustomAnchorFieldKey,
   resolveRecurrenceAnchorIso,
@@ -422,6 +423,9 @@ export function openCarnetEditorModal(
       const resolvedInstance = resolvedKey ? parseBriqueModuleKey(resolvedKey).instanceId : parsed.instanceId;
       const abort = new AbortController();
       let ref: BriquePlugin<HTMLElement> | null = null;
+      const carnetPrimaryDateField = normalizePrimaryDateField(
+        params.space.payload?.primaryDateField
+      );
       const extraCtx: Record<string, unknown> = {
         doc: params.doc,
         syncDraftOnInput: true,
@@ -435,12 +439,15 @@ export function openCarnetEditorModal(
         },
         ...(parsed.briqueId === 'recurrences'
           ? {
+              carnetPrimaryDateField,
               customDateFields: customFieldDefs
                 .filter((f) => f.type === 'date' || f.type === 'datetime')
                 .map((f) => ({ fieldId: f.fieldId, label: f.customLabel || f.fieldId })),
-              getExactAnchorDateIso: (anchor: RecurrenceAnchorKey) => readExactDraftAnchorIso(draft, anchor),
-              getAnchorDateIso: (anchor: RecurrenceAnchorKey) => (
-                resolveRecurrenceAnchorIso(readDraftAnchorSource(draft), anchor) ?? ''
+              getExactAnchorDateIso: (_anchor?: RecurrenceAnchorKey) => (
+                readExactDraftAnchorIso(draft, carnetPrimaryDateField)
+              ),
+              getAnchorDateIso: (_anchor?: RecurrenceAnchorKey) => (
+                resolveRecurrenceAnchorIso(readDraftAnchorSource(draft), carnetPrimaryDateField) ?? ''
               ),
               ...(subscribeDatesChange ? { subscribeDatesChange } : {}),
             }

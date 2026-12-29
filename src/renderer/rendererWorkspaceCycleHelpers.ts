@@ -315,6 +315,7 @@ export async function queryAndProjectPluginView(params: {
     includeTrashed,
     filters,
     nowMs,
+    space: activeSpace,
   });
   if (isStale()) return null;
   const visibleCount = deferDateRange

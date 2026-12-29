@@ -730,15 +730,19 @@ test('Couture réelle modale éditeur → brique Récurrences sans mock : ancrag
     const root = ctrl.modal.element;
     assert.equal(ctrl.getDraft().timeMode, 'floating', 'defaultTimeMode du Carnet doit être repris');
 
-    const anchorSel = root.querySelector('select[name="anchor"]') as unknown as HTMLSelectElement;
-    assert.ok(anchorSel, 'Le sélecteur dynamique d’ancrage doit être monté dans la modale');
-    assert.deepEqual(
-      Array.from(anchorSel.querySelectorAll('option')).map((o) => o.getAttribute('value')),
-      ['due', 'start', 'end', 'custom:cf_echeance_ext']
-    );
+    assert.equal(root.querySelector('select[name="anchor"]'), null, 'Aucun sélecteur d’ancrage par élément ne doit être monté');
+    const anchorInfo = root.querySelector('[data-recurrence-anchor-info="true"]');
+    assert.ok(anchorInfo, 'La mention lecture seule de la date principale du Carnet doit être montée');
+    assert.equal(anchorInfo.getAttribute('data-recurrence-anchor'), 'start');
     assert.equal(
-      Array.from(anchorSel.querySelectorAll('option'))[3].textContent,
-      'Échéance externe'
+      anchorInfo.textContent,
+      i18n.t('brique.recurrences.anchor_readonly_carnet', { field: 'Date de début' })
+    );
+    const noAnchorWarn = root.querySelector('[data-recurrence-warning="no-anchor"]');
+    assert.ok(noAnchorWarn && !noAnchorWarn.hasAttribute('hidden'));
+    assert.equal(
+      noAnchorWarn.textContent,
+      i18n.t('brique.recurrences.anchor_empty_warning', { field: 'Date de début' })
     );
 
     // Activation récurrence sans date -> erreur explicite + blocage sauvegarde
@@ -751,16 +755,16 @@ test('Couture réelle modale éditeur → brique Récurrences sans mock : ancrag
     await flushMicrotasks();
     assert.equal(createdRecords.length, 0);
 
-    // Saisie de startLocal seul après ouverture -> présélection 'start', repère DD/MM/YYYY, synchro byMonthDay / byWeekdays
+    // Saisie de startLocal seul après ouverture -> repère DD/MM/YYYY, synchro byMonthDay / byWeekdays et masquage alerte 4B
     setControlValue(root.querySelector('[data-editor-field="startLocal"]'), '2026-06-11T14:00'); // jeudi (4), jour 11
-    assert.equal(anchorSel.value, 'start');
     assert.equal(
-      Array.from(anchorSel.querySelectorAll('option'))[1].textContent,
-      'Date de début (11/06/2026)'
+      anchorInfo.textContent,
+      i18n.t('brique.recurrences.anchor_readonly_carnet', { field: 'Date de début (11/06/2026)' })
     );
     assert.equal((root.querySelector('input[name="byMonthDay"]') as unknown as HTMLInputElement).value, '11');
     assert.equal(root.querySelector('button[data-weekday="4"]')?.getAttribute('aria-pressed'), 'true');
     assert.ok(recErr.hasAttribute('hidden'), 'L’erreur d’ancre vide doit disparaître dès qu’une date est saisie');
+    assert.ok(noAnchorWarn.hasAttribute('hidden'), 'L’alerte 4B doit disparaître dès que la date principale est renseignée');
 
     // Fermeture propre -> démonte la brique et vide le DOM modal
     await ctrl.close('programmatic');

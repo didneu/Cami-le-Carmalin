@@ -450,3 +450,72 @@ test('recurrenceSummary : ancre par défaut start et pilotage par carnetPrimaryD
   assert.match(forcedStartSummary, /1er mai/i);
 });
 
+test('listRecurrenceProjection : pilotage strict par space.payload.primaryDateField prioritaire sur rule.anchor', async () => {
+  const nowMs = new Date(2026, 4, 15, 10, 0, 0).getTime();
+  const shown = createDefaultViewFiltersState({ showRecurrences: true });
+  const series = makeRecord({
+    id: 'ser-space-primary',
+    title: 'Contrat multi-dates',
+    startLocal: '2026-05-01',
+    dueLocal: '2026-05-05',
+    endLocal: '2026-05-10',
+    facets: {
+      custom: { date_visite: '2026-05-20' },
+      recurrences: {
+        enabled: true,
+        rule: {
+          frequency: 'monthly',
+          interval: 1,
+          anchor: 'due',
+          endRule: { kind: 'count', maxOccurrences: 3 },
+        },
+      },
+    },
+  });
+
+  // 1. Space sans primaryDateField -> défaut 'start' (01/06, 01/07), écrase rule.anchor='due'
+  const defaultOut = await projectListRecordsWithRecurrences({
+    items: [series],
+    materializedOriginKeys: new Set(),
+    enabledModules: ['recurrences'],
+    includeTrashed: false,
+    filters: shown,
+    nowMs,
+    space: { payload: {} },
+  });
+  const defaultKeys = Object.keys(defaultOut.projectedOccurrences);
+  assert.deepEqual(defaultKeys, [
+    'ser-space-primary|2026-06-01|1',
+    'ser-space-primary|2026-07-01|2',
+  ]);
+
+  // 2. Space avec primaryDateField='end' -> 10/06, 10/07
+  const endOut = await projectListRecordsWithRecurrences({
+    items: [series],
+    materializedOriginKeys: new Set(),
+    enabledModules: ['recurrences'],
+    includeTrashed: false,
+    filters: shown,
+    nowMs,
+    space: { payload: { primaryDateField: 'end' } },
+  });
+  assert.deepEqual(Object.keys(endOut.projectedOccurrences), [
+    'ser-space-primary|2026-06-10|1',
+    'ser-space-primary|2026-07-10|2',
+  ]);
+
+  // 3. Space avec primaryDateField='custom:date_visite' -> 20/06, 20/07
+  const customOut = await projectListRecordsWithRecurrences({
+    items: [series],
+    materializedOriginKeys: new Set(),
+    enabledModules: ['recurrences'],
+    includeTrashed: false,
+    filters: shown,
+    nowMs,
+    space: { payload: { primaryDateField: 'custom:date_visite' } },
+  });
+  assert.deepEqual(Object.keys(customOut.projectedOccurrences), [
+    'ser-space-primary|2026-06-20|1',
+    'ser-space-primary|2026-07-20|2',
+  ]);
+});

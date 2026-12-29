@@ -476,6 +476,7 @@ test('Flux 4 — Récurrences (hideRecurrencesByDefault <-> showRecurrences, pro
     const carnet = makeCarnet(ownerId, 'Carnet Récurrences', {
       hideCompletedByDefault: true,
       hideRecurrencesByDefault: true,
+      primaryDateField: 'due',
     });
     await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
 
@@ -774,6 +775,7 @@ test('Flux 7 — Projection récurrences (passé + à venir, annuelle today+1j, 
     const carnet = makeCarnet(ownerId, 'Carnet Récurrences Multi-Dates', {
       hideCompletedByDefault: true,
       hideRecurrencesByDefault: false,
+      primaryDateField: 'due',
     });
     await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
 
@@ -900,11 +902,13 @@ test('Flux 7 — Projection récurrences (passé + à venir, annuelle today+1j, 
     );
     assert.ok(yearlyRows.length >= 3, `>= 3 virtuelles annuelles attendues, reçu ${yearlyRows.length}`);
 
-    // Ancres start, end et custom:date_controle cohérentes
-    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${anchoredStart.id}|2026-06-02|1"]`), null);
-    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${anchoredEnd.id}|2026-06-09|1"]`), null);
-    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${anchoredCustom.id}|2026-06-20|1"]`), null);
-    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${anchoredCustom.id}|2026-07-20|2"]`), null);
+    // primaryDateField='due' prime sur les anciennes ancres rule.anchor par élément
+    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${anchoredStart.id}|2026-06-06|1"]`), null);
+    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${anchoredEnd.id}|2026-06-02|1"]`), null);
+    assert.equal(
+      env.root.querySelectorAll(`[data-virtual-occurrence="true"][data-series-record-id="${anchoredCustom.id}"]`).length,
+      0
+    );
 
     // Sans date : maître présent, 0 virtuelle
     assert.notEqual(env.root.querySelector(`[data-record-id="${undatedRecurring.id}"]`), null);
@@ -988,6 +992,7 @@ test('Flux 8 — Clic direct [data-action-id="show_recurrences"] (aria-pressed, 
     const carnet = makeCarnet(ownerId, 'Carnet Barre Récurrences', {
       hideCompletedByDefault: true,
       hideRecurrencesByDefault: true,
+      primaryDateField: 'end',
     });
     await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
 
@@ -1203,3 +1208,88 @@ test('Flux 9 — État pressed dans le menu débordement mobile …, parent WBS 
     teardown(env, renderer);
   }
 });
+
+test('Flux 10 — Couture réelle primaryDateField Carnet : projection, complétion 1re occurrence et éditeur sans select d’ancrage', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const carnet = makeCarnet(ownerId, 'Carnet Date Personnalisée', {
+      hideCompletedByDefault: true,
+      hideRecurrencesByDefault: false,
+      primaryDateField: 'custom:date_controle',
+      customFields: [
+        { fieldId: 'date_controle', customLabel: 'Date contrôle', type: 'date', order: 0 },
+      ],
+    });
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    const series = makeRec(carnet.id, {
+      title: 'Inspection Annuelle',
+      rankKey: 'a0',
+      timeMode: 'date_only',
+      startLocal: '2026-05-01',
+      dueLocal: '2026-05-05',
+      facets: {
+        custom: { date_controle: '2026-05-20' },
+        recurrences: {
+          enabled: true,
+          rule: {
+            frequency: 'monthly',
+            interval: 1,
+            anchor: 'due',
+            endRule: { kind: 'count', maxOccurrences: 3 },
+          },
+        },
+      },
+    });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: series });
+
+    renderer = createRenderer(env);
+    await renderer.mount(env.root);
+
+    // 1. Projection pilotée par custom:date_controle (2026-06-20, 2026-07-20) malgré rule.anchor='due'
+    await waitUntil('occurrences projetées sur custom:date_controle', () => {
+      return (
+        env.root.querySelector(`[data-occurrence-key="${series.id}|2026-06-20|1"]`) !== null &&
+        env.root.querySelector(`[data-occurrence-key="${series.id}|2026-07-20|2"]`) !== null
+      );
+    });
+
+    // 2. Ouvrir l'éditeur -> zéro <select name="anchor"> et mention lecture seule reflète Date contrôle
+    (env.root.querySelector(`[data-record-id="${series.id}"] [data-list-title="true"]`) as HTMLElement).click();
+    await waitUntil('barre action active affichée', () => env.root.querySelector('[data-action-id="edit"]') !== null);
+    (env.root.querySelector('[data-action-id="edit"]') as HTMLElement).click();
+    await waitUntil('éditeur ouvert avec mention lecture seule Carnet', () => {
+      return env.harness.document.querySelector('.cami-editor-modal [data-recurrence-anchor-info="true"]') !== null;
+    });
+    assert.equal(env.harness.document.querySelector('.cami-editor-modal select[name="anchor"]'), null);
+    assert.equal(
+      env.harness.document.querySelector('.cami-editor-modal [data-recurrence-anchor-info="true"]')?.textContent,
+      i18n.t('brique.recurrences.anchor_readonly_carnet', { field: 'Date contrôle (20/05/2026)' })
+    );
+    (env.harness.document.querySelector('.cami-editor-modal .btn-modal-close') as unknown as HTMLElement).click();
+    await waitUntil('éditeur fermé proprement', () => env.harness.document.querySelector('.cami-editor-modal') === null);
+
+    // 3. Compléter la 1re occurrence (maître) -> originKey basée sur custom:date_controle (2026-05-20)
+    const doneCb = env.root.querySelector(
+      `[data-record-id="${series.id}"] [data-list-toggle-done="true"]`
+    ) as HTMLInputElement;
+    doneCb.checked = true;
+    doneCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+
+    let materializedFound = false;
+    for (let i = 0; i < 80; i += 1) {
+      const allRecs = (await env.client.queryRecords({ ownerCarnetId: carnet.id, limit: 100, offset: 0 })).page.items;
+      if (allRecs.some((r) => r.recurrenceOriginKey === `${series.id}|2026-05-20|0` && r.statusCode === 'termine')) {
+        materializedFound = true;
+        break;
+      }
+      await flush(12);
+    }
+    assert.ok(materializedFound, 'La complétion de la 1re occurrence doit utiliser custom:date_controle (2026-05-20)');
+  } finally {
+    teardown(env, renderer);
+  }
+});
+

@@ -37,28 +37,12 @@ export interface AnchorDateFieldDef {
   readonly label: string;
 }
 
-export interface RecurrenceAnchorOption {
-  readonly key: RecurrenceAnchor;
-  readonly label: string;
-  readonly dateIso: string;
-  readonly displayLabel: string;
-}
-
-export interface BuildAnchorOptionsParams {
-  readonly record?: RecurrenceAnchorRecordLike | null;
-  readonly space?: Pick<CanonicalSpace, 'payload'> | null;
-  readonly customDateFields?: readonly AnchorDateFieldDef[];
-  readonly currentAnchor?: RecurrenceAnchor;
-  readonly getExactDateIso?: (anchor: RecurrenceAnchor) => string;
-  readonly i18nSvc?: I18nContract;
-}
-
 export interface RecurrenceFormControls {
   readonly noAnchorEl: HTMLElement;
+  readonly anchorInfoEl: HTMLElement;
   readonly gridEl: HTMLElement;
   readonly freqSel: HTMLSelectElement;
   readonly intInput: HTMLInputElement;
-  readonly anchorSel: HTMLSelectElement;
   readonly weekdaysRow: HTMLElement;
   readonly dayBtns: HTMLButtonElement[];
   readonly monthlyRow: HTMLElement;
@@ -194,107 +178,43 @@ export function readExactAnchorDateIso(
   return toDateOnlyIso(record.dueLocal) ?? '';
 }
 
-function formatOptionDisplay(label: string, dateIso: string, i18nSvc: I18nContract): string {
+/** Résout le libellé lisible du champ date principal configuré sur le Carnet. */
+export function resolvePrimaryDateFieldLabel(
+  anchor: RecurrenceAnchor,
+  customDateFields: readonly AnchorDateFieldDef[],
+  i18nSvc: I18nContract = defaultI18n
+): string {
+  if (anchor === 'start') return i18nSvc.t('brique.recurrences.anchor_start');
+  if (anchor === 'due') return i18nSvc.t('brique.recurrences.anchor_due');
+  if (anchor === 'end') return i18nSvc.t('brique.recurrences.anchor_end');
+  const customKey = parseCustomAnchorFieldKey(anchor);
+  if (customKey) {
+    const matched = customDateFields.find((f) => f.fieldId.trim() === customKey);
+    if (matched && matched.label.trim().length > 0) return matched.label.trim();
+    return customKey;
+  }
+  return i18nSvc.t('brique.recurrences.anchor_start');
+}
+
+/** Formate la mention lecture seule indiquant l'ancrage piloté par le Carnet. */
+export function formatAnchorReadonlyText(
+  label: string,
+  dateIso: string,
+  i18nSvc: I18nContract = defaultI18n
+): string {
   const shortDate = formatAnchorDateShortFr(dateIso);
-  if (!shortDate) return label;
-  return i18nSvc.t('brique.recurrences.anchor_with_date', { label, date: shortDate });
+  const field = shortDate
+    ? i18nSvc.t('brique.recurrences.anchor_with_date', { label, date: shortDate })
+    : label;
+  return i18nSvc.t('brique.recurrences.anchor_readonly_carnet', { field });
 }
 
-/** Construit la liste dynamique des ancres (natifs + champs date/datetime du Carnet). */
-export function buildRecurrenceAnchorOptions(
-  params: BuildAnchorOptionsParams
-): readonly RecurrenceAnchorOption[] {
-  const i18nSvc = params.i18nSvc ?? defaultI18n;
-  const readExact = params.getExactDateIso
-    ?? ((anchor: RecurrenceAnchor) => readExactAnchorDateIso(params.record, anchor));
-  const options: RecurrenceAnchorOption[] = [];
-  const seenKeys = new Set<string>();
-
-  const pushOpt = (key: RecurrenceAnchor, label: string): void => {
-    if (seenKeys.has(key)) return;
-    seenKeys.add(key);
-    const dateIso = toDateOnlyIso(readExact(key)) ?? '';
-    options.push({
-      key,
-      label,
-      dateIso,
-      displayLabel: formatOptionDisplay(label, dateIso, i18nSvc),
-    });
-  };
-
-  pushOpt('due', i18nSvc.t('brique.recurrences.anchor_due'));
-  pushOpt('start', i18nSvc.t('brique.recurrences.anchor_start'));
-  pushOpt('end', i18nSvc.t('brique.recurrences.anchor_end'));
-
-  const customDefs = params.customDateFields ?? extractCustomDateFieldsFromSpace(params.space);
-  for (const field of customDefs) {
-    const id = field.fieldId.trim();
-    if (!id) continue;
-    pushOpt(`custom:${id}`, field.label.trim() || id);
-  }
-
-  // Pass-Through (A2) : conserve une ancre personnalisée déjà persistée même si le champ n'est plus listé.
-  if (params.currentAnchor) {
-    const customKey = parseCustomAnchorFieldKey(params.currentAnchor);
-    if (customKey) {
-      pushOpt(`custom:${customKey}`, customKey);
-    }
-  }
-  return options;
-}
-
-/**
- * Sélection par défaut la plus probable :
- * (1) si exactement une date est renseignée sur l'élément -> celle-ci ;
- * (2) sinon priorité du Carnet (`due`, puis `start`, puis premier champ date disponible).
- */
-export function pickDefaultRecurrenceAnchor(
-  options: readonly RecurrenceAnchorOption[],
-  priorityOrder?: readonly RecurrenceAnchor[]
-): RecurrenceAnchor {
-  const populated = options.filter((o) => o.dateIso.length > 0);
-  if (populated.length === 1) {
-    return populated[0].key;
-  }
-  const order: readonly RecurrenceAnchor[] = priorityOrder && priorityOrder.length > 0
-    ? priorityOrder
-    : ['due', 'start'];
-  for (const key of order) {
-    if (options.some((o) => o.key === key)) return key;
-  }
-  return options[0]?.key ?? 'due';
-}
-
-/** Met à jour les `<option>` en place sans recréer le `<select>` (stabilité DOM A4). */
-export function syncAnchorSelectOptions(
-  selectEl: HTMLSelectElement,
-  options: readonly RecurrenceAnchorOption[],
-  selectedKey: RecurrenceAnchor
-): void {
-  const doc = selectEl.ownerDocument;
-  const existing = Array.from(selectEl.children).filter(
-    (node): node is HTMLOptionElement => node.nodeType === 1 && node.tagName.toLowerCase() === 'option'
-  );
-  if (existing.length === options.length) {
-    for (let i = 0; i < options.length; i += 1) {
-      const optEl = existing[i];
-      const next = options[i];
-      if (optEl.value !== next.key) optEl.value = next.key;
-      if (optEl.getAttribute('value') !== next.key) optEl.setAttribute('value', next.key);
-      if (optEl.textContent !== next.displayLabel) optEl.textContent = next.displayLabel;
-    }
-  } else {
-    const fragNodes: HTMLOptionElement[] = [];
-    for (const next of options) {
-      const optEl = doc.createElement('option') as HTMLOptionElement;
-      optEl.value = next.key;
-      optEl.setAttribute('value', next.key);
-      optEl.textContent = next.displayLabel;
-      fragNodes.push(optEl);
-    }
-    selectEl.replaceChildren(...fragNodes);
-  }
-  selectEl.value = selectedKey;
+/** Formate l'alerte pédagogique `4B` lorsque la date principale du Carnet est vide. */
+export function formatAnchorEmptyWarning(
+  label: string,
+  i18nSvc: I18nContract = defaultI18n
+): string {
+  return i18nSvc.t('brique.recurrences.anchor_empty_warning', { field: label });
 }
 
 /** Construit l'ensemble des champs de la brique Récurrences sans gestion d'état métier. */
@@ -303,13 +223,14 @@ export function buildRecurrenceFormControls(
   i18nSvc: I18nContract,
   seq: number,
   draftRule: RecurrenceEditorRule,
-  initialAnchorOpts: readonly RecurrenceAnchorOption[]
+  anchorLabel: string,
+  initialAnchorDateIso: string
 ): RecurrenceFormControls {
   const noAnchorEl = mkEl(
     doc,
     'p',
     'cami-callout-explain cami-editor-callout-info cami-brique-recurrence-anchor-hint',
-    i18nSvc.t('brique.recurrences.no_anchor_warning')
+    formatAnchorEmptyWarning(anchorLabel, i18nSvc)
   );
   noAnchorEl.setAttribute('data-recurrence-warning', 'no-anchor');
 
@@ -333,12 +254,16 @@ export function buildRecurrenceFormControls(
   intWrap.appendChild(intInput);
 
   const anchorWrap = mkEl(doc, 'div', 'cami-field cami-brique-recurrence-field');
-  const anchorSel = buildSelect(
-    doc, 'anchor', initialAnchorOpts.map((o) => [o.key, o.displayLabel] as const),
-    draftRule.anchor, i18nSvc.t('brique.recurrences.anchor_label')
+  const anchorInfoEl = mkEl(
+    doc,
+    'p',
+    'cami-field-help',
+    formatAnchorReadonlyText(anchorLabel, initialAnchorDateIso, i18nSvc)
   );
+  anchorInfoEl.setAttribute('data-recurrence-anchor-info', 'true');
+  anchorInfoEl.setAttribute('data-recurrence-anchor', draftRule.anchor);
   anchorWrap.appendChild(mkEl(doc, 'label', 'cami-field-label', i18nSvc.t('brique.recurrences.anchor_label')));
-  anchorWrap.appendChild(anchorSel);
+  anchorWrap.appendChild(anchorInfoEl);
 
   gridEl.appendChild(freqWrap);
   gridEl.appendChild(intWrap);
@@ -430,7 +355,7 @@ export function buildRecurrenceFormControls(
   actionsEl.appendChild(cancelBtn);
 
   return {
-    noAnchorEl, gridEl, freqSel, intInput, anchorSel,
+    noAnchorEl, anchorInfoEl, gridEl, freqSel, intInput,
     weekdaysRow, dayBtns, monthlyRow, monthlyModeSel, monthDayInput, nthOrdSel, nthWdSel,
     bizRow, bizCheck, endRow, endModeSel, untilInput, countInput, durAmountInput, durUnitSel,
     errorEl, actionsEl, saveBtn, cancelBtn,
