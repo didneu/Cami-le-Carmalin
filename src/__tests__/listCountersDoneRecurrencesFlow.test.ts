@@ -765,3 +765,199 @@ test('Flux 6 — Correctifs post-4.1 : réconciliation email sync, Terminé à d
     teardown(env, renderer);
   }
 });
+
+test('Flux 7 — Projection récurrences (passé + à venir, annuelle today+1j, ancres start/end/custom, plafond 5 ans & dateRange explicite)', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const carnet = makeCarnet(ownerId, 'Carnet Récurrences Multi-Dates', {
+      hideCompletedByDefault: true,
+      hideRecurrencesByDefault: false,
+    });
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    // 1. Mensuel démarré il y a 4 mois (FIXED_NOW_MS = 2026-05-15) -> occurrences passées + à venir
+    const pastMonthly = makeRec(carnet.id, {
+      title: 'Relevé Mensuel Passé',
+      rankKey: 'a0',
+      timeMode: 'date_only',
+      dueLocal: '2026-01-15',
+      facets: {
+        recurrences: { rule: { frequency: 'monthly', interval: 1, endRule: { kind: 'none' } } },
+      },
+    });
+    // 2. Annuel avec échéance today + 1 j (2026-05-16) -> au moins 3 occurrences virtuelles
+    const yearlyFuture = makeRec(carnet.id, {
+      title: 'Assurance Annuelle',
+      rankKey: 'a1',
+      timeMode: 'date_only',
+      dueLocal: '2026-05-16',
+      facets: {
+        recurrences: { rule: { frequency: 'yearly', interval: 1, endRule: { kind: 'none' } } },
+      },
+    });
+    // 3. Ancre 'start', 'end' et 'custom:date_controle'
+    const anchoredStart = makeRec(carnet.id, {
+      title: 'Série Ancre Début',
+      rankKey: 'a2',
+      timeMode: 'date_only',
+      startLocal: '2026-05-02',
+      dueLocal: '2026-05-06',
+      facets: {
+        recurrences: {
+          rule: {
+            frequency: 'monthly',
+            interval: 1,
+            anchor: 'start',
+            endRule: { kind: 'count', maxOccurrences: 2 },
+          },
+        },
+      },
+    });
+    const anchoredEnd = makeRec(carnet.id, {
+      title: 'Série Ancre Fin',
+      rankKey: 'a3',
+      timeMode: 'date_only',
+      startLocal: '2026-05-02',
+      endLocal: '2026-05-09',
+      facets: {
+        recurrences: {
+          rule: {
+            frequency: 'monthly',
+            interval: 1,
+            anchor: 'end',
+            endRule: { kind: 'count', maxOccurrences: 2 },
+          },
+        },
+      },
+    });
+    const anchoredCustom = makeRec(carnet.id, {
+      title: 'Contrôle Technique',
+      rankKey: 'a4',
+      timeMode: 'none',
+      facets: {
+        custom: { date_controle: '2026-05-20' },
+        recurrences: {
+          rule: {
+            frequency: 'monthly',
+            interval: 1,
+            anchor: 'custom:date_controle',
+            endRule: { kind: 'count', maxOccurrences: 3 },
+          },
+        },
+      },
+    });
+    // 4. Cas négatif : règle sans aucune date -> 0 occurrence virtuelle, 0 crash
+    const undatedRecurring = makeRec(carnet.id, {
+      title: 'Récurrence Sans Date',
+      rankKey: 'a5',
+      facets: {
+        recurrences: { rule: { frequency: 'weekly', interval: 1, endRule: { kind: 'none' } } },
+      },
+    });
+    // 5. Cas négatif : quotidienne démarrée il y a 5 ans -> plafonnée à 400 avec futur préservé
+    const fiveYearsDaily = makeRec(carnet.id, {
+      title: 'Routine 5 Ans',
+      rankKey: 'a6',
+      timeMode: 'date_only',
+      dueLocal: '2021-05-15',
+      facets: {
+        recurrences: { rule: { frequency: 'daily', interval: 1, endRule: { kind: 'none' } } },
+      },
+    });
+
+    for (const rec of [
+      pastMonthly,
+      yearlyFuture,
+      anchoredStart,
+      anchoredEnd,
+      anchoredCustom,
+      undatedRecurring,
+      fiveYearsDaily,
+    ]) {
+      await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: rec });
+    }
+
+    renderer = createRenderer(env);
+    await renderer.mount(env.root);
+
+    await waitUntil('occurrences virtuelles projetées dans la vue liste', () => {
+      return (
+        env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-02-15|1"]`) !== null &&
+        env.root.querySelector(`[data-occurrence-key="${yearlyFuture.id}|2029-05-16|3"]`) !== null
+      );
+    });
+
+    // Passé + futur sur le mensuel démarré il y a 4 mois
+    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-02-15|1"]`), null);
+    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-04-15|3"]`), null);
+    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-06-15|5"]`), null);
+
+    // Annuel today + 1 j : au moins 3 occurrences virtuelles
+    const yearlyRows = env.root.querySelectorAll(
+      `[data-virtual-occurrence="true"][data-series-record-id="${yearlyFuture.id}"]`
+    );
+    assert.ok(yearlyRows.length >= 3, `>= 3 virtuelles annuelles attendues, reçu ${yearlyRows.length}`);
+
+    // Ancres start, end et custom:date_controle cohérentes
+    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${anchoredStart.id}|2026-06-02|1"]`), null);
+    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${anchoredEnd.id}|2026-06-09|1"]`), null);
+    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${anchoredCustom.id}|2026-06-20|1"]`), null);
+    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${anchoredCustom.id}|2026-07-20|2"]`), null);
+
+    // Sans date : maître présent, 0 virtuelle
+    assert.notEqual(env.root.querySelector(`[data-record-id="${undatedRecurring.id}"]`), null);
+    assert.equal(
+      env.root.querySelectorAll(`[data-virtual-occurrence="true"][data-series-record-id="${undatedRecurring.id}"]`).length,
+      0
+    );
+
+    // Quotidienne 5 ans : plafonnée à 400 et conserve le futur (2026-05-15 et 2027-05-15)
+    const daily5yRows = env.root.querySelectorAll(
+      `[data-virtual-occurrence="true"][data-series-record-id="${fiveYearsDaily.id}"]`
+    );
+    assert.equal(daily5yRows.length, 400);
+    const daily5yKeys = Array.from(daily5yRows).map(
+      (el) => el.getAttribute('data-occurrence-key') ?? ''
+    );
+    assert.equal(
+      daily5yKeys.some((k) => k.includes('|2026-05-15|')),
+      true,
+      'occurrence du jour 2026-05-15 attendue dans les 400 conservées'
+    );
+    assert.equal(
+      daily5yKeys.some((k) => k.includes('|2027-05-15|')),
+      true,
+      'occurrence future 2027-05-15 attendue dans les 400 conservées'
+    );
+
+    // Filtre dateRange explicite strictement prioritaire via le panneau Affichage & Filtres
+    (env.root.querySelector('.cami-filters-trigger') as HTMLElement).click();
+    await waitUntil('panneau filtres ouvert (dateRange)', () => {
+      return env.harness.document.querySelector('[data-filters-date="from"]') !== null;
+    });
+    const fromInp = env.harness.document.querySelector(
+      '[data-filters-date="from"]'
+    ) as unknown as HTMLInputElement;
+    const toInp = env.harness.document.querySelector(
+      '[data-filters-date="to"]'
+    ) as unknown as HTMLInputElement;
+    fromInp.value = '2026-04-01';
+    fromInp.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    toInp.value = '2026-06-30';
+    toInp.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    (env.harness.document.querySelector('.cami-filters-panel .btn-modal-close') as unknown as HTMLElement).click();
+
+    await waitUntil('filtre dateRange explicite appliqué', () => {
+      return (
+        env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-02-15|1"]`) === null &&
+        env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-04-15|3"]`) !== null &&
+        env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-06-15|5"]`) !== null
+      );
+    });
+    assert.equal(env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-07-15|6"]`), null);
+  } finally {
+    teardown(env, renderer);
+  }
+});

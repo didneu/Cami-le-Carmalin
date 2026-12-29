@@ -17,7 +17,7 @@
 - **Lot E** *(sections E.1 à E.7)* — **Sous-tranche `4.1e` : Dictée vocale rapide « Nouveau » (`SpeechRecognition` paresseux, Option 1 + Choix A)**
 - **Lot F** *(sections F.1 à F.7)* — **Hub « Mes Carnets » & sélecteur `5A`, Fusion intelligente (`smart_merge`) & synchro Drive, grille de recette `RECETTE_UTILISATEUR.md` & préparation du prompt `4.1e`**
 - **Lot G** *(sections G.1 à G.7 en fin de document)* — **Diagnostic approfondi d'affichage des occurrences virtuelles, cadrage récurrences multi-dates & projection (passé + à venir + annuel), et création des 4 prompts dédiés (`CORRECTIF_RECURRENCES-PROMPTS_ACTIFS.md`)**
-- **Prompt clé en main (`§8`)** — *Prompt généraliste auto-adaptatif couvrant dynamiquement tous les lots présents dans `COLLECTE_CAPITALISATION.md`*
+- **Prompt clé en main (`§8`)** — *Prompt généraliste auto-adaptatif d'analyse des causes profondes, failles de barrières et capitalisation durable couvrant dynamiquement tous les lots présents dans `COLLECTE_CAPITALISATION.md`*
 
 ---
 
@@ -211,26 +211,32 @@
 
 ---
 
-## 8. Prompt court clé en main pour chat vierge `Neon` (capitalisation généraliste multi-lots)
+## 8. Prompt court clé en main pour chat vierge `Neon` (capitalisation généraliste multi-lots — causes profondes & failles de barrières)
 
 ````
-Capitalisation généraliste (Étape 6) — Collecte cumulative multi-lots [Neon]
+Capitalisation généraliste (Étape 6) — Causes profondes & réduction durable des bugs résiduels [Neon]
 
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge obligatoire)
-PÉRIMÈTRE : Étape 6 — Capitalisation généraliste (`GABARITS_AUDITS.md §1`) sur l'intégralité des lots documentés dans `/regles-evolutions/COLLECTE_CAPITALISATION.md` (corrections, évolutions, diagnostics et propositions validées)
+PÉRIMÈTRE : Étape 6 — Capitalisation généraliste (`GABARITS_AUDITS.md §1`) sur l'intégralité des lots documentés dans `/regles-evolutions/COLLECTE_CAPITALISATION.md`
 VERSION : Ne pas incrémenter APP_VERSION (conserver la version courante de `/regles-evolutions/ETAT_REPRISE.md`)
 
 OBJECTIF
-Parcourir dynamiquement tous les lots listés dans le sommaire de `/regles-evolutions/COLLECTE_CAPITALISATION.md` (sans refaire un audit complet du code déjà validé), dédupliquer les constats et motifs récurrents, distinguer les évolutions déjà livrées des propositions/prompts encore en attente d'exécution, puis proposer en priorité des détecteurs mécaniques + auto-tests synthétiques dans la suite de garde-fous, et en complément `1–3` phrases normatives généralistes selon le « Test des 3 OUI » dans le seul fichier canonique compétent (zéro duplication, zéro surcharge).
+Identifier les **causes profondes systémiques** qui ont permis à de nombreux bugs et erreurs résiduels d'apparaître dans l'application **malgré** les tests, garde-fous, audits et correctifs déjà en place, puis capitaliser ces enseignements **de manière strictement généraliste** dans les règles, la méthodologie et les garde-fous afin de réduire durablement le taux d'erreurs résiduelles lors des conceptions et implémentations futures (zéro rustine ad hoc liée à un bug isolé, zéro duplication, zéro alourdissement inutile).
 
 DÉROULEMENT
-1. Lire `/regles-evolutions/COLLECTE_CAPITALISATION.md` (tous les lots présents dans `## Sommaire des lots collectés`), `/regles-evolutions/REGLES_PROJET.md`, `/regles-evolutions/METHODOLOGIE_EVOLUTION.md`, `/regles-evolutions/GABARITS_AUDITS.md` (§1) et les seules sections ciblées des fichiers canoniques candidats (`REGLES_CONCEPTION_DEV.md`, `REGLES_UI_UX.md`, `MEMO_EXECUTION_COURTE.md`).
-2. Vérifier factuellement en lecture seule sur l'état courant du dépôt quels points de vigilance des lots collectés sont encore ouverts vs déjà soldés (ex. tests orphelins hors `package.json` `"test"`, modules proches du plafond dur `26 Ko`, cohérence des garde-fous doc/CSS/tokens/ancrages, divergence `compile_applet` vs `vite build`, synchronisation documentaire).
-3. Regrouper et prioriser les propositions sans doublon en 3 catégories claires :
-   • (a) Détecteurs mécaniques + auto-tests synthétiques prioritaires (`src/__tests__/architecture*Guard*.ts`) ;
-   • (b) Règles normatives généralistes candidates (`Test des 3 OUI`, `1–3` phrases max) en précisant le seul fichier canonique cible ;
-   • (c) Actions ponctuelles d'hygiène/synchronisation hors règles intangibles (ex. inscription des tests orphelins, mise à jour de documents vivants).
-4. Présenter les propositions numérotées (`Option A` complète / `Option B` garde-fous mécaniques seuls / `Option C` à la carte / `✅ 0 ajustement`) et **STOPPER sans modifier aucun fichier de règles ni de code avant mon accord explicite (`REGLES_PROJET.md §2.0`)**. Après accord et application, si `/regles-evolutions/INSTRUCTIONS_SYSTEME_AI_STUDIO.md` est ajusté, rappeler explicitement de copier-coller son bloc brut dans le panneau *System Instructions* d'AI Studio.
+1. **Lecture ciblée** : lire `/regles-evolutions/COLLECTE_CAPITALISATION.md` (dynamiquement tous les lots listés dans `## Sommaire des lots collectés`), `/regles-evolutions/REGLES_PROJET.md`, `/regles-evolutions/METHODOLOGIE_EVOLUTION.md`, `/regles-evolutions/GABARITS_AUDITS.md` (§1) et les seules sections pertinentes des fichiers canoniques candidats (`REGLES_CONCEPTION_DEV.md`, `REGLES_UI_UX.md`, `MEMO_EXECUTION_COURTE.md`).
+2. **État factuel en lecture seule** : distinguer les correctifs/évolutions déjà livrés des prompts encore en attente, et vérifier sur le dépôt actuel quels points de vigilance structurels restent ouverts vs soldés (ex. couverture réelle des scripts de test, plafonds, cohérence des garde-fous, synchronisation documentaire).
+3. **Analyse des causes profondes & failles de barrières (cœur de la mission)** : regrouper les anomalies récurrentes multi-lots en **familles transversales et généralistes de défaillances** (sans les limiter aux fonctionnalités propres au projet actuel). Pour chaque famille, répondre explicitement à la question **« Pourquoi ces défauts ont-ils traversé nos filets ? »** sur les 4 étages du cycle :
+   • **Conception / Cadrage / Prompts** (`Phases 2–8`) : sources de vérité non centralisées, cas limites/temporels/négatifs ou exigences de parité/migration absents des spécifications ;
+   • **Implémentation** (`Phase 9`) : corrections locales sur symptôme au lieu de la cause racine, duplications de défauts/règles, replis silencieux ou pertes de données ;
+   • **Tests automatisés & Garde-fous** (`Phase 10`) : illusion de couverture (tests unitaires isolés/mockés masquant des coutures cassées en réel, parcours directs/responsive non exercés, tests orphelins, angles morts DOM/CSS/build) ;
+   • **Audits & Recette visuelle** (`N+1`/`N+2`/navigateur) : contrôles centrés sur le chemin nominal ou insuffisamment outillés sur les états limites, interactions réelles et régressions visuelles.
+4. **Plan de capitalisation généraliste priorisé par levier préventif le plus en amont** : mapper chaque famille de causes profondes à la barrière la plus efficace et durable, en 4 catégories sans doublon (en privilégiant le durcissement ou la fusion de règles existantes plutôt que l'empilement, et en respectant strictement les plafonds de taille des fichiers de règles) :
+   • **(a) Détecteurs mécaniques + auto-tests synthétiques (`src/__tests__/architecture*Guard*.ts`)** — priorité absolue (coût cognitif nul pour les sessions futures, bloquent automatiquement des classes entières de défauts) ;
+   • **(b) Renforcement des barrières de conception, tests & audits (`METHODOLOGIE_EVOLUTION.md`, `GABARITS_AUDITS.md`, `MEMO_EXECUTION_COURTE.md`)** — fermer les angles morts récurrents entre tests « verts » et bugs réels (conception des cas limites/négatifs, tests de couture réels vs mocks, parité de migration, critères de recette/audit) ;
+   • **(c) Règles normatives généralistes concises (`REGLES_CONCEPTION_DEV.md` ou `REGLES_UI_UX.md`)** — strict « Test des 3 OUI », `1–3` phrases max par règle dans le seul fichier canonique compétent ;
+   • **(d) Actions ponctuelles d'hygiène & synchronisation hors règles intangibles** (ex. reliquats ouverts dans le dépôt ou documents vivants).
+5. **Arbitrage & STOP obligatoire** : pour chaque proposition, indiquer la famille de causes profondes neutralisée, l'étage du cycle sécurisé, le fichier cible et l'impact taille/plafond. Présenter des options numérotées (`Option A` complète / `Option B` garde-fous mécaniques + barrières de test/audit seuls / `Option C` à la carte / `✅ 0 ajustement`) et **STOPPER sans modifier aucun fichier de règles ni de code avant mon accord explicite (`REGLES_PROJET.md §2.0`)**. Après accord et application, si `/regles-evolutions/INSTRUCTIONS_SYSTEME_AI_STUDIO.md` est ajusté, rappeler explicitement de copier-coller son bloc brut dans le panneau *System Instructions* d'AI Studio.
 ````
 
 ---

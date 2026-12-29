@@ -142,6 +142,9 @@ export interface RecurrenceNthWeekday {
   readonly weekday: number;
 }
 
+/** Clé d'ancrage de date pour une règle de récurrence (dates natives ou champ date personnalisé). */
+export type RecurrenceAnchorKey = 'due' | 'start' | 'end' | `custom:${string}`;
+
 /** Spécification pure d'une règle de récurrence (réutilise `core.ts#RecurrenceEndRule`). */
 export interface RecurrenceRuleSpec {
   readonly frequency: RecurrenceFrequency;
@@ -149,7 +152,7 @@ export interface RecurrenceRuleSpec {
   readonly byWeekdays?: readonly number[];
   readonly byMonthDay?: number | null;
   readonly nthWeekday?: RecurrenceNthWeekday | null;
-  readonly anchor?: 'due' | 'start';
+  readonly anchor?: RecurrenceAnchorKey;
   readonly businessDaysOnly?: boolean;
   readonly endRule?: RecurrenceEndRule;
   readonly excludedOriginDates?: readonly IsoDateOnly[];
@@ -165,6 +168,8 @@ export interface VirtualOccurrenceSlot {
   readonly startLocal: string;
   readonly endLocal: string | null;
   readonly dueLocal: string | null;
+  readonly anchorCustomFieldKey?: string;
+  readonly anchorCustomLocal?: string | null;
 }
 
 /** Entrée d'expansion fenêtrée de séries récurrentes dans `ComputeWorker`. */

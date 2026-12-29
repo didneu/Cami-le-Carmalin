@@ -14,6 +14,7 @@ import type {
 } from '../contracts/core.ts';
 import type { CanonicalRecord } from '../contracts/store.ts';
 import type {
+  RecurrenceAnchorKey,
   RecurrenceFrequency,
   RecurrenceNthWeekday,
   RecurrenceRuleSpec,
@@ -194,6 +195,111 @@ function parseExcludedDates(...sources: unknown[]): readonly IsoDateOnly[] | und
   return Array.from(set).sort();
 }
 
+/** Vue minimale d'un enregistrement requise pour résoudre l'ancre de récurrence. */
+export type RecurrenceAnchorRecordLike = Partial<
+  Pick<CanonicalRecord, 'dueLocal' | 'startLocal' | 'endLocal' | 'facets'>
+>;
+
+/** Extrait la clé `<key>` d'une ancre personnalisée `'custom:<key>'`, ou `null`. */
+export function parseCustomAnchorFieldKey(
+  anchor?: RecurrenceAnchorKey | string | null
+): string | null {
+  if (typeof anchor !== 'string') return null;
+  const trimmed = anchor.trim();
+  if (!trimmed.startsWith('custom:')) return null;
+  const key = trimmed.slice('custom:'.length).trim();
+  return key.length > 0 ? key : null;
+}
+
+function extractRawCustomDateString(raw: unknown): string | null {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (isPlainObject(raw)) {
+    const candidate = raw.value ?? raw.date ?? raw.local;
+    if (typeof candidate === 'string') {
+      const trimmed = candidate.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    }
+  }
+  return null;
+}
+
+/** Lit défensivement la valeur date brute d'un champ personnalisé dans `record.facets`. */
+export function readCustomAnchorRawValue(
+  record: RecurrenceAnchorRecordLike | null | undefined,
+  fieldKey: string
+): string | null {
+  if (!isPlainObject(record) || !isPlainObject(record.facets)) return null;
+  const key = fieldKey.trim();
+  if (!key) return null;
+  const facets = record.facets as Record<string, unknown>;
+  if (isPlainObject(facets.custom)) {
+    const fromCustom = extractRawCustomDateString(facets.custom[key]);
+    if (fromCustom) return fromCustom;
+  }
+  if (isPlainObject(facets.customFields)) {
+    const fromCustomFields = extractRawCustomDateString(facets.customFields[key]);
+    if (fromCustomFields) return fromCustomFields;
+  }
+  return extractRawCustomDateString(facets[key]);
+}
+
+function pickFirstNonEmptyDateString(
+  ...candidates: readonly (string | null | undefined)[]
+): string | null {
+  for (const raw of candidates) {
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (trimmed.length > 0) return trimmed;
+    }
+  }
+  return null;
+}
+
+/**
+ * Résout de manière unique et partagée la date de base (`YYYY-MM-DD`) d'une série récurrente :
+ * - `'due'` (défaut unique) : `dueLocal ?? startLocal ?? endLocal` ;
+ * - `'start'` : `startLocal ?? dueLocal` ;
+ * - `'end'` : `endLocal ?? dueLocal ?? startLocal` ;
+ * - `'custom:<key>'` : lecture défensive dans `record.facets.custom[key]` / `record.facets[key]`.
+ */
+export function resolveRecurrenceAnchorIso(
+  record: RecurrenceAnchorRecordLike | null | undefined,
+  anchor?: RecurrenceAnchorKey
+): IsoDateOnly | null {
+  if (!isPlainObject(record)) return null;
+  const customKey = parseCustomAnchorFieldKey(anchor);
+  if (customKey) {
+    return toDateOnlyIso(readCustomAnchorRawValue(record, customKey));
+  }
+  if (anchor === 'start') {
+    return toDateOnlyIso(pickFirstNonEmptyDateString(record.startLocal, record.dueLocal));
+  }
+  if (anchor === 'end') {
+    return toDateOnlyIso(
+      pickFirstNonEmptyDateString(record.endLocal, record.dueLocal, record.startLocal)
+    );
+  }
+  return toDateOnlyIso(
+    pickFirstNonEmptyDateString(record.dueLocal, record.startLocal, record.endLocal)
+  );
+}
+
+function parseAnchor(raw: unknown): RecurrenceAnchorKey | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (trimmed === 'due' || trimmed === 'start' || trimmed === 'end') {
+    return trimmed;
+  }
+  const customKey = parseCustomAnchorFieldKey(trimmed);
+  if (customKey) {
+    return `custom:${customKey}`;
+  }
+  return undefined;
+}
+
 /** Construit la clé canonique déterministe d'idempotence `${seriesRecordId}|${originDate}|${occIdx}`. */
 export function buildRecurrenceOriginKey(
   seriesRecordId: UUIDv7,
@@ -255,12 +361,7 @@ export function extractRecurrenceRule(record: CanonicalRecord): RecurrenceRuleSp
     maxWindowOccurrences = Math.min(HARD_MAX_OCCURRENCES_PER_SERIES, Math.trunc(rawMax));
   }
 
-  const anchor: 'due' | 'start' | undefined =
-    rawRule.anchor === 'start'
-      ? 'start'
-      : rawRule.anchor === 'due'
-        ? 'due'
-        : undefined;
+  const anchor = parseAnchor(rawRule.anchor ?? facet.anchor);
   const businessDaysOnly = rawRule.businessDaysOnly === true ? true : undefined;
 
   return {

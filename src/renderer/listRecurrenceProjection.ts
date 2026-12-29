@@ -8,13 +8,15 @@
  *   - Filtrage `dateRange` appliqué APRÈS projection pour inclure les séries démarrées avant `fromIso`.
  */
 
-import type { IsoDateOnly, RecurrenceIdempotencyKey, UUIDv7 } from '../contracts/core.ts';
+import type { IsoDateOnly, JsonObject, RecurrenceIdempotencyKey, UUIDv7 } from '../contracts/core.ts';
 import type { ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
 import type { CanonicalRecord } from '../contracts/store.ts';
+import type { RecurrenceRuleSpec } from '../contracts/workerQueries.ts';
 import { addCalendarMonths } from '../compute/dateTimeMath.ts';
 import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
 
 const DEFAULT_HORIZON_MONTHS = 12;
+const MIN_FUTURE_OCCURRENCES = 3;
 const MAX_EXPAND_PER_SERIES = 400;
 
 const VALID_FREQUENCIES = new Set([
@@ -130,24 +132,60 @@ export function resolveRecurrenceWindowBounds(
   return { windowStartIso, windowEndIso, hasExplicitDateRange };
 }
 
-function recordAnchorIso(record: CanonicalRecord, preferDue: boolean): IsoDateOnly | null {
-  const raw = preferDue
-    ? (record.dueLocal ?? record.startLocal)
-    : (record.startLocal ?? record.dueLocal);
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim().slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
+function maxIsoDate(a: IsoDateOnly, b: IsoDateOnly): IsoDateOnly {
+  return a >= b ? a : b;
+}
+
+function applyCustomAnchorDateToFacets(
+  facets: CanonicalRecord['facets'],
+  fieldKey: string,
+  shiftedLocal: string
+): CanonicalRecord['facets'] {
+  const nextFacets: Record<string, JsonObject> = { ...facets };
+  const prevCustom = isPlainObj(facets.custom) ? facets.custom : null;
+  const prevCustomFields = isPlainObj(facets.customFields) ? facets.customFields : null;
+  if (prevCustom && fieldKey in prevCustom) {
+    nextFacets.custom = { ...prevCustom, [fieldKey]: shiftedLocal } as JsonObject;
+    return nextFacets;
+  }
+  if (prevCustomFields && fieldKey in prevCustomFields) {
+    nextFacets.customFields = { ...prevCustomFields, [fieldKey]: shiftedLocal } as JsonObject;
+    return nextFacets;
+  }
+  if (fieldKey in facets) {
+    const prevDirect = facets[fieldKey];
+    if (isPlainObj(prevDirect)) {
+      if (typeof prevDirect.value === 'string') {
+        nextFacets[fieldKey] = { ...prevDirect, value: shiftedLocal } as JsonObject;
+        return nextFacets;
+      }
+      if (typeof prevDirect.date === 'string') {
+        nextFacets[fieldKey] = { ...prevDirect, date: shiftedLocal } as JsonObject;
+        return nextFacets;
+      }
+      if (typeof prevDirect.local === 'string') {
+        nextFacets[fieldKey] = { ...prevDirect, local: shiftedLocal } as JsonObject;
+        return nextFacets;
+      }
+    } else {
+      (nextFacets as Record<string, unknown>)[fieldKey] = shiftedLocal;
+      return nextFacets;
+    }
+  }
+  nextFacets.custom = { ...(prevCustom ?? {}), [fieldKey]: shiftedLocal } as JsonObject;
+  return nextFacets;
 }
 
 function matchesExplicitDateRange(
   record: CanonicalRecord,
   fromIso: string | null,
-  toIso: string | null
+  toIso: string | null,
+  extraDateIso?: string | null
 ): boolean {
   const min = fromIso ? fromIso.trim().slice(0, 10) : null;
   const max = toIso ? toIso.trim().slice(0, 10) : null;
   if (!min && !max) return true;
-  const candidates = [record.startLocal, record.dueLocal, record.endLocal]
+  const candidates = [record.startLocal, record.dueLocal, record.endLocal, extraDateIso ?? null]
     .filter((v): v is string => typeof v === 'string' && v.trim().length >= 10)
     .map((v) => v.trim().slice(0, 10));
   if (candidates.length === 0) return false;
@@ -211,42 +249,87 @@ export async function projectListRecordsWithRecurrences(
     }
   }
 
-  const hasAnyEligibleSeries = items.some(
-    (rec) => !rec.recurrenceOriginKey && hasRecurrenceRuleFacet(rec) && Boolean(rec.startLocal || rec.dueLocal)
+  const hasCandidateSeries = items.some(
+    (rec) => !rec.recurrenceOriginKey && hasRecurrenceRuleFacet(rec)
   );
+  if (!hasCandidateSeries) {
+    return { records: items, projectedOccurrences, hiddenRecurrencesCount: 0 };
+  }
+
+  const {
+    computeNextOccurrenceAfter,
+    computeRecurrenceEndDateIso,
+    expandRecurrenceWindow,
+    extractRecurrenceRule,
+    resolveRecurrenceAnchorIso,
+  } = await import('../compute/recurrenceEngine.ts');
+
+  const hasAnyEligibleSeries = items.some((rec) => {
+    if (rec.recurrenceOriginKey) return false;
+    const rule = extractRecurrenceRule(rec);
+    return rule !== null && resolveRecurrenceAnchorIso(rec, rule.anchor) !== null;
+  });
   if (!hasAnyEligibleSeries) {
     return { records: items, projectedOccurrences, hiddenRecurrencesCount: 0 };
   }
 
-  const { expandRecurrenceWindow, extractRecurrenceRule } = await import(
-    '../compute/recurrenceEngine.ts'
-  );
-  const { windowStartIso, windowEndIso, hasExplicitDateRange } = resolveRecurrenceWindowBounds(
-    filters,
-    nowMs
-  );
-  const fromIso = filters.dateRange?.fromIso ?? null;
-  const toIso = filters.dateRange?.toIso ?? null;
+  const todayIso = localDateIsoFromMs(nowMs);
+  const rawFrom = filters.dateRange?.fromIso?.trim() || null;
+  const rawTo = filters.dateRange?.toIso?.trim() || null;
+  const fromIso = rawFrom ? rawFrom.slice(0, 10) : null;
+  const toIso = rawTo ? rawTo.slice(0, 10) : null;
+  const hasExplicitDateRange = Boolean(fromIso || toIso);
+  const defaultHorizonEndIso = addCalendarMonths(todayIso, DEFAULT_HORIZON_MONTHS) ?? todayIso;
+  const baseHorizonEndIso = fromIso
+    ? maxIsoDate(defaultHorizonEndIso, addCalendarMonths(fromIso, DEFAULT_HORIZON_MONTHS) ?? defaultHorizonEndIso)
+    : defaultHorizonEndIso;
   const hideVirtuals = !filters.showRecurrences;
   const projectedList: CanonicalRecord[] = [];
   let hiddenRecurrencesCount = 0;
 
+  const resolveSeriesWindowEndIso = (
+    rec: CanonicalRecord,
+    rule: RecurrenceRuleSpec,
+    anchorIso: IsoDateOnly
+  ): IsoDateOnly => {
+    if (toIso) return toIso;
+    if (rule.endRule && rule.endRule.kind !== 'none') {
+      if (rule.endRule.kind === 'count') {
+        return '9999-12-31';
+      }
+      return computeRecurrenceEndDateIso(anchorIso, rule.endRule) ?? baseHorizonEndIso;
+    }
+    let pivotIso = maxIsoDate(todayIso, anchorIso);
+    if (fromIso && fromIso > pivotIso) {
+      pivotIso = fromIso;
+    }
+    let cursor = pivotIso;
+    for (let i = 0; i < MIN_FUTURE_OCCURRENCES; i += 1) {
+      const nextSlot = computeNextOccurrenceAfter(rec, cursor);
+      if (!nextSlot) break;
+      cursor = nextSlot.originDate;
+    }
+    return maxIsoDate(baseHorizonEndIso, cursor);
+  };
+
   for (const rec of items) {
-    if (!hasExplicitDateRange || matchesExplicitDateRange(rec, fromIso, toIso)) {
+    const rule = !rec.recurrenceOriginKey ? extractRecurrenceRule(rec) : null;
+    const anchorIso = rule ? resolveRecurrenceAnchorIso(rec, rule.anchor) : null;
+
+    if (!hasExplicitDateRange || matchesExplicitDateRange(rec, fromIso, toIso, anchorIso)) {
       projectedList.push(rec);
     }
 
-    const rule = extractRecurrenceRule(rec);
-    const isSeries = rule !== null && !rec.recurrenceOriginKey;
-    if (!isSeries) continue;
+    if (!rule || !anchorIso) continue;
 
-    const anchorIso = recordAnchorIso(rec, rule.anchor === 'due');
-    if (!anchorIso) continue;
+    const seriesWindowStartIso = fromIso && fromIso > anchorIso ? fromIso : anchorIso;
+    const seriesWindowEndIso = resolveSeriesWindowEndIso(rec, rule, anchorIso);
+    if (seriesWindowEndIso < seriesWindowStartIso) continue;
 
     const expanded = expandRecurrenceWindow({
       seriesRecords: [rec],
-      windowStartIso,
-      windowEndIso,
+      windowStartIso: seriesWindowStartIso,
+      windowEndIso: seriesWindowEndIso,
       maxOccurrencesPerSeries: MAX_EXPAND_PER_SERIES,
     });
 
@@ -266,14 +349,24 @@ export async function projectListRecordsWithRecurrences(
         occIdx: slot.occIdx,
         serialized: slot.originKey,
       };
+      const virtualFacets =
+        slot.anchorCustomFieldKey && slot.anchorCustomLocal
+          ? applyCustomAnchorDateToFacets(
+              rec.facets,
+              slot.anchorCustomFieldKey,
+              slot.anchorCustomLocal
+            )
+          : rec.facets;
       const virtualRecord: CanonicalRecord = {
         ...rec,
         id: displayId,
         startLocal: rec.startLocal ? slot.startLocal : null,
         endLocal: rec.endLocal ? slot.endLocal : null,
         dueLocal: rec.dueLocal ? slot.dueLocal : null,
+        facets: virtualFacets,
       };
-      if (hasExplicitDateRange && !matchesExplicitDateRange(virtualRecord, fromIso, toIso)) {
+      const slotAnchorDate = slot.anchorCustomLocal ?? slot.originDate;
+      if (hasExplicitDateRange && !matchesExplicitDateRange(virtualRecord, fromIso, toIso, slotAnchorDate)) {
         continue;
       }
       projectedOccurrences[displayId] = {

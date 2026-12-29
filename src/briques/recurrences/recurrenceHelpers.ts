@@ -186,7 +186,7 @@ export function readRecurrenceEditorRule(
     byMonthDay: parsed.byMonthDay ?? base.byMonthDay,
     nthOrdinal: parsed.nthWeekday?.ordinal ?? 1,
     nthWeekday: parsed.nthWeekday?.weekday ?? 1,
-    anchor: parsed.anchor ?? anchor,
+    anchor: parsed.anchor === 'start' ? 'start' : parsed.anchor === 'due' ? 'due' : anchor,
     businessDaysOnly,
     endMode,
     untilDate,

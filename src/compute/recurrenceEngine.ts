@@ -13,6 +13,7 @@ import type { CanonicalRecord } from '../contracts/store.ts';
 import type {
   ComputeRecurrenceExpandInput,
   ComputeRecurrenceExpandOutput,
+  RecurrenceAnchorKey,
   RecurrenceRuleSpec,
   VirtualOccurrenceSlot,
 } from '../contracts/workerQueries.ts';
@@ -33,7 +34,10 @@ import {
   formatDateOnly,
   getIsoWeekday,
   isPlainObject,
+  parseCustomAnchorFieldKey,
+  readCustomAnchorRawValue,
   resolveNthWeekdayInMonth,
+  resolveRecurrenceAnchorIso,
   toDateOnlyIso,
 } from './recurrenceMath.ts';
 
@@ -43,6 +47,7 @@ export {
   buildRecurrenceOriginKey,
   computeRecurrenceEndDateIso,
   extractRecurrenceRule,
+  resolveRecurrenceAnchorIso,
 };
 
 const MAX_SAFE_ITERATIONS_PER_SERIES = 20_000;
@@ -54,23 +59,15 @@ interface SeriesExpandResult {
 
 function isSeriesEligible(
   record: CanonicalRecord,
-  anchor?: 'due' | 'start'
+  anchor?: RecurrenceAnchorKey
 ): ParsedIsoDateParts | null {
   if (!isPlainObject(record)) return null;
   if (record.deletedAt !== null && record.deletedAt !== undefined) return null;
   if (record.statusCode === 'supprime') return null;
   if (record.trashedAtMs !== null && record.trashedAtMs !== undefined) return null;
   if (record.archivedAtMs !== null && record.archivedAtMs !== undefined) return null;
-  const preferDue = anchor === 'due';
-  const primary = preferDue ? record.dueLocal : record.startLocal;
-  const fallback = preferDue ? record.startLocal : record.dueLocal;
-  if (typeof primary === 'string') {
-    return parseIsoDateParts(primary);
-  }
-  if ((primary === null || primary === undefined) && typeof fallback === 'string') {
-    return parseIsoDateParts(fallback);
-  }
-  return null;
+  const anchorIso = resolveRecurrenceAnchorIso(record, anchor);
+  return anchorIso ? parseIsoDateParts(anchorIso) : null;
 }
 
 function adjustToBusinessDay(isoDate: IsoDateOnly): IsoDateOnly {
@@ -93,13 +90,22 @@ function buildSlotForOccurrence(
   record: CanonicalRecord,
   d0Iso: IsoDateOnly,
   originDate: IsoDateOnly,
-  occIdx: number
+  occIdx: number,
+  anchor?: RecurrenceAnchorKey
 ): VirtualOccurrenceSlot | null {
   const deltaDays = diffCalendarDays(d0Iso, originDate);
   const shiftedStart = record.startLocal ? shiftLocalIso(record.startLocal, { deltaDays }) : null;
   const endLocal = record.endLocal ? shiftLocalIso(record.endLocal, { deltaDays }) : null;
   const dueLocal = record.dueLocal ? shiftLocalIso(record.dueLocal, { deltaDays }) : null;
-  const startLocal = shiftedStart ?? dueLocal;
+
+  const customFieldKey = parseCustomAnchorFieldKey(anchor);
+  let anchorCustomLocal: string | null | undefined;
+  if (customFieldKey) {
+    const rawCustom = readCustomAnchorRawValue(record, customFieldKey);
+    anchorCustomLocal = rawCustom ? shiftLocalIso(rawCustom, { deltaDays }) : null;
+  }
+
+  const startLocal = shiftedStart ?? dueLocal ?? endLocal ?? anchorCustomLocal ?? originDate;
   if (!startLocal) return null;
 
   return {
@@ -110,6 +116,12 @@ function buildSlotForOccurrence(
     startLocal,
     endLocal,
     dueLocal,
+    ...(customFieldKey
+      ? {
+          anchorCustomFieldKey: customFieldKey,
+          anchorCustomLocal: anchorCustomLocal ?? null,
+        }
+      : {}),
   };
 }
 
@@ -134,7 +146,8 @@ function expandSingleSeries(
   rule: RecurrenceRuleSpec,
   windowStartIso: IsoDateOnly,
   windowEndIso: IsoDateOnly,
-  maxEmit: number
+  maxEmit: number,
+  keepLatestOnCap: boolean
 ): SeriesExpandResult {
   const d0Iso = formatDateOnly(d0Parts.year, d0Parts.month, d0Parts.day);
   const endBoundaryIso = computeRecurrenceEndDateIso(d0Iso, rule.endRule);
@@ -156,7 +169,15 @@ function expandSingleSeries(
   const bizOnly = rule.businessDaysOnly === true;
   const skipWeekendDaily = bizOnly && rule.frequency === 'daily' && interval === 1;
   let truncated = false;
+  let slotWriteIdx = 0;
   let iterations = 0;
+
+  const finalizeSlots = (): VirtualOccurrenceSlot[] => {
+    if (keepLatestOnCap && truncated && slotWriteIdx > 0 && slots.length === maxEmit) {
+      return [...slots.slice(slotWriteIdx), ...slots.slice(0, slotWriteIdx)];
+    }
+    return slots;
+  };
 
   const tryEmit = (rawOriginDate: IsoDateOnly, occIdx: number): 'continue' | 'stop' => {
     if (maxCount !== null && occIdx >= maxCount) return 'stop';
@@ -176,9 +197,18 @@ function expandSingleSeries(
     if (emittedDates.has(originDate)) return 'continue';
     if (slots.length >= maxEmit) {
       truncated = true;
-      return 'stop';
+      if (!keepLatestOnCap) {
+        return 'stop';
+      }
+      const slot = buildSlotForOccurrence(record, d0Iso, originDate, occIdx, rule.anchor);
+      if (slot) {
+        emittedDates.add(originDate);
+        slots[slotWriteIdx] = slot;
+        slotWriteIdx = (slotWriteIdx + 1) % maxEmit;
+      }
+      return 'continue';
     }
-    const slot = buildSlotForOccurrence(record, d0Iso, originDate, occIdx);
+    const slot = buildSlotForOccurrence(record, d0Iso, originDate, occIdx, rule.anchor);
     if (slot) {
       emittedDates.add(originDate);
       slots.push(slot);
@@ -188,7 +218,16 @@ function expandSingleSeries(
 
   if (rule.frequency === 'daily') {
     const startDelta = diffCalendarDays(d0Iso, windowStartIso);
-    const firstK = startDelta > 0 ? Math.floor(startDelta / interval) : 0;
+    let firstK = startDelta > 0 ? Math.floor(startDelta / interval) : 0;
+    if (keepLatestOnCap) {
+      const endDelta = diffCalendarDays(d0Iso, effectiveEndIso);
+      const lastK = endDelta >= 0 ? Math.floor(endDelta / interval) : 0;
+      const neededSteps =
+        (bizOnly ? Math.ceil((maxEmit * 7) / 5) : maxEmit) + excludedSet.size + 14;
+      if (lastK - firstK + 1 > neededSteps) {
+        firstK = Math.max(firstK, lastK - neededSteps);
+      }
+    }
     for (let k = firstK; iterations < MAX_SAFE_ITERATIONS_PER_SERIES; k += 1) {
       iterations += 1;
       const candidate = addCalendarDays(d0Iso, k * interval);
@@ -196,7 +235,7 @@ function expandSingleSeries(
       if (tryEmit(candidate, k) === 'stop') break;
     }
     if (iterations >= MAX_SAFE_ITERATIONS_PER_SERIES) truncated = true;
-    return { slots, truncated };
+    return { slots: finalizeSlots(), truncated };
   }
 
   if (rule.frequency === 'weekly') {
@@ -213,7 +252,15 @@ function expandSingleSeries(
 
     const cycleDays = interval * 7;
     const diffFromMonday0 = diffCalendarDays(monday0, windowStartIso);
-    const firstW = diffFromMonday0 > 0 ? Math.floor(diffFromMonday0 / cycleDays) : 0;
+    let firstW = diffFromMonday0 > 0 ? Math.floor(diffFromMonday0 / cycleDays) : 0;
+    if (keepLatestOnCap) {
+      const diffEndFromMonday0 = diffCalendarDays(monday0, effectiveEndIso);
+      const lastW = diffEndFromMonday0 >= 0 ? Math.floor(diffEndFromMonday0 / cycleDays) : 0;
+      const neededWeeks = Math.ceil((maxEmit + excludedSet.size + 4) / weekdays.length) + 4;
+      if (lastW - firstW + 1 > neededWeeks) {
+        firstW = Math.max(firstW, lastW - neededWeeks);
+      }
+    }
 
     let stopOuter = false;
     for (let w = firstW; !stopOuter && iterations < MAX_SAFE_ITERATIONS_PER_SERIES; w += 1) {
@@ -243,7 +290,7 @@ function expandSingleSeries(
       }
     }
     if (iterations >= MAX_SAFE_ITERATIONS_PER_SERIES) truncated = true;
-    return { slots, truncated };
+    return { slots: finalizeSlots(), truncated };
   }
 
   if (rule.frequency === 'monthly') {
@@ -278,7 +325,19 @@ function expandSingleSeries(
       winStartMonthIdx > baseMonthIdx
         ? Math.floor((winStartMonthIdx - baseMonthIdx) / interval)
         : 0;
-    const startK = Math.max(firstValidK, jumpK);
+    let startK = Math.max(firstValidK, jumpK);
+    if (keepLatestOnCap) {
+      const winEndParts = parseIsoDateParts(effectiveEndIso);
+      const endMonthIdx = winEndParts
+        ? winEndParts.year * 12 + (winEndParts.month - 1)
+        : baseMonthIdx;
+      const lastK =
+        endMonthIdx >= baseMonthIdx ? Math.floor((endMonthIdx - baseMonthIdx) / interval) : 0;
+      const neededMonths = maxEmit + excludedSet.size + 6;
+      if (lastK - startK + 1 > neededMonths) {
+        startK = Math.max(startK, lastK - neededMonths);
+      }
+    }
 
     for (let k = startK; iterations < MAX_SAFE_ITERATIONS_PER_SERIES; k += 1) {
       iterations += 1;
@@ -287,7 +346,7 @@ function expandSingleSeries(
       if (tryEmit(candidate, k - firstValidK) === 'stop') break;
     }
     if (iterations >= MAX_SAFE_ITERATIONS_PER_SERIES) truncated = true;
-    return { slots, truncated };
+    return { slots: finalizeSlots(), truncated };
   }
 
   // Fréquence `'yearly'` (gestion bissextile `29 fév -> 28 fév` les années non bissextiles).
@@ -308,7 +367,18 @@ function expandSingleSeries(
     winStartParts && winStartParts.year > d0Parts.year
       ? Math.floor((winStartParts.year - d0Parts.year) / interval)
       : 0;
-  const startK = Math.max(firstValidK, jumpK);
+  let startK = Math.max(firstValidK, jumpK);
+  if (keepLatestOnCap) {
+    const winEndParts = parseIsoDateParts(effectiveEndIso);
+    const lastK =
+      winEndParts && winEndParts.year >= d0Parts.year
+        ? Math.floor((winEndParts.year - d0Parts.year) / interval)
+        : 0;
+    const neededYears = maxEmit + excludedSet.size + 6;
+    if (lastK - startK + 1 > neededYears) {
+      startK = Math.max(startK, lastK - neededYears);
+    }
+  }
 
   for (let k = startK; iterations < MAX_SAFE_ITERATIONS_PER_SERIES; k += 1) {
     iterations += 1;
@@ -317,7 +387,7 @@ function expandSingleSeries(
     if (tryEmit(candidate, k - firstValidK) === 'stop') break;
   }
   if (iterations >= MAX_SAFE_ITERATIONS_PER_SERIES) truncated = true;
-  return { slots, truncated };
+  return { slots: finalizeSlots(), truncated };
 }
 
 /**
@@ -347,13 +417,15 @@ export function expandRecurrenceWindow(
     if (!d0Parts) continue;
 
     const maxEmit = resolveEffectiveCap(rule, input.maxOccurrencesPerSeries);
+    const isUnbounded = !rule.endRule || rule.endRule.kind === 'none';
     const expanded = expandSingleSeries(
       record,
       d0Parts,
       rule,
       windowStartIso,
       windowEndIso,
-      maxEmit
+      maxEmit,
+      isUnbounded
     );
     for (const slot of expanded.slots) {
       occurrences.push(slot);
@@ -412,6 +484,6 @@ export function computeNextOccurrenceAfter(
   const horizonEndIso = endBoundaryIso ?? '9999-12-31';
   if (nextDayIso > horizonEndIso) return null;
 
-  const result = expandSingleSeries(record, d0Parts, rule, nextDayIso, horizonEndIso, 1);
+  const result = expandSingleSeries(record, d0Parts, rule, nextDayIso, horizonEndIso, 1, false);
   return result.slots[0] ?? null;
 }
