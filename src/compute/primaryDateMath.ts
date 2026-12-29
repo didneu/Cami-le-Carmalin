@@ -10,12 +10,6 @@ import type { IsoDateOnly, PriorityCode } from '../contracts/core.ts';
 import type { CanonicalRecord } from '../contracts/store.ts';
 import type { RecurrenceAnchorKey } from '../contracts/workerQueries.ts';
 import { localIsoToUtcMs, parseIsoDateParts } from './dateTimeMath.ts';
-import {
-  formatDateOnly,
-  isPlainObject,
-  parseCustomAnchorFieldKey,
-  readCustomAnchorRawValue,
-} from './recurrenceMath.ts';
 
 /** Champ date principal par défaut d'un Carnet. */
 export const DEFAULT_PRIMARY_DATE_FIELD: RecurrenceAnchorKey = 'start';
@@ -73,6 +67,10 @@ const VALID_PRIORITIES: ReadonlySet<string> = new Set<PriorityCode>([
   'super',
 ]);
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
@@ -81,10 +79,60 @@ function pad4(value: number): string {
   return String(value).padStart(4, '0');
 }
 
+function formatDateOnly(year: number, month: number, day: number): IsoDateOnly {
+  return `${pad4(year)}-${pad2(month)}-${pad2(day)}`;
+}
+
 function trimNonEmpty(raw: string | null | undefined): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+function extractRawCustomDateString(raw: unknown): string | null {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (isPlainObject(raw)) {
+    const candidate = raw.value ?? raw.date ?? raw.local;
+    if (typeof candidate === 'string') {
+      const trimmed = candidate.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    }
+  }
+  return null;
+}
+
+/** Extrait la clé `<key>` d'une ancre personnalisée `'custom:<key>'`, ou `null`. */
+export function parseCustomAnchorFieldKey(
+  anchor?: RecurrenceAnchorKey | string | null
+): string | null {
+  if (typeof anchor !== 'string') return null;
+  const trimmed = anchor.trim();
+  if (!trimmed.startsWith('custom:')) return null;
+  const key = trimmed.slice('custom:'.length).trim();
+  return key.length > 0 ? key : null;
+}
+
+/** Lit défensivement la valeur date brute d'un champ personnalisé dans `record.facets`. */
+export function readCustomAnchorRawValue(
+  record: Pick<PrimaryDateRecordLike, 'facets'> | null | undefined,
+  fieldKey: string
+): string | null {
+  if (!isPlainObject(record) || !isPlainObject(record.facets)) return null;
+  const key = fieldKey.trim();
+  if (!key) return null;
+  const facets = record.facets as Record<string, unknown>;
+  if (isPlainObject(facets.custom)) {
+    const fromCustom = extractRawCustomDateString(facets.custom[key]);
+    if (fromCustom) return fromCustom;
+  }
+  if (isPlainObject(facets.customFields)) {
+    const fromCustomFields = extractRawCustomDateString(facets.customFields[key]);
+    if (fromCustomFields) return fromCustomFields;
+  }
+  return extractRawCustomDateString(facets[key]);
 }
 
 function localTodayIsoFromMs(nowMs: number): IsoDateOnly {

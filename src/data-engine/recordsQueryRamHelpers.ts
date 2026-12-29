@@ -7,9 +7,83 @@
 
 import type { JsonObject, JsonValue } from '../contracts/core.ts';
 import type { CanonicalRecord } from '../contracts/store.ts';
-import type { PaginatedSortDirection } from '../contracts/workerQueries.ts';
+import type {
+  PaginatedPriorityFilterItem,
+  PaginatedSortDirection,
+  RecurrenceAnchorKey,
+} from '../contracts/workerQueries.ts';
+import {
+  isRecordPrimaryDateOverdue,
+  normalizePrimaryDateField,
+  resolveEffectivePriorityForCarnet,
+} from '../compute/primaryDateMath.ts';
 import { deepJsonEqual, isPlainJsonObject } from './hlcFieldMerger.ts';
 import { extractFtsBodyText } from './recordMappers.ts';
+
+/** Formate un horodatage UTC en date civile locale `YYYY-MM-DD` (zéro `toISOString().slice(0, 10)`). */
+export function formatLocalDateOnlyFromMs(nowMs: number): string {
+  const safeMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const d = new Date(safeMs);
+  const year = String(d.getFullYear()).padStart(4, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/** Formate un horodatage UTC en date/heure murale locale `YYYY-MM-DDTHH:mm:ss`. */
+export function formatLocalDateTimeFromMs(nowMs: number): string {
+  const safeMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const d = new Date(safeMs);
+  const datePart = formatLocalDateOnlyFromMs(safeMs);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${datePart}T${hh}:${mm}:${ss}`;
+}
+
+/**
+ * Évalue en RAM `priorityFilter` lorsque `'critique_dynamic'` cible une
+ * `primaryDateField` personnalisée (`'custom:*'`) via `primaryDateMath.ts` (`3.C1`).
+ */
+export function matchesPriorityFilterWithPrimaryDate(
+  record: CanonicalRecord,
+  priorityFilter: readonly PaginatedPriorityFilterItem[],
+  primaryDateField: RecurrenceAnchorKey | string | undefined,
+  nowMs: number,
+  todayIso?: string
+): boolean {
+  const normalizedField = normalizePrimaryDateField(primaryDateField);
+  const effectiveTodayIso = todayIso ?? formatLocalDateOnlyFromMs(nowMs);
+
+  for (const item of priorityFilter) {
+    if (item === 'none') {
+      if (record.priorityCode === null || record.priorityCode === undefined) {
+        return true;
+      }
+      continue;
+    }
+    if (item === 'critique_dynamic') {
+      const effectivePriority = resolveEffectivePriorityForCarnet(
+        record,
+        normalizedField,
+        nowMs,
+        effectiveTodayIso
+      );
+      if (
+        effectivePriority === 'critique' ||
+        (record.priorityCode !== 'super' &&
+          isRecordPrimaryDateOverdue(record, normalizedField, nowMs, effectiveTodayIso))
+      ) {
+        return true;
+      }
+      continue;
+    }
+    if (record.priorityCode === item) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function isRecordRecurring(record: CanonicalRecord): boolean {
   const facet = record.facets.recurrences;

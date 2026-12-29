@@ -202,6 +202,7 @@ export function analyzeImportGraph(modules: Map<string, string>): string[] {
             'src/compute/rankKey.ts',
             'src/compute/zipEngine.ts',
             'src/compute/moduleKeyUtils.ts',
+            'src/compute/primaryDateMath.ts',
             'src/compute/searchQueryMatcher.ts',
           ].includes(toRel);
         if (!['contracts', 'data-engine'].includes(toLayer) && !isAllowedCompute) {

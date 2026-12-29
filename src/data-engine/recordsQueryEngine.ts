@@ -14,7 +14,9 @@ import type {
   PaginatedRecordsPage,
   PaginatedRecordsQuery,
   PaginatedSortField,
+  RecurrenceAnchorKey,
 } from '../contracts/workerQueries.ts';
+import { normalizePrimaryDateField } from '../compute/primaryDateMath.ts';
 import {
   compileSafeRegexQuery,
   compileSearchQuery,
@@ -27,9 +29,12 @@ import { VALID_PRIORITY_CODES, rowToCanonicalRecord } from './recordMappers.ts';
 import {
   buildRecordSearchHaystack,
   compareRecordsByFacet,
+  formatLocalDateOnlyFromMs,
+  formatLocalDateTimeFromMs,
   isRecordRecurring,
   matchesCategoryIds,
   matchesFacetFilters,
+  matchesPriorityFilterWithPrimaryDate,
 } from './recordsQueryRamHelpers.ts';
 import type { SqlBindValue, SqlRow, SqlStorageDriver } from './sqlDriver.ts';
 
@@ -42,6 +47,14 @@ const PRIORITY_RANK_SQL =
   "CASE r.priority_code WHEN 'super' THEN 6 WHEN 'critique' THEN 5 WHEN 'urgent' THEN 4 WHEN 'important' THEN 3 WHEN 'normale' THEN 2 WHEN 'faible' THEN 1 ELSE 0 END";
 const STATUS_RANK_SQL =
   "CASE r.status_code WHEN 'nouveau' THEN 1 WHEN 'active' THEN 2 WHEN 'en_attente' THEN 3 WHEN 'bloque' THEN 4 WHEN 'reporte' THEN 5 WHEN 'termine' THEN 6 WHEN 'archivable' THEN 7 WHEN 'supprime' THEN 8 ELSE 9 END";
+
+const STANDARD_PRIMARY_DATE_COLS: Readonly<
+  Record<'start' | 'due' | 'end', { readonly utcCol: string; readonly localCol: string }>
+> = {
+  start: { utcCol: 'r.start_utc_ms', localCol: 'r.start_local' },
+  due: { utcCol: 'r.due_utc_ms', localCol: 'r.due_local' },
+  end: { utcCol: 'r.end_utc_ms', localCol: 'r.end_local' },
+};
 
 /** Borne toute taille de page dans `[1, MAX_PAGE_LIMIT]` (`<= 80`). */
 export function clampPageLimit(limit?: number): number {
@@ -181,6 +194,8 @@ function buildOrderBySql(query: PaginatedRecordsQuery): string {
       return `CASE WHEN r.start_local IS NULL THEN 1 ELSE 0 END ASC, r.start_local ${dir}, r.id ASC`;
     case 'due_local':
       return `CASE WHEN r.due_local IS NULL THEN 1 ELSE 0 END ASC, r.due_local ${dir}, r.id ASC`;
+    case 'end_local':
+      return `r.end_local IS NULL, r.end_local ${dir}, r.updated_at_ms DESC, r.id ASC`;
     case 'priority':
       return dir === 'DESC'
         ? `${PRIORITY_RANK_SQL} DESC, r.id ASC`
@@ -196,8 +211,45 @@ function buildOrderBySql(query: PaginatedRecordsQuery): string {
   }
 }
 
+interface CritiqueDynamicSqlContext {
+  readonly primaryDateField: RecurrenceAnchorKey;
+  readonly nowMs: number;
+  readonly todayIso: string;
+  readonly nowLocalIso: string;
+}
+
+function buildCritiqueDynamicSqlClause(
+  ctx: CritiqueDynamicSqlContext,
+  params: SqlBindValue[]
+): string {
+  const activeGuard =
+    "(r.priority_code IS NULL OR r.priority_code != 'super')" +
+    ' AND r.archived_at_ms IS NULL' +
+    ' AND r.trashed_at_ms IS NULL' +
+    " AND r.status_code NOT IN ('termine', 'archivable', 'supprime')";
+
+  if (
+    ctx.primaryDateField !== 'start' &&
+    ctx.primaryDateField !== 'due' &&
+    ctx.primaryDateField !== 'end'
+  ) {
+    return `(r.priority_code = 'critique' OR (${activeGuard}))`;
+  }
+
+  const cols = STANDARD_PRIMARY_DATE_COLS[ctx.primaryDateField];
+  params.push(ctx.todayIso, ctx.nowMs, ctx.nowLocalIso);
+  const dateOverdueExpr =
+    `((${cols.localCol} IS NOT NULL AND LENGTH(TRIM(${cols.localCol})) = 10 AND TRIM(${cols.localCol}) < ?)` +
+    ` OR ((${cols.localCol} IS NULL OR LENGTH(TRIM(${cols.localCol})) != 10)` +
+    ` AND ${cols.utcCol} IS NOT NULL AND ${cols.utcCol} < ?)` +
+    ` OR (${cols.utcCol} IS NULL AND ${cols.localCol} IS NOT NULL` +
+    ` AND LENGTH(TRIM(${cols.localCol})) > 10 AND TRIM(${cols.localCol}) < ?))`;
+  return `(r.priority_code = 'critique' OR (${activeGuard} AND ${dateOverdueExpr}))`;
+}
+
 function buildBaseWhereClauses(
-  query: PaginatedRecordsQuery
+  query: PaginatedRecordsQuery,
+  critiqueCtx: CritiqueDynamicSqlContext
 ): { readonly where: string[]; readonly params: SqlBindValue[] } {
   const where: string[] = ['r.deleted_at IS NULL'];
   const params: SqlBindValue[] = [];
@@ -251,13 +303,7 @@ function buildBaseWhereClauses(
       if (item === 'none') {
         prioOr.push('r.priority_code IS NULL');
       } else if (item === 'critique_dynamic') {
-        const nowMs = typeof query.nowUtcMs === 'number' && Number.isFinite(query.nowUtcMs)
-          ? Math.trunc(query.nowUtcMs)
-          : Date.now();
-        prioOr.push(
-          "(r.priority_code = 'critique' OR (r.due_utc_ms IS NOT NULL AND r.due_utc_ms < ? AND r.status_code NOT IN ('termine', 'archivable', 'supprime')))"
-        );
-        params.push(nowMs);
+        prioOr.push(buildCritiqueDynamicSqlClause(critiqueCtx, params));
       } else if (VALID_PRIORITY_CODES.has(item)) {
         regularPrios.push(item);
       }
@@ -350,7 +396,20 @@ export function queryRecordsPage(
     return makePage([], 0, offset, vaultLockedFlag);
   }
 
-  const { where, params } = buildBaseWhereClauses(query);
+  const normalizedPrimaryDateField = normalizePrimaryDateField(query.primaryDateField);
+  const nowMs =
+    typeof query.nowUtcMs === 'number' && Number.isFinite(query.nowUtcMs)
+      ? Math.trunc(query.nowUtcMs)
+      : Date.now();
+  const todayIso = formatLocalDateOnlyFromMs(nowMs);
+  const nowLocalIso = formatLocalDateTimeFromMs(nowMs);
+
+  const { where, params } = buildBaseWhereClauses(query, {
+    primaryDateField: normalizedPrimaryDateField,
+    nowMs,
+    todayIso,
+    nowLocalIso,
+  });
   if (hasSearch && !allowVaultSearch) where.push('r.vault_scope IS NULL');
 
   const wantedCategories =
@@ -360,8 +419,15 @@ export function queryRecordsPage(
   const sortFacetKey =
     typeof query.sortFacetKey === 'string' ? query.sortFacetKey.trim() : '';
   const needsFacetSort = query.sortBy === 'facet' && sortFacetKey.length > 0;
+  const hasCritiqueDynamic = query.priorityFilter?.includes('critique_dynamic') === true;
+  const needsCustomCritiqueDynamicRam =
+    hasCritiqueDynamic && normalizedPrimaryDateField.startsWith('custom:');
   const needsRamFilter =
-    wantedCategories !== null || query.onlyRecurring === true || hasFacetFilters || needsFacetSort;
+    wantedCategories !== null ||
+    query.onlyRecurring === true ||
+    hasFacetFilters ||
+    needsFacetSort ||
+    needsCustomCritiqueDynamicRam;
   const orderBySql = buildOrderBySql(query);
 
   if (!hasSearch && !needsRamFilter) {
@@ -414,6 +480,19 @@ export function queryRecordsPage(
     if (query.onlyRecurring === true && !isRecordRecurring(record)) return false;
     if (wantedCategories && !matchesCategoryIds(record, wantedCategories)) return false;
     if (hasFacetFilters && query.facetFilters && !matchesFacetFilters(record, query.facetFilters)) return false;
+    if (
+      needsCustomCritiqueDynamicRam &&
+      query.priorityFilter &&
+      !matchesPriorityFilterWithPrimaryDate(
+        record,
+        query.priorityFilter,
+        normalizedPrimaryDateField,
+        nowMs,
+        todayIso
+      )
+    ) {
+      return false;
+    }
     if (hasSearch) {
       if (!allowVaultSearch && record.vaultScope !== null) return false;
       const haystack = buildRecordSearchHaystack(record);

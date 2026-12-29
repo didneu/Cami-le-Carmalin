@@ -25,6 +25,12 @@ import {
   daysInMonth,
   parseIsoDateParts,
 } from './dateTimeMath.ts';
+import {
+  parseCustomAnchorFieldKey,
+  readCustomAnchorRawValue,
+} from './primaryDateMath.ts';
+
+export { parseCustomAnchorFieldKey, readCustomAnchorRawValue };
 
 export const MAX_OCCURRENCES_PER_SERIES = 400;
 export const HARD_MAX_OCCURRENCES_PER_SERIES = 1_000;
@@ -199,52 +205,6 @@ function parseExcludedDates(...sources: unknown[]): readonly IsoDateOnly[] | und
 export type RecurrenceAnchorRecordLike = Partial<
   Pick<CanonicalRecord, 'dueLocal' | 'startLocal' | 'endLocal' | 'facets'>
 >;
-
-/** Extrait la clé `<key>` d'une ancre personnalisée `'custom:<key>'`, ou `null`. */
-export function parseCustomAnchorFieldKey(
-  anchor?: RecurrenceAnchorKey | string | null
-): string | null {
-  if (typeof anchor !== 'string') return null;
-  const trimmed = anchor.trim();
-  if (!trimmed.startsWith('custom:')) return null;
-  const key = trimmed.slice('custom:'.length).trim();
-  return key.length > 0 ? key : null;
-}
-
-function extractRawCustomDateString(raw: unknown): string | null {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    return trimmed.length > 0 ? trimmed : null;
-  }
-  if (isPlainObject(raw)) {
-    const candidate = raw.value ?? raw.date ?? raw.local;
-    if (typeof candidate === 'string') {
-      const trimmed = candidate.trim();
-      return trimmed.length > 0 ? trimmed : null;
-    }
-  }
-  return null;
-}
-
-/** Lit défensivement la valeur date brute d'un champ personnalisé dans `record.facets`. */
-export function readCustomAnchorRawValue(
-  record: RecurrenceAnchorRecordLike | null | undefined,
-  fieldKey: string
-): string | null {
-  if (!isPlainObject(record) || !isPlainObject(record.facets)) return null;
-  const key = fieldKey.trim();
-  if (!key) return null;
-  const facets = record.facets as Record<string, unknown>;
-  if (isPlainObject(facets.custom)) {
-    const fromCustom = extractRawCustomDateString(facets.custom[key]);
-    if (fromCustom) return fromCustom;
-  }
-  if (isPlainObject(facets.customFields)) {
-    const fromCustomFields = extractRawCustomDateString(facets.customFields[key]);
-    if (fromCustomFields) return fromCustomFields;
-  }
-  return extractRawCustomDateString(facets[key]);
-}
 
 function pickFirstNonEmptyDateString(
   ...candidates: readonly (string | null | undefined)[]

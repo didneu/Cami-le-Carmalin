@@ -1364,4 +1364,95 @@ test('Audit 4.1a — P1.2/1A (searchMode regex, searchCaseSensitive, sortBy face
   }
 });
 
+test('Prompt 2 — tri end_local ASC/DESC (nulls en fin) & filtre critique_dynamic sur start, end et custom:date_controle', () => {
+  const driver = createNodeSqliteTestDriver();
+  try {
+    initializeCanonicalDatabase(driver);
+    const carnetId = generateUuidV7();
+    const ctxGen = createTestContextFactory('dev-p2', 1_778_000_000_000);
+    const nowMs = new Date(2026, 4, 15, 12, 0, 0).getTime();
+
+    const eEarly = upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Fin tôt', statusCode: 'active', priorityCode: 'normale',
+      startLocal: '2026-05-10', startUtcMs: new Date(2026, 4, 10, 9, 0, 0).getTime(),
+      endLocal: '2026-05-12', endUtcMs: new Date(2026, 4, 12, 18, 0, 0).getTime(),
+      facets: { custom: { date_controle: '2026-05-20' } },
+    }, ctxGen.next());
+    ctxGen.advance(2_000);
+    const eTieOld = upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Fin égale ancien', statusCode: 'active', priorityCode: 'urgent',
+      startLocal: '2026-05-15',
+      endLocal: '2026-05-18',
+      facets: { custom: { date_controle: '2026-05-22' } },
+    }, ctxGen.next());
+    ctxGen.advance(2_000);
+    const eTieNew = upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Fin égale récent', statusCode: 'active', priorityCode: null,
+      startLocal: '2026-05-20',
+      endLocal: '2026-05-18',
+      facets: { custom: { date_controle: '2026-05-11' } },
+    }, ctxGen.next());
+    ctxGen.advance(2_000);
+    const eNullEnd = upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Sans fin mais contrôle échu horodaté', statusCode: 'active', priorityCode: 'faible',
+      startLocal: '2026-05-12',
+      endLocal: null,
+      facets: { custom: { date_controle: '2026-05-15T09:00:00' } },
+    }, ctxGen.next());
+    const eDonePast = upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Terminé en retard', statusCode: 'termine', priorityCode: 'normale',
+      startLocal: '2026-05-01', startUtcMs: new Date(2026, 4, 1, 9, 0, 0).getTime(),
+      endLocal: '2026-05-02', endUtcMs: new Date(2026, 4, 2, 18, 0, 0).getTime(),
+      facets: { custom: { date_controle: '2026-05-01' } },
+    }, ctxGen.next());
+    const eSuperPast = upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Super en retard', statusCode: 'active', priorityCode: 'super',
+      startLocal: '2026-05-01',
+      endLocal: '2026-05-03',
+      facets: { custom: { date_controle: '2026-05-01' } },
+    }, ctxGen.next());
+    const eExplicitCrit = upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Critique explicite futur', statusCode: 'active', priorityCode: 'critique',
+      startLocal: '2026-05-30',
+      endLocal: '2026-05-30',
+      facets: { custom: { date_controle: '2026-05-30' } },
+    }, ctxGen.next());
+
+    const endAsc = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId, excludeStatuses: ['termine'], sortBy: 'end_local', sortDirection: 'asc', limit: 30, offset: 0,
+    });
+    assert.deepEqual(endAsc.items.map((r) => r.id), [eSuperPast.id, eEarly.id, eTieNew.id, eTieOld.id, eExplicitCrit.id, eNullEnd.id]);
+
+    const endDesc = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId, excludeStatuses: ['termine'], sortBy: 'end_local', sortDirection: 'desc', limit: 30, offset: 0,
+    });
+    assert.deepEqual(endDesc.items.map((r) => r.id), [eExplicitCrit.id, eTieNew.id, eTieOld.id, eEarly.id, eSuperPast.id, eNullEnd.id]);
+
+    const critStart = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId, priorityFilter: ['critique_dynamic'], primaryDateField: 'start', nowUtcMs: nowMs, limit: 30, offset: 0,
+    });
+    assert.deepEqual(new Set(critStart.items.map((r) => r.id)), new Set([eEarly.id, eNullEnd.id, eExplicitCrit.id]));
+    assert.equal(critStart.items.some((r) => r.id === eDonePast.id || r.id === eSuperPast.id), false);
+
+    const critEnd = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId, priorityFilter: ['critique_dynamic'], primaryDateField: 'end', nowUtcMs: nowMs, limit: 30, offset: 0,
+    });
+    assert.deepEqual(new Set(critEnd.items.map((r) => r.id)), new Set([eEarly.id, eExplicitCrit.id]));
+
+    const critCustom = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId, priorityFilter: ['critique_dynamic'], primaryDateField: 'custom:date_controle', nowUtcMs: nowMs, limit: 30, offset: 0,
+    });
+    assert.deepEqual(new Set(critCustom.items.map((r) => r.id)), new Set([eTieNew.id, eNullEnd.id, eExplicitCrit.id]));
+    assert.equal(critCustom.totalCount, 3);
+    assert.equal(critCustom.items.some((r) => r.id === eDonePast.id || r.id === eEarly.id), false);
+
+    const critCustomPlusUrgent = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId, priorityFilter: ['critique_dynamic', 'urgent'], primaryDateField: 'custom:date_controle', nowUtcMs: nowMs, limit: 30, offset: 0,
+    });
+    assert.deepEqual(new Set(critCustomPlusUrgent.items.map((r) => r.id)), new Set([eTieNew.id, eNullEnd.id, eExplicitCrit.id, eTieOld.id]));
+  } finally {
+    driver.close();
+  }
+});
+
 

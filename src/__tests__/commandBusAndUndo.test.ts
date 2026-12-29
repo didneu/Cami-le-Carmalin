@@ -1441,5 +1441,54 @@ test('Audit 4.1a — P0.2 (Zéro Trace spaces.payload + Pass-Through) & P1.3/2A 
   }
 });
 
-
-
+test('Prompt 2 — complete/detach_recurrence sur primaryDateField start & custom:date_suivi + Undo + champ date vide', async () => {
+  const env = await createTestEnv();
+  const runOcc = async (kind: 'record.complete_recurrence' | 'record.detach_recurrence', cid: string, sid: string, originDate: string, occIdx: number) => {
+    const idempotencyKey = { seriesId: sid, originDate, occIdx };
+    const res = kind === 'record.complete_recurrence'
+      ? await env.bus.dispatch({ kind, targetCarnetId: cid, seriesRecordId: sid, idempotencyKey, completedAtMs: env.nextNow() })
+      : await env.bus.dispatch({ kind, targetCarnetId: cid, seriesRecordId: sid, idempotencyKey, overridePatch: { title: 'Détaché' } });
+    assert.equal(res.ok, true);
+    return (await env.client.getRecord(res.ok ? res.affectedIds[0] : '')).record!;
+  };
+  const addSeries = async (overrides: Partial<CanonicalRecord> & Pick<CanonicalRecord, 'ownerCarnetId' | 'title'>) => {
+    const id = generateUuidV7(env.nextNow());
+    await env.bus.dispatch({ kind: 'record.create', record: makeRecord({ id, ...overrides }) });
+    return id;
+  };
+  try {
+    const [cStart, cCustom] = [generateUuidV7(env.nextNow()), generateUuidV7(env.nextNow())];
+    await env.client.upsertSpace(makeSpace({ id: cStart, kind: 'carnet', name: 'C Start', payload: { primaryDateField: 'start' } }));
+    await env.client.upsertSpace(makeSpace({ id: cCustom, kind: 'carnet', name: 'C Custom', payload: { primaryDateField: 'custom:date_suivi' } }));
+    const sStartId = await addSeries({
+      ownerCarnetId: cStart, title: 'Série Début', timeMode: 'zoned',
+      startLocal: '2026-06-01T09:30:00', startTz: 'Europe/Paris', startUtcMs: localIsoToUtcMs('2026-06-01T09:30:00', 'Europe/Paris'),
+      facets: { core: { note: 'keep-start' }, recurrences: { freq: 'weekly', interval: 1 } },
+    });
+    const occStart = await runOcc('record.complete_recurrence', cStart, sStartId, '2026-06-08', 1);
+    assert.equal(occStart.startLocal, '2026-06-08T09:30:00');
+    assert.equal(occStart.startUtcMs, localIsoToUtcMs('2026-06-08T09:30:00', 'Europe/Paris'));
+    assert.equal((await env.bus.undo(cStart)).ok, true);
+    assert.equal((await env.client.getRecord(occStart.id)).record, null);
+    assert.equal((await runOcc('record.detach_recurrence', cStart, sStartId, '2026-06-15', 2)).startLocal, '2026-06-15T09:30:00');
+    const sCustId = await addSeries({
+      ownerCarnetId: cCustom, title: 'Série Custom',
+      facets: { custom: { date_suivi: '2026-06-01T08:45:00', ref: 'R42' }, core: { tag: 'ok' }, recurrences: { freq: 'weekly', interval: 1 } },
+    });
+    const occCust = await runOcc('record.complete_recurrence', cCustom, sCustId, '2026-06-08', 1);
+    assert.equal(occCust.startLocal, null);
+    assert.deepEqual(occCust.facets.custom, { date_suivi: '2026-06-08T08:45:00', ref: 'R42' });
+    assert.equal((occCust.facets.core as Record<string, unknown>)?.tag, 'ok');
+    assert.equal((await env.bus.undo(cCustom)).ok, true);
+    assert.equal((await env.client.getRecord(occCust.id)).record, null);
+    assert.deepEqual((await runOcc('record.detach_recurrence', cCustom, sCustId, '2026-06-15', 2)).facets.custom, { date_suivi: '2026-06-15T08:45:00', ref: 'R42' });
+    const sEmptyId = await addSeries({ ownerCarnetId: cCustom, title: 'Série Sans Date', facets: { custom: { ref: 'EMPTY' }, core: { tag: 'keep' } } });
+    const occEmpty = await runOcc('record.complete_recurrence', cCustom, sEmptyId, '2026-06-22', 1);
+    assert.equal(occEmpty.startLocal, null);
+    assert.deepEqual(occEmpty.facets.custom, { ref: 'EMPTY', date_suivi: '2026-06-22' });
+    assert.equal((await env.bus.undo(cCustom)).ok, true);
+    assert.equal((await env.client.getRecord(occEmpty.id)).record, null);
+  } finally {
+    env.cleanup();
+  }
+});

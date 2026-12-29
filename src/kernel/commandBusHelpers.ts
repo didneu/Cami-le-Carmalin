@@ -14,8 +14,14 @@ import type {
 import type { EntitlementGateContract } from '../contracts/entitlements.ts';
 import type { CarnetAccessRule } from '../contracts/extensibility.ts';
 import type { CanonicalLink, CanonicalRecord, CanonicalSpace, SpaceKind, SyncEntityTable } from '../contracts/store.ts';
+import type { RecurrenceAnchorKey } from '../contracts/workerQueries.ts';
 import type { PaginatedRecordsPage, PaginatedRecordsQuery } from '../contracts/workers.ts';
 import { localIsoToUtcMs, parseIsoDateParts, shiftLocalIso } from '../compute/dateTimeMath.ts';
+import {
+  normalizePrimaryDateField,
+  parseCustomAnchorFieldKey,
+  readRecordPrimaryDateIso,
+} from '../compute/primaryDateMath.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 
 export interface QueryLinksInput {
@@ -338,6 +344,54 @@ export async function execPropagateWbsStep(
   return acc.finish(cid, 'action.edit');
 }
 
+function applyCustomDateFacet(
+  facets: Record<string, JsonObject>,
+  fieldId: string,
+  nextIso: string
+): void {
+  const prevCustom = isObj(facets.custom) ? clone(facets.custom) : {};
+  facets.custom = { ...prevCustom, [fieldId]: nextIso };
+}
+
+function applyOccurrencePrimaryDate(
+  series: CanonicalRecord,
+  baseFacets: Record<string, JsonObject>,
+  primaryField: RecurrenceAnchorKey,
+  anchorIso: string | null,
+  originDate: string,
+  deltaDays: number | null
+): CanonicalRecord {
+  const customFieldId = parseCustomAnchorFieldKey(primaryField);
+  if (deltaDays !== null && anchorIso !== null) {
+    const shifted = shiftRecordDates(series, deltaDays, undefined);
+    if (customFieldId) {
+      const shiftedCustom = shiftLocalIso(anchorIso, { deltaDays }) ?? originDate;
+      applyCustomDateFacet(baseFacets, customFieldId, shiftedCustom);
+    }
+    return shifted;
+  }
+
+  const next = clone(series);
+  if (!parseIsoDateParts(originDate)) {
+    return next;
+  }
+  if (customFieldId) {
+    applyCustomDateFacet(baseFacets, customFieldId, originDate);
+    return next;
+  }
+  if (primaryField === 'due') {
+    return { ...next, dueLocal: originDate, dueUtcMs: localIsoToUtcMs(originDate, series.startTz) };
+  }
+  if (primaryField === 'end') {
+    return {
+      ...next,
+      endLocal: originDate,
+      endUtcMs: localIsoToUtcMs(originDate, series.endTz ?? series.startTz),
+    };
+  }
+  return { ...next, startLocal: originDate, startUtcMs: localIsoToUtcMs(originDate, series.startTz) };
+}
+
 export async function execRecurrenceStep(
   ctx: CommandStepHelperContext,
   cmd: Extract<AppCommand, { kind: 'record.complete_recurrence' | 'record.detach_recurrence' }>
@@ -348,6 +402,9 @@ export async function execRecurrenceStep(
   const cid = cmd.targetCarnetId ?? series.ownerCarnetId;
   const err = await ctx.assertWritable([cid], cmd.actorUserId);
   if (err) return err;
+  const targetSpace = cid ? (await dp.getSpace(cid)).space : null;
+  const primaryDateField = normalizePrimaryDateField(targetSpace?.payload?.primaryDateField);
+  const customFieldId = parseCustomAnchorFieldKey(primaryDateField);
   const k = cmd.idempotencyKey;
   const originKey = k.serialized?.trim() ? k.serialized.trim() : `${k.seriesId}|${k.originDate}|${k.occIdx}`;
   const existing = dp.getRecordByRecurrenceOriginKey
@@ -356,12 +413,7 @@ export async function execRecurrenceStep(
         (r) => r.recurrenceOriginKey === originKey && r.deletedAt === null
       ) ?? null);
   const nowMs = cmd.kind === 'record.complete_recurrence' ? cmd.completedAtMs : ctx.now();
-  const recFacet = isObj(series.facets.recurrences) ? series.facets.recurrences : null;
-  const recRule = recFacet && isObj(recFacet.rule) ? recFacet.rule : recFacet;
-  const preferDue = recRule?.anchor === 'due';
-  const anchorIso = preferDue
-    ? (series.dueLocal ?? series.startLocal)
-    : (series.startLocal ?? series.dueLocal);
+  const anchorIso = readRecordPrimaryDateIso(series, primaryDateField);
   const deltaDays = computeCalendarDayDelta(anchorIso, k.originDate);
 
   const buildMaterializedRecurrenceFacet = (
@@ -390,12 +442,22 @@ export async function execRecurrenceStep(
       baseFacets,
       cmd.kind === 'record.detach_recurrence'
     );
-    const dated = deltaDays !== null && anchorIso !== null
-      ? shiftRecordDates(series, deltaDays, undefined)
-      : { ...clone(series), startLocal: k.originDate, startUtcMs: localIsoToUtcMs(k.originDate, series.startTz) };
+    const dated = applyOccurrencePrimaryDate(
+      series,
+      baseFacets,
+      primaryDateField,
+      anchorIso,
+      k.originDate,
+      deltaDays
+    );
     base = {
-      ...dated, id: generateUuidV7(nowMs), recurrenceOriginKey: originKey,
-      facets: baseFacets, createdAtMs: nowMs, updatedAtMs: nowMs, deletedAt: null,
+      ...dated,
+      id: generateUuidV7(nowMs),
+      recurrenceOriginKey: originKey,
+      facets: baseFacets,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+      deletedAt: null,
     };
   }
 
@@ -427,10 +489,22 @@ export async function execRecurrenceStep(
       const descFacets = clone(d.facets);
       delete descFacets.recurrences;
       const shiftedDesc = deltaDays !== null && deltaDays !== 0 ? shiftRecordDates(d, deltaDays, undefined) : clone(d);
+      if (customFieldId && deltaDays !== null && deltaDays !== 0) {
+        const descCustomIso = readRecordPrimaryDateIso(d, primaryDateField);
+        const shiftedDescCustom = descCustomIso ? shiftLocalIso(descCustomIso, { deltaDays }) : null;
+        if (shiftedDescCustom) {
+          applyCustomDateFacet(descFacets, customFieldId, shiftedDescCustom);
+        }
+      }
       await acc.saveRecord(null, {
-        ...shiftedDesc, id: idMap.get(d.id)!,
+        ...shiftedDesc,
+        id: idMap.get(d.id)!,
         parentId: d.parentId ? (idMap.get(d.parentId) ?? next.id) : next.id,
-        recurrenceOriginKey: null, facets: descFacets, createdAtMs: nowMs, updatedAtMs: nowMs, deletedAt: null,
+        recurrenceOriginKey: null,
+        facets: descFacets,
+        createdAtMs: nowMs,
+        updatedAtMs: nowMs,
+        deletedAt: null,
       });
     }
   }
