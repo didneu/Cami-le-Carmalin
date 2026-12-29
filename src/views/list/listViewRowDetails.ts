@@ -16,6 +16,7 @@ import type {
 import type { FieldDefinition } from '../../contracts/extensibility.ts';
 import type { ProjectedListOccurrenceMeta } from '../../contracts/plugins.ts';
 import type { CanonicalRecord } from '../../contracts/store.ts';
+import type { RecurrenceAnchorKey } from '../../contracts/workerQueries.ts';
 import type { I18nContract } from '../../contracts/workers.ts';
 import {
   formatRecordRecurrenceHumanSummary,
@@ -43,6 +44,7 @@ export interface RenderRowDetailsParams {
   readonly statusLabels?: Readonly<Record<string, string>>;
   readonly priorityLabels?: Readonly<Record<string, string>>;
   readonly occurrenceMeta?: ProjectedListOccurrenceMeta | null;
+  readonly primaryDateField?: RecurrenceAnchorKey;
   readonly readOnly: boolean;
   readonly includeTrashed: boolean;
   readonly nowMs: number;
@@ -145,10 +147,14 @@ function readDescriptionText(record: CanonicalRecord): string {
   return parts.join('\n\n');
 }
 
-function formatRecurrenceSummary(record: CanonicalRecord, i18nSvc: I18nContract): string {
-  const { input } = readRecurrenceSummaryInput(record);
+function formatRecurrenceSummary(
+  record: CanonicalRecord,
+  i18nSvc: I18nContract,
+  primaryDateField?: RecurrenceAnchorKey
+): string {
+  const { input } = readRecurrenceSummaryInput(record, primaryDateField);
   if (!input) return '';
-  return formatRecordRecurrenceHumanSummary(record, i18nSvc);
+  return formatRecordRecurrenceHumanSummary(record, i18nSvc, primaryDateField);
 }
 
 function formatCustomValue(value: unknown): string {
@@ -207,7 +213,7 @@ export function buildListRowDetailsElement(params: RenderRowDetailsParams): HTML
   );
 
   if (hasEnabledModulePrefix(params.enabledModules, 'priorites')) {
-    const effPrio = resolveEffectiveListPriority(record, params.nowMs);
+    const effPrio = resolveEffectiveListPriority(record, params.nowMs, params.primaryDateField);
     if (effPrio !== null) {
       const customPrioId = readRecordCustomPriorityId(record);
       appendDetailItem(
@@ -280,7 +286,7 @@ export function buildListRowDetailsElement(params: RenderRowDetailsParams): HTML
   const occMeta = params.occurrenceMeta ?? null;
   if (hasEnabledModulePrefix(params.enabledModules, 'recurrences')) {
     const recState = resolveRecordRecurrenceState(record);
-    const ruleSummary = formatRecurrenceSummary(record, i18nSvc);
+    const ruleSummary = formatRecurrenceSummary(record, i18nSvc, params.primaryDateField);
     const recParts: string[] = [];
     if (ruleSummary.length > 0) recParts.push(ruleSummary);
     if (occMeta) {

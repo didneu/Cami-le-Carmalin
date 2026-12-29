@@ -13,7 +13,10 @@ import type { ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { RecurrenceAnchorKey, RecurrenceRuleSpec } from '../contracts/workerQueries.ts';
 import { addCalendarMonths } from '../compute/dateTimeMath.ts';
-import { normalizePrimaryDateField } from '../compute/primaryDateMath.ts';
+import {
+  normalizePrimaryDateField,
+  readRecordPrimaryDateIso,
+} from '../compute/primaryDateMath.ts';
 import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
 
 const DEFAULT_HORIZON_MONTHS = 12;
@@ -204,16 +207,29 @@ function compareNullableIso(a: string | null, b: string | null, dir: 1 | -1): nu
 
 function sortProjectedRecordsIfDateSorted(
   records: CanonicalRecord[],
-  filters: ViewFiltersState
+  filters: ViewFiltersState,
+  effectiveCarnetPrimary?: RecurrenceAnchorKey
 ): CanonicalRecord[] {
-  if (filters.sortBy !== 'due' && filters.sortBy !== 'start') {
+  if (
+    filters.sortBy !== 'due' &&
+    filters.sortBy !== 'start' &&
+    filters.sortBy !== 'primary_date'
+  ) {
     return records;
   }
   const dir: 1 | -1 = filters.sortDir === 'desc' ? -1 : 1;
+  const sortField: RecurrenceAnchorKey =
+    filters.sortBy === 'due'
+      ? 'due'
+      : filters.sortBy === 'start'
+        ? 'start'
+        : normalizePrimaryDateField(effectiveCarnetPrimary);
   return [...records].sort((a, b) => {
-    const cmp = filters.sortBy === 'due'
-      ? compareNullableIso(a.dueLocal, b.dueLocal, dir)
-      : compareNullableIso(a.startLocal, b.startLocal, dir);
+    const cmp = compareNullableIso(
+      readRecordPrimaryDateIso(a, sortField),
+      readRecordPrimaryDateIso(b, sortField),
+      dir
+    );
     if (cmp !== 0) return cmp;
     if (a.rankKey !== b.rankKey) return a.rankKey < b.rankKey ? -1 : 1;
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -399,7 +415,7 @@ export async function projectListRecordsWithRecurrences(
   }
 
   return {
-    records: sortProjectedRecordsIfDateSorted(projectedList, filters),
+    records: sortProjectedRecordsIfDateSorted(projectedList, filters, effectiveCarnetPrimary),
     projectedOccurrences,
     hiddenRecurrencesCount,
   };

@@ -15,8 +15,16 @@ import type {
 } from '../contracts/core.ts';
 import type { FieldDefinition } from '../contracts/extensibility.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
-import type { PaginatedSortField } from '../contracts/workerQueries.ts';
+import type {
+  PaginatedPriorityFilterItem,
+  PaginatedSortField,
+  RecurrenceAnchorKey,
+} from '../contracts/workerQueries.ts';
 import type { I18nContract } from '../contracts/workers.ts';
+import {
+  normalizePrimaryDateField,
+  parseCustomAnchorFieldKey,
+} from '../compute/primaryDateMath.ts';
 import { compileSafeRegexQuery, compileSearchQuery, validateSafeRegexPattern } from '../compute/searchQueryMatcher.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import type {
@@ -75,6 +83,55 @@ export const SORT_FIELD_MAP: Readonly<Record<ViewSortBy, PaginatedSortField>> = 
   title: 'title',
   updated: 'updated_at',
 };
+
+export interface ResolvedWorkspaceSortQuery {
+  readonly primaryDateField: RecurrenceAnchorKey;
+  readonly sortBy: PaginatedSortField;
+  readonly sortFacetKey?: string;
+}
+
+/**
+ * Résout le champ de tri paginé et la clé de facette éventuelle à partir de `sortBy`
+ * et de `space.payload.primaryDateField` (`'start' | 'due' | 'end' | 'custom:<id>'`).
+ */
+export function resolveWorkspacePrimaryDateSortQuery(
+  sortBy: ViewSortBy,
+  space?: Pick<CanonicalSpace, 'payload'> | null
+): ResolvedWorkspaceSortQuery {
+  const primaryDateField = normalizePrimaryDateField(space?.payload?.primaryDateField);
+  if (sortBy === 'primary_date') {
+    const customKey = parseCustomAnchorFieldKey(primaryDateField);
+    if (customKey) {
+      return {
+        primaryDateField,
+        sortBy: 'facet',
+        sortFacetKey: `custom.${customKey}`,
+      };
+    }
+    if (primaryDateField === 'due') {
+      return { primaryDateField, sortBy: 'due_local' };
+    }
+    if (primaryDateField === 'end') {
+      return { primaryDateField, sortBy: 'end_local' };
+    }
+    return { primaryDateField, sortBy: 'start_local' };
+  }
+  return {
+    primaryDateField,
+    sortBy: SORT_FIELD_MAP[sortBy],
+  };
+}
+
+/**
+ * Traduit le filtre de priorité UI vers `PaginatedRecordsQuery` :
+ * `'critique'` active `'critique_dynamic'` (`3.C1`, date principale dépassée ou priorité critique).
+ */
+export function resolveWorkspacePriorityFilter(
+  priorityFilter: readonly (PriorityCode | 'none')[]
+): PaginatedPriorityFilterItem[] | undefined {
+  if (priorityFilter.length === 0) return undefined;
+  return priorityFilter.map((item) => (item === 'critique' ? 'critique_dynamic' : item));
+}
 
 export const isPlainRecord = (v: unknown): v is Record<string, unknown> => (
   v !== null && typeof v === 'object' && !Array.isArray(v)

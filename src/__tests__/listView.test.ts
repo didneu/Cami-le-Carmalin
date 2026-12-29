@@ -507,13 +507,14 @@ test('listView — P0.3 ordre QueryBus préservé (Z->A) & P1.3 priorité dynami
     const rows = buildVisibleWbsRows([zParent, aParent, c2, c1], new Set(['z']));
     assert.deepEqual(rows.map((r) => r.record.id), ['z', 'c2', 'c1', 'a']);
 
-    // P1.3 : priorité dynamique 'critique' sur actif échu, conservation 'super', et libellé personnalisé
+    // P1.3 / 3.C1 : priorité dynamique 'critique' sur actif échu selon primaryDateField, conservation 'super', et libellé personnalisé
     const nowMs = Date.UTC(2026, 11, 25, 12, 0, 0);
     const overdueNormal = makeRecord({
       id: 'ov-1',
       title: 'Échu normal',
       rankKey: 'a0',
       priorityCode: 'normale',
+      dueLocal: '2026-12-24',
       dueUtcMs: nowMs - 60_000,
     });
     const overdueSuper = makeRecord({
@@ -521,6 +522,7 @@ test('listView — P0.3 ordre QueryBus préservé (Z->A) & P1.3 priorité dynami
       title: 'Échu super',
       rankKey: 'a1',
       priorityCode: 'super',
+      dueLocal: '2026-12-24',
       dueUtcMs: nowMs - 60_000,
     });
     const customPrioRec = makeRecord({
@@ -528,6 +530,7 @@ test('listView — P0.3 ordre QueryBus préservé (Z->A) & P1.3 priorité dynami
       title: 'Client VIP',
       rankKey: 'a2',
       priorityCode: 'urgent',
+      dueLocal: '2026-12-26',
       dueUtcMs: nowMs + 86_400_000,
       facets: { priorites: { customPriorityId: 'cp-vip' } },
     });
@@ -541,6 +544,7 @@ test('listView — P0.3 ordre QueryBus préservé (Z->A) & P1.3 priorité dynami
       readOnly: false,
       enabledModules: ['wbs', 'statuts', 'priorites'],
       records: [overdueNormal, overdueSuper, customPrioRec],
+      carnetPrimaryDateField: 'due',
       priorityLabels: { 'cp-vip': 'VIP Or' },
       nowMs,
       doc,
@@ -675,4 +679,171 @@ test('listView — Correctif 4.1 : actif fiable + dépliage inline complet, doub
     harness.cleanup();
   }
 });
+
+test('listView — Prompt 6 : ordre DOM 2.B1, tons 1.A, non-duplication de date et priorité dynamique 3.C1', () => {
+  const harness = installDomHarness();
+  const doc = harness.document as unknown as Document;
+
+  try {
+    const nowMs = new Date(2026, 4, 15, 12, 0, 0).getTime(); // 2026-05-15 12:00 local
+    const parentOverdue = makeRecord({
+      id: 'p-overdue',
+      title: 'Parent En Retard',
+      rankKey: 'a0',
+      startLocal: '2026-05-10',
+      dueLocal: '2026-05-20',
+      priorityCode: 'normale',
+      facets: {
+        categories: { categoryIds: ['cat-1'] },
+        recurrences: { rule: { frequency: 'weekly', interval: 1 } },
+      },
+    });
+    const childDone = makeRecord({
+      id: 'c-done',
+      title: 'Enfant Terminé Passé',
+      rankKey: 'a0',
+      parentId: 'p-overdue',
+      startLocal: '2026-05-01',
+      statusCode: 'termine',
+      priorityCode: 'urgent',
+    });
+    const recCritiqueFuture = makeRecord({
+      id: 'r-critique',
+      title: 'Critique Futur',
+      rankKey: 'a1',
+      startLocal: '2026-05-25',
+      priorityCode: 'critique',
+    });
+    const recSuperFuture = makeRecord({
+      id: 'r-super',
+      title: 'Super Futur',
+      rankKey: 'a2',
+      startLocal: '2026-05-26T09:30:00',
+      priorityCode: 'super',
+    });
+    const recVirtualPast = makeRecord({
+      id: 'p-overdue|2026-05-12|1',
+      title: 'Occurrence Virtuelle',
+      rankKey: 'a3',
+      startLocal: '2026-05-12',
+      priorityCode: 'normale',
+    });
+    const recUndated = makeRecord({
+      id: 'r-empty',
+      title: 'Sans Date',
+      rankKey: 'a4',
+      priorityCode: null,
+    });
+
+    const host = doc.createElement('div');
+    doc.body.appendChild(host);
+    const ctrl = createListViewController({
+      carnetId: '01950000-0000-7000-8000-000000000001',
+      space: makeSpace(),
+      container: host,
+      readOnly: false,
+      enabledModules: ['wbs', 'statuts', 'priorites', 'categories', 'recurrences'],
+      records: [parentOverdue, childDone, recCritiqueFuture, recSuperFuture, recVirtualPast, recUndated],
+      expandedIds: new Set(['p-overdue']),
+      carnetPrimaryDateField: 'start',
+      categoryLabels: { 'cat-1': 'Maison' },
+      projectedOccurrences: {
+        'p-overdue|2026-05-12|1': {
+          displayId: 'p-overdue|2026-05-12|1',
+          seriesRecordId: 'p-overdue',
+          occurrenceKey: {
+            seriesId: 'p-overdue',
+            originDate: '2026-05-12',
+            occIdx: 1,
+            serialized: 'p-overdue|2026-05-12|1',
+          },
+          isVirtualOccurrence: true,
+          isDetachedOccurrence: false,
+        },
+      },
+      nowMs,
+      doc,
+    });
+
+    // 1. Ordre DOM exact 2.B1 dans .cami-list-row-main et .cami-list-row-meta
+    const parentRow = host.querySelector('[data-record-id="p-overdue"]') as HTMLElement;
+    const mainChildren = Array.from(parentRow.querySelector('.cami-list-row-main')!.children);
+    assert.equal(mainChildren[0]?.getAttribute('data-list-primary-date'), 'true');
+    assert.equal(mainChildren[0]?.textContent, '10/05/2026');
+    assert.equal(mainChildren[1]?.getAttribute('data-list-expand'), 'true');
+    assert.equal(mainChildren[2]?.classList.contains('cami-list-done-slot'), true);
+    assert.equal(mainChildren[3]?.getAttribute('data-list-title'), 'true');
+    assert.equal(mainChildren[4]?.classList.contains('cami-ico-recurrence'), true);
+
+    const metaChildren = Array.from(parentRow.querySelector('.cami-list-row-meta')!.children);
+    assert.equal(metaChildren[0]?.classList.contains('cami-badge--status'), true);
+    assert.equal(metaChildren[1]?.classList.contains('cami-badge--priority'), true);
+    assert.equal(metaChildren[1]?.getAttribute('data-priority'), 'critique');
+    assert.equal(metaChildren[metaChildren.length - 1]?.getAttribute('data-list-select'), 'true');
+
+    // 2. Tons sémantiques 1.A (overdue framboise vs critique rouge vs super vs termine vs virtual vs default)
+    assert.equal(parentRow.getAttribute('data-row-tone'), 'overdue');
+    assert.equal(host.querySelector('[data-record-id="c-done"]')?.getAttribute('data-row-tone'), 'termine');
+    assert.equal(host.querySelector('[data-record-id="r-critique"]')?.getAttribute('data-row-tone'), 'prio:critique');
+    assert.equal(host.querySelector('[data-record-id="r-super"]')?.getAttribute('data-row-tone'), 'prio:super');
+    assert.equal(
+      host.querySelector('[data-record-id="r-super"] [data-list-primary-date="true"]')?.textContent,
+      '26/05/2026 09:30'
+    );
+    assert.equal(
+      host.querySelector('[data-record-id="p-overdue|2026-05-12|1"]')?.getAttribute('data-row-tone'),
+      'virtual'
+    );
+    assert.equal(host.querySelector('[data-record-id="r-empty"]')?.getAttribute('data-row-tone'), 'default');
+    assert.equal(
+      host.querySelector('[data-record-id="r-empty"] [data-list-primary-date="true"]')?.textContent,
+      '—'
+    );
+
+    // 3. Non-duplication de la date principale : start -> dueLocal affiché, startLocal non dupliqué ; due -> dueLocal non dupliqué
+    assert.equal(parentRow.querySelector('[data-list-due="true"]')?.textContent, '2026-05-20');
+    assert.equal(host.querySelector('[data-record-id="r-critique"] [data-list-due="true"]'), null);
+
+    // Bascule sur primaryDateField='due' : p-overdue (dueLocal 2026-05-20) n'est PLUS en retard (3.C1) et dueLocal n'est plus dupliqué
+    ctrl.update({ carnetPrimaryDateField: 'due' });
+    const parentAfterDue = host.querySelector('[data-record-id="p-overdue"]') as HTMLElement;
+    assert.equal(parentAfterDue.querySelector('[data-list-primary-date="true"]')?.textContent, '20/05/2026');
+    assert.equal(parentAfterDue.getAttribute('data-row-tone'), 'prio:normale');
+    assert.equal(parentAfterDue.querySelector('.cami-badge--priority')?.getAttribute('data-priority'), 'normale');
+    assert.equal(parentAfterDue.querySelector('[data-list-due="true"]'), null);
+
+    // Bascule sur primaryDateField='custom:date_controle' : non-duplication du champ date personnalisé + 3.C1
+    const customField: FieldDefinition = {
+      fieldId: 'date_controle',
+      type: 'date',
+      customLabel: 'Date contrôle',
+      showInList: true,
+      order: 0,
+    };
+    const recCustomOverdue = makeRecord({
+      id: 'r-custom-ov',
+      title: 'Contrôle Échu',
+      rankKey: 'a5',
+      startLocal: '2026-06-01',
+      priorityCode: 'faible',
+      facets: { custom: { date_controle: '2026-05-02' } },
+    });
+    ctrl.update({
+      carnetPrimaryDateField: 'custom:date_controle',
+      customFields: [customField],
+      visibleFieldIds: ['date_controle'],
+      records: [recCustomOverdue],
+    });
+    const customRow = host.querySelector('[data-record-id="r-custom-ov"]') as HTMLElement;
+    assert.equal(customRow.querySelector('[data-list-primary-date="true"]')?.textContent, '02/05/2026');
+    assert.equal(customRow.getAttribute('data-row-tone'), 'overdue');
+    assert.equal(customRow.querySelector('.cami-badge--priority')?.getAttribute('data-priority'), 'critique');
+    assert.equal(customRow.querySelector('[data-list-custom-date="date_controle"]'), null);
+
+    ctrl.unmount();
+  } finally {
+    harness.cleanup();
+  }
+});
+
 

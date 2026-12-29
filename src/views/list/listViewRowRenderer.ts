@@ -11,6 +11,7 @@ import type { PriorityCode, RecurrenceIdempotencyKey, UUIDv7 } from '../../contr
 import type { FieldDefinition } from '../../contracts/extensibility.ts';
 import type { ProjectedListOccurrenceMeta } from '../../contracts/plugins.ts';
 import type { CanonicalRecord } from '../../contracts/store.ts';
+import type { RecurrenceAnchorKey } from '../../contracts/workerQueries.ts';
 import type { I18nContract } from '../../contracts/workers.ts';
 import { formatRecordRecurrenceHumanSummary } from '../../i18n/recurrenceSummary.ts';
 import { createRecurrenceIconSvg, createTrashIconSvg } from '../../theme/icons.ts';
@@ -22,6 +23,13 @@ import {
 } from '../../ui-kit/badge.ts';
 import { createButton, type ButtonController } from '../../ui-kit/button.ts';
 import { mkEl } from '../../ui-kit/domUtils.ts';
+import {
+  createPrimaryDateCellElement,
+  isCustomDateFieldPrimary,
+  resolveListPrimaryDateField,
+  resolveListRowPrimaryDateInfo,
+  resolveSecondaryStandardDate,
+} from './listViewPrimaryDateHelpers.ts';
 import { buildListRowDetailsElement } from './listViewRowDetails.ts';
 import {
   buildVisibleWbsRows,
@@ -29,7 +37,6 @@ import {
   hasEnabledModulePrefix,
   readRecordCategoryIds,
   readRecordCustomPriorityId,
-  resolveEffectiveListPriority,
   resolveRecordRecurrenceState,
   type ListEmptyStateKind,
 } from './listViewWbsHelpers.ts';
@@ -70,6 +77,7 @@ export interface RenderRowsParams {
   readonly statusLabels?: Readonly<Record<string, string>>;
   readonly priorityLabels?: Readonly<Record<string, string>>;
   readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
+  readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
   readonly nowMs?: number;
   readonly signal: AbortSignal;
   readonly getDraggingId: () => string | null;
@@ -293,8 +301,9 @@ export function renderListRows(params: RenderRowsParams): void {
   const showCategories = hasEnabledModulePrefix(params.enabledModules, 'categories');
   const showRecurrences = hasEnabledModulePrefix(params.enabledModules, 'recurrences');
   const nowMs = params.nowMs ?? Date.now();
-  const customDateFields = params.customFields.filter((f) =>
-    isFreeDateField(f, params.visibleFieldIds)
+  const primaryDateField = resolveListPrimaryDateField(params.carnetPrimaryDateField);
+  const customDateFields = params.customFields.filter(
+    (f) => isFreeDateField(f, params.visibleFieldIds) && !isCustomDateFieldPrimary(f.fieldId, primaryDateField)
   );
   const visibleRows = buildVisibleWbsRows(records, expandedIds, params.projectedOccurrences);
   const recordsById = new Map<string, CanonicalRecord>();
@@ -311,10 +320,19 @@ export function renderListRows(params: RenderRowsParams): void {
     const isActive = params.activeRecordId === rec.id;
     const isDetailsExpanded = expandedDetailIds.has(rec.id);
 
+    const primaryInfo = resolveListRowPrimaryDateInfo({
+      record: rec,
+      primaryDateField,
+      nowMs,
+      isVirtual: Boolean(occMeta?.isVirtualOccurrence),
+      i18nSvc,
+    });
+
     const li = mkEl(doc, 'li', 'cami-list-row');
     li.setAttribute('data-record-id', rec.id);
     li.setAttribute('data-depth', String(row.depth));
     li.setAttribute('data-status-code', rec.statusCode);
+    li.setAttribute('data-row-tone', primaryInfo.tone);
     li.setAttribute('tabindex', '0');
     li.style?.setProperty('--cami-list-depth', String(row.depth));
     if (selectedIds.has(rec.id)) li.classList.add('cami-list-row--selected');
@@ -349,28 +367,7 @@ export function renderListRows(params: RenderRowsParams): void {
     }
 
     const mainCell = mkEl(doc, 'div', 'cami-list-row-main');
-
-    if (!params.readOnly) {
-      const checkbox = mkEl(doc, 'input', 'cami-list-select cami-no-print') as HTMLInputElement;
-      checkbox.type = 'checkbox';
-      checkbox.setAttribute('type', 'checkbox');
-      checkbox.checked = selectedIds.has(rec.id);
-      checkbox.setAttribute('data-list-select', 'true');
-      checkbox.setAttribute(
-        'aria-label',
-        i18nSvc.t('listView.select_row_aria', { title: rec.title })
-      );
-      checkbox.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
-      checkbox.addEventListener(
-        'change',
-        (ev: Event) => {
-          ev.stopPropagation();
-          params.onToggleSelect(rec.id, checkbox.checked);
-        },
-        { signal }
-      );
-      mainCell.appendChild(checkbox);
-    }
+    mainCell.appendChild(createPrimaryDateCellElement(doc, primaryInfo));
 
     if (row.hasChildren) {
       const chevron = mkEl(doc, 'button', 'cami-list-expand cami-no-print') as HTMLButtonElement;
@@ -392,6 +389,37 @@ export function renderListRows(params: RenderRowsParams): void {
         { signal }
       );
       mainCell.appendChild(chevron);
+    }
+
+    if (!params.readOnly && !params.includeTrashed) {
+      const doneSlot = mkEl(doc, 'span', 'cami-list-done-slot cami-no-print');
+      doneSlot.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
+      const doneCheckbox = mkEl(
+        doc,
+        'input',
+        'cami-list-done-checkbox cami-no-print'
+      ) as HTMLInputElement;
+      doneCheckbox.type = 'checkbox';
+      doneCheckbox.setAttribute('type', 'checkbox');
+      doneCheckbox.checked = isCompleted;
+      doneCheckbox.setAttribute('data-list-toggle-done', 'true');
+      const doneAria = i18nSvc.t(
+        isCompleted ? 'list.reopen_checkbox_aria' : 'list.done_checkbox_aria',
+        { title: rec.title }
+      );
+      doneCheckbox.setAttribute('aria-label', doneAria);
+      doneCheckbox.setAttribute('title', doneAria);
+      doneCheckbox.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
+      doneCheckbox.addEventListener(
+        'change',
+        (ev: Event) => {
+          ev.stopPropagation();
+          params.onToggleDone?.(rec.id, doneCheckbox.checked);
+        },
+        { signal }
+      );
+      doneSlot.appendChild(doneCheckbox);
+      mainCell.appendChild(doneSlot);
     }
 
     const titleBtn = mkEl(
@@ -429,7 +457,7 @@ export function renderListRows(params: RenderRowsParams): void {
         const stateLabel = i18nSvc.t(
           isException ? 'badge.recurrence_exception' : 'badge.recurrence_standard'
         );
-        const humanSummary = formatRecordRecurrenceHumanSummary(rec, i18nSvc);
+        const humanSummary = formatRecordRecurrenceHumanSummary(rec, i18nSvc, primaryDateField);
         const tip = recState.isRecurring && humanSummary.length > 0
           ? `${stateLabel} — ${humanSummary}`
           : stateLabel;
@@ -450,7 +478,7 @@ export function renderListRows(params: RenderRowsParams): void {
     );
 
     if (showPriority) {
-      const effectivePrio: PriorityCode | null = resolveEffectiveListPriority(rec, nowMs);
+      const effectivePrio: PriorityCode | null = primaryInfo.effectivePriority;
       if (effectivePrio !== null) {
         const customPrioId = readRecordCustomPriorityId(rec);
         const customLabel =
@@ -467,12 +495,9 @@ export function renderListRows(params: RenderRowsParams): void {
       }
     }
 
-    const displayDate =
-      typeof rec.dueLocal === 'string' && rec.dueLocal.trim().length > 0
-        ? rec.dueLocal
-        : (typeof rec.startLocal === 'string' && rec.startLocal.trim().length > 0 ? rec.startLocal : '');
-    if (displayDate.length > 0) {
-      const dueEl = mkEl(doc, 'span', 'cami-list-due', displayDate);
+    const secondaryDate = resolveSecondaryStandardDate(rec, primaryDateField);
+    if (secondaryDate.length > 0) {
+      const dueEl = mkEl(doc, 'span', 'cami-list-due', secondaryDate);
       dueEl.setAttribute('data-list-due', 'true');
       metaCell.appendChild(dueEl);
     }
@@ -526,35 +551,26 @@ export function renderListRows(params: RenderRowsParams): void {
       metaCell.appendChild(trashActions);
     }
 
-    if (!params.readOnly && !params.includeTrashed) {
-      const doneSlot = mkEl(doc, 'span', 'cami-list-done-slot cami-no-print');
-      doneSlot.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
-      const doneCheckbox = mkEl(
-        doc,
-        'input',
-        'cami-list-done-checkbox cami-no-print'
-      ) as HTMLInputElement;
-      doneCheckbox.type = 'checkbox';
-      doneCheckbox.setAttribute('type', 'checkbox');
-      doneCheckbox.checked = isCompleted;
-      doneCheckbox.setAttribute('data-list-toggle-done', 'true');
-      const doneAria = i18nSvc.t(
-        isCompleted ? 'list.reopen_checkbox_aria' : 'list.done_checkbox_aria',
-        { title: rec.title }
+    if (!params.readOnly) {
+      const checkbox = mkEl(doc, 'input', 'cami-list-select cami-no-print') as HTMLInputElement;
+      checkbox.type = 'checkbox';
+      checkbox.setAttribute('type', 'checkbox');
+      checkbox.checked = selectedIds.has(rec.id);
+      checkbox.setAttribute('data-list-select', 'true');
+      checkbox.setAttribute(
+        'aria-label',
+        i18nSvc.t('listView.select_row_aria', { title: rec.title })
       );
-      doneCheckbox.setAttribute('aria-label', doneAria);
-      doneCheckbox.setAttribute('title', doneAria);
-      doneCheckbox.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
-      doneCheckbox.addEventListener(
+      checkbox.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
+      checkbox.addEventListener(
         'change',
         (ev: Event) => {
           ev.stopPropagation();
-          params.onToggleDone?.(rec.id, doneCheckbox.checked);
+          params.onToggleSelect(rec.id, checkbox.checked);
         },
         { signal }
       );
-      doneSlot.appendChild(doneCheckbox);
-      metaCell.appendChild(doneSlot);
+      metaCell.appendChild(checkbox);
     }
 
     li.appendChild(metaCell);
@@ -573,6 +589,7 @@ export function renderListRows(params: RenderRowsParams): void {
           statusLabels: params.statusLabels,
           priorityLabels: params.priorityLabels,
           occurrenceMeta: occMeta,
+          primaryDateField,
           readOnly: params.readOnly,
           includeTrashed: params.includeTrashed,
           nowMs,

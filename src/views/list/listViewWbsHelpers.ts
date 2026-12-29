@@ -9,6 +9,11 @@
 import type { PriorityCode } from '../../contracts/core.ts';
 import type { ProjectedListOccurrenceMeta } from '../../contracts/plugins.ts';
 import type { CanonicalRecord } from '../../contracts/store.ts';
+import type { RecurrenceAnchorKey } from '../../contracts/workerQueries.ts';
+import {
+  normalizePrimaryDateField,
+  resolveEffectivePriorityForCarnet,
+} from '../../compute/primaryDateMath.ts';
 import { generateRankKeyBetween } from '../../compute/rankKey.ts';
 
 /** Profondeur maximale bornée afin de prévenir tout dépassement de pile. */
@@ -323,27 +328,26 @@ export function readRecordCategoryIds(record: CanonicalRecord): string[] {
   return Array.from(collected);
 }
 
-const TERMINAL_STATUSES = new Set(['termine', 'archivable', 'supprime']);
-
 /**
- * Résout la priorité effective d'un élément en Vue Liste (`I.1` / `P1.3`) :
- * un élément actif en retard bascule automatiquement sur `'critique'` (sauf `'super'`).
+ * Résout la priorité effective d'un élément en Vue Liste (`3.C1`) :
+ * un élément actif en retard sur `primaryDateField` bascule sur `'critique'` (sauf `'super'`).
  */
 export function resolveEffectiveListPriority(
   record: CanonicalRecord,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  primaryDateField?: RecurrenceAnchorKey | string | null
 ): PriorityCode | null {
-  if (record.priorityCode === 'super') {
-    return 'super';
-  }
-  const isOverdue =
-    typeof record.dueUtcMs === 'number' &&
-    Number.isFinite(record.dueUtcMs) &&
-    record.dueUtcMs < nowMs;
-  if (isOverdue && record.trashedAtMs === null && !TERMINAL_STATUSES.has(record.statusCode)) {
-    return 'critique';
-  }
-  return record.priorityCode;
+  const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const d = new Date(safeNow);
+  const yyyy = String(d.getFullYear()).padStart(4, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return resolveEffectivePriorityForCarnet(
+    record,
+    normalizePrimaryDateField(primaryDateField),
+    safeNow,
+    `${yyyy}-${mm}-${dd}`
+  );
 }
 
 /** Extrait l'éventuel identifiant de priorité personnalisée (`facets.priorites.customPriorityId`). */

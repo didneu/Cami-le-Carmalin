@@ -34,6 +34,7 @@ import {
   resolveListEmptyStateKind,
   type ListEmptyStateKind,
 } from './listViewWbsHelpers.ts';
+import { resolveListPrimaryDateField } from './listViewPrimaryDateHelpers.ts';
 import { renderListEmptyState, renderListRows } from './listViewRowRenderer.ts';
 
 /** Entrée enrichie acceptée par `createListViewController` et `listViewPlugin.mount`. */
@@ -444,6 +445,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
       statusLabels: ctx.statusLabels,
       priorityLabels: ctx.priorityLabels,
       projectedOccurrences: ctx.projectedOccurrences,
+      carnetPrimaryDateField: resolveListPrimaryDateField(ctx.carnetPrimaryDateField, ctx.space),
       nowMs: ctx.nowMs,
       signal,
       getDraggingId: () => draggingId,

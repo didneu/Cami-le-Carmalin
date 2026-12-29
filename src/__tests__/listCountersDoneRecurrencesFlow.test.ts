@@ -714,13 +714,21 @@ test('Flux 6 — Correctifs post-4.1 : réconciliation email sync, Terminé à d
     assert.equal(env.userContext.getActiveUser()?.userId, pcUserId);
     assert.equal(renderer.getState().readOnly, false);
 
-    // 2. Case Terminé placée à l'extrême droite (.cami-list-row-meta .cami-list-done-slot)
-    assert.equal(
-      env.root.querySelector(`[data-record-id="${recEntity.id}"] .cami-list-row-main [data-list-toggle-done="true"]`),
+    // 2. Ordre 2.B1 : Date principale + Case Terminé dans .cami-list-row-main, Case de sélection à droite dans .cami-list-row-meta
+    assert.notEqual(
+      env.root.querySelector(`[data-record-id="${recEntity.id}"] .cami-list-row-main [data-list-primary-date="true"]`),
       null
     );
     assert.notEqual(
-      env.root.querySelector(`[data-record-id="${recEntity.id}"] .cami-list-row-meta .cami-list-done-slot [data-list-toggle-done="true"]`),
+      env.root.querySelector(`[data-record-id="${recEntity.id}"] .cami-list-row-main .cami-list-done-slot [data-list-toggle-done="true"]`),
+      null
+    );
+    assert.equal(
+      env.root.querySelector(`[data-record-id="${recEntity.id}"] .cami-list-row-main [data-list-select="true"]`),
+      null
+    );
+    assert.notEqual(
+      env.root.querySelector(`[data-record-id="${recEntity.id}"] .cami-list-row-meta [data-list-select="true"]`),
       null
     );
 
@@ -1292,4 +1300,135 @@ test('Flux 10 — Couture réelle primaryDateField Carnet : projection, complét
     teardown(env, renderer);
   }
 });
+
+test('Flux 11 — Tri par défaut primary_date (start/due/end/custom:*), ordre 2.B1, tons 1.A et priorité dynamique 3.C1', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const carnet = makeCarnet(ownerId, 'Carnet Tri Principal', {
+      hideCompletedByDefault: false,
+      primaryDateField: 'start',
+      customFields: [
+        { fieldId: 'date_controle', customLabel: 'Date contrôle', type: 'date', showInList: true, order: 0 },
+      ],
+    });
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    // FIXED_NOW_MS = 2026-05-15T10:00:00Z
+    const rAlpha = makeRec(carnet.id, {
+      title: 'Alpha',
+      rankKey: 'a0',
+      timeMode: 'date_only',
+      startLocal: '2026-05-25',
+      dueLocal: '2026-05-10', // en retard sur due, futur sur start
+      endLocal: '2026-05-30',
+      priorityCode: 'normale',
+      facets: { custom: { date_controle: '2026-05-28' } },
+    });
+    const rBeta = makeRec(carnet.id, {
+      title: 'Bêta',
+      rankKey: 'a1',
+      timeMode: 'date_only',
+      startLocal: '2026-05-05', // en retard sur start
+      dueLocal: '2026-05-22',
+      endLocal: '2026-05-12', // en retard sur end
+      priorityCode: 'normale',
+      facets: { custom: { date_controle: '2026-05-04' } }, // en retard sur custom
+    });
+    const rGamma = makeRec(carnet.id, {
+      title: 'Gamma Super',
+      rankKey: 'a2',
+      timeMode: 'date_only',
+      startLocal: '2026-05-18',
+      dueLocal: '2026-05-19',
+      endLocal: '2026-05-20',
+      priorityCode: 'super',
+      facets: { custom: { date_controle: '2026-05-17' } },
+    });
+    const rUndated = makeRec(carnet.id, {
+      title: 'Sans Date',
+      rankKey: 'a3',
+      priorityCode: 'critique',
+    });
+    for (const r of [rAlpha, rBeta, rGamma, rUndated]) {
+      await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: r });
+    }
+
+    renderer = createRenderer(env);
+    await renderer.mount(env.root);
+
+    const readRowIds = (): string[] =>
+      Array.from(env.root.querySelectorAll('.cami-list-row')).map(
+        (el) => el.getAttribute('data-record-id') ?? ''
+      );
+
+    // 1. Défaut 'start' : Bêta (05/05, overdue) -> Gamma (18/05, prio:super) -> Alpha (25/05, prio:normale) -> Sans Date (prio:critique)
+    await waitUntil('tri primary_date=start monté', () => readRowIds().join(',') === `${rBeta.id},${rGamma.id},${rAlpha.id},${rUndated.id}`);
+    assert.equal(env.root.querySelector(`[data-record-id="${rBeta.id}"]`)?.getAttribute('data-row-tone'), 'overdue');
+    assert.equal(
+      env.root.querySelector(`[data-record-id="${rBeta.id}"] .cami-badge--priority`)?.getAttribute('data-priority'),
+      'critique'
+    );
+    assert.equal(env.root.querySelector(`[data-record-id="${rGamma.id}"]`)?.getAttribute('data-row-tone'), 'prio:super');
+    assert.equal(env.root.querySelector(`[data-record-id="${rUndated.id}"]`)?.getAttribute('data-row-tone'), 'prio:critique');
+    assert.equal(
+      env.root.querySelector(`[data-record-id="${rUndated.id}"] [data-list-primary-date="true"]`)?.textContent,
+      '—'
+    );
+
+    // 2. Bascule sur 'due' : Alpha (10/05, overdue) -> Gamma (19/05) -> Bêta (22/05, redevient normale) -> Sans Date
+    const updatePrimary = async (field: 'start' | 'due' | 'end' | 'custom:date_controle'): Promise<void> => {
+      const latestSpace = (await env.client.getSpace(carnet.id)).space!;
+      await env.commandBus.dispatch({
+        kind: 'space.upsert',
+        targetCarnetId: carnet.id,
+        space: { ...latestSpace, payload: { ...latestSpace.payload, primaryDateField: field } },
+      });
+    };
+
+    await updatePrimary('due');
+    await waitUntil('tri primary_date=due appliqué', () => readRowIds().join(',') === `${rAlpha.id},${rGamma.id},${rBeta.id},${rUndated.id}`);
+    assert.equal(env.root.querySelector(`[data-record-id="${rAlpha.id}"]`)?.getAttribute('data-row-tone'), 'overdue');
+    assert.equal(env.root.querySelector(`[data-record-id="${rBeta.id}"]`)?.getAttribute('data-row-tone'), 'prio:normale');
+    assert.equal(env.root.querySelector(`[data-record-id="${rAlpha.id}"] [data-list-due="true"]`), null);
+
+    // 3. Bascule sur 'end' : Bêta (12/05, overdue) -> Gamma (20/05) -> Alpha (30/05) -> Sans Date
+    await updatePrimary('end');
+    await waitUntil('tri primary_date=end appliqué', () => readRowIds().join(',') === `${rBeta.id},${rGamma.id},${rAlpha.id},${rUndated.id}`);
+    assert.equal(
+      env.root.querySelector(`[data-record-id="${rBeta.id}"] [data-list-primary-date="true"]`)?.textContent,
+      '12/05/2026'
+    );
+    assert.equal(env.root.querySelector(`[data-record-id="${rBeta.id}"]`)?.getAttribute('data-row-tone'), 'overdue');
+
+    // 4. Bascule sur 'custom:date_controle' : Bêta (04/05) -> Gamma (17/05) -> Alpha (28/05) -> Sans Date
+    await updatePrimary('custom:date_controle');
+    await waitUntil('tri primary_date=custom appliqué', () => {
+      return (
+        readRowIds().join(',') === `${rBeta.id},${rGamma.id},${rAlpha.id},${rUndated.id}` &&
+        env.root.querySelector(`[data-record-id="${rBeta.id}"] [data-list-primary-date="true"]`)?.textContent === '04/05/2026'
+      );
+    });
+    assert.equal(env.root.querySelector(`[data-record-id="${rBeta.id}"] [data-list-custom-date="date_controle"]`), null);
+
+    // 5. Filtre « Critique » (critique_dynamic 3.C1) avec primaryDateField='custom:date_controle' -> retient Bêta (retard) + Sans Date (critique)
+    (env.root.querySelector('.cami-filters-trigger') as HTMLElement).click();
+    await waitUntil('panneau filtres ouvert (critique)', () => {
+      return env.harness.document.querySelector('[data-filter-priority="critique"]') !== null;
+    });
+    const critBtn = env.harness.document.querySelector(
+      '[data-filter-priority="critique"]'
+    ) as unknown as HTMLElement;
+    critBtn.click();
+    (env.harness.document.querySelector('.cami-filters-panel .btn-modal-close') as unknown as HTMLElement).click();
+
+    await waitUntil('filtre critique_dynamic sur custom:date_controle appliqué', () => {
+      return readRowIds().join(',') === `${rBeta.id},${rUndated.id}`;
+    });
+  } finally {
+    teardown(env, renderer);
+  }
+});
+
 

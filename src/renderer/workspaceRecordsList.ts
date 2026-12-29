@@ -20,7 +20,13 @@ import { createButton, type ButtonController } from '../ui-kit/button.ts';
 import { createCard, type CardController } from '../ui-kit/card.ts';
 import { mkEl } from '../ui-kit/domUtils.ts';
 import { countActiveViewFilters, type ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
-import { isPlainRecord, readNonEmptyStr, resolveEffectiveStatusFilter, SORT_FIELD_MAP } from './rendererHelpers.ts';
+import {
+  isPlainRecord,
+  readNonEmptyStr,
+  resolveEffectiveStatusFilter,
+  resolveWorkspacePrimaryDateSortQuery,
+  resolveWorkspacePriorityFilter,
+} from './rendererHelpers.ts';
 
 function readFacetFieldValue(record: CanonicalRecord, field: FieldDefinition): JsonObject[string] | undefined {
   const facets = isPlainRecord(record.facets) ? record.facets : {};
@@ -273,6 +279,7 @@ export async function loadAndRenderRecordsBody(
 ): Promise<{ readonly totalCount: number; readonly handle: RenderedRecordsBodyHandle } | null> {
   const { space, activeTableId, searchQuery, statusFilter, filtersState, includeTrashed } = params;
   const effStatus = resolveEffectiveStatusFilter(space, statusFilter, includeTrashed, filtersState);
+  const sortQuery = resolveWorkspacePrimaryDateSortQuery(filtersState.sortBy, space);
   const hasDate = Boolean(filtersState.dateRange.fromIso || filtersState.dateRange.toIso);
   const [recordsRes, schemaSummary] = await Promise.all([
     params.queryBus.queryRecords({
@@ -281,12 +288,15 @@ export async function loadAndRenderRecordsBody(
       searchQuery: searchQuery.trim() || undefined,
       searchMode: filtersState.searchMode,
       statusFilter: effStatus,
-      priorityFilter: filtersState.priorityFilter.length > 0 ? [...filtersState.priorityFilter] : undefined,
+      priorityFilter: resolveWorkspacePriorityFilter(filtersState.priorityFilter),
+      nowUtcMs: params.nowFn(),
+      primaryDateField: sortQuery.primaryDateField,
       categoryIds: filtersState.categoryFilter.length > 0 ? [...filtersState.categoryFilter] : undefined,
       dateRange: hasDate
         ? { field: 'any', fromIso: filtersState.dateRange.fromIso, toIso: filtersState.dateRange.toIso }
         : undefined,
-      sortBy: SORT_FIELD_MAP[filtersState.sortBy],
+      sortBy: sortQuery.sortBy,
+      sortFacetKey: sortQuery.sortFacetKey,
       sortDirection: filtersState.sortDir,
       includeArchived: params.includeArchived,
       includeTrashed: includeTrashed ? true : undefined,

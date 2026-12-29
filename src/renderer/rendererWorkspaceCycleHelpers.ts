@@ -24,23 +24,25 @@ import type { ElementEditorCapacityNotice } from '../ui-kit/elementEditorModal.t
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
 import type { CarnetViewHostController, CarnetViewLiveData } from './carnetViewHost.ts';
+import { normalizePrimaryDateField } from '../compute/primaryDateMath.ts';
 import {
   executeOccurrenceAction,
   handleToggleRecordDone,
 } from './listCompletionHelpers.ts';
-import {
-  isRecurrencesModuleEnabled,
-  projectListRecordsWithRecurrences,
-} from './listRecurrenceProjection.ts';
 import {
   createBlankCanonicalRecord,
   extractCarnetCatalogs,
   extractEnabledModules,
   isPlainRecord,
   readNonEmptyStr,
-  resolveEffectiveStatusFilter,
-  SORT_FIELD_MAP,
 } from './rendererHelpers.ts';
+
+export {
+  loadWorkspaceCountsAndKeys,
+  queryAndProjectPluginView,
+  type ProjectedWorkspaceQueryResult,
+  type WorkspaceCountsSnapshot,
+} from './workspaceViewBuilder.ts';
 
 const DEFAULT_DAILY_MAX_ITEMS = 8;
 
@@ -123,226 +125,6 @@ export function buildCapacityEvaluator(
   };
 }
 
-export interface WorkspaceCountsSnapshot {
-  readonly trashCount: number;
-  readonly activeCarnetCount: number;
-  readonly allNonTrashedCount: number;
-  readonly hiddenCompletedCount: number;
-  readonly hiddenArchivableCount: number;
-  readonly materializedOriginKeys: ReadonlySet<string>;
-}
-
-/** Charge les compteurs (Corbeille, masqués par défaut indépendants) et les clés matérialisées. */
-export async function loadWorkspaceCountsAndKeys(params: {
-  readonly queryBus: QueryBus;
-  readonly activeSpace: CanonicalSpace;
-  readonly activeTableId: UUIDv7 | null;
-  readonly includeTrashed: boolean;
-  readonly explicitStatusFilter: readonly SystemStatusCode[];
-  readonly filters: ViewFiltersState;
-  readonly pageTotalCount: number;
-}): Promise<WorkspaceCountsSnapshot> {
-  const { queryBus, activeSpace, activeTableId, includeTrashed, explicitStatusFilter, filters } = params;
-  const kind = activeTableId ? `tbl_${activeTableId}` : undefined;
-
-  if (includeTrashed) {
-    const activeStatus = resolveEffectiveStatusFilter(activeSpace, [], false, filters);
-    const activeRes = await queryBus.queryRecords({
-      ownerCarnetId: activeSpace.id,
-      kind,
-      statusFilter: activeStatus,
-      includeArchived: false,
-      includeTrashed: false,
-      limit: 1,
-      offset: 0,
-    });
-    return {
-      trashCount: params.pageTotalCount,
-      activeCarnetCount: activeRes.page.totalCount,
-      allNonTrashedCount: activeRes.page.totalCount,
-      hiddenCompletedCount: 0,
-      hiddenArchivableCount: 0,
-      materializedOriginKeys: new Set(),
-    };
-  }
-
-  const hideCompleted =
-    activeSpace.payload?.hideCompletedByDefault === true &&
-    !filters.showCompleted &&
-    explicitStatusFilter.length === 0;
-  const hideArchivable =
-    activeSpace.payload?.hideArchivableByDefault === true &&
-    !filters.showArchivable &&
-    explicitStatusFilter.length === 0;
-  const enabledModules = extractEnabledModules(activeSpace);
-  const needAllScan =
-    hideCompleted ||
-    hideArchivable ||
-    isRecurrencesModuleEnabled(enabledModules) ||
-    params.pageTotalCount === 0;
-
-  const [trashRes, allRes] = await Promise.all([
-    queryBus.queryRecords({
-      ownerCarnetId: activeSpace.id,
-      kind,
-      includeArchived: true,
-      includeTrashed: true,
-      onlyTrashed: true,
-      limit: 1,
-      offset: 0,
-    }),
-    needAllScan
-      ? queryBus.queryRecords({
-          ownerCarnetId: activeSpace.id,
-          kind,
-          includeArchived: true,
-          includeTrashed: false,
-          limit: 500,
-          offset: 0,
-        })
-      : Promise.resolve(null),
-  ]);
-
-  let hiddenCompletedCount = 0;
-  let hiddenArchivableCount = 0;
-  const materializedOriginKeys = new Set<string>();
-  if (allRes) {
-    for (const rec of allRes.page.items) {
-      if (hideCompleted && rec.statusCode === 'termine') hiddenCompletedCount += 1;
-      if (hideArchivable && rec.statusCode === 'archivable') hiddenArchivableCount += 1;
-      if (typeof rec.recurrenceOriginKey === 'string' && rec.recurrenceOriginKey.trim().length > 0) {
-        materializedOriginKeys.add(rec.recurrenceOriginKey.trim());
-      }
-    }
-  }
-
-  return {
-    trashCount: trashRes.page.totalCount,
-    activeCarnetCount: params.pageTotalCount,
-    allNonTrashedCount: allRes ? allRes.page.totalCount : params.pageTotalCount,
-    hiddenCompletedCount,
-    hiddenArchivableCount,
-    materializedOriginKeys,
-  };
-}
-
-export interface ProjectedWorkspaceQueryResult {
-  readonly records: readonly CanonicalRecord[];
-  readonly projectedOccurrences: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
-  readonly visibleCount: number;
-  readonly totalInCarnet: number;
-  readonly headerTotalCount: number;
-  readonly trashCount: number;
-  readonly hiddenByDefaultsCount: number;
-  readonly hiddenCompletedCount: number;
-  readonly hiddenArchivableCount: number;
-  readonly hiddenRecurrencesCount: number;
-}
-
-/** Exécute la requête principale d'une vue plugin + compteurs + projection récurrences. */
-export async function queryAndProjectPluginView(params: {
-  readonly queryBus: QueryBus;
-  readonly activeSpace: CanonicalSpace;
-  readonly activeTableId: UUIDv7 | null;
-  readonly searchQuery: string;
-  readonly explicitStatus: readonly SystemStatusCode[];
-  readonly filters: ViewFiltersState;
-  readonly includeArchived: boolean;
-  readonly includeTrashed: boolean;
-  readonly pageLimit: number;
-  readonly offset: number;
-  readonly reqSeq: number;
-  readonly nowMs: number;
-  readonly isStale: () => boolean;
-}): Promise<ProjectedWorkspaceQueryResult | null> {
-  const {
-    queryBus,
-    activeSpace,
-    activeTableId,
-    searchQuery,
-    explicitStatus,
-    filters,
-    includeArchived,
-    includeTrashed,
-    pageLimit,
-    offset,
-    reqSeq,
-    nowMs,
-    isStale,
-  } = params;
-  const effStatus = resolveEffectiveStatusFilter(activeSpace, explicitStatus, includeTrashed, filters);
-  const enabledModules = extractEnabledModules(activeSpace);
-  const recurrencesActive = !includeTrashed && isRecurrencesModuleEnabled(enabledModules);
-  const hasDate = Boolean(filters.dateRange.fromIso || filters.dateRange.toIso);
-  const deferDateRange = hasDate && recurrencesActive && filters.showRecurrences;
-  const res = await queryBus.queryRecords({
-    ownerCarnetId: activeSpace.id,
-    kind: activeTableId ? `tbl_${activeTableId}` : undefined,
-    searchQuery: searchQuery.trim() || undefined,
-    searchMode: filters.searchMode,
-    statusFilter: effStatus,
-    priorityFilter: filters.priorityFilter.length > 0 ? [...filters.priorityFilter] : undefined,
-    categoryIds: filters.categoryFilter.length > 0 ? [...filters.categoryFilter] : undefined,
-    dateRange: hasDate && !deferDateRange
-      ? { field: 'any', fromIso: filters.dateRange.fromIso, toIso: filters.dateRange.toIso }
-      : undefined,
-    sortBy: SORT_FIELD_MAP[filters.sortBy],
-    sortDirection: filters.sortDir,
-    includeArchived,
-    includeTrashed: includeTrashed ? true : undefined,
-    onlyTrashed: includeTrashed ? true : undefined,
-    limit: recurrencesActive ? Math.max(pageLimit, 500) : pageLimit,
-    offset: deferDateRange ? 0 : offset,
-    requestSeq: reqSeq,
-  });
-  if (isStale()) return null;
-
-  const counts = await loadWorkspaceCountsAndKeys({
-    queryBus,
-    activeSpace,
-    activeTableId,
-    includeTrashed,
-    explicitStatusFilter: explicitStatus,
-    filters,
-    pageTotalCount: res.page.totalCount,
-  });
-  if (isStale()) return null;
-
-  const projected = await projectListRecordsWithRecurrences({
-    items: res.page.items,
-    materializedOriginKeys: counts.materializedOriginKeys,
-    enabledModules,
-    includeTrashed,
-    filters,
-    nowMs,
-    space: activeSpace,
-  });
-  if (isStale()) return null;
-  const visibleCount = deferDateRange
-    ? projected.records.length
-    : Math.max(0, res.page.totalCount + (projected.records.length - res.page.items.length));
-  const hiddenByDefaultsCount =
-    counts.hiddenCompletedCount +
-    counts.hiddenArchivableCount +
-    projected.hiddenRecurrencesCount;
-  const totalInCarnet = includeTrashed
-    ? counts.trashCount
-    : Math.max(counts.allNonTrashedCount, visibleCount);
-  const headerTotalCount = includeTrashed ? counts.activeCarnetCount : visibleCount;
-
-  return {
-    records: projected.records,
-    projectedOccurrences: projected.projectedOccurrences,
-    visibleCount,
-    totalInCarnet,
-    headerTotalCount,
-    trashCount: counts.trashCount,
-    hiddenByDefaultsCount,
-    hiddenCompletedCount: counts.hiddenCompletedCount,
-    hiddenArchivableCount: counts.hiddenArchivableCount,
-    hiddenRecurrencesCount: projected.hiddenRecurrencesCount,
-  };
-}
 
 export interface BuildListViewDataParams {
   readonly doc: Document;
@@ -459,6 +241,7 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
     dndNestingEnabled: p.dndNestingEnabled,
     useExternalActionBar: true,
     projectedOccurrences: projectedOccurrencesSafe,
+    carnetPrimaryDateField: normalizePrimaryDateField(p.activeSpace.payload?.primaryDateField),
     supportsVoiceInput,
     customFields: catalogs.customFields,
     categoryLabels: catalogs.categoryLabels,

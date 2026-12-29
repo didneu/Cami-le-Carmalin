@@ -3466,7 +3466,6 @@ textarea.cami-field-control {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-left: calc(var(--cami-space-2) * var(--cami-scale-data));
   flex-shrink: 0;
 }
 
@@ -3596,7 +3595,6 @@ textarea.cami-field-control {
   .cami-list-row-main {
     flex: 0 0 auto;
     width: 100%;
-    padding-right: 34px;
     box-sizing: border-box;
   }
 
@@ -3607,14 +3605,11 @@ textarea.cami-field-control {
   .cami-list-row-meta {
     justify-content: flex-start;
     margin-left: 0;
-    padding-right: 34px;
+    width: 100%;
   }
 
-  .cami-list-done-slot {
-    position: absolute;
-    top: calc(var(--cami-space-2) * var(--cami-scale-data));
-    right: calc(var(--cami-space-2) * var(--cami-scale-data));
-    margin-left: 0;
+  .cami-list-row-meta .cami-list-select {
+    margin-left: auto;
   }
 
   .cami-list-row-details {
