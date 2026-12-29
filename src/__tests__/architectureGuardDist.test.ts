@@ -24,6 +24,7 @@ import {
   detectUnboundedRuntimeWhileTrue,
   detectUnboundedTestLoops,
   detectUnsafeDomAssertions,
+  validateAllTestFilesRegisteredInPackageTest,
   validateDistBootBundleBudget,
   validateDistLazyComputeEngines,
   validateDistOfflineBundle,
@@ -102,15 +103,20 @@ test('Garde-fou v2 — Anti-gel des tests (harnais inspect.custom & Proxy, runTe
   const testsDir = path.join(rootDir, 'src', '__tests__');
   const domAssertIssues: string[] = [];
   const loopIssues: string[] = [];
+  const discoveredTestRelPaths: string[] = [];
   if (fs.existsSync(testsDir)) {
     for (const entry of fs.readdirSync(testsDir).sort()) {
-      if (!entry.endsWith('.test.ts') || entry.startsWith('architectureGuard')) continue;
+      if (!entry.endsWith('.test.ts')) continue;
       const rel = `src/__tests__/${entry}`;
+      discoveredTestRelPaths.push(rel);
+      if (entry.startsWith('architectureGuard')) continue;
       const content = fs.readFileSync(path.join(testsDir, entry), 'utf8');
       domAssertIssues.push(...detectUnsafeDomAssertions(rel, content));
       loopIssues.push(...detectUnboundedTestLoops(rel, content));
     }
   }
+  const orphanTestIssues = validateAllTestFilesRegisteredInPackageTest(discoveredTestRelPaths, pkg);
+  assert.deepEqual(orphanTestIssues, [], orphanTestIssues.join('\n'));
   assert.deepEqual(domAssertIssues, [], domAssertIssues.join('\n'));
   assert.deepEqual(loopIssues, [], loopIssues.join('\n'));
 
@@ -190,6 +196,27 @@ test('Auto-test détecteurs anti-gel & dist/ — harnais, superviseur, assertion
   });
   assert.equal(timeoutBad.length, 3, 'Doit exiger runTestsSafe.mjs, --test-timeout, --file-timeout et --total-timeout');
   assert.ok(timeoutBad.every((e) => e.includes('"test"')));
+
+  // Auto-test capitalisation Étape 6 : détection stricte de toute suite de tests orpheline
+  const orphanBad = validateAllTestFilesRegisteredInPackageTest(
+    ['src/__tests__/foo.test.ts', 'src/__tests__/myfoo.test.ts', 'src/__tests__/orphan.test.ts'],
+    {
+      scripts: {
+        test: 'node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=60000 src/__tests__/myfoo.test.ts',
+      },
+    }
+  );
+  assert.equal(orphanBad.length, 2, 'Doit détecter foo.test.ts (jeton exact) et orphan.test.ts');
+  assert.ok(orphanBad.some((e) => e.includes('src/__tests__/foo.test.ts')));
+  assert.ok(orphanBad.some((e) => e.includes('src/__tests__/orphan.test.ts')));
+  assert.deepEqual(
+    validateAllTestFilesRegisteredInPackageTest(['src/__tests__/myfoo.test.ts'], {
+      scripts: {
+        test: 'node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=60000 src/__tests__/myfoo.test.ts',
+      },
+    }),
+    []
+  );
 
   const badDomAsserts = detectUnsafeDomAssertions(
     'src/__tests__/fake.test.ts',

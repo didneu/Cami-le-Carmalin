@@ -212,6 +212,32 @@ export function validatePackageTestTimeouts(pkgJson: { scripts?: Record<string, 
   return violations;
 }
 
+/**
+ * Vérifie que chaque fichier `src/__tests__/*.test.ts` présent sur disque est bien référencé
+ * (jeton exact séparé par espaces) dans le script `"test"` de `package.json`, afin d'éviter
+ * toute suite orpheline silencieusement ignorée par `npm test` et les audits.
+ */
+export function validateAllTestFilesRegisteredInPackageTest(
+  testRelPaths: readonly string[],
+  pkgJson: { scripts?: Record<string, string> }
+): string[] {
+  const testScript = pkgJson.scripts?.test ?? '';
+  if (!testScript.trim()) {
+    return ['Script "test" absent ou vide dans package.json'];
+  }
+  const registeredTokens = new Set(testScript.trim().split(/\s+/));
+  const violations: string[] = [];
+  for (const relPath of testRelPaths) {
+    const normalized = relPath.split(path.sep).join('/');
+    if (!registeredTokens.has(normalized)) {
+      violations.push(
+        `Suite de tests orpheline non raccordée au script "test" de package.json : ${normalized}`
+      );
+    }
+  }
+  return violations;
+}
+
 export function validateSafeTestRunnerScript(content: string | null): string[] {
   if (!content) return ['scripts/runTestsSafe.mjs est manquant (coupe-circuit OS anti-gel obligatoire)'];
   const violations: string[] = [];
