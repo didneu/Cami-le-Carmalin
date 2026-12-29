@@ -53,6 +53,7 @@ export type PaginatedSortField =
   | 'title'
   | 'start_local'
   | 'due_local'
+  | 'end_local'
   | 'priority'
   | 'status'
   | 'created_at'
@@ -95,6 +96,7 @@ export interface PaginatedRecordsQuery {
   readonly sortBy?: PaginatedSortField;
   readonly sortFacetKey?: string;
   readonly sortDirection?: PaginatedSortDirection;
+  readonly primaryDateField?: RecurrenceAnchorKey;
 }
 
 /** Page de résultats retournée par `DataWorker` au fil d'eau du défilement virtuel. */
@@ -178,6 +180,7 @@ export interface ComputeRecurrenceExpandInput {
   readonly windowStartIso: string;
   readonly windowEndIso: string;
   readonly maxOccurrencesPerSeries?: number;
+  readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
 }
 
 /** Sortie d'expansion fenêtrée retournant les créneaux et les séries tronquées. */

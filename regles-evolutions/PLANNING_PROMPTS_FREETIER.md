@@ -1,29 +1,23 @@
-# Planning Free Tier & Suivi d'Exécution — Étape 4 · Tranche `4.2` (`Option 10A`)
+# Planning Free Tier & Suivi d'Exécution — Date principale du Carnet, Tri, Couleurs 1.A & Récurrences
 
-> **Référence :** [`/regles-evolutions/PROMPTS_ACTIFS.md`](./PROMPTS_ACTIFS.md) · [`/regles-evolutions/PLAN_ETAPE_4_DAG_TRANCHES.md`](./PLAN_ETAPE_4_DAG_TRANCHES.md) (`§3.1`)
-> **Volume :** `8` prompts au total (`7` prompts de code/tests courts + `1` seul court `Prompt 8 (N+1)` unique `[Neon]`) — `2×Neon`, `4×Helium`, `2×Hydrogen`.
+> **Référence :** [`/regles-evolutions/PROMPTS_ACTIFS.md`](./PROMPTS_ACTIFS.md)
+> **Volume :** `7` prompts au total (`6` prompts de code/tests courts + `1` seul court `Prompt 7 (N+1)` unique `[Neon]`) — `3×Neon`, `3×Helium`, `1×Flash`.
+> **Arbitrages verrouillés :** Défaut `'start'` (*Date de début*) · `1.A` Couleurs priorités + **Rose/Magenta framboise** pour `En retard` (précédence `supprime > termine > archivable > virtual > overdue > priorité`, bordures gauches assorties) · `2.B1` Ordre de ligne Vue Liste · `3.C1` Priorité dynamique `Critique` sur `primaryDateField`.
 > **Règles d'exécution :** **`1` prompt = `1` nouveau chat vierge** · Profil 1 (`ETAT_REPRISE.md`, `ARCHITECTURE_MAP.md`, `MEMO_EXECUTION_COURTE.md`) · **`APP_VERSION` = `v2.0.0.0` inchangée** · Budget boot `dist/assets/index-*.js < 500 kB` · Push GitHub après chaque prompt validé.
 
 ---
 
-## Calendrier Prudent Free Tier (`2` jours · `4` prompts/j)
+## Calendrier Prudent Free Tier (`2` jours · `3–4` prompts/j)
 
-### Jour 1 — Socle `Option M1` (`AG-09`), Migration `categories`, Brique E `etats_personnalises` & Modale 3 (`4` prompts : `1×Neon`, `2×Helium`, `1×Hydrogen`)
+### Jour 1 — Socle Domaine, SQL/RAM, CommandBus, Thème framboise & Modale 3 (`4` prompts : `1×Neon`, `2×Helium`, `1×Flash`)
 
-- [ ] [Helium] **Prompt 1 (`4.2.1`)** : Socle `Option M1` `100 %` uniforme (`<briqueId>:<uuidv7>` dès la 1ʳᵉ instance + `instanceLabel`), Contrats (`plugins.ts` `ViewEtatBadgeDescriptor`), `moduleKeyUtils` (**solde code `AG-09`**), `CommandBus`, `DataDictionary` isolé par instance & `createCarnetFromBlueprint()` — *Nouveau chat vierge ➔ `lint` + `test:guard` + tests ciblés ➔ Push GitHub*
-- [ ] [Neon] **Prompt 2 (`4.2.2`)** : Scission préventive `recordsRepository.ts` (`<= 19,5 Ko`) ➔ `briqueFacetMaintenance.ts`, migration transparente idempotente `categories ➔ categories:<uuidv7>` (`4.1b ➔ 4.2`), renforcement purge Zéro Trace (`enabledModules` + `links` scopés), filtres tableau `matchesFacetFilters` & `briqueId: facetKey` dans `categoriesHelpers.ts` — *Nouveau chat vierge obligatoire (`Neon` Mode Max) ➔ `lint` + `test:guard` + tests ciblés ➔ Push GitHub*
-- [ ] [Helium] **Prompt 3 (`4.2.3`)** : Brique E autonome `src/briques/etats-personnalises/` (`etatsHelpers.ts` + `index.ts` : `5` modèles dont `Vierge`, couleurs `toneId` `'1'..'12'` sans hex en dur, `showBadgeBeforeStatus`, double confirmation changement modèle, `unmount()` `0 ms`, `DataDictionary`), clés `fr.json`, CSS `base.css`/`print.css` & suite `briqueEtatsPersonnalises.test.ts` — *Nouveau chat vierge ➔ `lint` + `test:guard` + tests ciblés ➔ Push GitHub*
-- [ ] [Hydrogen] **Prompt 4 (`4.2.4`)** : Modale 3 Multi-Instances (`modalCarnetTypes.ts`, `modalCarnetInstancesTab.ts` lazy, `modalsCarnetAndShared.ts`) + `shellCarnetSettingsMapper.ts` & `shellModalsBridge.ts` : `[ + Ajouter une instance ]` sur `etats_personnalises` et `categories`, renommage `instanceLabel`, config inline & purge chirurgicale `Option B` isolée par instance — *Nouveau chat vierge ➔ `lint` + `test:guard` + `scopeModals` + `universalRenderer` ➔ Push GitHub*
+- [ ] [Helium] **Prompt 1** : Contrats (`workerQueries.ts`, `plugins.ts`), helper pur `src/compute/primaryDateMath.ts` (défaut `'start'`, tons `1.A`, priorité dynamique `3.C1`) & `recurrenceEngine.ts` — *Nouveau chat vierge ➔ `lint` + `test:guard` + `test:domain` ➔ Push GitHub*
+- [ ] [Neon] **Prompt 2** : Tri SQL/RAM (`end_local`, `critique_dynamic` `3.C1` y compris `custom:*`) dans `recordsQueryEngine.ts` / `recordsQueryRamHelpers.ts` & `CommandBus` (`execRecurrenceStep` multi-champs) — *Nouveau chat vierge obligatoire (`Neon` Mode Max) ➔ `lint` + `test:guard` + `test:storage` + `test:kernel` ➔ Push GitHub*
+- [ ] [Flash] **Prompt 3** : Thème `4` palettes (`tokens.css` `--cami-overdue-*` **Rose/Magenta framboise**, `base.css` bordures gauches `1.A` + cellule `.cami-list-primary-date` `2.B1`) & `i18n` (`fr.json`, `recurrenceSummary.ts`) — *Nouveau chat vierge ➔ `lint` + `test:guard` + `test:domain` ➔ Push GitHub*
+- [ ] [Helium] **Prompt 4** : Modale 3 (`modalCarnetTypes.ts`, `modalCarnetBaseTabs.ts` préférence `primaryDateField`), Filtres (`viewFiltersTypes.ts`, `viewFiltersSections.ts` tri par défaut `'primary_date'`) & `shellCarnetSettingsMapper.ts` — *Nouveau chat vierge ➔ `lint` + `test:guard` + `test:ui` ➔ Push GitHub*
 
-### Jour 2 — Filtres & Vue Liste, Câblage Paresseux, Modèle Canonique « Zéro Trace » (`5` surfaces) & Audit `N+1` (`4` prompts : `1×Hydrogen`, `2×Helium`, `1×Neon`)
+### Jour 2 — Brique Récurrences sans choix par élément, Vue Liste `2.B1`/`1.A` + Recette Chromium & Audit `N+1` (`3` prompts : `1×Helium`, `2×Neon`)
 
-- [ ] [Hydrogen] **Prompt 5 (`4.2.5`)** : `Affichage & Filtres` multi-sélection & tri par instance d'état (`viewFiltersTypes`, `viewFiltersSections`, `viewFiltersAndZoomPanel`) + Vue Liste badge `.cami-list-etat-badge` **juste à gauche du statut** (`listViewRowRenderer`, `list/index`, zéro import `briques`) — *Nouveau chat vierge ➔ `lint` + `test:guard` + `viewFiltersAndZoomPanel` + `listView` ➔ Push GitHub*
-- [ ] [Helium] **Prompt 6 (`4.2.6`)** : Câblage strictement paresseux `appEntry.ts` (`import()` `etats_personnalises`, `0` o boot), éditeur multi-instances (`elementEditorSections`, `carnetEditorAndNotice`), routage filtres/badges (`rendererHelpers`, `rendererWorkspaceCycle*`) & contrôle budget `dist/assets/index-*.js < 500 kB` — *Nouveau chat vierge ➔ `lint` + `build` + `test:guard` + tests ciblés ➔ Push GitHub*
-- [ ] [Helium] **Prompt 7 (`4.2.7`)** : Modèle canonique réutilisable « Zéro Trace » (`src/__tests__/helpers/zeroTraceAssertionHelper.ts`, preuve `S1 === S0` sur les **`5` surfaces**), suite E2E `zeroTraceAndEtatsFlow.test.ts`, batterie fin de tranche (`lint`, `npm test`, `check-version`, `build`, `test:guard` sur `dist/`, `< 500 kB`) & **recette Chromium desktop `1280×800` + mobile `390×844`** — *Nouveau chat vierge ➔ Push GitHub*
-- [ ] [Neon] **Prompt 8 (`N+1` unique)** : Audit complet en `6` étapes de la Tranche `4.2` & Solde officiel **`AG-09`** (`GABARITS_AUDITS.md` §1–§2) : inspection lecture seule + recette Chromium ➔ `/regles-evolutions/Audit_Etat_Situation_4_2.md` + **Porte d'arrêt Arbitrage (Étape 4)** ➔ après accord : assainissement arbitré *(micro-passes `<= 5–6` fichiers si besoin)*, solde `AG-09` + clôture `Tranche 4.2` dans `HISTORIQUE_ETAPES_AUDITS.md`, suppression rapport temporaire, synchro doc & **Étape 6 Capitalisation** — *Nouveau chat vierge obligatoire (`Neon` Mode Max) ➔ Push GitHub*
-
----
-
-## Rappel de Fin de Tranche `4.2`
-
-- **Après clôture du `Prompt 8 (N+1)` :** **`Tranche 4.2`** (*Multi-instanciation `Option M1`, Brique E `etats_personnalises`, Modèle Zéro Trace `5` surfaces & Solde `AG-09`*) est close ; passer à la `Phase 8` de la tranche suivante **`4.3`** (`PLAN_ETAPE_4_DAG_TRANCHES.md`).
+- [ ] [Helium] **Prompt 5** : Récurrences pilotées par le Carnet (`carnetEditorAndNotice.ts`, `listRecurrenceProjection.ts`, `listCompletionHelpers.ts`, `briques/recurrences/{index,recurrenceAnchorUi}.ts` — retrait du `<select>` par élément) — *Nouveau chat vierge ➔ `lint` + `test:guard` + `test:ui` ➔ Push GitHub*
+- [ ] [Neon] **Prompt 6** : Vue Liste `2.B1` & couleurs `1.A` (`workspaceViewBuilder.ts`, `rendererWorkspaceCycleHelpers.ts`, `views/list/{index,listViewRowRenderer}.ts` + scission préventive si `> 22 Ko`), batterie complète (`lint`, `npm test`, `check-version`, `build`, `test:guard` sur `dist/`) & **recette Chromium desktop `1280×800` + mobile `390×844`** — *Nouveau chat vierge obligatoire (`Neon` Mode Max) ➔ Push GitHub*
+- [ ] [Neon] **Prompt 7 (`N+1` unique)** : Audit complet en `6` étapes de la série Date principale du Carnet (`GABARITS_AUDITS.md` §1–§2) : inspection lecture seule + recette Chromium ➔ `/regles-evolutions/Audit_Etat_Situation_Date_Principale_Carnet.md` + **Porte d'arrêt Arbitrage (Étape 4)** ➔ après accord : assainissement arbitré, consolidation `HISTORIQUE_ETAPES_AUDITS.md`, suppression rapport temporaire, synchro doc & **Étape 6 Capitalisation** — *Nouveau chat vierge obligatoire (`Neon` Mode Max) ➔ Push GitHub*

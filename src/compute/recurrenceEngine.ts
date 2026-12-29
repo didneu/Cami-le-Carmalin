@@ -25,6 +25,10 @@ import {
   type ParsedIsoDateParts,
 } from './dateTimeMath.ts';
 import {
+  DEFAULT_PRIMARY_DATE_FIELD,
+  normalizePrimaryDateField,
+} from './primaryDateMath.ts';
+import {
   HARD_MAX_OCCURRENCES_PER_SERIES,
   MAX_OCCURRENCES_PER_SERIES,
   buildRecurrenceOriginKey,
@@ -55,6 +59,19 @@ const MAX_SAFE_ITERATIONS_PER_SERIES = 20_000;
 interface SeriesExpandResult {
   readonly slots: readonly VirtualOccurrenceSlot[];
   readonly truncated: boolean;
+}
+
+function resolveEffectiveAnchor(
+  rule: RecurrenceRuleSpec,
+  carnetPrimaryDateField?: RecurrenceAnchorKey
+): RecurrenceAnchorKey {
+  if (carnetPrimaryDateField !== undefined) {
+    return normalizePrimaryDateField(carnetPrimaryDateField);
+  }
+  if (rule.anchor !== undefined) {
+    return rule.anchor;
+  }
+  return DEFAULT_PRIMARY_DATE_FIELD;
 }
 
 function isSeriesEligible(
@@ -144,6 +161,7 @@ function expandSingleSeries(
   record: CanonicalRecord,
   d0Parts: ParsedIsoDateParts,
   rule: RecurrenceRuleSpec,
+  effectiveAnchor: RecurrenceAnchorKey,
   windowStartIso: IsoDateOnly,
   windowEndIso: IsoDateOnly,
   maxEmit: number,
@@ -200,7 +218,7 @@ function expandSingleSeries(
       if (!keepLatestOnCap) {
         return 'stop';
       }
-      const slot = buildSlotForOccurrence(record, d0Iso, originDate, occIdx, rule.anchor);
+      const slot = buildSlotForOccurrence(record, d0Iso, originDate, occIdx, effectiveAnchor);
       if (slot) {
         emittedDates.add(originDate);
         slots[slotWriteIdx] = slot;
@@ -208,7 +226,7 @@ function expandSingleSeries(
       }
       return 'continue';
     }
-    const slot = buildSlotForOccurrence(record, d0Iso, originDate, occIdx, rule.anchor);
+    const slot = buildSlotForOccurrence(record, d0Iso, originDate, occIdx, effectiveAnchor);
     if (slot) {
       emittedDates.add(originDate);
       slots.push(slot);
@@ -413,7 +431,8 @@ export function expandRecurrenceWindow(
   for (const record of input.seriesRecords) {
     const rule = extractRecurrenceRule(record);
     if (!rule) continue;
-    const d0Parts = isSeriesEligible(record, rule.anchor);
+    const effectiveAnchor = resolveEffectiveAnchor(rule, input.carnetPrimaryDateField);
+    const d0Parts = isSeriesEligible(record, effectiveAnchor);
     if (!d0Parts) continue;
 
     const maxEmit = resolveEffectiveCap(rule, input.maxOccurrencesPerSeries);
@@ -422,6 +441,7 @@ export function expandRecurrenceWindow(
       record,
       d0Parts,
       rule,
+      effectiveAnchor,
       windowStartIso,
       windowEndIso,
       maxEmit,
@@ -455,11 +475,13 @@ export function expandRecurrenceWindow(
 export function computeNextOccurrenceAfter(
   record: CanonicalRecord,
   afterOriginDate: string,
-  currentOccIdx?: number
+  currentOccIdx?: number,
+  carnetPrimaryDateField?: RecurrenceAnchorKey
 ): VirtualOccurrenceSlot | null {
   const rule = extractRecurrenceRule(record);
   if (!rule) return null;
-  const d0Parts = isSeriesEligible(record, rule.anchor);
+  const effectiveAnchor = resolveEffectiveAnchor(rule, carnetPrimaryDateField);
+  const d0Parts = isSeriesEligible(record, effectiveAnchor);
   if (!d0Parts) return null;
 
   const afterIso = toDateOnlyIso(afterOriginDate);
@@ -484,6 +506,15 @@ export function computeNextOccurrenceAfter(
   const horizonEndIso = endBoundaryIso ?? '9999-12-31';
   if (nextDayIso > horizonEndIso) return null;
 
-  const result = expandSingleSeries(record, d0Parts, rule, nextDayIso, horizonEndIso, 1, false);
+  const result = expandSingleSeries(
+    record,
+    d0Parts,
+    rule,
+    effectiveAnchor,
+    nextDayIso,
+    horizonEndIso,
+    1,
+    false
+  );
   return result.slots[0] ?? null;
 }

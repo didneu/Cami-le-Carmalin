@@ -35,6 +35,7 @@ import type {
 import type { CapabilityId } from './entitlements.ts';
 import type { CommandBusContract, ProgressBusContract } from './commands.ts';
 import type { QueryBusContract, UiActionBusContract } from './aiPilot.ts';
+import type { RecurrenceAnchorKey } from './workerQueries.ts';
 
 // ---------------------------------------------------------------------------
 // 1. ABSTRACTION DE CONTENEUR COMPATIBLE DOM & WEB WORKER (STRICT TS)
@@ -85,6 +86,7 @@ export interface BriqueMountContext<TContainer = DomContainerLike> {
   readonly container: TContainer;
   readonly readOnly: boolean;
   readonly enabledModules: readonly string[];
+  readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
   readonly commandBus?: CommandBusContract;
   readonly progressBus?: ProgressBusContract;
   readonly queryBus?: QueryBusContract;
@@ -158,6 +160,7 @@ export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly activeTableId?: UUIDv7 | null;
   readonly readOnly: boolean;
   readonly enabledModules: readonly string[];
+  readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
   readonly savedView?: SavedViewConfig | null;
   readonly records?: readonly CanonicalRecord[];
   readonly totalInCarnet?: number;

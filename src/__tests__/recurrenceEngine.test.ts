@@ -1084,3 +1084,89 @@ test('Projection passé + à venir, annuelle future (today+1j), plafond 5 ans (f
     ['2026-04-15', '2026-05-15', '2026-06-15']
   );
 });
+
+test('carnetPrimaryDateField prioritaire sur rule.anchor (Pass-Through conservé) et défaut start', () => {
+  const series = makeSeriesRecord({
+    id: 'ser-carnet-override',
+    startLocal: '2026-05-01',
+    dueLocal: '2026-05-05',
+    endLocal: '2026-05-10',
+    facets: {
+      custom: { date_visite: '2026-05-20' },
+      recurrences: {
+        rule: {
+          frequency: 'monthly',
+          interval: 1,
+          anchor: 'due',
+          endRule: { kind: 'count', maxOccurrences: 3 },
+        },
+      },
+    },
+  });
+
+  // Pass-Through : rule.anchor reste intact à l'extraction
+  assert.equal(extractRecurrenceRule(series)?.anchor, 'due');
+
+  // Override vers 'end' via carnetPrimaryDateField
+  const byEnd = expandRecurrenceWindow({
+    seriesRecords: [series],
+    windowStartIso: '2026-05-01',
+    windowEndIso: '2026-08-31',
+    carnetPrimaryDateField: 'end',
+  });
+  assert.deepEqual(
+    byEnd.occurrences.map((o) => o.originDate),
+    ['2026-05-10', '2026-06-10', '2026-07-10']
+  );
+  assert.equal(
+    computeNextOccurrenceAfter(series, '2026-05-10', 0, 'end')?.originDate,
+    '2026-06-10'
+  );
+
+  // Override vers 'custom:date_visite' via carnetPrimaryDateField
+  const byCustom = expandRecurrenceWindow({
+    seriesRecords: [series],
+    windowStartIso: '2026-05-01',
+    windowEndIso: '2026-08-31',
+    carnetPrimaryDateField: 'custom:date_visite',
+  });
+  assert.deepEqual(
+    byCustom.occurrences.map((o) => [o.originDate, o.anchorCustomFieldKey, o.anchorCustomLocal]),
+    [
+      ['2026-05-20', 'date_visite', '2026-05-20'],
+      ['2026-06-20', 'date_visite', '2026-06-20'],
+      ['2026-07-20', 'date_visite', '2026-07-20'],
+    ]
+  );
+  assert.equal(
+    computeNextOccurrenceAfter(series, '2026-05-20', 0, 'custom:date_visite')?.anchorCustomLocal,
+    '2026-06-20'
+  );
+
+  // Défaut 'start' si ni carnetPrimaryDateField ni rule.anchor ne sont définis
+  const noAnchorSeries = makeSeriesRecord({
+    id: 'ser-no-anchor',
+    startLocal: '2026-05-01',
+    dueLocal: '2026-05-05',
+    endLocal: '2026-05-10',
+    facets: {
+      recurrences: {
+        rule: {
+          frequency: 'monthly',
+          interval: 1,
+          endRule: { kind: 'count', maxOccurrences: 2 },
+        },
+      },
+    },
+  });
+  const defaultOut = expandRecurrenceWindow({
+    seriesRecords: [noAnchorSeries],
+    windowStartIso: '2026-05-01',
+    windowEndIso: '2026-07-31',
+  });
+  assert.deepEqual(
+    defaultOut.occurrences.map((o) => o.originDate),
+    ['2026-05-01', '2026-06-01']
+  );
+});
+
