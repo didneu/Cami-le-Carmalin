@@ -255,7 +255,12 @@ export async function handleToggleRecordDone(
   if (!record || ctx.isDisposed()) return false;
 
   if (targetDone && !record.recurrenceOriginKey && hasRecurrenceRuleFacet(record)) {
-    const anchorIso = (record.startLocal ?? record.dueLocal)?.slice(0, 10);
+    const { extractRecurrenceRule, resolveRecurrenceAnchorIso } = await import(
+      '../compute/recurrenceEngine.ts'
+    );
+    if (ctx.isDisposed()) return false;
+    const rule = extractRecurrenceRule(record);
+    const anchorIso = rule ? resolveRecurrenceAnchorIso(record, rule.anchor) : null;
     if (anchorIso) {
       const occKey: RecurrenceIdempotencyKey = {
         seriesId: record.id,

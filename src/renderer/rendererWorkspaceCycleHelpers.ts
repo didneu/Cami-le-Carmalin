@@ -272,9 +272,9 @@ export async function queryAndProjectPluginView(params: {
   } = params;
   const effStatus = resolveEffectiveStatusFilter(activeSpace, explicitStatus, includeTrashed, filters);
   const enabledModules = extractEnabledModules(activeSpace);
+  const recurrencesActive = !includeTrashed && isRecurrencesModuleEnabled(enabledModules);
   const hasDate = Boolean(filters.dateRange.fromIso || filters.dateRange.toIso);
-  const deferDateRange =
-    hasDate && !includeTrashed && isRecurrencesModuleEnabled(enabledModules) && filters.showRecurrences;
+  const deferDateRange = hasDate && recurrencesActive && filters.showRecurrences;
   const res = await queryBus.queryRecords({
     ownerCarnetId: activeSpace.id,
     kind: activeTableId ? `tbl_${activeTableId}` : undefined,
@@ -291,7 +291,7 @@ export async function queryAndProjectPluginView(params: {
     includeArchived,
     includeTrashed: includeTrashed ? true : undefined,
     onlyTrashed: includeTrashed ? true : undefined,
-    limit: deferDateRange ? Math.max(pageLimit, 500) : pageLimit,
+    limit: recurrencesActive ? Math.max(pageLimit, 500) : pageLimit,
     offset: deferDateRange ? 0 : offset,
     requestSeq: reqSeq,
   });

@@ -30,6 +30,7 @@ import { mkEl, resolveDoc } from '../../ui-kit/domUtils.ts';
 import {
   computeReorderRankKey,
   getDirectSiblings,
+  resolveAccessibleHiddenRecurrencesCount,
   resolveListEmptyStateKind,
   type ListEmptyStateKind,
 } from './listViewWbsHelpers.ts';
@@ -206,7 +207,11 @@ export function createListViewController(initialCtx: ListViewMountContext): List
 
     const hiddenCompleted = Math.max(0, ctx.hiddenCompletedCount ?? 0);
     const hiddenArchivable = Math.max(0, ctx.hiddenArchivableCount ?? 0);
-    const hiddenRecurrences = Math.max(0, ctx.hiddenRecurrencesCount ?? 0);
+    const hiddenRecurrences = resolveAccessibleHiddenRecurrencesCount(
+      records,
+      expandedIds,
+      ctx.hiddenRecurrencesCount ?? 0
+    );
     if (hiddenCompleted > 0 || hiddenArchivable > 0 || hiddenRecurrences > 0) {
       const hiddenBox = mkEl(doc, 'div', 'cami-list-view-hidden-counts');
       if (hiddenCompleted > 0) {

@@ -296,7 +296,7 @@ export function renderListRows(params: RenderRowsParams): void {
   const customDateFields = params.customFields.filter((f) =>
     isFreeDateField(f, params.visibleFieldIds)
   );
-  const visibleRows = buildVisibleWbsRows(records, expandedIds);
+  const visibleRows = buildVisibleWbsRows(records, expandedIds, params.projectedOccurrences);
   const recordsById = new Map<string, CanonicalRecord>();
   for (const r of records) recordsById.set(r.id, r);
 

@@ -136,18 +136,23 @@ export function createHeaderOptionM1(
     onClick: () => void,
     attrs: Record<string, string>,
     iconId?: string,
-    trashIcon?: boolean
+    trashIcon?: boolean,
+    pressed?: boolean
   ): ButtonController {
     const btn = createButton({
       label,
       variant,
       iconId,
       trashIcon,
+      className: pressed ? 'cami-toolbar-action--active' : undefined,
       labelMode: 'icon_text',
       doc,
       onClick,
     });
     for (const [k, v] of Object.entries(attrs)) btn.element.setAttribute(k, v);
+    if (typeof pressed === 'boolean') {
+      btn.element.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+    }
     btn.mount(host);
     popoverButtons.push(btn);
     return btn;
@@ -302,7 +307,8 @@ export function createHeaderOptionM1(
                     },
                     { 'data-action-id': ov.id },
                     ov.iconId,
-                    ov.trashIcon
+                    ov.trashIcon,
+                    ov.pressed
                   );
                 }
               },

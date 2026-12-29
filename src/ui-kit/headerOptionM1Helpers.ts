@@ -116,7 +116,8 @@ export type AddHeaderPopoverBtn = (
   onClick: () => void,
   attrs: Record<string, string>,
   iconId?: string,
-  trashIcon?: boolean
+  trashIcon?: boolean,
+  pressed?: boolean
 ) => ButtonController;
 
 export const DEFAULT_MOBILE_MAX_ACTIONS = 4;

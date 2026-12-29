@@ -7,6 +7,7 @@
  */
 
 import type { PriorityCode } from '../../contracts/core.ts';
+import type { ProjectedListOccurrenceMeta } from '../../contracts/plugins.ts';
 import type { CanonicalRecord } from '../../contracts/store.ts';
 import { generateRankKeyBetween } from '../../compute/rankKey.ts';
 
@@ -63,7 +64,8 @@ function isRecordObject(value: unknown): value is Record<string, unknown> {
  */
 export function buildVisibleWbsRows(
   records: readonly CanonicalRecord[],
-  expandedIds: ReadonlySet<string>
+  expandedIds: ReadonlySet<string>,
+  projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>
 ): WbsVisibleRow[] {
   if (records.length === 0) return [];
 
@@ -106,8 +108,10 @@ export function buildVisibleWbsRows(
     visited.add(node.id);
 
     const children = childrenMap.get(node.id) ?? [];
-    const childCount = children.length;
-    const hasChildren = childCount > 0;
+    const childCount = projectedOccurrences
+      ? children.filter((child) => projectedOccurrences[child.id]?.isVirtualOccurrence !== true).length
+      : children.length;
+    const hasChildren = children.length > 0;
     const isExpanded = hasChildren && expandedIds.has(node.id);
     const boundedDepth = Math.min(depth, MAX_WBS_DEPTH);
 
@@ -164,6 +168,29 @@ export function collectAllRecordIds(records: readonly CanonicalRecord[]): Set<st
     ids.add(rec.id);
   }
   return ids;
+}
+
+/**
+ * Filtre le compteur d'occurrences masquées pour ne pas annoncer d'occurrences
+ * inaccessibles lorsque toutes les fiches maîtres récurrentes sont sous un parent WBS replié.
+ */
+export function resolveAccessibleHiddenRecurrencesCount(
+  records: readonly CanonicalRecord[],
+  expandedIds: ReadonlySet<string>,
+  hiddenRecurrencesCount: number
+): number {
+  const safeCount = Math.max(0, hiddenRecurrencesCount);
+  if (safeCount === 0 || records.length === 0) return safeCount;
+
+  const masters = records.filter(
+    (rec) => !rec.recurrenceOriginKey && resolveRecordRecurrenceState(rec).isRecurring
+  );
+  if (masters.length === 0) return safeCount;
+
+  const visibleIds = new Set(
+    buildVisibleWbsRows(records, expandedIds).map((row) => row.record.id)
+  );
+  return masters.some((rec) => visibleIds.has(rec.id)) ? safeCount : 0;
 }
 
 /**

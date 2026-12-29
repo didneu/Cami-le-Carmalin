@@ -961,3 +961,245 @@ test('Flux 7 — Projection récurrences (passé + à venir, annuelle today+1j, 
     teardown(env, renderer);
   }
 });
+
+function createMobileRenderer(env: RealFlowEnv): UniversalRendererController {
+  return createUniversalRenderer({
+    appVersion: '2.0.0.0',
+    dataPort: env.client,
+    commandBus: env.commandBus,
+    queryBus: env.queryBus,
+    uiActionBus: env.uiActionBus,
+    progressBus: env.progressBus,
+    userContext: env.userContext,
+    entitlementGate: env.entitlementGate,
+    crashGuard: env.crashGuard,
+    doc: env.harness.document as unknown as Document,
+    win: env.harness.window as unknown as Window,
+    now: () => FIXED_NOW_MS,
+    isSmallScreen: true,
+  });
+}
+
+test('Flux 8 — Clic direct [data-action-id="show_recurrences"] (aria-pressed, passé+futur, annuelle, startLocal seul, ancre end à Terminé, remasquage)', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const carnet = makeCarnet(ownerId, 'Carnet Barre Récurrences', {
+      hideCompletedByDefault: true,
+      hideRecurrencesByDefault: true,
+    });
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    const pastMonthly = makeRec(carnet.id, {
+      title: 'Loyer Mensuel',
+      rankKey: 'a0',
+      timeMode: 'date_only',
+      dueLocal: '2026-02-15',
+      facets: {
+        recurrences: { rule: { frequency: 'monthly', interval: 1, endRule: { kind: 'none' } } },
+      },
+    });
+    const yearlyFuture = makeRec(carnet.id, {
+      title: 'Cotisation Annuelle',
+      rankKey: 'a1',
+      timeMode: 'date_only',
+      dueLocal: '2026-06-20',
+      facets: {
+        recurrences: { rule: { frequency: 'yearly', interval: 1, endRule: { kind: 'none' } } },
+      },
+    });
+    const startOnly = makeRec(carnet.id, {
+      title: 'Réunion Début Seul',
+      rankKey: 'a2',
+      timeMode: 'date_only',
+      startLocal: '2026-05-05',
+      dueLocal: null,
+      facets: {
+        recurrences: { rule: { frequency: 'monthly', interval: 1, anchor: 'start', endRule: { kind: 'count', maxOccurrences: 3 } } },
+      },
+    });
+    const endAnchored = makeRec(carnet.id, {
+      title: 'Clôture Ancre Fin',
+      rankKey: 'a3',
+      timeMode: 'date_only',
+      startLocal: '2026-05-02',
+      endLocal: '2026-05-09',
+      dueLocal: null,
+      facets: {
+        recurrences: { rule: { frequency: 'monthly', interval: 1, anchor: 'end', endRule: { kind: 'count', maxOccurrences: 3 } } },
+      },
+    });
+    for (const r of [pastMonthly, yearlyFuture, startOnly, endAnchored]) {
+      await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: r });
+    }
+
+    renderer = createRenderer(env);
+    await renderer.mount(env.root);
+
+    await waitUntil('barre prête avec show_recurrences inactif', () => {
+      const btn = env.root.querySelector('.cami-header [data-action-id="show_recurrences"]');
+      const chip = env.root.querySelector('[data-hidden-kind="recurrences"]')?.textContent ?? '';
+      return btn !== null && btn.getAttribute('aria-pressed') === 'false' && chip.length > 0;
+    });
+    assert.equal(
+      env.root.querySelector('.cami-header [data-action-id="show_recurrences"]')?.classList.contains('cami-toolbar-action--active'),
+      false
+    );
+    assert.equal(env.root.querySelectorAll('[data-virtual-occurrence="true"]').length, 0);
+
+    // 1er clic direct -> aria-pressed="true", classe active, occurrences passées + futures + annuelle + startLocal seul visibles
+    (env.root.querySelector('.cami-header [data-action-id="show_recurrences"]') as HTMLElement).click();
+    await waitUntil('occurrences virtuelles affichées après clic direct', () => {
+      const btn = env.root.querySelector('.cami-header [data-action-id="show_recurrences"]');
+      return (
+        btn?.getAttribute('aria-pressed') === 'true' &&
+        btn.classList.contains('cami-toolbar-action--active') &&
+        env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-03-15|1"]`) !== null &&
+        env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-06-15|4"]`) !== null &&
+        env.root.querySelector(`[data-occurrence-key="${yearlyFuture.id}|2027-06-20|1"]`) !== null &&
+        env.root.querySelector(`[data-occurrence-key="${startOnly.id}|2026-06-05|1"]`) !== null
+      );
+    });
+    assert.equal(env.root.querySelector('[data-hidden-kind="recurrences"]'), null);
+
+    // Passage à Terminé d'une fiche maître à ancre 'end' -> originKey basée sur endLocal (2026-05-09), pas startLocal (2026-05-02)
+    const endDoneCb = env.root.querySelector(
+      `[data-record-id="${endAnchored.id}"] [data-list-toggle-done="true"]`
+    ) as HTMLInputElement;
+    endDoneCb.checked = true;
+    endDoneCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    let materializedEndFound = false;
+    for (let i = 0; i < 80; i += 1) {
+      const allRecs = (await env.client.queryRecords({ ownerCarnetId: carnet.id, limit: 100, offset: 0 })).page.items;
+      if (allRecs.some((r) => r.recurrenceOriginKey === `${endAnchored.id}|2026-05-09|0` && r.statusCode === 'termine')) {
+        materializedEndFound = true;
+        break;
+      }
+      await flush(12);
+    }
+    assert.ok(
+      materializedEndFound,
+      'La clé matérialisée doit utiliser l’ancre endLocal (2026-05-09)'
+    );
+
+    // 2e clic direct -> aria-pressed="false", classe retirée, occurrences virtuelles remasquées
+    (env.root.querySelector('.cami-header [data-action-id="show_recurrences"]') as HTMLElement).click();
+    await waitUntil('occurrences virtuelles remasquées au 2e clic', () => {
+      const btn = env.root.querySelector('.cami-header [data-action-id="show_recurrences"]');
+      return (
+        btn?.getAttribute('aria-pressed') === 'false' &&
+        !btn.classList.contains('cami-toolbar-action--active') &&
+        env.root.querySelectorAll('[data-virtual-occurrence="true"]').length === 0
+      );
+    });
+  } finally {
+    teardown(env, renderer);
+  }
+});
+
+test('Flux 9 — État pressed dans le menu débordement mobile …, parent WBS replié & limite SQL > 50', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const carnet = makeCarnet(ownerId, 'Carnet Mobile & WBS', {
+      hideCompletedByDefault: true,
+      hideRecurrencesByDefault: true,
+    });
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    const parent = makeRec(carnet.id, { title: 'Parent WBS Replié', rankKey: 'a0' });
+    const childRecurring = makeRec(carnet.id, {
+      title: 'Sous-tâche Récurrente',
+      rankKey: 'a0',
+      parentId: parent.id,
+      timeMode: 'date_only',
+      dueLocal: '2026-05-15',
+      facets: {
+        recurrences: { rule: { frequency: 'monthly', interval: 1, endRule: { kind: 'count', maxOccurrences: 3 } } },
+      },
+    });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: parent });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: childRecurring });
+
+    renderer = createMobileRenderer(env);
+    await renderer.mount(env.root);
+
+    // 1. Parent replié -> le compteur d'occurrences masquées inaccessibles n'est PAS annoncé
+    await waitUntil('parent WBS monté replié', () => {
+      return env.root.querySelector(`[data-record-id="${parent.id}"] [data-list-expand="true"]`) !== null;
+    });
+    assert.equal(
+      env.root.querySelector('[data-hidden-kind="recurrences"]'),
+      null,
+      'Aucune occurrence masquée inaccessible ne doit être annoncée sous un parent replié'
+    );
+
+    // Déplier le parent -> le compteur réapparaît aussitôt
+    (env.root.querySelector(`[data-record-id="${parent.id}"] [data-list-expand="true"]`) as HTMLElement).click();
+    await waitUntil('badge récurrences masquées visible après dépliage', () => {
+      return (env.root.querySelector('[data-hidden-kind="recurrences"]')?.textContent ?? '').includes('2');
+    });
+
+    // 2. Déplier la barre d'outils mobile (repliée par défaut) puis ouvrir le menu débordement …
+    (env.root.querySelector('[data-action="toggle-toolbar"]') as HTMLElement).click();
+    await waitUntil('bouton débordement … visible sur mobile', () => {
+      return env.root.querySelector('[data-action="toolbar-overflow"]') !== null;
+    });
+    (env.root.querySelector('[data-action="toolbar-overflow"]') as HTMLElement).click();
+    await waitUntil('menu débordement ouvert (inactif)', () => {
+      const btn = env.harness.document.querySelector('[data-toolbar-overflow-menu="true"] [data-action-id="show_recurrences"]');
+      return btn !== null && btn.getAttribute('aria-pressed') === 'false';
+    });
+    const ovBtnBefore = env.harness.document.querySelector(
+      '[data-toolbar-overflow-menu="true"] [data-action-id="show_recurrences"]'
+    ) as unknown as HTMLElement;
+    assert.equal(ovBtnBefore.classList.contains('cami-toolbar-action--active'), false);
+    ovBtnBefore.click();
+
+    await waitUntil('occurrences projetées après clic mobile', () => {
+      return env.root.querySelector(`[data-occurrence-key="${childRecurring.id}|2026-06-15|1"]`) !== null;
+    });
+
+    // Rouvrir le menu … -> l'état actif est bien visible (aria-pressed="true" + .cami-toolbar-action--active)
+    (env.root.querySelector('[data-action="toolbar-overflow"]') as HTMLElement).click();
+    await waitUntil('menu débordement ouvert (actif)', () => {
+      const btn = env.harness.document.querySelector('[data-toolbar-overflow-menu="true"] [data-action-id="show_recurrences"]');
+      return btn !== null && btn.getAttribute('aria-pressed') === 'true' && btn.classList.contains('cami-toolbar-action--active');
+    });
+    clearOverlayStack();
+
+    // 3. Limite SQL > 50 : ajouter 55 tâches normales puis 1 tâche récurrente au-delà du rang 50
+    const carnetBig = makeCarnet(ownerId, 'Carnet >50', {
+      hideCompletedByDefault: true,
+      hideRecurrencesByDefault: true,
+    });
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnetBig.id, space: carnetBig });
+    for (let i = 0; i < 55; i += 1) {
+      const padded = String(i).padStart(3, '0');
+      await env.commandBus.dispatch({
+        kind: 'record.create',
+        targetCarnetId: carnetBig.id,
+        record: makeRec(carnetBig.id, { title: `Tâche ${padded}`, rankKey: `a${padded}` }),
+      });
+    }
+    const lateRecurring = makeRec(carnetBig.id, {
+      title: 'Récurrente Rang 56',
+      rankKey: 'z999',
+      timeMode: 'date_only',
+      dueLocal: '2026-05-15',
+      facets: {
+        recurrences: { rule: { frequency: 'monthly', interval: 1, endRule: { kind: 'count', maxOccurrences: 3 } } },
+      },
+    });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnetBig.id, record: lateRecurring });
+
+    await env.uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: carnetBig.id });
+    await waitUntil('compteur récurrences masquées détecté au-delà du rang 50', () => {
+      return (env.root.querySelector('[data-hidden-kind="recurrences"]')?.textContent ?? '').includes('2');
+    });
+  } finally {
+    teardown(env, renderer);
+  }
+});
