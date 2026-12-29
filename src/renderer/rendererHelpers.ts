@@ -67,6 +67,7 @@ export const MANUAL_PRIORITY_ORDER: readonly PriorityCode[] = [
 ];
 
 export const SORT_FIELD_MAP: Readonly<Record<ViewSortBy, PaginatedSortField>> = {
+  primary_date: 'start_local',
   rank: 'rank',
   due: 'due_local',
   start: 'start_local',

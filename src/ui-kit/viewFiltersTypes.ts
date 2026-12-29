@@ -15,7 +15,7 @@ import type { I18nContract } from '../contracts/workers.ts';
 import type { NavigationOverlayStack, OverlayCloseReason } from './modalStack.ts';
 
 export type ViewSearchMode = 'simple' | 'boolean' | 'regex';
-export type ViewSortBy = 'rank' | 'due' | 'start' | 'priority' | 'title' | 'updated';
+export type ViewSortBy = 'primary_date' | 'rank' | 'due' | 'start' | 'priority' | 'title' | 'updated';
 export type ViewSortDir = 'asc' | 'desc';
 
 export interface ViewFiltersDateRange {
@@ -141,13 +141,15 @@ export function createDefaultViewFiltersState(
       fromIso: overrides?.dateRange?.fromIso ?? null,
       toIso: overrides?.dateRange?.toIso ?? null,
     },
-    sortBy: overrides?.sortBy ?? 'rank',
+    sortBy: overrides?.sortBy ?? 'primary_date',
     sortDir: overrides?.sortDir ?? 'asc',
     showCompleted: overrides?.showCompleted ?? false,
     showArchivable: overrides?.showArchivable ?? false,
     showRecurrences: overrides?.showRecurrences ?? false,
   };
 }
+
+export const DEFAULT_VIEW_FILTERS: ViewFiltersState = createDefaultViewFiltersState();
 
 /**
  * Compte les critères de filtre actifs dans `state`.

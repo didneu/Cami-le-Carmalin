@@ -226,6 +226,7 @@ export function buildDatesAndSortSections(
   const sortSec = createFiltersSection(ctx.doc, body, 'sort', ctx.t.t('filters.section_sort'));
   const sortGrid = mkEl(ctx.doc, 'div', 'cami-filters-grid');
   const sortOptions: Array<{ value: ViewSortBy; label: string }> = [
+    { value: 'primary_date', label: ctx.t.t('filters.sort_primary_date') },
     { value: 'rank', label: ctx.t.t('filters.sort_rank') },
     { value: 'due', label: ctx.t.t('filters.sort_due') },
     { value: 'start', label: ctx.t.t('filters.sort_start') },

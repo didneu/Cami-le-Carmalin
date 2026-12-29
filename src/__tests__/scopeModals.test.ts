@@ -121,31 +121,15 @@ function sampleDiagReport(): AnonymizedDiagnosticReport {
 
 function sampleCarnet(readOnly = false): CarnetSettingsData {
   return {
-    id: '01950000-0000-7000-8000-000000000010',
-    name: 'Maison & Travaux',
-    categoryId: 'perso',
-    iconId: '1B',
-    toneId: '3',
-    defaultViewId: 'liste',
-    hideCompletedByDefault: false,
-    hideArchivableByDefault: true,
-    hideRecurrencesByDefault: false,
-    defaultPriority: 'normale',
-    defaultStatus: 'active',
-    defaultDurationMinutes: 30,
-    maxMediaPerElement: 10,
-    maxMediaFileSizeMb: 10,
-    dayStartHour: '08:00',
-    dayEndHour: '20:00',
-    slotStepMinutes: 30,
-    printPaperFormat: 'A4',
-    printOrientation: 'portrait',
-    printMarginsMm: 12,
-    defaultSpreadsheetFormat: 'xlsx',
-    currencySymbol: '€',
-    currencyPosition: 'after',
-    enabledModuleIds: ['etats'],
-    readOnly,
+    id: '01950000-0000-7000-8000-000000000010', name: 'Maison & Travaux', categoryId: 'perso',
+    iconId: '1B', toneId: '3', defaultViewId: 'liste', primaryDateField: 'start',
+    hideCompletedByDefault: false, hideArchivableByDefault: true, hideRecurrencesByDefault: false,
+    defaultPriority: 'normale', defaultStatus: 'active', defaultDurationMinutes: 30,
+    maxMediaPerElement: 10, maxMediaFileSizeMb: 10,
+    dayStartHour: '08:00', dayEndHour: '20:00', slotStepMinutes: 30,
+    printPaperFormat: 'A4', printOrientation: 'portrait', printMarginsMm: 12,
+    defaultSpreadsheetFormat: 'xlsx', currencySymbol: '€', currencyPosition: 'after',
+    enabledModuleIds: ['etats'], readOnly,
   };
 }
 
@@ -912,12 +896,24 @@ test('4.1b.9 — Modale 3 : statuts/priorités personnalisés, Brique A, rappels
     const cfTypeSel = modal.element.querySelector('select[name="new_custom_field_type"]') as HTMLSelectElement;
     assert.equal(cfTypeSel.querySelectorAll('option').length, ALL_FIELD_TYPES.length);
     assert.equal(ALL_FIELD_TYPES.length, 19);
+    const pdfSel = modal.element.querySelector('select[name="primary_date_field"]') as HTMLSelectElement;
+    assert.equal(pdfSel.value, 'start');
     const cfInput = modal.element.querySelector('input[name="new_custom_field_label"]') as HTMLInputElement;
-    cfInput.value = 'Numéro dossier';
-    cfTypeSel.value = 'formula';
-    cfTypeSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
-    (modal.element.querySelector('[data-action="add-custom-field"]') as HTMLElement).click();
-    assert.equal(modal.element.querySelectorAll('[data-custom-field-id]').length, 1);
+    const addCfBtn = modal.element.querySelector('[data-action="add-custom-field"]') as HTMLElement;
+    const addCf = (lbl: string, type: string): void => {
+      cfInput.value = lbl; cfTypeSel.value = type;
+      cfTypeSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+      addCfBtn.click();
+    };
+    addCf('Numéro dossier', 'formula'); addCf('Note', 'text'); addCf('Score', 'number'); addCf('Date cible', 'date'); addCf('Rendez-vous', 'datetime');
+    assert.deepEqual(Array.from(pdfSel.querySelectorAll('option')).map((o) => o.textContent), ['Date de début', 'Échéance', 'Date de fin', 'Date cible', 'Rendez-vous']);
+    const dateCfOpt = Array.from(pdfSel.querySelectorAll('option')).find((o) => o.textContent === 'Date cible') as HTMLOptionElement;
+    pdfSel.value = dateCfOpt.value; pdfSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    (modal.element.querySelector(`[data-remove-custom-field="${dateCfOpt.value.slice(7)}"]`) as HTMLElement).click();
+    assert.equal(pdfSel.value, 'start');
+    const dtCfOpt = Array.from(pdfSel.querySelectorAll('option')).find((o) => o.textContent === 'Rendez-vous') as HTMLOptionElement;
+    pdfSel.value = dtCfOpt.value; pdfSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.equal(modal.element.querySelectorAll('[data-custom-field-id]').length, 4);
 
     // Enregistrement & vérification complète du payload sauvegardé
     (modal.element.querySelector('[data-action="save-carnet-settings"]') as HTMLElement).click();
@@ -936,8 +932,9 @@ test('4.1b.9 — Modale 3 : statuts/priorités personnalisés, Brique A, rappels
     assert.equal(out.capacityConfig?.autoReportOverdueToToday, true);
     assert.equal(out.capacityConfig?.auto_report_respecter_capacite_jour, false);
     assert.equal(out.defaultReminder?.enabled, true);
-    assert.equal(out.customFields?.length, 1);
+    assert.equal(out.customFields?.length, 4);
     assert.equal(out.customFields?.[0].type, 'formula');
+    assert.equal(out.primaryDateField, dtCfOpt.value);
     stack.dispose();
   } finally {
     harness.cleanup();
@@ -968,6 +965,8 @@ test('4.1b.9 — Modale 3 : 3 catégories de tests négatifs (Rollback, Saisies 
     const csInput = mRollback.element.querySelector('input[name="new_custom_status_label"]') as HTMLInputElement;
     csInput.value = 'Brouillon annulé';
     (mRollback.element.querySelector('[data-action="add-custom-status"]') as HTMLElement).click();
+    const pdfRb = mRollback.element.querySelector('select[name="primary_date_field"]') as HTMLSelectElement;
+    pdfRb.value = 'due'; pdfRb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
     const cancelBtn = Array.from(mRollback.element.querySelectorAll('footer button, .cami-modal-actions button'))
       .find((b) => b.textContent === 'Annuler') as HTMLElement;
     cancelBtn.click();
@@ -975,6 +974,7 @@ test('4.1b.9 — Modale 3 : 3 catégories de tests négatifs (Rollback, Saisies 
     await flushMicrotasks();
     assert.equal(saveCalls, 0);
     assert.equal(original.name, 'Maison & Travaux');
+    assert.equal(original.primaryDateField, 'start');
     assert.equal(original.hideArchivableByDefault, true);
     assert.equal(original.customStatuses, undefined);
 

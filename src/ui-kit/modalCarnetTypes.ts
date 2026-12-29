@@ -13,6 +13,7 @@ import type {
   UUIDv7,
 } from '../contracts/core.ts';
 import type { FieldDefinition } from '../contracts/extensibility.ts';
+import type { RecurrenceAnchorKey } from '../contracts/workerQueries.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { createButton, type ButtonController } from './button.ts';
 import { mkEl } from './domUtils.ts';
@@ -70,6 +71,7 @@ export interface CarnetSettingsData {
   readonly iconId: string;
   readonly toneId: CarnetToneId;
   readonly defaultViewId: string;
+  readonly primaryDateField: RecurrenceAnchorKey;
   readonly hideCompletedByDefault: boolean;
   readonly hideArchivableByDefault: boolean;
   readonly hideRecurrencesByDefault: boolean;
@@ -94,6 +96,38 @@ export interface CarnetSettingsData {
   readonly defaultReminder?: CarnetDefaultReminderConfig;
   readonly customFields?: readonly FieldDefinition[];
   readonly readOnly?: boolean;
+}
+
+export function normalizePrimaryDateKey(raw: unknown): RecurrenceAnchorKey {
+  if (typeof raw !== 'string') {
+    return 'start';
+  }
+  const trimmed = raw.trim();
+  if (trimmed === 'start' || trimmed === 'due' || trimmed === 'end') {
+    return trimmed;
+  }
+  if (trimmed.startsWith('custom:')) {
+    const fieldId = trimmed.slice(7).trim();
+    if (fieldId.length > 0) {
+      return `custom:${fieldId}`;
+    }
+  }
+  return 'start';
+}
+
+export function resolveAvailablePrimaryDateField(
+  raw: unknown,
+  customFields?: readonly FieldDefinition[]
+): RecurrenceAnchorKey {
+  const normalized = normalizePrimaryDateKey(raw);
+  if (!normalized.startsWith('custom:')) {
+    return normalized;
+  }
+  const targetId = normalized.slice(7);
+  const exists = (customFields ?? []).some(
+    (fd) => fd.fieldId === targetId && (fd.type === 'date' || fd.type === 'datetime')
+  );
+  return exists ? normalized : 'start';
 }
 
 export interface CarnetDraftAccess {

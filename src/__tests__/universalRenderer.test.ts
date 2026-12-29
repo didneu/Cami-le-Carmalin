@@ -27,6 +27,10 @@ import {
   registerViewPlugin,
   type UniversalRendererController,
 } from '../renderer/universalRenderer.ts';
+import {
+  buildUpdatedCarnetPayload,
+  spaceToCarnetSettings,
+} from '../renderer/shellCarnetSettingsMapper.ts';
 import { deduplicationBriquePlugin } from '../briques/deduplication/index.ts';
 import { installDomHarness, MockEvent, type DomHarnessInstance } from './helpers/domTestHarness.ts';
 import { createNodeSqliteTestDriver, type NodeSqliteTestDriver } from './helpers/nodeSqliteTestDriver.ts';
@@ -1411,4 +1415,38 @@ test('Lot 4.1d.8 — First-Run choix (.zip vs Synchro), en-tête découplé Auth
   }
 });
 
+test('Prompt 4 — shellCarnetSettingsMapper persiste primaryDateField (défaut start) en préservant Pass-Through', () => {
+  const spaceDefault = makeCarnetSpace('carnet-p4-1', 'Carnet Défaut');
+  const sDefault = spaceToCarnetSettings(spaceDefault, false);
+  assert.equal(sDefault.primaryDateField, 'start');
 
+  const spaceWithFuture = {
+    ...spaceDefault,
+    payload: {
+      ...spaceDefault.payload,
+      primaryDateField: 'invalid_value',
+      futureCarnetFlag: 'keep-me',
+    },
+  };
+  assert.equal(spaceToCarnetSettings(spaceWithFuture, false).primaryDateField, 'start');
+
+  const updatedDue = buildUpdatedCarnetPayload(spaceWithFuture, {
+    ...sDefault,
+    primaryDateField: 'due',
+  });
+  assert.equal(updatedDue.primaryDateField, 'due');
+  assert.equal(updatedDue.futureCarnetFlag, 'keep-me');
+
+  const updatedCustom = buildUpdatedCarnetPayload(spaceWithFuture, {
+    ...sDefault,
+    primaryDateField: 'custom:cf_date_1',
+  });
+  assert.equal(updatedCustom.primaryDateField, 'custom:cf_date_1');
+  assert.equal(updatedCustom.futureCarnetFlag, 'keep-me');
+
+  const updatedInvalid = buildUpdatedCarnetPayload(spaceWithFuture, {
+    ...sDefault,
+    primaryDateField: 'custom:   ' as 'start',
+  });
+  assert.equal(updatedInvalid.primaryDateField, 'start');
+});

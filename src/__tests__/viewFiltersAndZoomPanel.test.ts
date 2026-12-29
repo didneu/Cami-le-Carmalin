@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import { MockEvent, installDomHarness } from './helpers/domTestHarness.ts';
 import { createNavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
+  DEFAULT_VIEW_FILTERS,
   MAX_CARNET_CATEGORY_NAME_LENGTH,
   buildUserCategoryOverridePatch,
   countActiveViewFilters,
@@ -116,7 +117,12 @@ test('viewFiltersAndZoomPanel — Desktop popover, zoom immédiat, filtres/tris,
 
     const searchInput = panel.querySelector('[data-filters-search="true"]') as HTMLElement;
     dispatchInputChange(searchInput, 'facture');
+    assert.equal(DEFAULT_VIEW_FILTERS.sortBy, 'primary_date');
+    assert.equal(createDefaultViewFiltersState().sortBy, 'primary_date');
     const sortBySelect = panel.querySelector('[data-filters-sort-by="true"]') as HTMLElement;
+    const firstSortOpt = sortBySelect.querySelectorAll('option')[0] as HTMLOptionElement;
+    assert.equal(firstSortOpt.value, 'primary_date');
+    assert.equal(firstSortOpt.textContent, 'Date principale');
     dispatchInputChange(sortBySelect, 'due');
 
     const latest = emittedFilters[emittedFilters.length - 1];

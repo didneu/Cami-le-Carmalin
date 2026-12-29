@@ -19,6 +19,7 @@ import {
   addKitButton,
   buildTabInterface,
   mountKitField,
+  resolveAvailablePrimaryDateField,
   type CarnetCapacityConfig,
   type CarnetDefaultReminderConfig,
   type CarnetSettingsData,
@@ -140,6 +141,10 @@ export function openCarnetSettingsModal(options: CarnetSettingsModalOptions): Mo
   let draft: CarnetSettingsData = {
     ...options.carnet,
     defaultViewId: normalizeDefaultViewId(options.carnet.defaultViewId),
+    primaryDateField: resolveAvailablePrimaryDateField(
+      options.carnet.primaryDateField,
+      options.carnet.customFields
+    ),
     enabledModuleIds: Array.from(initMods),
   };
   let dirty = false;

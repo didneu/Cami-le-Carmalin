@@ -47,6 +47,7 @@ export {
 } from './carnetCategoriesManager.ts';
 
 export {
+  DEFAULT_VIEW_FILTERS,
   countActiveViewFilters,
   createDefaultViewFiltersState,
   type SearchQueryValidationResult,

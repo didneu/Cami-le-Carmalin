@@ -23,6 +23,7 @@ import {
   LOCKED_PRIORITIES,
   mountKitField,
   nextConfigId,
+  resolveAvailablePrimaryDateField,
   SYSTEM_STATUSES,
   TONE_IDS,
   type CarnetDefaultReminderConfig,
@@ -160,6 +161,57 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
     ],
     onChange: (v) => updateDraft({ defaultViewId: String(v) }),
   });
+  const buildPrimaryDateOpts = (customFields?: readonly FieldDefinition[]): Array<{ value: string; label: string }> => {
+    const opts = [
+      { value: 'start', label: t.t('modal3.primary_date_option_start') },
+      { value: 'due', label: t.t('modal3.primary_date_option_due') },
+      { value: 'end', label: t.t('modal3.primary_date_option_end') },
+    ];
+    for (const fd of customFields ?? []) {
+      if (fd.type !== 'date' && fd.type !== 'datetime') continue;
+      opts.push({
+        value: `custom:${fd.fieldId}`,
+        label: fd.customLabel || (fd.labelKey ? t.t(fd.labelKey) : fd.fieldId),
+      });
+    }
+    return opts;
+  };
+  let primaryDateField: FieldController | null = null;
+  if (draft.readOnly !== true) {
+    const initialPrimaryDate = resolveAvailablePrimaryDateField(draft.primaryDateField, draft.customFields);
+    primaryDateField = mountKitField(p1, fields, {
+      name: 'primary_date_field',
+      label: t.t('modal3.primary_date_field'),
+      helpText: t.t('modal3.primary_date_field_help'),
+      control: 'select',
+      value: initialPrimaryDate,
+      doc,
+      options: buildPrimaryDateOpts(draft.customFields),
+      onChange: (v) => updateDraft({
+        primaryDateField: resolveAvailablePrimaryDateField(v, getDraft().customFields),
+      }),
+    });
+    primaryDateField.control.setAttribute('data-primary-date-field', 'true');
+  }
+  const syncPrimaryDateField = (notifyDraft: boolean): void => {
+    if (!primaryDateField) return;
+    const cur = getDraft();
+    const sel = primaryDateField.control as HTMLSelectElement;
+    const opts = buildPrimaryDateOpts(cur.customFields);
+    sel.replaceChildren();
+    for (const opt of opts) {
+      const optEl = doc.createElement('option') as HTMLOptionElement;
+      optEl.value = opt.value;
+      optEl.setAttribute('value', opt.value);
+      optEl.textContent = opt.label;
+      sel.appendChild(optEl);
+    }
+    const resolved = resolveAvailablePrimaryDateField(cur.primaryDateField, cur.customFields);
+    if (notifyDraft && resolved !== cur.primaryDateField) {
+      updateDraft({ primaryDateField: resolved });
+    }
+    primaryDateField.setValue(resolved);
+  };
   const hideComp = mountKitField(p1, fields, {
     name: 'hide_completed',
     label: t.t('modal3.hide_completed'),
@@ -326,6 +378,7 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
         onClick: () => {
           updateDraft({ customFields: (getDraft().customFields ?? []).filter((x) => x.fieldId !== fd.fieldId) });
           renderFields();
+          syncPrimaryDateField(true);
         },
       }, [['data-action', 'remove-custom-field'], ['data-remove-custom-field', fd.fieldId]]);
       cfList.appendChild(li);
@@ -369,6 +422,7 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
       cfReq.setValue(false);
       cfLbl.setError(null);
       renderFields();
+      syncPrimaryDateField(true);
     },
   }, [['data-action', 'add-custom-field']]);
   cfSec.appendChild(cfForm);

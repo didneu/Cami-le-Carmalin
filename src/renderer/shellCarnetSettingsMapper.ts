@@ -12,6 +12,7 @@ import type { MapProviderId } from '../contracts/shareAndEntities.ts';
 import type { CanonicalRecord, CanonicalSpace, LocalDeviceSettings, SpaceKind } from '../contracts/store.ts';
 import type { AnonymizedErrorLogEntry, I18nContract } from '../contracts/workers.ts';
 import { buildBriqueInstanceKey, isMultiInstanceBrique, parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
+import { normalizePrimaryDateField } from '../compute/primaryDateMath.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import type { ComfortDevicePrefs } from '../kernel/deviceProfileManager.ts';
 import type { EntitlementGate } from '../kernel/entitlementGate.ts';
@@ -227,6 +228,7 @@ export function spaceToCarnetSettings(space: CanonicalSpace, readOnly: boolean):
   return {
     id: space.id, name: space.name, categoryId: typeof p.categoryId === 'string' && p.categoryId ? p.categoryId : null,
     iconId: readStr(p.iconId, '1B'), toneId: readStr(p.toneId, '1') as CarnetToneId, defaultViewId: rawView === 'liste' ? 'list' : rawView,
+    primaryDateField: normalizePrimaryDateField(p.primaryDateField),
     hideCompletedByDefault: readBool(p.hideCompletedByDefault, true), hideArchivableByDefault: readBool(p.hideArchivableByDefault, true),
     hideRecurrencesByDefault: readBool(p.hideRecurrencesByDefault, true),
     defaultPriority: p.defaultPriority === null ? null : (readStr(p.defaultPriority, 'normale') as PriorityCode),
@@ -254,6 +256,7 @@ export function buildUpdatedCarnetPayload(existingSpace: CanonicalSpace, next: C
   return {
     ...(basePayload as JsonObject),
     categoryId: next.categoryId, iconId: next.iconId, toneId: next.toneId, defaultViewId: next.defaultViewId === 'liste' ? 'list' : next.defaultViewId,
+    primaryDateField: normalizePrimaryDateField(next.primaryDateField),
     hideCompletedByDefault: next.hideCompletedByDefault, hideArchivableByDefault: next.hideArchivableByDefault, hideRecurrencesByDefault: next.hideRecurrencesByDefault,
     defaultPriority: next.defaultPriority, defaultStatus: next.defaultStatus, defaultDurationMinutes: next.defaultDurationMinutes,
     maxMediaPerElement: next.maxMediaPerElement, maxMediaFileSizeMb: next.maxMediaFileSizeMb, dayStartHour: next.dayStartHour, dayEndHour: next.dayEndHour,
@@ -279,6 +282,7 @@ export async function buildQuickCarnetSpace(params: QuickCarnetBuildParams): Pro
   }
   return createSpaceShell(generateUuidV7(params.nowFn()), 'carnet', params.rawName?.trim() || params.i18n.t('workspace.default_carnet_name'), {
     categoryId: null, iconId: '1B', toneId: '1', timeMode: 'none', defaultViewId: 'list',
+    primaryDateField: 'start',
     enabledModules: [], hideCompletedByDefault: true, hideArchivableByDefault: true, hideRecurrencesByDefault: true,
     customFields: [], savedViews: [], access: access as unknown as JsonObject,
     trashPolicy: { autoPurgeDays: null, warnMediaThresholdMb: 50, warnItemsThreshold: 200 },
