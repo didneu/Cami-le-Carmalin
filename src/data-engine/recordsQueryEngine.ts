@@ -243,7 +243,7 @@ function buildCritiqueDynamicSqlClause(
     ` OR ((${cols.localCol} IS NULL OR LENGTH(TRIM(${cols.localCol})) != 10)` +
     ` AND ${cols.utcCol} IS NOT NULL AND ${cols.utcCol} < ?)` +
     ` OR (${cols.utcCol} IS NULL AND ${cols.localCol} IS NOT NULL` +
-    ` AND LENGTH(TRIM(${cols.localCol})) > 10 AND TRIM(${cols.localCol}) < ?))`;
+    ` AND LENGTH(TRIM(${cols.localCol})) > 10 AND REPLACE(TRIM(${cols.localCol}), ' ', 'T') < ?))`;
   return `(r.priority_code = 'critique' OR (${activeGuard} AND ${dateOverdueExpr}))`;
 }
 

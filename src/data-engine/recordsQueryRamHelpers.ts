@@ -146,6 +146,26 @@ export function buildRecordSearchHaystack(record: CanonicalRecord): readonly (st
  * Résout une valeur scalaire triable depuis `record.facets` via une clé `facetKey`
  * (`'finance.amountCents'`, `'custom.order'`, `'etats_personnalises:<uuid>.label'`, etc.).
  */
+function extractSortableScalar(raw: JsonValue | undefined): string | number | boolean | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (isPlainJsonObject(raw)) {
+    const candidate = raw.value ?? raw.date ?? raw.local;
+    if (typeof candidate === 'string') {
+      const trimmed = candidate.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    }
+    if (typeof candidate === 'number') return Number.isFinite(candidate) ? candidate : null;
+    if (typeof candidate === 'boolean') return candidate;
+  }
+  return null;
+}
+
 export function readRecordFacetSortValue(
   record: CanonicalRecord,
   sortFacetKey: string
@@ -158,13 +178,25 @@ export function readRecordFacetSortValue(
   const segments = normalizedPath.split('.');
   let current: JsonValue | undefined = record.facets[segments[0]];
   for (let i = 1; i < segments.length; i += 1) {
-    if (!isPlainJsonObject(current)) return null;
+    if (!isPlainJsonObject(current)) {
+      current = undefined;
+      break;
+    }
     current = current[segments[i]];
   }
 
-  if (current === undefined || current === null) return null;
-  if (typeof current === 'number') return Number.isFinite(current) ? current : null;
-  if (typeof current === 'string' || typeof current === 'boolean') return current;
+  const direct = extractSortableScalar(current);
+  if (direct !== null) return direct;
+
+  if (segments.length === 2 && segments[0] === 'custom') {
+    const fieldKey = segments[1];
+    const cfObj = record.facets.customFields;
+    if (isPlainJsonObject(cfObj)) {
+      const fromCustomFields = extractSortableScalar(cfObj[fieldKey]);
+      if (fromCustomFields !== null) return fromCustomFields;
+    }
+    return extractSortableScalar(record.facets[fieldKey]);
+  }
   return null;
 }
 

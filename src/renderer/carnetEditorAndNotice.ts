@@ -24,7 +24,6 @@ import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
 import { normalizePrimaryDateField } from '../compute/primaryDateMath.ts';
 import {
   parseCustomAnchorFieldKey,
-  resolveRecurrenceAnchorIso,
   toDateOnlyIso,
 } from '../compute/recurrenceMath.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
@@ -350,12 +349,17 @@ export function openCarnetEditorModal(
       draft
     );
 
+  const carnetPrimaryDateField = normalizePrimaryDateField(
+    params.space.payload?.primaryDateField
+  );
+
   const ctrl = createElementEditorModal({
     mode: params.mode,
     record: initialDraft,
     carnetToneId: readNonEmptyStr(params.space.payload?.toneId, '1') as CarnetToneId,
     carnetName: params.space.name,
     enabledModules,
+    carnetPrimaryDateField,
     readOnly: params.readOnly,
     statusOptions: catalogs.statusOptions,
     priorityOptions: catalogs.priorityOptions,
@@ -423,9 +427,6 @@ export function openCarnetEditorModal(
       const resolvedInstance = resolvedKey ? parseBriqueModuleKey(resolvedKey).instanceId : parsed.instanceId;
       const abort = new AbortController();
       let ref: BriquePlugin<HTMLElement> | null = null;
-      const carnetPrimaryDateField = normalizePrimaryDateField(
-        params.space.payload?.primaryDateField
-      );
       const extraCtx: Record<string, unknown> = {
         doc: params.doc,
         syncDraftOnInput: true,
@@ -447,7 +448,7 @@ export function openCarnetEditorModal(
                 readExactDraftAnchorIso(draft, carnetPrimaryDateField)
               ),
               getAnchorDateIso: (_anchor?: RecurrenceAnchorKey) => (
-                resolveRecurrenceAnchorIso(readDraftAnchorSource(draft), carnetPrimaryDateField) ?? ''
+                readExactDraftAnchorIso(draft, carnetPrimaryDateField)
               ),
               ...(subscribeDatesChange ? { subscribeDatesChange } : {}),
             }

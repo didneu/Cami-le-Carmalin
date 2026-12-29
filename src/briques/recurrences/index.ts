@@ -2,7 +2,7 @@
  * @file src/briques/recurrences/index.ts
  * @description Brique modulaire optionnelle « Récurrences » (`recurrences`, Carnet #1) :
  *   - éditeur structuré compatible `recurrenceEngine.ts` + 4 limites `RecurrenceEndRule` ;
- *   - sélecteur dynamique d'ancrage multi-dates via `recurrenceAnchorUi.ts` ;
+ *   - ancrage en lecture seule piloté par la Date principale du Carnet (`4B`) via `recurrenceAnchorUi.ts` ;
  *   - résumé en français naturel mis à jour en direct, validation anti-récurrence fantôme
  *     et pont transactionnel `CommandBus`, cycle `mount()`/`unmount()` Zéro Trace.
  */

@@ -16,6 +16,7 @@ import {
   hasEditorModule,
   mountBoundField,
   readCoreFacetString,
+  toDraftAnchorSummaryRecord,
   writeCoreFacetString,
   type EditorSectionsContext,
 } from './elementEditorTypes.ts';
@@ -255,7 +256,10 @@ export function buildEditorSections(ctx: EditorSectionsContext): EditorSectionsH
     /* noop if recurrences disabled */
   };
   if (hasEditorModule(ctx.enabledModules, 'recurrences')) {
-    const hasRecurrenceRule = readRecurrenceSummaryInput(ctx.draft).input !== null;
+    const primaryDateField = ctx.carnetPrimaryDateField ?? 'start';
+    const hasRecurrenceRule =
+      readRecurrenceSummaryInput(toDraftAnchorSummaryRecord(ctx.draft), undefined, primaryDateField)
+        .input !== null;
     const recAcc = createAccordion(
       ctx,
       'recurrences',
@@ -265,7 +269,12 @@ export function buildEditorSections(ctx: EditorSectionsContext): EditorSectionsH
       cleanups
     );
     syncRecurrenceSummary = (): void => {
-      const label = formatRecordRecurrenceShortLabel(ctx.draft, i18n);
+      const label = formatRecordRecurrenceShortLabel(
+        toDraftAnchorSummaryRecord(ctx.draft),
+        i18n,
+        undefined,
+        primaryDateField
+      );
       recAcc.setSummary(label);
     };
     syncRecurrenceSummary();

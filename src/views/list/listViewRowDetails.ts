@@ -152,9 +152,9 @@ function formatRecurrenceSummary(
   i18nSvc: I18nContract,
   primaryDateField?: RecurrenceAnchorKey
 ): string {
-  const { input } = readRecurrenceSummaryInput(record, primaryDateField);
+  const { input } = readRecurrenceSummaryInput(record, undefined, primaryDateField);
   if (!input) return '';
-  return formatRecordRecurrenceHumanSummary(record, i18nSvc, primaryDateField);
+  return formatRecordRecurrenceHumanSummary(record, i18nSvc, undefined, primaryDateField);
 }
 
 function formatCustomValue(value: unknown): string {

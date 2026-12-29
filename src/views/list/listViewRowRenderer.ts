@@ -457,7 +457,12 @@ export function renderListRows(params: RenderRowsParams): void {
         const stateLabel = i18nSvc.t(
           isException ? 'badge.recurrence_exception' : 'badge.recurrence_standard'
         );
-        const humanSummary = formatRecordRecurrenceHumanSummary(rec, i18nSvc, primaryDateField);
+        const humanSummary = formatRecordRecurrenceHumanSummary(
+          rec,
+          i18nSvc,
+          undefined,
+          primaryDateField
+        );
         const tip = recState.isRecurring && humanSummary.length > 0
           ? `${stateLabel} — ${humanSummary}`
           : stateLabel;

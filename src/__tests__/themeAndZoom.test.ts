@@ -487,8 +487,9 @@ test('Theme — Tokens Rose/Magenta framboise --cami-overdue-* dans les 4 thème
   const baseCss = fs.readFileSync(path.join(process.cwd(), 'src/theme/base.css'), 'utf8');
 
   // 1. Présence des tokens Rose/Magenta framboise dans les 4 thèmes
-  // dark & forest
-  assert.ok(tokensCss.includes('--cami-overdue-fg: #f472b6;'), 'dark/forest doit définir --cami-overdue-fg #f472b6');
+  // dark (#f472b6) & forest (#f9a8d4 pour contraste WCAG AA sur surface active)
+  assert.ok(tokensCss.includes('--cami-overdue-fg: #f472b6;'), 'dark doit définir --cami-overdue-fg #f472b6');
+  assert.ok(tokensCss.includes('--cami-overdue-fg: #f9a8d4;'), 'forest doit définir --cami-overdue-fg #f9a8d4');
   assert.ok(tokensCss.includes('--cami-overdue-border: #ec4899;'), 'dark/forest doit définir --cami-overdue-border #ec4899');
   assert.ok(tokensCss.includes('--cami-overdue-bg: rgba(236, 72, 153, 0.14);'), 'dark/forest doit définir --cami-overdue-bg');
 

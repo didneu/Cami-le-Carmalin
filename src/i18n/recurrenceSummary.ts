@@ -219,18 +219,17 @@ function readRawCustomDate(raw: unknown): string | null {
   return null;
 }
 
-function pickFirstNonEmpty(...values: readonly (string | null | undefined)[]): string | null {
-  for (const raw of values) {
-    if (typeof raw === 'string' && raw.trim().length > 0) return raw.trim();
-  }
-  return null;
+function readTrimmedDate(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 /**
  * Miroir pur sans dépendance `src/compute/` de `resolveRecurrenceAnchorIso`
  * (contrat DAG : `src/i18n/` ne peut importer que `contracts`/`theme`/`ui-kit`/`i18n`).
- * Supporte la date principale du Carnet (défaut `'start'`), `start`, `due`, `end`
- * et `custom:<key>` (avec lecture live `customFieldValues`).
+ * Lecture stricte sans repli silencieux vers un autre champ date : date principale du Carnet
+ * (défaut `'start'`), `start`, `due`, `end` et `custom:<key>` (avec lecture live `customFieldValues`).
  */
 export function resolveSummaryAnchorDateIso(
   record: RecurrenceRecordLike | null | undefined,
@@ -256,11 +255,11 @@ export function resolveSummaryAnchorDateIso(
       if (!raw) raw = readRawCustomDate(record.facets[fieldKey]);
     }
   } else if (key === 'start') {
-    raw = pickFirstNonEmpty(record.startLocal, record.dueLocal);
+    raw = readTrimmedDate(record.startLocal);
   } else if (key === 'end') {
-    raw = pickFirstNonEmpty(record.endLocal, record.dueLocal, record.startLocal);
+    raw = readTrimmedDate(record.endLocal);
   } else {
-    raw = pickFirstNonEmpty(record.dueLocal, record.startLocal, record.endLocal);
+    raw = readTrimmedDate(record.dueLocal);
   }
   const anchorParts = parseIsoParts(raw);
   return anchorParts && raw ? raw.slice(0, 10) : '';

@@ -18,6 +18,10 @@ import {
   resolveEffectivePriorityForCarnet,
   resolvePrimaryDateTone,
 } from '../compute/primaryDateMath.ts';
+import {
+  compareRecordsByFacet,
+  readRecordFacetSortValue,
+} from '../data-engine/recordsQueryRamHelpers.ts';
 
 function makeRecord(overrides: Partial<CanonicalRecord> = {}): CanonicalRecord {
   return {
@@ -278,3 +282,41 @@ test('resolvePrimaryDateTone : précédence stricte 1.A et super en retard', () 
   );
   assert.equal(resolvePrimaryDateTone(null, 'start', baseOpts), 'default');
 });
+
+test('P1.4 — readRecordFacetSortValue & compareRecordsByFacet : chaînes vides nulls last en ASC et formes custom objet/customFields', () => {
+  const emptyStr = makeRecord({ id: 'r-empty', facets: { custom: { date_audit: '   ' } } });
+  const missing = makeRecord({ id: 'r-miss', facets: {} });
+  const objVal = makeRecord({
+    id: 'r-obj',
+    facets: { custom: { date_audit: { value: '2026-06-15' } as unknown as string } },
+  });
+  const legacyCustomFields = makeRecord({
+    id: 'r-cf',
+    facets: { customFields: { date_audit: { local: '2026-04-01' } } as unknown as Record<string, never> },
+  });
+  const plainEarly = makeRecord({ id: 'r-plain', facets: { custom: { date_audit: '2026-05-10' } } });
+
+  assert.equal(readRecordFacetSortValue(emptyStr, 'custom.date_audit'), null);
+  assert.equal(readRecordFacetSortValue(missing, 'custom.date_audit'), null);
+  assert.equal(readRecordFacetSortValue(objVal, 'custom.date_audit'), '2026-06-15');
+  assert.equal(readRecordFacetSortValue(legacyCustomFields, 'custom.date_audit'), '2026-04-01');
+  assert.equal(readRecordFacetSortValue(plainEarly, 'custom.date_audit'), '2026-05-10');
+
+  const asc = [emptyStr, objVal, missing, plainEarly, legacyCustomFields].sort((a, b) =>
+    compareRecordsByFacet(a, b, 'custom.date_audit', 'asc')
+  );
+  assert.deepEqual(
+    asc.map((r) => r.id),
+    ['r-cf', 'r-plain', 'r-obj', 'r-empty', 'r-miss'],
+    'En ASC, les dates valides doivent précéder les chaînes vides et valeurs absentes (nulls last)'
+  );
+
+  const desc = [emptyStr, objVal, missing, plainEarly, legacyCustomFields].sort((a, b) =>
+    compareRecordsByFacet(a, b, 'custom.date_audit', 'desc')
+  );
+  assert.deepEqual(
+    desc.slice(0, 3).map((r) => r.id),
+    ['r-obj', 'r-plain', 'r-cf']
+  );
+});
+

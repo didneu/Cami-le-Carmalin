@@ -206,45 +206,31 @@ export type RecurrenceAnchorRecordLike = Partial<
   Pick<CanonicalRecord, 'dueLocal' | 'startLocal' | 'endLocal' | 'facets'>
 >;
 
-function pickFirstNonEmptyDateString(
-  ...candidates: readonly (string | null | undefined)[]
-): string | null {
-  for (const raw of candidates) {
-    if (typeof raw === 'string') {
-      const trimmed = raw.trim();
-      if (trimmed.length > 0) return trimmed;
-    }
-  }
-  return null;
-}
-
 /**
- * Résout de manière unique et partagée la date de base (`YYYY-MM-DD`) d'une série récurrente :
- * - `'due'` (défaut unique) : `dueLocal ?? startLocal ?? endLocal` ;
- * - `'start'` : `startLocal ?? dueLocal` ;
- * - `'end'` : `endLocal ?? dueLocal ?? startLocal` ;
- * - `'custom:<key>'` : lecture défensive dans `record.facets.custom[key]` / `record.facets[key]`.
+ * Résout de manière stricte et partagée la date de base (`YYYY-MM-DD`) d'une série récurrente
+ * alignée sur la date principale du Carnet (`primaryDateMath.ts`, zéro repli silencieux) :
+ * - `'start'` (défaut unique) : `startLocal` ;
+ * - `'due'` : `dueLocal` ;
+ * - `'end'` : `endLocal` ;
+ * - `'custom:<key>'` : lecture défensive dans `record.facets.custom[key]` / `customFields` / `facets[key]`.
  */
 export function resolveRecurrenceAnchorIso(
   record: RecurrenceAnchorRecordLike | null | undefined,
   anchor?: RecurrenceAnchorKey
 ): IsoDateOnly | null {
   if (!isPlainObject(record)) return null;
-  const customKey = parseCustomAnchorFieldKey(anchor);
+  const effectiveAnchor = anchor ?? 'start';
+  const customKey = parseCustomAnchorFieldKey(effectiveAnchor);
   if (customKey) {
     return toDateOnlyIso(readCustomAnchorRawValue(record, customKey));
   }
-  if (anchor === 'start') {
-    return toDateOnlyIso(pickFirstNonEmptyDateString(record.startLocal, record.dueLocal));
+  if (effectiveAnchor === 'due') {
+    return toDateOnlyIso(record.dueLocal);
   }
-  if (anchor === 'end') {
-    return toDateOnlyIso(
-      pickFirstNonEmptyDateString(record.endLocal, record.dueLocal, record.startLocal)
-    );
+  if (effectiveAnchor === 'end') {
+    return toDateOnlyIso(record.endLocal);
   }
-  return toDateOnlyIso(
-    pickFirstNonEmptyDateString(record.dueLocal, record.startLocal, record.endLocal)
-  );
+  return toDateOnlyIso(record.startLocal);
 }
 
 function parseAnchor(raw: unknown): RecurrenceAnchorKey | undefined {

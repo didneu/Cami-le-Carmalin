@@ -5,116 +5,36 @@
  *   `ViewPlugin`/`BriquePlugin`). Zéro import de `views`, `briques`, `templates`.
  */
 
-import type { CarnetToneId, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
-import type { CommandExecutionResult } from '../contracts/commands.ts';
+import type { UUIDv7 } from '../contracts/core.ts';
 import type { AppContextSnapshot } from '../contracts/aiPilot.ts';
-import type { FieldRegistryContract, ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
-import type { CanonicalRecord, CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
-import type { I18nContract } from '../contracts/workers.ts';
-import type { CommandBus } from '../kernel/commandBus.ts';
-import type { EntitlementGate } from '../kernel/entitlementGate.ts';
-import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
-import type { UserContext } from '../kernel/userContext.ts';
-import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
-import type { PermanentBannerStackController } from '../ui-kit/bannersAndOpfsScreens.ts';
+import type { ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
+import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { CarnetsHubScreenController } from '../ui-kit/carnetsHubScreen.ts';
-import type { FirstRunProfileDraft, FirstRunScreenController } from '../ui-kit/firstRunScreen.ts';
-import type { HeaderOptionM1Controller } from '../ui-kit/headerOptionM1.ts';
-import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
+import type { FirstRunScreenController } from '../ui-kit/firstRunScreen.ts';
 import {
   countActiveViewFilters,
   type ViewFiltersState,
 } from '../ui-kit/viewFiltersAndZoomPanel.ts';
 import {
-  extractEnabledModules,
   getRegisteredViewPluginLoader,
   normalizeViewId,
-  type CarnetViewHostController,
   type ViewPluginLoader,
 } from './carnetViewHost.ts';
 import { buildWorkspaceHeaderUpdate, collectWbsParentIds } from './headerToolbarBuilder.ts';
-import { extractCarnetCatalogs, readNonEmptyStr } from './rendererHelpers.ts';
 import { toHeaderSummary } from './rendererPreferences.ts';
-import { buildListViewDataPayload, loadWorkspaceCountsAndKeys, queryAndProjectPluginView } from './rendererWorkspaceCycleHelpers.ts';
+import { buildListViewDataPayload, queryAndProjectPluginView } from './rendererWorkspaceCycleHelpers.ts';
+import {
+  ensurePersistentWorkspaceShell,
+  renderFallbackWorkspaceRecordsBody,
+  type WorkspaceCycleController,
+  type WorkspaceCycleDeps,
+} from './rendererWorkspaceShellHelpers.ts';
 import { isCarnetSpaceReadOnly } from './shellModalsBridge.ts';
-import { loadAndRenderRecordsBody, type RenderedRecordsBodyHandle } from './workspaceRecordsList.ts';
+import type { RenderedRecordsBodyHandle } from './workspaceRecordsList.ts';
 import { mountCarnetsHubEntry, mountFirstRunEntry } from './workspaceEntryScreens.ts';
-import { createPersistentWorkspaceShell, type PersistentWorkspaceShellHandle } from './workspaceViewBuilder.ts';
+import type { PersistentWorkspaceShellHandle } from './workspaceViewBuilder.ts';
 
-export interface WorkspaceCycleDeps {
-  readonly appVersion: string;
-  readonly pageLimit: number;
-  readonly hasAiPilotLoader: boolean;
-  readonly isSmallScreen?: boolean;
-  readonly win?: Window;
-  readonly commandBus: CommandBus;
-  readonly queryBus: QueryBus;
-  readonly uiActionBus: UiActionBus;
-  readonly userContext: UserContext;
-  readonly entitlementGate: EntitlementGate;
-  readonly fieldRegistry: FieldRegistryContract<HTMLElement>;
-  readonly stack: NavigationOverlayStack;
-  readonly i18nSvc: I18nContract;
-  readonly nowFn: () => number;
-  readonly instancePluginLoaders: ReadonlyMap<string, ViewPluginLoader>;
-  readonly getDoc: () => Document | null;
-  readonly getMainViewport: () => HTMLElement | null;
-  readonly getHeader: () => HeaderOptionM1Controller | null;
-  readonly getActionBar: () => FixedContextActionBarController | null;
-  readonly getBanners: () => PermanentBannerStackController | null;
-  readonly getViewHost: () => CarnetViewHostController | null;
-  readonly isDisposed: () => boolean;
-  readonly isRenderStale: (seq: number) => boolean;
-  readonly getHomeMode: () => boolean;
-  readonly getActiveTableId: () => UUIDv7 | null;
-  readonly getActiveViewId: () => string;
-  readonly getSearchQuery: () => string;
-  readonly getStatusFilter: () => readonly SystemStatusCode[];
-  readonly getFiltersState: () => ViewFiltersState;
-  readonly getZoomPrefs: () => DeviceZoomPrefs;
-  readonly getIncludeArchived: () => boolean;
-  readonly getIncludeTrashed: () => boolean;
-  readonly getOffset: () => number;
-  readonly getReadOnly: () => boolean;
-  readonly getCurrentTheme: () => string;
-  readonly getLastActiveSpace: () => CanonicalSpace | null;
-  readonly setLastActiveSpace: (sp: CanonicalSpace | null) => void;
-  readonly setCurrentReadOnly: (ro: boolean) => void;
-  readonly setActiveCarnetId: (id: UUIDv7 | null) => void;
-  readonly setTotalCount: (n: number) => void;
-  readonly setOffset: (n: number) => void;
-  readonly setLatestQuerySeq: (seq: number) => void;
-  readonly isQuerySeqCurrent: (seq: number) => boolean;
-  readonly applySearchFromInput: (q: string) => void;
-  readonly applyFiltersFromPanel: (next: ViewFiltersState) => void;
-  readonly runInternalDispatch: <T>(fn: () => Promise<T>) => Promise<T>;
-  readonly pushBlockedResult: (res: CommandExecutionResult) => void;
-  readonly pushUndoToast: (titleKey: string) => void;
-  readonly onFirstRunCreate: (draft?: FirstRunProfileDraft) => Promise<void>;
-  readonly onCreateCarnet?: () => void;
-  readonly onOpenCarnetSettings?: (carnetId: UUIDv7) => void;
-  readonly onRestoreOrSync?: () => void;
-  readonly onOpenBackupModal: () => void;
-  readonly onRequestRefresh: () => Promise<void>;
-}
-
-export interface WorkspaceCycleController {
-  teardownContent(): void;
-  syncSnapshot(carnetSpace: CanonicalSpace | null): void;
-  syncBanners(): void;
-  syncLiveViewState(): void;
-  getProjectedOccurrences(): Readonly<Record<string, ProjectedListOccurrenceMeta>>;
-  toggleExpandAll(): void;
-  toggleDndNesting(): boolean;
-  selectAllVisible(): void;
-  mountFirstRun(): void;
-  mountCarnetsHub(carnets: readonly CanonicalSpace[], activeCarnetId: UUIDv7 | null): void;
-  renderWorkspace(
-    carnets: readonly CanonicalSpace[],
-    activeSpace: CanonicalSpace,
-    seq: number
-  ): Promise<void>;
-}
+export type { WorkspaceCycleController, WorkspaceCycleDeps };
 
 interface LivePluginViewCache {
   readonly doc: Document;
@@ -376,76 +296,34 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     const mainViewportEl = d.getMainViewport();
     const viewHost = d.getViewHost();
     if (!doc || !mainViewportEl || !viewHost) return;
-    const toneId = readNonEmptyStr(activeSpace.payload?.toneId, '1') as CarnetToneId;
-    const hasFilters = computeHasFilters();
-    const activeTableId = d.getActiveTableId();
-    const desiredKey = (
-      `${activeSpace.id}|${activeTableId ?? ''}|${readOnly ? '1' : '0'}|${isPluginView ? 'p' : 'd'}`
-    );
-    if (activeWorkspaceShell && activeWorkspaceShell.key === desiredKey) {
-      activeWorkspaceShell.updateHeader({
-        name: activeSpace.name,
-        toneId,
-        searchQuery: d.getSearchQuery(),
-        hasFilters,
-      });
-      viewHost.syncFiltersPanel(
-        d.getFiltersState(),
-        extractEnabledModules(activeSpace),
-        extractCarnetCatalogs(activeSpace, d.i18nSvc).categoryOptions
-      );
-      return;
-    }
-    teardownContent();
-    activeWorkspaceShell = createPersistentWorkspaceShell({
-      doc,
-      i18nSvc: d.i18nSvc,
-      space: activeSpace,
-      readOnly,
-      isPluginView,
-      initialSearchQuery: d.getSearchQuery(),
-      initialHasFilters: hasFilters,
-      activeTableId,
-      getActorUserId: () => d.userContext.getActiveUser()?.userId ?? null,
-      nowFn: d.nowFn,
-      onSearchChange: (q) => {
-        d.applySearchFromInput(q);
-        viewHost.syncFiltersPanel(d.getFiltersState());
-        void d.onRequestRefresh();
-      },
-      onResetFilters: () => {
-        void d.uiActionBus.dispatchUiAction({ kind: 'reset_filters' });
-      },
-      onQuickCreate: async (record, idempotencyToken) => {
-        const res = await d.runInternalDispatch(() => d.commandBus.dispatch({
-          kind: 'record.create',
-          targetCarnetId: activeSpace.id,
-          record,
-          idempotencyToken,
-        }));
-        if (!res.ok) {
-          d.pushBlockedResult(res);
-          return false;
-        }
-        d.pushUndoToast('workspace.element_created');
-        await d.onRequestRefresh();
-        return true;
-      },
-    });
-    mainViewportEl.appendChild(activeWorkspaceShell.element);
-    viewHost.mountFiltersPanel({
+    activeWorkspaceShell = ensurePersistentWorkspaceShell({
       doc,
       win: d.win,
-      slotEl: activeWorkspaceShell.filtersSlotEl,
-      space: activeSpace,
-      initialFilters: d.getFiltersState(),
-      initialZoomPrefs: d.getZoomPrefs(),
+      mainViewportEl,
+      viewHost,
+      currentShell: activeWorkspaceShell,
+      activeSpace,
+      activeTableId: d.getActiveTableId(),
+      readOnly,
+      isPluginView,
       isSmallScreen: d.isSmallScreen,
-      hideFiltersTrigger: true,
-      onApplyFilters: (next) => {
-        d.applyFiltersFromPanel(next);
-        void d.onRequestRefresh();
-      },
+      searchQuery: d.getSearchQuery(),
+      hasFilters: computeHasFilters(),
+      filtersState: d.getFiltersState(),
+      zoomPrefs: d.getZoomPrefs(),
+      commandBus: d.commandBus,
+      uiActionBus: d.uiActionBus,
+      userContext: d.userContext,
+      i18nSvc: d.i18nSvc,
+      nowFn: d.nowFn,
+      teardownContent,
+      applySearchFromInput: d.applySearchFromInput,
+      applyFiltersFromPanel: d.applyFiltersFromPanel,
+      getFiltersState: d.getFiltersState,
+      runInternalDispatch: d.runInternalDispatch,
+      pushBlockedResult: d.pushBlockedResult,
+      pushUndoToast: d.pushUndoToast,
+      onRequestRefresh: d.onRequestRefresh,
     });
   }
 
@@ -584,10 +462,10 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     viewHost.teardownViewContent();
     const reqSeq = d.queryBus.nextRequestSeq();
     d.setLatestQuerySeq(reqSeq);
-    const loaded = await loadAndRenderRecordsBody({
+    const nextBodyHandle = await renderFallbackWorkspaceRecordsBody({
       doc,
-      hostEl: activeWorkspaceShell.bodyHostEl,
-      space: activeSpace,
+      shell: activeWorkspaceShell,
+      activeSpace,
       activeTableId: d.getActiveTableId(),
       readOnly,
       searchQuery: d.getSearchQuery(),
@@ -599,46 +477,26 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       pageLimit: d.pageLimit,
       requestSeq: reqSeq,
       isStale: () => d.isDisposed() || d.isRenderStale(seq) || !d.isQuerySeqCurrent(reqSeq),
+      isRenderCancelled: () => d.isDisposed() || d.isRenderStale(seq),
       queryBus: d.queryBus,
       commandBus: d.commandBus,
       uiActionBus: d.uiActionBus,
+      header: d.getHeader(),
       actionBar: d.getActionBar(),
       fieldRegistry: d.fieldRegistry,
       i18nSvc: d.i18nSvc,
       nowFn: d.nowFn,
+      setTotalCount: d.setTotalCount,
+      setOffset: d.setOffset,
       runInternalDispatch: d.runInternalDispatch,
       pushBlockedResult: d.pushBlockedResult,
       pushUndoToast: d.pushUndoToast,
       onSyncSnapshot: () => syncSnapshot(d.getLastActiveSpace()),
-      onFocusQuickCreate: () => activeWorkspaceShell?.focusQuickCreate(),
-      onPageChange: (nextOffset) => {
-        d.setOffset(nextOffset);
-        void d.onRequestRefresh();
-      },
       onRequestRefresh: d.onRequestRefresh,
     });
-    if (!loaded || d.isDisposed() || d.isRenderStale(seq)) return;
-    const fallbackCounts = await loadWorkspaceCountsAndKeys({
-      queryBus: d.queryBus,
-      activeSpace,
-      activeTableId: d.getActiveTableId(),
-      includeTrashed,
-      explicitStatusFilter: d.getStatusFilter(),
-      filters: d.getFiltersState(),
-      pageTotalCount: loaded.totalCount,
-    });
-    if (d.isDisposed() || d.isRenderStale(seq)) return;
-    d.setTotalCount(loaded.totalCount);
-    const headerTotalCount = includeTrashed ? fallbackCounts.activeCarnetCount : loaded.totalCount;
-    d.getHeader()?.update({
-      trashCount: fallbackCounts.trashCount,
-      totalElementsCount: headerTotalCount,
-      totalElementsTitle: d.i18nSvc.t('nav.header_total_elements_title', {
-        count: headerTotalCount,
-      }),
-    });
+    if (!nextBodyHandle) return;
     activeRecordsBody?.dispose();
-    activeRecordsBody = loaded.handle;
+    activeRecordsBody = nextBodyHandle;
     syncSnapshot(activeSpace);
     void viewHost.maybeOpenTemplateNotice(doc, activeSpace, d.getCurrentTheme());
   }

@@ -1,7 +1,7 @@
 /**
  * @file src/briques/recurrences/recurrenceAnchorUi.ts
  * @description Helpers DOM, construction du formulaire de règle, boutons d'occurrence
- *   et logique pure du sélecteur dynamique d'ancrage multi-dates (extraits de
+ *   et lecture seule de l'ancre pilotée par la Date principale du Carnet (extraits de
  *   `src/briques/recurrences/index.ts` pour garder chaque module `< 20 Ko`).
  */
 
@@ -106,15 +106,6 @@ export function buildNumInput(
   input.setAttribute('max', String(max));
   input.value = String(value);
   return input;
-}
-
-export function normalizeRecurrenceAnchorKey(raw: unknown): RecurrenceAnchor {
-  if (typeof raw !== 'string') return 'due';
-  const trimmed = raw.trim();
-  if (trimmed === 'start' || trimmed === 'end' || trimmed === 'due') return trimmed;
-  const customKey = parseCustomAnchorFieldKey(trimmed);
-  if (customKey) return `custom:${customKey}`;
-  return 'due';
 }
 
 export function formatAnchorDateShortFr(isoDate: string): string {

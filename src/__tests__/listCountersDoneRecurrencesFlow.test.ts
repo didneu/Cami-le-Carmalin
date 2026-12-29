@@ -910,9 +910,12 @@ test('Flux 7 — Projection récurrences (passé + à venir, annuelle today+1j, 
     );
     assert.ok(yearlyRows.length >= 3, `>= 3 virtuelles annuelles attendues, reçu ${yearlyRows.length}`);
 
-    // primaryDateField='due' prime sur les anciennes ancres rule.anchor par élément
+    // primaryDateField='due' prime sur les anciennes ancres rule.anchor par élément (zéro repli silencieux si dueLocal absent)
     assert.notEqual(env.root.querySelector(`[data-occurrence-key="${anchoredStart.id}|2026-06-06|1"]`), null);
-    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${anchoredEnd.id}|2026-06-02|1"]`), null);
+    assert.equal(
+      env.root.querySelectorAll(`[data-virtual-occurrence="true"][data-series-record-id="${anchoredEnd.id}"]`).length,
+      0
+    );
     assert.equal(
       env.root.querySelectorAll(`[data-virtual-occurrence="true"][data-series-record-id="${anchoredCustom.id}"]`).length,
       0
@@ -1009,6 +1012,7 @@ test('Flux 8 — Clic direct [data-action-id="show_recurrences"] (aria-pressed, 
       rankKey: 'a0',
       timeMode: 'date_only',
       dueLocal: '2026-02-15',
+      endLocal: '2026-02-15',
       facets: {
         recurrences: { rule: { frequency: 'monthly', interval: 1, endRule: { kind: 'none' } } },
       },
@@ -1018,6 +1022,7 @@ test('Flux 8 — Clic direct [data-action-id="show_recurrences"] (aria-pressed, 
       rankKey: 'a1',
       timeMode: 'date_only',
       dueLocal: '2026-06-20',
+      endLocal: '2026-06-20',
       facets: {
         recurrences: { rule: { frequency: 'yearly', interval: 1, endRule: { kind: 'none' } } },
       },
@@ -1027,6 +1032,7 @@ test('Flux 8 — Clic direct [data-action-id="show_recurrences"] (aria-pressed, 
       rankKey: 'a2',
       timeMode: 'date_only',
       startLocal: '2026-05-05',
+      endLocal: '2026-05-05',
       dueLocal: null,
       facets: {
         recurrences: { rule: { frequency: 'monthly', interval: 1, anchor: 'start', endRule: { kind: 'count', maxOccurrences: 3 } } },
@@ -1128,6 +1134,7 @@ test('Flux 9 — État pressed dans le menu débordement mobile …, parent WBS 
       rankKey: 'a0',
       parentId: parent.id,
       timeMode: 'date_only',
+      startLocal: '2026-05-15',
       dueLocal: '2026-05-15',
       facets: {
         recurrences: { rule: { frequency: 'monthly', interval: 1, endRule: { kind: 'count', maxOccurrences: 3 } } },
@@ -1201,6 +1208,7 @@ test('Flux 9 — État pressed dans le menu débordement mobile …, parent WBS 
       title: 'Récurrente Rang 56',
       rankKey: 'z999',
       timeMode: 'date_only',
+      startLocal: '2026-05-15',
       dueLocal: '2026-05-15',
       facets: {
         recurrences: { rule: { frequency: 'monthly', interval: 1, endRule: { kind: 'count', maxOccurrences: 3 } } },

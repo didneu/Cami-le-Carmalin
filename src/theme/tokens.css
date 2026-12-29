@@ -386,8 +386,8 @@
   --cami-recurrence-fg: #5eead4;
   --cami-recurrence-border: #14b8a6;
 
-  /* Échéance dépassée / En retard (Rose/Magenta framboise) */
-  --cami-overdue-fg: #f472b6;
+  /* Échéance dépassée / En retard (Rose/Magenta framboise, WCAG AA >= 6.5:1 sur forest) */
+  --cami-overdue-fg: #f9a8d4;
   --cami-overdue-border: #ec4899;
   --cami-overdue-bg: rgba(236, 72, 153, 0.14);
 

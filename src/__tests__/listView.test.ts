@@ -123,7 +123,7 @@ test('listView — WBS multi-niveaux préserve expandedIds et selectedIds', () =
     const initialRows = host.querySelectorAll('.cami-list-row');
     assert.equal(initialRows.length, 4);
     assert.equal(host.querySelector('[data-record-id="rec-c"]')?.getAttribute('data-depth'), '1');
-    assert.ok(host.querySelector('[data-list-due="true"]')?.textContent?.includes('2026-12-30'));
+    assert.ok(host.querySelector('[data-list-due="true"]')?.textContent?.includes('30/12/2026'));
     assert.ok(host.querySelector('[data-list-custom-date="custom_review_date"]')?.textContent?.includes('2027-01-15'));
     assert.ok(host.querySelector('[data-list-category="cat-1"]')?.textContent?.includes('Admin'));
 
@@ -801,7 +801,7 @@ test('listView — Prompt 6 : ordre DOM 2.B1, tons 1.A, non-duplication de date 
     );
 
     // 3. Non-duplication de la date principale : start -> dueLocal affiché, startLocal non dupliqué ; due -> dueLocal non dupliqué
-    assert.equal(parentRow.querySelector('[data-list-due="true"]')?.textContent, '2026-05-20');
+    assert.equal(parentRow.querySelector('[data-list-due="true"]')?.textContent, '20/05/2026');
     assert.equal(host.querySelector('[data-record-id="r-critique"] [data-list-due="true"]'), null);
 
     // Bascule sur primaryDateField='due' : p-overdue (dueLocal 2026-05-20) n'est PLUS en retard (3.C1) et dueLocal n'est plus dupliqué
@@ -845,5 +845,63 @@ test('listView — Prompt 6 : ordre DOM 2.B1, tons 1.A, non-duplication de date 
     harness.cleanup();
   }
 });
+
+test('ListView — P1.1 : infobulle ↻ et panneau Détails reflètent carnetPrimaryDateField (due et custom)', () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    const rec = makeRecord({
+      id: 'rec-annual-anchor',
+      title: 'Renouvellement annuel',
+      rankKey: 'a0',
+      startLocal: '2026-01-10',
+      dueLocal: '2026-08-22',
+      facets: {
+        custom: { date_audit: '2026-11-05' },
+        recurrences: {
+          enabled: true,
+          rule: { frequency: 'yearly', interval: 1 },
+        },
+      },
+    });
+
+    const baseSpace = makeSpace();
+    const ctrl = createListViewController({
+      carnetId: '01950000-0000-7000-8000-000000000001',
+      space: { ...baseSpace, payload: { ...baseSpace.payload, primaryDateField: 'due' } },
+      container: host,
+      readOnly: false,
+      enabledModules: ['recurrences'],
+      records: [rec],
+      expandedIds: new Set(),
+      expandedDetailIds: new Set(['rec-annual-anchor']),
+      selectedIds: new Set(),
+      carnetPrimaryDateField: 'due',
+      doc,
+    });
+
+    const badgeDue = host.querySelector('.cami-ico-recurrence');
+    assert.ok(badgeDue, 'Icône ↻ attendue');
+    assert.match(badgeDue.getAttribute('aria-label') ?? '', /22 août/i);
+
+    const detailsTextDue = host.querySelector('.cami-list-row-details')?.textContent ?? '';
+    assert.match(detailsTextDue, /22 août/i);
+
+    // Basculer sur un champ personnalisé 'custom:date_audit'
+    ctrl.update({ carnetPrimaryDateField: 'custom:date_audit' });
+    const badgeCustom = host.querySelector('.cami-ico-recurrence');
+    assert.match(badgeCustom?.getAttribute('aria-label') ?? '', /5 novembre/i);
+    const detailsTextCustom = host.querySelector('.cami-list-row-details')?.textContent ?? '';
+    assert.match(detailsTextCustom, /5 novembre/i);
+
+    ctrl.unmount();
+  } finally {
+    harness.cleanup();
+  }
+});
+
 
 

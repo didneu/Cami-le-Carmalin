@@ -525,6 +525,7 @@ test('3 limites RecurrenceEndRule, exclusions, séries inéligibles et computeNe
         rule: {
           frequency: 'daily',
           interval: 2,
+          anchor: 'due',
           endRule: { kind: 'count', maxOccurrences: 3 },
         },
       },
@@ -540,6 +541,7 @@ test('3 limites RecurrenceEndRule, exclusions, séries inéligibles et computeNe
         rule: {
           frequency: 'daily',
           interval: 2,
+          anchor: 'due',
           endRule: { kind: 'date', untilLocal: '2026-05-05' },
         },
       },
@@ -555,6 +557,7 @@ test('3 limites RecurrenceEndRule, exclusions, séries inéligibles et computeNe
         rule: {
           frequency: 'daily',
           interval: 3,
+          anchor: 'due',
           endRule: { kind: 'duration', amount: 6, unit: 'day' },
         },
       },
@@ -752,7 +755,7 @@ test('Tests négatifs (3/3) : cycle ComputeWorkerClient immediate, respawn, Abor
   }
 });
 
-test('Ancrage multi-dates partagé : due (défaut), start, end, custom:<key> & cohérence moteur/projection', async () => {
+test('Ancrage multi-dates partagé : start (défaut), due, end, custom:<key> & cohérence moteur/projection', async () => {
   const nowMs = new Date(2026, 4, 15, 10, 0, 0).getTime(); // 2026-05-15 local
 
   const multiDateBase = makeSeriesRecord({
@@ -766,8 +769,8 @@ test('Ancrage multi-dates partagé : due (défaut), start, end, custom:<key> & c
     },
   });
 
-  // Résolution unifiée des ancres
-  assert.equal(resolveRecurrenceAnchorIso(multiDateBase), '2026-05-05');
+  // Résolution unifiée et stricte des ancres (défaut 'start', zéro repli silencieux inter-champs)
+  assert.equal(resolveRecurrenceAnchorIso(multiDateBase), '2026-05-01');
   assert.equal(resolveRecurrenceAnchorIso(multiDateBase, 'due'), '2026-05-05');
   assert.equal(resolveRecurrenceAnchorIso(multiDateBase, 'start'), '2026-05-01');
   assert.equal(resolveRecurrenceAnchorIso(multiDateBase, 'end'), '2026-05-10');
@@ -775,9 +778,17 @@ test('Ancrage multi-dates partagé : due (défaut), start, end, custom:<key> & c
   assert.equal(resolveRecurrenceAnchorIso(multiDateBase, 'custom:date_directe'), '2026-05-25');
   assert.equal(resolveRecurrenceAnchorIso(multiDateBase, 'custom:inexistant'), null);
 
-  // Repli défaut 'due' : dueLocal ?? startLocal ?? endLocal
+  // Zéro repli silencieux vers un autre champ quand le champ cible est vide
   assert.equal(
     resolveRecurrenceAnchorIso({ dueLocal: null, startLocal: null, endLocal: '2026-06-12' }),
+    null
+  );
+  assert.equal(
+    resolveRecurrenceAnchorIso({ dueLocal: null, startLocal: '2026-06-01', endLocal: '2026-06-12' }, 'due'),
+    null
+  );
+  assert.equal(
+    resolveRecurrenceAnchorIso({ dueLocal: null, startLocal: null, endLocal: '2026-06-12' }, 'end'),
     '2026-06-12'
   );
   assert.equal(
@@ -965,7 +976,7 @@ test('Projection passé + à venir, annuelle future (today+1j), plafond 5 ans (f
     endLocal: null,
     dueLocal: '2026-01-15',
     facets: {
-      recurrences: { rule: { frequency: 'monthly', interval: 1, endRule: { kind: 'none' } } },
+      recurrences: { rule: { frequency: 'monthly', interval: 1, anchor: 'due', endRule: { kind: 'none' } } },
     },
   });
   const pastRes = await projectListRecordsWithRecurrences({
@@ -993,7 +1004,7 @@ test('Projection passé + à venir, annuelle future (today+1j), plafond 5 ans (f
     endLocal: null,
     dueLocal: '2026-05-16',
     facets: {
-      recurrences: { rule: { frequency: 'yearly', interval: 1, endRule: { kind: 'none' } } },
+      recurrences: { rule: { frequency: 'yearly', interval: 1, anchor: 'due', endRule: { kind: 'none' } } },
     },
   });
   const yearlyRes = await projectListRecordsWithRecurrences({
@@ -1038,7 +1049,7 @@ test('Projection passé + à venir, annuelle future (today+1j), plafond 5 ans (f
     endLocal: null,
     dueLocal: '2021-05-15',
     facets: {
-      recurrences: { rule: { frequency: 'daily', interval: 1, endRule: { kind: 'none' } } },
+      recurrences: { rule: { frequency: 'daily', interval: 1, anchor: 'due', endRule: { kind: 'none' } } },
     },
   });
   const engine5y = expandRecurrenceWindow({

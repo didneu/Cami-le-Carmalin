@@ -116,12 +116,12 @@ function normalizeWeekdayIso(day: number): number | null {
 }
 
 function normalizeRawAnchor(raw: unknown): RecurrenceAnchor {
-  if (typeof raw !== 'string') return 'due';
+  if (typeof raw !== 'string') return 'start';
   const trimmed = raw.trim();
   if (trimmed === 'start' || trimmed === 'end' || trimmed === 'due') return trimmed;
   const customKey = parseCustomAnchorFieldKey(trimmed);
   if (customKey) return `custom:${customKey}`;
-  return 'due';
+  return 'start';
 }
 
 function defaultRule(startDateIso: string): RecurrenceEditorRule {
@@ -140,7 +140,7 @@ function defaultRule(startDateIso: string): RecurrenceEditorRule {
     byMonthDay: day >= 1 && day <= 31 ? day : 1,
     nthOrdinal: 1,
     nthWeekday: weekday,
-    anchor: 'due',
+    anchor: 'start',
     businessDaysOnly: false,
     endMode: 'never',
     untilDate: '',
@@ -152,7 +152,7 @@ function defaultRule(startDateIso: string): RecurrenceEditorRule {
 
 export function readStartDateIso(
   record: RecurrenceAnchorRecordLike | null | undefined,
-  anchor: RecurrenceAnchor = 'due'
+  anchor: RecurrenceAnchor = 'start'
 ): string {
   return resolveRecurrenceAnchorIso(record, anchor) ?? '';
 }
@@ -171,7 +171,7 @@ export function readRecurrenceEditorRule(
 ): RecurrenceEditorRule {
   const facet = record?.facets?.recurrences;
   const rawRule = isPlainObj(facet) && isPlainObj(facet.rule) ? facet.rule : facet;
-  const anchor = isPlainObj(rawRule) ? normalizeRawAnchor(rawRule.anchor) : 'due';
+  const anchor = isPlainObj(rawRule) ? normalizeRawAnchor(rawRule.anchor) : 'start';
   const startIso = readStartDateIso(record, anchor);
   const base = defaultRule(startIso);
   if (!record) return base;

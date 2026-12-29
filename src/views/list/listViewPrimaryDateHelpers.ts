@@ -120,13 +120,16 @@ export function resolveSecondaryStandardDate(
 ): string {
   const due = typeof record.dueLocal === 'string' ? record.dueLocal.trim() : '';
   const start = typeof record.startLocal === 'string' ? record.startLocal.trim() : '';
+  let raw = '';
   if (primaryDateField === 'due') {
-    return '';
+    raw = '';
+  } else if (primaryDateField === 'start') {
+    raw = due;
+  } else {
+    raw = due.length > 0 ? due : start;
   }
-  if (primaryDateField === 'start') {
-    return due;
-  }
-  return due.length > 0 ? due : start;
+  if (raw.length === 0) return '';
+  return formatPrimaryDateDisplay(raw) || raw;
 }
 
 /** Indique si un champ date personnalisé est déjà affiché comme Date principale du Carnet. */

@@ -19,10 +19,11 @@ import { UndoStack, createUndoStack } from './undoStack.ts';
 import {
   type CommandBusDataPort, type CommandFail, type CommandStepHelperContext, type StepOutcome,
   type StepSuccess, type TxAcc, SPACE_UNDO_REMOVE_KEYS_FIELD, clone, dedupeHlcs, dedupeIds,
-  doneIrreversible, execPropagateWbsStep, execRecurrenceStep, execTransferCarnetStep,
+  doneIrreversible, execPropagateWbsStep, execTransferCarnetStep,
   extractAccessRule, fail, isClosedStatus, isEntitlementReadOnly, mergeFacets,
   reopenClosedAncestors, setLru, tombstoneOp, upsertOp,
 } from './commandBusHelpers.ts';
+import { execRecurrenceStep } from './commandBusRecurrenceHelpers.ts';
 import {
   type SpaceLinkStepDeps, collectRecordSubtree, execBriqueEnableStep, execBriquePurgeZeroTraceStep,
   execSpaceOrLinkStep, execTrashOrRestoreStep, queryAllRecordsPaged,

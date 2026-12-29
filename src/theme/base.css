@@ -3215,6 +3215,7 @@ textarea.cami-field-control {
 .cami-list-row[data-active-element="true"] {
   background-color: var(--cami-surface-active);
   border: 2px solid var(--cami-accent);
+  border-left-width: 4px;
 }
 
 .cami-list-row--completed {

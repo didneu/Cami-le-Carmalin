@@ -384,7 +384,14 @@ test('recurrenceSummary : parité stricte avec resolveRecurrenceAnchorIso (due, 
     endLocal: '2026-09-25',
   });
   assert.equal(resolveSummaryAnchorDateIso(endOnly, 'end'), '2026-09-25');
-  assert.equal(resolveSummaryAnchorDateIso(endOnly, 'due'), resolveRecurrenceAnchorIso(endOnly, 'due') ?? '');
+  assert.equal(resolveRecurrenceAnchorIso(endOnly, 'end'), '2026-09-25');
+  // Zéro repli silencieux : si due/start sont vides, les deux résolveurs retournent vide/null
+  assert.equal(resolveSummaryAnchorDateIso(endOnly, 'due'), '');
+  assert.equal(resolveRecurrenceAnchorIso(endOnly, 'due'), null);
+  assert.equal(resolveSummaryAnchorDateIso(endOnly, 'start'), '');
+  assert.equal(resolveRecurrenceAnchorIso(endOnly, 'start'), null);
+  assert.equal(resolveSummaryAnchorDateIso(endOnly), '');
+  assert.equal(resolveRecurrenceAnchorIso(endOnly), null);
 
   // Résumé avec ancre custom résolue via le moteur
   const resolved = resolveRecurrenceAnchorIso(rec, 'custom:cf_target');

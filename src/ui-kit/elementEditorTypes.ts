@@ -15,6 +15,7 @@ import type {
 } from '../contracts/core.ts';
 import type { FieldDefinition } from '../contracts/extensibility.ts';
 import type { FieldRegistryContract } from '../contracts/plugins.ts';
+import type { RecurrenceAnchorKey } from '../contracts/workerQueries.ts';
 import { i18n } from '../i18n/i18n.ts';
 import { mkEl } from './domUtils.ts';
 import { createField, type FieldController, type FieldProps } from './field.ts';
@@ -91,6 +92,7 @@ export interface EditorSectionsContext {
   readonly draft: ElementEditorDraft;
   readonly readOnly: boolean;
   readonly enabledModules: readonly string[];
+  readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
   readonly parentCandidates: readonly ElementParentCandidate[];
   readonly descendantIds: ReadonlySet<string>;
   readonly categoryOptions: readonly ElementCategoryOption[];
@@ -121,6 +123,25 @@ export function cloneEditorDraft(source: ElementEditorDraft): ElementEditorDraft
   } catch {
     return JSON.parse(JSON.stringify(source)) as ElementEditorDraft;
   }
+}
+
+/** Fusionne `customFieldValues` dans `facets.custom` pour le calcul de l'ancre et des résumés. */
+export function toDraftAnchorSummaryRecord(draft: ElementEditorDraft): ElementEditorDraft {
+  if (!draft.customFieldValues || Object.keys(draft.customFieldValues).length === 0) {
+    return draft;
+  }
+  const existingCustom =
+    draft.facets.custom && typeof draft.facets.custom === 'object' ? draft.facets.custom : {};
+  return {
+    ...draft,
+    facets: {
+      ...draft.facets,
+      custom: {
+        ...existingCustom,
+        ...draft.customFieldValues,
+      } as JsonObject,
+    },
+  };
 }
 
 export function readCoreFacetString(

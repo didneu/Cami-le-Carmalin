@@ -7,6 +7,7 @@
 import type { CarnetToneId } from '../contracts/core.ts';
 import type { FieldDefinition } from '../contracts/extensibility.ts';
 import type { FieldRegistryContract } from '../contracts/plugins.ts';
+import type { RecurrenceAnchorKey } from '../contracts/workerQueries.ts';
 import { i18n } from '../i18n/i18n.ts';
 import { readRecurrenceSummaryInput } from '../i18n/recurrenceSummary.ts';
 import { createButton, type ButtonController } from './button.ts';
@@ -22,6 +23,7 @@ import {
   createReadOnlyRow,
   hasEditorModule,
   mountBoundField,
+  toDraftAnchorSummaryRecord,
   type ElementCategoryOption,
   type ElementEditorBriqueMounter,
   type ElementEditorDraft,
@@ -55,6 +57,7 @@ export interface ElementEditorModalOptions {
   readonly carnetToneId: CarnetToneId;
   readonly carnetName?: string;
   readonly enabledModules: readonly string[];
+  readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
   readonly readOnly?: boolean;
   readonly statusOptions: readonly ElementEditorStatusOption[];
   readonly priorityOptions: readonly ElementEditorPriorityOption[];
@@ -321,6 +324,7 @@ export function createElementEditorModal(
     draft,
     readOnly,
     enabledModules: options.enabledModules,
+    carnetPrimaryDateField: options.carnetPrimaryDateField,
     parentCandidates: options.parentCandidates ?? [],
     descendantIds: new Set(options.descendantIds ?? []),
     categoryOptions: options.categoryOptions ?? [],
@@ -393,7 +397,11 @@ export function createElementEditorModal(
       }
     }
     if (hasEditorModule(options.enabledModules, 'recurrences')) {
-      const recCheck = readRecurrenceSummaryInput(draft);
+      const recCheck = readRecurrenceSummaryInput(
+        toDraftAnchorSummaryRecord(draft),
+        undefined,
+        options.carnetPrimaryDateField ?? 'start'
+      );
       if (recCheck.input !== null && !recCheck.anchorDateIso) {
         saveErrorEl.textContent = i18n.t('brique.recurrences.error_anchor_required');
         saveErrorEl.removeAttribute('hidden');

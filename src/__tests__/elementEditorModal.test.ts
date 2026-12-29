@@ -815,3 +815,76 @@ test('Couture réelle modale éditeur → brique Récurrences sans mock : ancrag
   }
 });
 
+test('ElementEditorModal — P1.2 : sauvegarde récurrence sur ancre custom seule et blocage 4B sur ancre due vide', async () => {
+  const { harness, stack, doc } = createHarnessStack();
+  try {
+    // Cas 1 : Carnet ancré sur custom:cf_audit avec SEULEMENT la date custom renseignée -> sauvegarde autorisée
+    let savedCustom: unknown = null;
+    const editorCustom = createElementEditorModal({
+      mode: 'edit',
+      carnetPrimaryDateField: 'custom:cf_audit',
+      record: baseDraft({
+        title: 'Audit annuel',
+        startLocal: '',
+        dueLocal: '',
+        endLocal: '',
+        customFieldValues: { cf_audit: '2026-10-18' },
+        facets: { recurrences: { enabled: true, rule: { frequency: 'yearly', interval: 1 } } },
+      }),
+      carnetToneId: '1',
+      enabledModules: ['recurrences'],
+      statusOptions: STATUS_OPTIONS,
+      priorityOptions: PRIORITY_OPTIONS,
+      customFields: [{ fieldId: 'cf_audit', customLabel: 'Date audit', type: 'date', order: 0 }],
+      onSave: (draft) => {
+        savedCustom = draft;
+      },
+      doc,
+      stack,
+    });
+    editorCustom.open();
+    const customRoot = editorCustom.modal.element;
+    const recSummaryEl = customRoot.querySelector('[data-editor-section="recurrences"] .cami-editor-accordion-summary');
+    assert.ok(recSummaryEl && (recSummaryEl.textContent ?? '').length > 0, 'Résumé court récurrence attendu');
+
+    (customRoot.querySelector('[data-editor-action="save"]') as HTMLButtonElement).click();
+    await flushMicrotasks();
+    assert.ok(savedCustom !== null, 'La sauvegarde doit réussir quand seule la date principale custom est remplie');
+
+    // Cas 2 : Carnet ancré sur 'due', startLocal rempli mais dueLocal vide -> blocage 4B
+    let savedDue: unknown = null;
+    const editorDue = createElementEditorModal({
+      mode: 'edit',
+      carnetPrimaryDateField: 'due',
+      record: baseDraft({
+        title: 'Échéance récurrente sans dueLocal',
+        startLocal: '2026-06-01',
+        dueLocal: '',
+        facets: { recurrences: { enabled: true, rule: { frequency: 'monthly', interval: 1 } } },
+      }),
+      carnetToneId: '1',
+      enabledModules: ['recurrences'],
+      statusOptions: STATUS_OPTIONS,
+      priorityOptions: PRIORITY_OPTIONS,
+      onSave: (draft) => {
+        savedDue = draft;
+      },
+      doc,
+      stack,
+    });
+    editorDue.open();
+    const dueRoot = editorDue.modal.element;
+    (dueRoot.querySelector('[data-editor-action="save"]') as HTMLButtonElement).click();
+    await flushMicrotasks();
+    assert.equal(savedDue, null, 'La sauvegarde doit être bloquée tant que la date principale due est vide');
+    const dueBanner = dueRoot.querySelector('.cami-editor-save-error');
+    assert.ok(dueBanner && !dueBanner.hasAttribute('hidden'), 'Bannière erreur ancre requise attendue');
+
+    await editorDue.close('programmatic');
+  } finally {
+    stack.dispose();
+    harness.cleanup();
+  }
+});
+
+
