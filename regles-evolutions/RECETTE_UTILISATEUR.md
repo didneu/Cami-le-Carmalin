@@ -531,8 +531,8 @@ Quand vous aurez terminé vos contrôles, prévenez-moi simplement : je lirai di
 > **Commentaire :**
 > 
 
-### T8.3 — Synchronisation Google Drive manuelle & automatique (multi-appareils / 2 navigateurs)
-*À tester :* Connecter le même compte Google Drive sur 2 appareils (ou 2 profils/navigateurs différents) ; créer/modifier/supprimer un élément sur l'appareil A, cliquer sur *Synchroniser maintenant* (ou attendre l'intervalle auto), et vérifier la réception fidèle sur l'appareil B.
+### T8.3 — Synchronisation Google Drive manuelle & automatique (multi-appareils / 2 navigateurs — droits d'édition)
+*À tester :* Connecter le même compte Google Drive (même compte / adresse e-mail) sur 2 appareils (ou 2 profils/navigateurs différents) ; créer/modifier/supprimer un élément et un Carnet sur l'appareil A, cliquer sur *Synchroniser maintenant* (ou attendre l'intervalle auto), puis vérifier sur l'appareil B la réception fidèle **et que le Carnet créé sur A s'ouvre bien en édition complète** (absence de mention *Lecture seule*, création et modification possibles immédiatement, y compris si le profil local de B avait un e-mail vide avant connexion Google).
 - [ ] Contrôlé
 - [ ] OK   |   [ ] Pas OK
 
@@ -563,8 +563,8 @@ Quand vous aurez terminé vos contrôles, prévenez-moi simplement : je lirai di
 > **Commentaire :**
 > 
 
-### T8.7 — Synchronisation par Dossier local / Android SAF
-*À tester :* Choisir le support *Dossier local* (ou *Android SAF* sur Android), sélectionner un dossier via « Choisir dossier local / SAF », vérifier l'état « Dossier local prêt », lancer une synchronisation et vérifier la création/mise à jour des fichiers dans le dossier choisi.
+### T8.7 — Synchronisation par Dossier local / Android SAF (déclenchement immédiat & retours pédagogiques)
+*À tester :* Choisir le support *Dossier local* (ou *Android SAF*), cliquer sur « Choisir dossier local / SAF » : (1) sur navigateur compatible (Chrome/Edge/Brave desktop hors iframe), vérifier l'ouverture immédiate du sélecteur de dossier système, l'annulation silencieuse sans erreur si l'on ferme la boîte, la conservation du mode choisi (*Dossier local* ou *Android SAF*) après sélection, l'état « Dossier local prêt » et l'écriture des fichiers lors d'une synchro ; (2) sur navigateur non compatible (Firefox, Safari, Chrome Android) ou en fenêtre intégrée, vérifier l'affichage immédiat d'un message explicatif clair directement dans le panneau de synchronisation (sans toast flottant superposé par-dessus la modale).
 - [ ] Contrôlé
 - [ ] OK   |   [ ] Pas OK
 

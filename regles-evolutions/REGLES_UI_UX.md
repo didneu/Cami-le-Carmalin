@@ -145,7 +145,7 @@
 - Ancré dans un quadrant non concurrent des panneaux contextuels (bas-gauche sur desktop face aux panneaux ancrés à droite) :
   1. **Info / Succès** (`role="status"`, auto-fermant `4 s` + `×`) ;
   2. **Action réversible `Undo / Redo`** (`Annuler` pendant `6 s`, pause au survol/focus + `Ctrl+Z`/`Ctrl+Y`) ;
-  3. **Blocage logique expliqué (`blocked`, `4B`)** : bordure `--cami-warning`, 2 lignes `i18n` (**Pourquoi + Comment débloquer**) + bouton raccourci optionnel, **persistant jusqu'à `×` ou clic raccourci** (dédupliqué), et `.cami-callout-explain` en formulaire (`aria-disabled="true"`) ;
+  3. **Blocage logique expliqué (`blocked`, `4B`)** : bordure `--cami-warning`, 2 lignes `i18n` (**Pourquoi + Comment débloquer**) + bouton raccourci optionnel, **persistant jusqu'à `×` ou clic raccourci** (dédupliqué), et `.cami-callout-explain` en formulaire (`aria-disabled="true"`). **Non-superposition en modale ouverte :** lorsqu'une action échoue dans une modale qui reste ouverte (ex. sélection de dossier local/SAF dans Modale 1 via `.cami-sync-feedback` `role="alert"` placé directement sous les boutons d'action), afficher le retour pédagogique `4B` **exclusivement en ligne dans la modale** sans empiler de toast flottant redondant par-dessus ; sur un flux qui ferme immédiatement la modale avant retour (ex. écran `First-Run`), relayer par `NotificationStack` dédupliqué ;
   4. **Erreur critique** (`role="alert"`, `--cami-z-critical-alert`) : **persistant jusqu'à `×`** (incluant `QuotaExceededError` relié à la jauge disque Modale 2).
 
 ---

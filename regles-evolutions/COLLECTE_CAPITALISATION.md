@@ -1,10 +1,10 @@
 # Collecte cumulative de capitalisation généraliste — Corrections, évolutions, diagnostics et propositions
 
-> **Date de dernière mise à jour :** `29/12/2026`  
+> **Date de dernière mise à jour :** `30/12/2026`  
 > **Portée :** Recueil cumulatif et évolutif de tous les constats, audits, diagnostics, propositions validées, corrections, modifications et ajouts issus des sessions de travail successives de *Cami le Carmalin*.  
 > **Modèles sources :** `Hydrogen`, `Helium` & `Neon` (diagnostics, cadrages, propositions et exécutions validées par l'utilisateur) — **Destination :** nouveau chat vierge `Neon` (Mode Max) pour **Étape 6 — Capitalisation généraliste** ([`GABARITS_AUDITS.md §1`](./GABARITS_AUDITS.md)).  
 > **Version applicative :** `v2.0.0.0` (inchangée, aucune incrémentation de `APP_VERSION`).  
-> **Statut des règles :** aucun fichier de règles existant sous `/regles-evolutions/` n'a été modifié ; ce document est une collecte factuelle autonome cumulative.
+> **Statut des règles :** ce document est une collecte factuelle autonome cumulative *(lots A–G : `0` fichier de règles modifié ; lot H : mise à jour ciblée de `REGLES_CONCEPTION_DEV.md` et `REGLES_UI_UX.md` après accord explicite de l'utilisateur selon `REGLES_PROJET.md §2.0`)*.
 
 ---
 
@@ -16,7 +16,8 @@
 - **Lot D** *(sections D.1 à D.4)* — **Audit comparatif V1 / Spécifications V2 / Code V2 (post-`4.1d`) & création de `BILAN_ECARTS_COMPTEURS_TERMINE_RECURRENCES.md`**
 - **Lot E** *(sections E.1 à E.7)* — **Sous-tranche `4.1e` : Dictée vocale rapide « Nouveau » (`SpeechRecognition` paresseux, Option 1 + Choix A)**
 - **Lot F** *(sections F.1 à F.7)* — **Hub « Mes Carnets » & sélecteur `5A`, Fusion intelligente (`smart_merge`) & synchro Drive, grille de recette `RECETTE_UTILISATEUR.md` & préparation du prompt `4.1e`**
-- **Lot G** *(sections G.1 à G.7 en fin de document)* — **Diagnostic approfondi d'affichage des occurrences virtuelles, cadrage récurrences multi-dates & projection (passé + à venir + annuel), et création des 4 prompts dédiés (`CORRECTIF_RECURRENCES-PROMPTS_ACTIFS.md`)**
+- **Lot G** *(sections G.1 à G.7)* — **Diagnostic approfondi d'affichage des occurrences virtuelles, cadrage récurrences multi-dates & projection (passé + à venir + annuel), et création des 4 prompts dédiés (`CORRECTIF_RECURRENCES-PROMPTS_ACTIFS.md`)**
+- **Lot H** *(sections H.1 à H.7 en fin de document)* — **Correctifs Multi-postes (Carnet bloqué en lecture seule sur un autre ordinateur), Connexions Locales / Android (SAF) inactives & Mise à jour validée des règles et de la documentation**
 - **Prompt clé en main (`§8`)** — *Prompt généraliste auto-adaptatif d'analyse des causes profondes, failles de barrières et capitalisation durable couvrant dynamiquement tous les lots présents dans `COLLECTE_CAPITALISATION.md`*
 
 ---
@@ -791,4 +792,119 @@ DÉROULEMENT
 3. **Non-destruction silencieuse des champs saisis en formulaire (`REGLES_UI_UX.md` / `REGLES_CONCEPTION_DEV.md`) :** un formulaire ne doit jamais laisser un champ visible et saisissable pour le réinitialiser silencieusement à `null` à l'enregistrement ; soit le champ est masqué/désactivé selon le mode actif, soit sa saisie promeut automatiquement le mode compatible (en respectant les défauts du modèle de Carnet).
 4. **Découverte dynamique des champs compatibles dans les briques transversales (`REGLES_CONCEPTION_DEV.md`) :** toute brique opérant sur un type de champ générique (ex. dates pour les récurrences) doit lister dynamiquement les champs compatibles de l'élément et du Carnet (natifs + personnalisés) avec présélection intelligente, sans figer ses choix sur un seul modèle de Carnet.
 5. **Protection d'un `PROMPTS_ACTIFS.md` contenant une tranche non exécutée (`METHODOLOGIE_EVOLUTION.md §2.8`) :** avant d'écraser `/regles-evolutions/PROMPTS_ACTIFS.md`, vérifier s'il contient des prompts non encore cochés ; pour un chantier parallèle, créer une paire dédiée `<PREFIXE>-PROMPTS_ACTIFS.md` / `<PREFIXE>-PLANNING_PROMPTS_FREETIER.md`.
+
+---
+
+## Lot H — Correctifs Multi-postes (Carnet bloqué en lecture seule sur un autre ordinateur), Connexions Locales / Android (SAF) inactives & Mise à jour validée des règles et de la documentation
+
+> **Date :** `30/12/2026`  
+> **Modèle source :** **`Neon`** (cadrage par plans validés, implémentation des 2 correctifs, création de la suite de tests dédiée, recette Chromium en 2 passes avec retouche UX, puis mise à jour validée des règles et de la documentation).  
+> **Version applicative :** `v2.0.0.0` (inchangée, aucune incrémentation de `APP_VERSION`).
+
+### H.1 Contexte, demandes chronologiques & décisions utilisateur validées
+
+1. **Demande 1 (avec porte d'arrêt *« Attends mon accord avant de continuer »* ➔ validée par `Proceed`) :**
+   - **Problème 1 — Carnet bloqué en lecture seule sur un autre ordinateur :** un Carnet créé sur un ordinateur A s'ouvrait en lecture seule sur un ordinateur B alors que la connexion se faisait avec le même compte Google, le même nom d'utilisateur et la même adresse e-mail.
+   - **Problème 2 — Connexions locales et Android (SAF) inactives :** cliquer sur le bouton de connexion locale ou sur celui du stockage Android (SAF) ne déclenchait rien (ni ouverture du sélecteur de dossier système, ni message explicatif).
+2. **Demande 2 (avec porte d'arrêt *« Attends mon accord avant de continuer »* ➔ validée par `Proceed`) :**
+   - Mettre à jour les règles canoniques et l'ensemble de la documentation du projet (sans duplication ni modification de `APP_VERSION`) en fonction de toutes les corrections réalisées.
+
+### H.2 Inventaire complet des fichiers créés et modifiés (Lot H — mesures sur disque au `30/12/2026`)
+
+#### Fichier créé (1)
+| Fichier | Lignes | Octets | Rôle |
+| :--- | ---: | ---: | :--- |
+| `src/__tests__/multiDeviceAndSafConnections.test.ts` | 609 | 22 967 | Suite dédiée (`4` tests bout-en-bout) : réconciliation multi-postes (`UserContext` + compte Google + Modale 1 + isolation stricte tiers/`shared`), appel synchrone `showDirectoryPicker` avant import paresseux, préservation `android_saf`, annulation silencieuse, classification d'erreurs & `suppressToast` Modale 1 vs `First-Run` |
+
+#### Fichiers applicatifs et configuration modifiés (15)
+| Fichier | Lignes | Octets | Nature de la modification |
+| :--- | ---: | ---: | :--- |
+| `src/kernel/userContext.ts` | 317 | 16 263 | Ajout de `normalizeIdentityEmail`, `ACL_LEVEL_RANK`, `isSingleIdentityWorkspace`, `isEquivalentOwner`, `resolveAclAccess` : équivalence propriétaire/ACL par e-mail normalisé non vide entre profils `UUIDv7` distincts, tolérance stricte `ownerUserId` orphelin **uniquement** sur Carnet `private` sans ACL en espace mono-identité `admin`, isolation multi-utilisateurs et `shared` lecture seule préservée |
+| `src/renderer/rendererPreferences.ts` | 358 | 13 935 | Extension de `hydrateShellPreferences` (`googleAccountEmail`, `googleAccountDisplayName`), remplacement complet des profils via `setUsers(hydratedProfiles, uid)` (suppression du solo admin éphémère de boot), réconciliation par `activeEmail \|\| googleEmail` (et nom affiché non par défaut sans conflit), enrichissement mémoire d'un profil local d'e-mail vide |
+| `src/renderer/shellModalsBridge.ts` | 425 | 20 987 | Ajout du callback `onAfterProfileSaved` appelé dans `openGlobalModal` `onSave` pour réconcilier immédiatement après enregistrement d'un e-mail en Modale 1 |
+| `src/renderer/rendererChromeMount.ts` | 606 | 21 204 | Câblage de `onAfterProfileSaved: p.onAfterSyncReload` vers le cycle de réconciliation/rechargement |
+| `src/renderer/universalRenderer.ts` | 511 | 18 469 | Transmission de `googleAccountEmail` (`accountLabel`) et `googleAccountDisplayName` à `hydrateShellPreferences` ; ré-hydratation après `syncBridge.hydrate()` dans `mount()` et ordre `syncBridge.hydrate()` avant `hydrateInitialPreferences(true)` dans `onAfterRestore` |
+| `src/renderer/shellSyncAndProfileBridge.ts` | 611 | **22 992** | Exposition de `accountDisplayName` sur `HeaderAuthAndSyncSnapshot` ; appel synchrone à `pickLocalDirectoryNow()` en 1ʳᵉ ligne de `chooseLocalFolder` avant tout `await` ; `try/catch` borné au sélecteur + `setRootHandle` ; conservation `targetKind` (`android_saf` vs `local_folder`) ; `suppressToast: true` en Modale 1 vs toast dédupliqué en `First-Run` ; réconciliation immédiate après `connectGoogleDrive()` et synchro manuelle |
+| `src/renderer/shellDeltaSyncRunner.ts` | 463 | 17 712 | Ajout de `pickLocalDirectoryNow`, `accountDisplayName`, `isWindowInIframe`, `classifyLocalFolderError` (`aborted`, `iframe_blocked`, `unsupported`, `permission_denied`, `generic`, `dedupeKey: 'sync-saf-picker-error'`) et signature `chooseLocalFolder(preferredKind?, options?)` |
+| `src/renderer/shellSyncTransportsFactory.ts` | 448 | 17 708 | Ajout de `pickLocalDirectoryNow` synchrone (appel `window.showDirectoryPicker` dans le tick du clic avec repli `{ mode: 'readwrite' }` et code `SAF_UNSUPPORTED_BROWSER`) ; gardes `typeof win?.addEventListener === 'function'` sur les adaptateurs OAuth/Power |
+| `src/renderer/shellBackupHelpers.ts` | 489 | 19 650 | Dans `openFirstRunChoiceModal`, invocation synchrone de `fn()` **avant** `modal.close('programmatic')` pour préserver l'activation utilisateur + `.catch(() => undefined)` anti-rejet non géré |
+| `src/data-engine/safLocalTransport.ts` | 528 | 20 386 | Propriétés `kind` et `transportId` converties en getters + méthode `setKind('local_folder' \| 'android_saf')` ; remplacement de l'appel parasite `prepareFsaUserGestureIfActive` (`requestPermission`) avant `showDirectoryPicker` par `this.gestureState.manualGestureUntilMs = now + 15_000` |
+| `src/ui-kit/modalGlobalSyncSection.ts` | 291 | 10 858 | Transmission de `preferredTransport` (`android_saf` vs `local_folder`) à `onChooseLocalFolder` ; ajout du retour inline `<p class="cami-sync-feedback" role="alert" data-sync-action-feedback="true">` directement sous `.cami-sync-actions` |
+| `src/ui-kit/modalsGlobalAndDevice.ts` | 464 | 17 436 | Nettoyage de `saveErrorEl` lors du déclenchement d'une action sync pour éviter tout doublon avec `.cami-sync-feedback` |
+| `src/theme/base.css` | 4 708 | 127 885 | Ajout des styles `.cami-sync-feedback` utilisant exclusivement les jetons `var(--cami-*)` existants |
+| `src/i18n/fr.json` | 1 104 | 73 174 | Ajout de `10` clés FR pédagogiques (`sync.saf_unsupported_title`, `sync.saf_android_unsupported_title`, `sync.saf_unsupported_why/how`, `sync.saf_iframe_blocked_title/why/how`, `sync.saf_permission_denied_title/why/how`) |
+| `package.json` | 39 | 6 634 | Raccordement de `src/__tests__/multiDeviceAndSafConnections.test.ts` dans les scripts `"test"` et `"test:ui"` (`58` suites) |
+
+#### Fichiers de règles et documentation mis à jour après accord explicite (9)
+| Fichier | Lignes | Octets | Nature de la modification |
+| :--- | ---: | ---: | :--- |
+| `regles-evolutions/REGLES_CONCEPTION_DEV.md` | 154 | 44 279 | `§4.1` (réconciliation d'identité multi-postes Fail-Closed) et `§5.1` point 3 (invocation synchrone `showDirectoryPicker` dans le tick du clic, conservation `android_saf`, classification des échecs) |
+| `regles-evolutions/REGLES_UI_UX.md` | 214 | 36 056 | `§3.4` (règle de non-superposition entre retour pédagogique inline `.cami-sync-feedback` en modale ouverte et toast flottant en `First-Run`) |
+| `regles-evolutions/ARCHITECTURE_TECHNIQUE.md` | 696 | 171 294 | `§3.1` (sélection synchrone SAF/local et classification) et `§10` point 8 (réconciliation multi-postes `UserContext`) |
+| `public/docs/mode-d-emploi.html` | 406 | 15 984 | Enrichissement section `4` (`< 30 Ko`, `4` thèmes WCAG AA, `0` CDN, `0` style inline) : édition complète multi-ordinateurs et compatibilité navigateur dossier local / Android SAF |
+| `ARCHITECTURE_MAP.md` | 65 | 14 917 | Compteurs `58/58` suites · `446/446` tests, mention `multiDeviceAndSafConnections` et `userContext.ts` multi-postes (`<= 16 Ko`) |
+| `regles-evolutions/ETAT_REPRISE.md` | 7 | 1 851 | Clôture chantier multi-postes / SAF + documentation, métriques `58/58` · `446/446` · `490.12 kB` (`< 35` l. & `<= 3 Ko`) |
+| `regles-evolutions/COCKPIT_PROJET.md` | 94 | 15 366 | Ajout puce synthétique dans `§1 Bloc Exécutif` (`< 90` l.) |
+| `regles-evolutions/HISTORIQUE_ETAPES_AUDITS.md` | 197 | 47 306 | Ajout de la sous-section `### 5.7` documentant causes, corrections, tests et recette |
+| `regles-evolutions/RECETTE_UTILISATEUR.md` | 598 | 31 202 | Enrichissement `T8.3` (vérification écriture complète sur PC B) et `T8.7` (déclenchement immédiat, conservation `Android SAF`, retour inline sans toast superposé) |
+
+### H.3 Détail des corrections, modifications et ajouts
+
+1. **Accès en écriture multi-postes sans régression de sécurité (`UserContext` + chaîne d'hydratation/synchro) :**
+   - Chaque ordinateur générant son propre profil local `UUIDv7` au premier lancement, un Carnet créé sur PC A portait `ownerUserId = uuidA` tandis que PC B ouvrait avec `activeUserId = uuidB` — déclenchant une lecture seule stricte même avec le même compte Google / e-mail.
+   - `UserContext` résout désormais l'équivalence propriétaire et ACL entre profils `UUIDv7` partageant la même adresse e-mail normalisée non vide (`trim().toLowerCase()`), élimine le profil solo éphémère de boot dès réception des profils persistés (`setUsers`), enrichit un profil local sans e-mail à partir de la session Google Drive (`accountLabel` / `accountDisplayName`) et relance immédiatement la réconciliation après connexion Google Drive, synchro manuelle, restauration ou sauvegarde du profil en Modale 1.
+   - Garde-fou Fail-Closed strict : un `ownerUserId` orphelin n'est accepté en écriture **que** sur un Carnet `visibility: 'private'` sans ACL explicite dans un espace mono-identité `admin`, préservant intégralement l'isolation multi-utilisateurs et tout Carnet `visibility: 'shared'` en lecture seule.
+2. **Connexions locales & Android (SAF) actives et explicites :**
+   - `window.showDirectoryPicker(...)` est invoqué **synchronement dans le premier tick du clic** via `pickLocalDirectoryNow()` — avant tout `await import()`, lecture IndexedDB, fermeture asynchrone de la modale `First-Run` ou appel préalable `requestPermission()` sur un ancien handle.
+   - Le transport sélectionné (`'android_saf'` vs `'local_folder'`) est strictement préservé (`SafLocalSyncTransport.setKind`).
+   - Chaque motif d'indisponibilité ou d'échec est classifié proprement (`AbortError` silencieux, blocage iframe, navigateur sans API File System Access — Firefox, Safari, Chrome Android —, permission refusée) avec messages pédagogiques français dédiés.
+   - **Non-superposition UI :** en Modale 1 (qui reste ouverte), le retour s'affiche exclusivement en ligne dans `.cami-sync-feedback` (`role="alert"`) sous les boutons d'action (`suppressToast: true`), tandis que `First-Run` (qui ferme sa modale) conserve le toast dédupliqué `NotificationStack` (`dedupeKey: 'sync-saf-picker-error'`).
+3. **Capitalisation immédiate dans les règles & la documentation (validée par l'utilisateur) :**
+   - Répercussion sans duplication dans les seules sources canoniques (`REGLES_CONCEPTION_DEV.md`, `REGLES_UI_UX.md`), puis synchronisation de `ARCHITECTURE_TECHNIQUE.md`, `public/docs/mode-d-emploi.html`, des 4 documents de suivi vivant et de `RECETTE_UTILISATEUR.md`.
+
+### H.4 Anomalies rencontrées, causes racines et correctifs appliqués (Lot H)
+
+| # | Symptôme / Erreur | Cause racine exacte | Correctif appliqué |
+| :--- | :--- | :--- | :--- |
+| 1 | Régression dans `carnet1CoreFlow.test.ts:773` et `listCountersDoneRecurrencesFlow.test.ts:579` (Carnet partagé lecture seule déverrouillé à tort) | Ces tests créaient `{ visibility: 'shared', ownerUserId: 'other-owner-uuid', acl: { [ownerId]: 'read' } }` sans ajouter `'other-owner-uuid'` à `UserContext` ; la 1ʳᵉ version de la règle `ownerUserId` orphelin déverrouillait sans vérifier `visibility === 'private'` et `acl` vide | Restriction stricte de la tolérance orphelin dans `UserContext.isEquivalentOwner` à `rule.visibility === 'private' && Object.keys(rule.acl).length === 0 && isSingleIdentityWorkspace() && targetUser.role === 'admin'` ➔ `6/6` et `10/10` verts |
+| 2 | Échec `architectureGuardDist.test.ts` (suite de test orpheline) | Nouveau fichier `multiDeviceAndSafConnections.test.ts` pas encore inscrit dans `"test"` de `package.json` (détecté immédiatement par le nouveau garde-fou du Lot G/Prompt 7 !) | Ajout dans `"test"` et `"test:ui"` de `package.json` (`58` suites) |
+| 3 | `4` erreurs TS détectées par `lint_applet` | Champ `lastManualGestureAtMs` inexistant sur `SafGestureSessionState` (vrai champ : `manualGestureUntilMs`) + typage mock `'task'` ➔ `'element'` et retour `Promise<DeltaSyncStatus>` dans le nouveau test | Alignement strict sur les contrats réels ➔ `0` erreur `tsc` |
+| 4 | Exception runtime sur mock `win` minimal sans `addEventListener` | `createBrowserPowerHostAdapter` / `createBrowserOAuthHostAdapter` appelaient `win.addEventListener` sans garde, et le `try/catch` du picker englobait trop largement l'initialisation post-sélection | Ajout de gardes `typeof win?.addEventListener === 'function'` et bornage strict du `try/catch` autour du sélecteur + `setRootHandle` |
+| 5 | **Défaut visuel détecté en recette Chromium Round 1 (`.playwright-cli/r1-modal1-saf-fb.png`) :** toast flottant persistant superposé sur le bord gauche de Modale 1 et dupliquant `.cami-sync-feedback` | `chooseLocalFolder` poussait un toast flottant `NotificationStack` tout en relançant l'erreur affichée en ligne dans Modale 1 | Ajout de l'option `{ suppressToast?: boolean }` passée à `true` depuis `getGlobalSyncConnectionOptions` (Modale 1), toast conservé uniquement pour `First-Run`, et unification `dedupeKey: 'sync-saf-picker-error'` ➔ vérifié en Round 2 (`toastCount: 0`) |
+| 6 | **Récurrence (5ᵉ occurrence inter-lots) :** `compile_applet` régénère un `dist/assets/index-*.js` non minifié (`~789 kB > 500 kB`) faisant échouer `architectureGuardDist.test.ts` s'il n'est pas précédé de `npm run build` | Divergence de mode de compilation entre `compile_applet` et `vite build` | Séquencement systématique `npm run build` (`490.12 kB`) ➔ `npm run test:guard` (`15/15`) |
+
+### H.5 Vérifications exécutées et métriques observées (Lot H)
+
+- **`npm run lint` (`lint_applet`) :** ✅ `tsc --noEmit && tsc -p tsconfig.worker.json --noEmit` — `0` erreur.
+- **`compile_applet` :** ✅ compilation réussie.
+- **`npm run check-version` :** ✅ `v2.0.0.0` cohérente sur l'ensemble des fichiers (y compris `public/docs/mode-d-emploi.html`).
+- **`npm run build` (`vite build`) :** ✅ `1.40 s` — `dist/assets/index-Cy1coKf4.js` = **`490.12 kB`** (`gzip: 144.70 kB`, `< 500 kB`).
+- **`npm run test:guard` (sur `dist/` après édition code + règles + docs) :** ✅ **`2/2` fichiers · `15/15` tests passés** (plafonds Ko/lignes, liens Markdown relatifs, synchronisation Tables des matières, `public/docs/mode-d-emploi.html` 4 thèmes/`@media print`/`< 30 Ko`, `dist/` `< 500 kB`, `0` suite orpheline).
+- **Suite complète `npm test` :** ✅ **`58/58` fichiers · `446/446` tests passés, `0` échec (`86 105 ms`)** (incluant `multiDeviceAndSafConnections.test.ts` `4/4`).
+- **Recette navigateur réel Chromium (`playwright-cli`, `1440×900`, `trap close EXIT`) :**
+  - *Round 1* (`.playwright-cli/r1-firstrun-saf.png`, `r1-modal1-saf-fb.png`, `r1-modal1-saf-connected.png`) : `0` erreur console, détection du défaut visuel de chevauchement toast/Modale 1.
+  - *Round 2 après correctif* (`.playwright-cli/r2-modal1-saf-clean-final.png`) : Modale 1 ➔ `Support DeltaSync = Android SAF` ➔ clic `Choisir dossier local / SAF` sans `showDirectoryPicker` ➔ retour inline `.cami-sync-feedback` net et lisible, **`toastCount: 0`** (zéro toast superposé), **`0` erreur / `0` warning console**.
+
+### H.6 Points de vigilance & écarts résiduels relevés (Lot H)
+
+1. **Veille préventive taille `> 22 Ko` :** `src/renderer/shellSyncAndProfileBridge.ts` atteint **`22 992` octets** (au-dessus du seuil préventif `22 Ko`, sous le plafond dur `26 624` o ; marge `3 632` o). Toute prochaine évolution devra le scinder préventivement.
+2. **Marge du chunk boot `dist/assets/index-*.js` :** désormais à **`490.12 kB / 500 kB`** (marge restante **`~9.9 kB`**) — vigilance prioritaire avant l'ouverture de la Tranche `4.2` (détecter tout import statique évitable dans le chemin de boot).
+3. **Tests sur matériel physique & vrai compte OAuth :** le comportement réel sur smartphone Android (Chrome Android SAF vs emballage natif Capacitor) et la synchro multi-PC sur vrai compte Google Drive en production restent couverts respectivement par les points ouverts **`AG-05`** et **`AG-04`** dans `HISTORIQUE_ETAPES_AUDITS.md §7`.
+4. **Règles déjà partiellement actualisées dans ce lot :** contrairement aux lots A–G, les règles spécifiques à ces deux correctifs ont déjà été ajoutées dans `REGLES_CONCEPTION_DEV.md §4.1 & §5.1` et `REGLES_UI_UX.md §3.4` après accord utilisateur ; lors de l'Étape 6 globale, `Neon` devra donc se concentrer sur les **causes profondes systémiques transversales**, les **détecteurs mécaniques manquants** et la **déduplication/consolidation** éventuelle sans empiler de texte redondant.
+
+### H.7 Pistes structurées pour l'Étape 6 — Capitalisation généraliste (`Neon`, Lot H)
+
+*(Compléments sans doublon aux sections §7, §B.7, §C.6, §D.4, §E.7, §F.7 et §G.7.)*
+
+#### A. Détecteurs mécaniques prioritaires (avec auto-tests synthétiques dans `architectureGuard*.test.ts`)
+1. **Détecteur d'activation utilisateur brisée avant API système à geste obligatoire (`showDirectoryPicker`, `showSaveFilePicker`, `showOpenFilePicker`, `navigator.contacts.select`) :** signaler ou interdire dans les contrôleurs UI/renderer tout `await` (notamment `await import(...)` ou accès IndexedDB/OPFS) exécuté dans le même gestionnaire de clic **avant** l'appel à une API navigateur soumise à `userActivation` transitoire.
+2. **Alerte préventive sur le budget bundle boot `dist/assets/index-*.js` (seuil jaune à `475–485 kB` avant le plafond dur `500 kB`) :** `490.12 kB` ne laisse plus que `~10 kB` de marge avant échec dur en Tranche `4.2` ; une alerte précoce éviterait de découvrir le dépassement en fin de tranche.
+3. **Renforcement du garde-fou `architectureGuardDist.test.ts` sur la provenance du `dist/` (5ᵉ occurrence inter-lots A, B, E, F, H) :** détecter explicitement un bundle `dist/assets/index-*.js` manifestement non minifié (ex. présence de commentaires/formatage dev issu de `compile_applet`) pour émettre un message diagnostique immédiat (*« relancer `npm run build` avant `test:guard` »*) au lieu d'un faux positif de taille.
+
+#### B. Règles normatives généralistes candidates (`Test des 3 OUI`, `1–3` phrases max — à consolider sans doublon avec les ajouts déjà faits en Lot H)
+1. **Invariante « Zéro `await` avant geste navigateur » (`REGLES_CONCEPTION_DEV.md` — généralisation au-delà du seul SAF) :** toute API navigateur exigeant une activation utilisateur transitoire (sélecteur de fichiers/dossiers, presse-papiers, contacts, plein écran, partage natif) doit être invoquée synchronement dans le tout premier tick du gestionnaire de clic — avant tout `await import()`, lecture de stockage, demande de permission antérieure ou fermeture asynchrone de modale.
+2. **Règle de test négatif symétrique sur tout assouplissement d'autorisation (`METHODOLOGIE_EVOLUTION.md §2.8` / `REGLES_CONCEPTION_DEV.md §6`) :** chaque fois qu'une règle d'accès ou de réconciliation d'identité est élargie (multi-postes, OAuth, propriété), une double assertion de sécurité est obligatoire : (a) déblocage effectif du propriétaire légitime **et** (b) maintien strict du refus sur un Carnet `shared` en lecture seule et sur un tiers d'e-mail différent.
+3. **Canal unique de retour d'erreur par contexte de surface (`REGLES_UI_UX.md` — déjà amorcé en `§3.4`, à vérifier pour homogénéité) :** lorsqu'une action échoue dans une modale qui demeure ouverte, le message d'erreur pédagogique s'affiche en un seul endroit intégré à la modale (zéro toast flottant superposé en doublon) ; un toast flottant dédupliqué n'est émis que si le déclencheur a fermé sa modale ou opère hors modale.
+4. **Détection précoce par capture visuelle systématique des cas d'erreur UI (`GABARITS_AUDITS.md` / `MEMO_EXECUTION_COURTE.md`) :** les recettes visuelles Chromium ne doivent pas vérifier uniquement le chemin nominal réussi, mais aussi **au moins un état d'erreur déclenché depuis une modale ouverte** afin de détecter immédiatement les chevauchements (toasts, badges, scroll de modale) invisibles aux tests unitaires DOM.
+
 
