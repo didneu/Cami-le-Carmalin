@@ -23,7 +23,7 @@ import { createButton, type ButtonController } from '../ui-kit/button.ts';
 import { mkEl } from '../ui-kit/domUtils.ts';
 import { createModal } from '../ui-kit/modal.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
-import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
+import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import {
   formatRecurrenceOriginKey,
   hasRecurrenceRuleFacet,

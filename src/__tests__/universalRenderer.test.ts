@@ -728,7 +728,8 @@ test('Passe D2/3 (P0.1, P0.3, P1.2/1A, P1.5 UI) — Defauts 1A, active_user_id, 
     env.harness.document.documentElement.setAttribute('data-theme', 'dark');
 
     // P0.3 : modale sauvegarde ZIP — case restoreDeletedItems visible en smart_merge, masquée en full_replace
-    const backupModal = bridge.openBackupModal();
+    const backupModal = await bridge.openBackupModal();
+    assert.ok(backupModal);
     const modeSel = backupModal.element.querySelector('select[name="backup_import_mode"]') as HTMLSelectElement;
     const restoreCb = backupModal.element.querySelector('[data-backup-restore-deleted="true"]') as HTMLInputElement;
     const restoreFieldWrap = restoreCb.closest('.cami-field') as HTMLElement;
@@ -763,7 +764,8 @@ test('Passe D2/3 (P0.1, P0.3, P1.2/1A, P1.5 UI) — Defauts 1A, active_user_id, 
     await waitUntil(() => env.harness.document.documentElement.getAttribute('data-theme') === 'forest');
 
     // Mode smart_merge avec case restoreDeletedItems cochée -> transmise à true
-    const mergeModal = bridge.openBackupModal();
+    const mergeModal = await bridge.openBackupModal();
+    assert.ok(mergeModal);
     const mergeCb = mergeModal.element.querySelector('[data-backup-restore-deleted="true"]') as HTMLInputElement;
     const mergeFile = mergeModal.element.querySelector('[data-backup-file-input="true"]') as any;
     mergeFile.files = fileInput.files;

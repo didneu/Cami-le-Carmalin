@@ -13,7 +13,7 @@ import type { QueryBus } from '../kernel/queryAndUiBus.ts';
 import type { ActionBarItem } from '../ui-kit/actionBar.ts';
 import { createButton, type ButtonController } from '../ui-kit/button.ts';
 import { mkEl } from '../ui-kit/domUtils.ts';
-import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
+import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import {
   isRecurrencesModuleEnabled,
   projectListRecordsWithRecurrences,

@@ -19,7 +19,7 @@ import { createEmptyState, type EmptyStateController } from '../ui-kit/bannersAn
 import { createButton, type ButtonController } from '../ui-kit/button.ts';
 import { createCard, type CardController } from '../ui-kit/card.ts';
 import { mkEl } from '../ui-kit/domUtils.ts';
-import { countActiveViewFilters, type ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
+import { countActiveViewFilters, type ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import {
   isPlainRecord,
   readNonEmptyStr,

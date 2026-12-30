@@ -589,7 +589,8 @@ test('Local / Android SAF — appel synchrone à showDirectoryPicker avant impor
       win: unsupportedWin as unknown as Window,
       lazyProviders: unsupportedLazy.lazyProviders,
     });
-    const firstRunModal = bridgeUnsupported.openFirstRunRestoreOrSyncModal();
+    const firstRunModal = await bridgeUnsupported.openFirstRunRestoreOrSyncModal();
+    assert.ok(firstRunModal);
     const localChoiceBtn = firstRunModal.element.querySelector('[data-first-run-choice="local-sync"]') as HTMLButtonElement;
     assert.ok(localChoiceBtn !== null);
     localChoiceBtn.dispatchEvent(new MockEvent('click', { bubbles: true }) as unknown as Event);

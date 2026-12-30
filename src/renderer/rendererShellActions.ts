@@ -16,7 +16,7 @@ import type { UserContext } from '../kernel/userContext.ts';
 import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import type { NotificationStackController } from '../ui-kit/notifications.ts';
-import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
+import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import type { CarnetViewHostController } from './carnetViewHost.ts';
 import { handleActionBarToggleDone } from './listCompletionHelpers.ts';
 import { buildDuplicateRecord, normalizeViewId } from './rendererHelpers.ts';

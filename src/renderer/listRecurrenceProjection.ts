@@ -17,7 +17,7 @@ import {
   normalizePrimaryDateField,
   readRecordPrimaryDateIso,
 } from '../compute/primaryDateMath.ts';
-import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
+import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 
 const DEFAULT_HORIZON_MONTHS = 12;
 const MIN_FUTURE_OCCURRENCES = 3;

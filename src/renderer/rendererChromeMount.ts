@@ -10,7 +10,7 @@ import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { FieldRegistryContract, ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
-import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
+import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import type { ComputeWorkerClient } from '../compute/computeWorkerClient.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { CrashGuardController } from '../kernel/crashGuard.ts';

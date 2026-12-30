@@ -601,7 +601,8 @@ test('4.1c.8 — Entités 6 langues, vCard 3.0, Partage (sms:/1500/vault_scope) 
       hlcUpdated: '',
       deletedAt: null,
     };
-    const vaultPanel = toolsBridge.openShareForRecords([{ ...rec, vaultScope: 'vault-alpha' }], vaultSpace);
+    const vaultPanel = await toolsBridge.openShareForRecords([{ ...rec, vaultScope: 'vault-alpha' }], vaultSpace);
+    assert.ok(vaultPanel);
     assert.ok(
       env.harness.document.querySelector('.cami-share-vault-box') !== null,
       'Avertissement coffre-fort affiché'

@@ -22,7 +22,7 @@ import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
 import { openConfirmDialog } from '../ui-kit/confirmDialog.ts';
 import type { ElementEditorCapacityNotice } from '../ui-kit/elementEditorModal.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
-import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
+import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import type { CarnetViewHostController, CarnetViewLiveData } from './carnetViewHost.ts';
 import { normalizePrimaryDateField } from '../compute/primaryDateMath.ts';
 import {

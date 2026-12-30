@@ -14,7 +14,7 @@ import type { FirstRunScreenController } from '../ui-kit/firstRunScreen.ts';
 import {
   countActiveViewFilters,
   type ViewFiltersState,
-} from '../ui-kit/viewFiltersAndZoomPanel.ts';
+} from '../ui-kit/viewFiltersStateHelpers.ts';
 import {
   getRegisteredViewPluginLoader,
   normalizeViewId,
@@ -70,12 +70,14 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
   let latestProjectedOccurrences: Readonly<Record<string, ProjectedListOccurrenceMeta>> = {};
   let liveViewCache: LivePluginViewCache | null = null;
   let syncingLiveView = false;
+  let entryLoadSeq = 0;
 
   const computeHasFilters = (): boolean => (
     d.getSearchQuery().trim().length > 0 || countActiveViewFilters(d.getFiltersState()) > 0
   );
 
   function teardownContent(): void {
+    entryLoadSeq += 1;
     d.getViewHost()?.teardownViewContent();
     d.getViewHost()?.disposeFiltersPanel();
     activeFirstRun?.unmount();
@@ -230,18 +232,19 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     });
   }
 
-  function mountFirstRun(): void {
+  async function mountFirstRun(): Promise<void> {
     const doc = d.getDoc();
     const mainViewportEl = d.getMainViewport();
     if (!doc || !mainViewportEl) return;
     teardownContent();
+    const mySeq = entryLoadSeq;
     expandedDetailIds.clear();
     latestProjectedOccurrences = {};
     lastScopeKey = '';
     d.setCurrentReadOnly(false);
     d.setTotalCount(0);
     syncBanners();
-    activeFirstRun = mountFirstRunEntry({
+    const ctrl = await mountFirstRunEntry({
       appVersion: d.appVersion,
       doc,
       win: d.win,
@@ -253,22 +256,33 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       onFirstRunCreate: d.onFirstRunCreate,
       onRestoreOrSync: d.onRestoreOrSync ?? d.onOpenBackupModal,
       onOpenBackupModal: d.onOpenBackupModal,
+      isStale: () => d.isDisposed() || mySeq !== entryLoadSeq,
     });
+    if (!ctrl) return;
+    if (d.isDisposed() || mySeq !== entryLoadSeq) {
+      ctrl.unmount();
+      return;
+    }
+    activeFirstRun = ctrl;
     syncSnapshot(null);
   }
 
-  function mountCarnetsHub(carnets: readonly CanonicalSpace[], activeCarnetId: UUIDv7 | null): void {
+  async function mountCarnetsHub(
+    carnets: readonly CanonicalSpace[],
+    activeCarnetId: UUIDv7 | null
+  ): Promise<void> {
     const doc = d.getDoc();
     const mainViewportEl = d.getMainViewport();
     if (!doc || !mainViewportEl) return;
     teardownContent();
+    const mySeq = entryLoadSeq;
     expandedDetailIds.clear();
     latestProjectedOccurrences = {};
     lastScopeKey = '';
     d.setCurrentReadOnly(false);
     d.setTotalCount(0);
     syncBanners();
-    activeCarnetsHub = mountCarnetsHubEntry({
+    const ctrl = await mountCarnetsHubEntry({
       carnets,
       activeCarnetId,
       doc,
@@ -283,7 +297,14 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       onFirstRunCreate: d.onFirstRunCreate,
       onOpenCarnetSettings: d.onOpenCarnetSettings,
       onOpenBackupModal: d.onOpenBackupModal,
+      isStale: () => d.isDisposed() || mySeq !== entryLoadSeq,
     });
+    if (!ctrl) return;
+    if (d.isDisposed() || mySeq !== entryLoadSeq) {
+      ctrl.unmount();
+      return;
+    }
+    activeCarnetsHub = ctrl;
     syncSnapshot(null);
   }
 

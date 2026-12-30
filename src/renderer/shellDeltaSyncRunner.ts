@@ -138,7 +138,7 @@ export interface ShellSyncAndProfileBridgeController {
   loadDeviceProfilesModalOptions(): Promise<DeviceProfilesModalOptions>;
   saveActiveDeviceComfortPrefs(prefs: Partial<ComfortDevicePrefs>): Promise<void>;
   maybeOpenProfileRecoveryModal(): Promise<ModalController | null>;
-  openFirstRunRestoreOrSyncModal(): ModalController;
+  openFirstRunRestoreOrSyncModal(): Promise<ModalController | null>;
   dispose(): void;
 }
 

@@ -23,6 +23,7 @@ import {
   createIconSvg,
   createRecurrenceIconSvg,
   createTrashIconSvg,
+  ensureExtendedIconsMounted,
   ensureIconSpriteMounted,
   isKnownClay3dIconId,
   resolveIconSymbolId,
@@ -77,6 +78,8 @@ test('Icônes — Conformité volumétrie, zéro import v1 et zéro emoji corbei
   const themeDir = path.join(process.cwd(), 'src', 'theme');
   const tsFiles = fs.readdirSync(themeDir).filter((f) => f.endsWith('.ts'));
   assert.ok(tsFiles.includes('clay3dSymbols.ts'));
+  assert.ok(tsFiles.includes('clay3dCoreSymbols.ts'));
+  assert.ok(tsFiles.includes('clay3dExtendedSymbols.ts'));
   assert.ok(tsFiles.includes('icons.ts'));
 
   const trashEmoji = String.fromCodePoint(0x1f5d1, 0xfe0f);
@@ -95,8 +98,9 @@ test('Icônes — Conformité volumétrie, zéro import v1 et zéro emoji corbei
   assert.equal(iconsLines <= 280, true, `icons.ts doit être <= 280 l. (actuel : ${iconsLines})`);
 });
 
-test('Sprite SVG — Montage idempotent dans le DOM et gestion sans document', () => {
+test('Sprite SVG — Montage noyau idempotent puis injection différée des 77 symboles', async () => {
   assert.equal(ensureIconSpriteMounted(undefined), null);
+  assert.equal(await ensureExtendedIconsMounted(undefined), false);
 
   const harness = installDomHarness();
   try {
@@ -114,9 +118,9 @@ test('Sprite SVG — Montage idempotent dans le DOM et gestion sans document', (
     assert.equal(second, first);
     assert.equal(document.querySelectorAll(`#${SPRITE_ELEMENT_ID}`).length, 1);
 
-    // Tous les 77 symboles et les dégradés sont présents dans le sprite
-    const mountedSymbols = first.querySelectorAll('symbol');
-    assert.equal(mountedSymbols.length, 77);
+    // Noyau synchrone monté immédiatement : 19 icônes + 4 symboles système = 23 symboles
+    const coreSymbols = first.querySelectorAll('symbol');
+    assert.equal(coreSymbols.length, 23);
     assert.ok(first.querySelector('defs'));
     assert.ok(document.getElementById('cami-ico-1B'));
     assert.ok(document.getElementById('cami-ico-73B'));
@@ -124,6 +128,16 @@ test('Sprite SVG — Montage idempotent dans le DOM et gestion sans document', (
     assert.ok(document.getElementById('cami-ico-recurrence'));
     assert.ok(document.getElementById('cami-ico-recurrence-exception'));
     assert.ok(document.getElementById('cami-ico-brand-logo'));
+    assert.equal(document.getElementById('cami-ico-48B'), null);
+
+    // Injection différée idempotente : atteint exactement 77 symboles sans doublon
+    assert.equal(await ensureExtendedIconsMounted(document as unknown as Document), true);
+    assert.equal(await ensureExtendedIconsMounted(document as unknown as Document), true);
+    const mountedSymbols = first.querySelectorAll('symbol');
+    assert.equal(mountedSymbols.length, 77);
+    const mountedIds = Array.from(mountedSymbols).map((el) => el.getAttribute('id'));
+    assert.equal(new Set(mountedIds).size, 77);
+    assert.ok(document.getElementById('cami-ico-48B'));
   } finally {
     harness.cleanup();
   }

@@ -693,12 +693,14 @@ test('carnetToolsAndShareBridge (4.1c.7) — Popover Outils clavier Échap + ret
     assert.equal(doc.querySelector('[data-dedup-modal-host="true"]'), null);
 
     // 4. Partage standard vs espace coffre-fort (avertissement bloquant tant que non confirmé)
-    const sharePanel = toolsBridge.openShareForRecords([sampleRec], carnetSpace);
+    const sharePanel = await toolsBridge.openShareForRecords([sampleRec], carnetSpace);
+    assert.ok(sharePanel);
     assert.ok((doc.querySelector('[data-share-preview="true"]')?.textContent ?? '').includes('Facture EDF'));
     assert.equal(doc.querySelector('[data-share-vault-warning="true"]'), null);
     await sharePanel.close('programmatic');
 
-    const vaultPanel = toolsBridge.openShareForRecords([sampleRec], vaultSpace);
+    const vaultPanel = await toolsBridge.openShareForRecords([sampleRec], vaultSpace);
+    assert.ok(vaultPanel);
     assert.ok(doc.querySelector('[data-share-vault-warning="true"]'), 'Un Carnet coffre-fort doit afficher l avertissement bloquant');
     await vaultPanel.close('programmatic');
 
@@ -804,7 +806,8 @@ test('Lot 4.1d.8 — shellSyncAndProfileBridge : état découplé Auth vs Synchr
     assert.equal(syncBridge.toHeaderProps().syncStatus.needsReconnectDrive, true);
 
     // Modale First-Run expose .zip, Dossier local / SAF et Google Drive
-    const modal = syncBridge.openFirstRunRestoreOrSyncModal();
+    const modal = await syncBridge.openFirstRunRestoreOrSyncModal();
+    assert.ok(modal);
     assert.ok(doc.querySelector('[data-first-run-choice="zip"]'));
     assert.ok(doc.querySelector('[data-first-run-choice="local-sync"]'));
     assert.ok(doc.querySelector('[data-first-run-choice="drive-sync"]'));

@@ -23,10 +23,10 @@ import { navigationOverlayStack, type NavigationOverlayStack } from '../ui-kit/m
 import type { LegalEntityRecord, PhysicalPersonRecord } from '../ui-kit/modalsCarnetAndShared.ts';
 import type { MainMenuDrawerController } from '../ui-kit/mainMenuDrawer.ts';
 import type { NotificationStackController } from '../ui-kit/notifications.ts';
-import {
-  buildBackupRestoreToast, confirmAndRestoreOpfsBackup, createPendingBlobCleanups, extractNonEmptyStrList,
-  loadSharedCatalogsSnapshot, openBackupZipModal, openQuickCarnetPrompt,
-  runExportBackupZipHelper, type BackupUrlApiLike, type RestoredBackupCounts,
+import type {
+  BackupUrlApiLike,
+  PendingBlobCleanupRegistry,
+  RestoredBackupCounts,
 } from './shellBackupHelpers.ts';
 import {
   buildQuickCarnetSpace, buildUpdatedCarnetPayload, createDefaultDeviceSettings,
@@ -97,7 +97,7 @@ export interface ShellModalsBridgeController {
   openDeviceModal(): Promise<ModalController>;
   openCarnetModal(carnetId: UUIDv7): Promise<ModalController | null>;
   openSharedModal(): Promise<ModalController>;
-  openBackupModal(): ModalController;
+  openBackupModal(): Promise<ModalController | null>;
   exportBackupZip(): Promise<{ readonly fileName: string; readonly byteLength: number }>;
   importBackupZip(
     zipBytes: Uint8Array,
@@ -117,7 +117,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
   const nowFn = options.now ?? Date.now;
   const appVersion = options.appVersion ?? '2.0.0.0';
   const activeModals = new Set<ModalController>();
-  const pendingBlobCleanups = createPendingBlobCleanups();
+  let pendingBlobCleanups: PendingBlobCleanupRegistry | null = null;
   let disposed = false;
 
   const getDoc = (): Document => options.doc ?? options.win?.document ?? document;
@@ -159,7 +159,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
       i18n: i18nSvc,
       onThemePreview: (theme) => applyTheme(theme, getDoc(), false),
       onOpenDeviceLabelsSettings: () => { void openDeviceModal(); },
-      onOpenBackupZip: () => { openBackupModal(); },
+      onOpenBackupZip: () => { void openBackupModal(); },
       onClose: () => untrack(modal),
       onSave: async (next) => {
         const mergedPrefs: JsonObject = {
@@ -218,15 +218,18 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         pushInfo(enabled ? 'menu.dev_mode_enabled' : 'menu.dev_mode_disabled');
       },
       onExportBackupZip: () => void exportBackupZip().catch(() => pushCrit('rescue.export_error', 'backup-export')),
-      onRestoreOpfsBackup: () => void confirmAndRestoreOpfsBackup({
-        doc: getDoc(),
-        stack,
-        i18n: i18nSvc,
-        restorePreMigrationBackup: () => dataPort.restorePreMigrationBackup(),
-        onAfterRestore: async () => { await (options.onAfterRestore ? options.onAfterRestore() : options.onReloadView?.()); },
-        pushInfo,
-        pushCriticalError: pushCrit,
-      }),
+      onRestoreOpfsBackup: () => void (async () => {
+        const { confirmAndRestoreOpfsBackup } = await import('./shellBackupHelpers.ts');
+        await confirmAndRestoreOpfsBackup({
+          doc: getDoc(),
+          stack,
+          i18n: i18nSvc,
+          restorePreMigrationBackup: () => dataPort.restorePreMigrationBackup(),
+          onAfterRestore: async () => { await (options.onAfterRestore ? options.onAfterRestore() : options.onReloadView?.()); },
+          pushInfo,
+          pushCriticalError: pushCrit,
+        });
+      })(),
       onSave: async (next) => {
         const targetDoc = getDoc();
         await dataPort.setDeviceKv(DEVICE_SETTINGS_KV_KEY, next as unknown as JsonObject);
@@ -253,6 +256,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     ]);
     if (!space || space.kind !== 'carnet') return null;
     const readOnly = isCarnetSpaceReadOnly(space, userContext, entitlementGate);
+    const { extractNonEmptyStrList } = await import('./shellBackupHelpers.ts');
     const categories = extractNonEmptyStrList(sharedLists?.payload?.carnetCategories).map((c) => ({ id: c, label: c }));
     const modal = openCarnetSettingsModal({
       carnet: spaceToCarnetSettings(space, readOnly),
@@ -284,8 +288,9 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
   }
 
   async function openSharedModal(): Promise<ModalController> {
-    const [{ openSharedCatalogsModal }, listsSpace] = await Promise.all([
+    const [{ openSharedCatalogsModal }, { loadSharedCatalogsSnapshot }, listsSpace] = await Promise.all([
       import('../ui-kit/modalsCarnetAndShared.ts'),
+      import('./shellBackupHelpers.ts'),
       queryBus.getSpace(SHARED_CATALOG_LISTS_ID),
     ]);
     const catalogs = await loadSharedCatalogsSnapshot({
@@ -346,6 +351,10 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
       cancellable: false,
     });
     try {
+      const { createPendingBlobCleanups, runExportBackupZipHelper } = await import('./shellBackupHelpers.ts');
+      if (!pendingBlobCleanups) {
+        pendingBlobCleanups = createPendingBlobCleanups();
+      }
       return await runExportBackupZipHelper({
         doc: getDoc(),
         rawUrl,
@@ -368,7 +377,10 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
       cancellable: false,
     });
     try {
-      const { restoredCounts } = await dataPort.importBackupZip({ zipBytes, mode, restoreDeletedItems });
+      const [{ buildBackupRestoreToast }, { restoredCounts }] = await Promise.all([
+        import('./shellBackupHelpers.ts'),
+        dataPort.importBackupZip({ zipBytes, mode, restoreDeletedItems }),
+      ]);
       const summary = buildBackupRestoreToast(mode, restoredCounts);
       options.notificationStack?.push({
         id: `backup-restore-${nowFn()}`,
@@ -390,10 +402,15 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     }
   }
 
-  const openBackupModal = (): ModalController => track(openBackupZipModal({
-    doc: getDoc(), stack, i18n: i18nSvc, onExportZip: exportBackupZip, onImportZip: importBackupZip,
-    pushInfo, pushCriticalError: pushCrit, onModalClosed: (m) => untrack(m),
-  }));
+  const openBackupModal = async (): Promise<ModalController | null> => {
+    if (disposed) return null;
+    const { openBackupZipModal } = await import('./shellBackupHelpers.ts');
+    if (disposed) return null;
+    return track(openBackupZipModal({
+      doc: getDoc(), stack, i18n: i18nSvc, onExportZip: exportBackupZip, onImportZip: importBackupZip,
+      pushInfo, pushCriticalError: pushCrit, onModalClosed: (m) => untrack(m),
+    }));
+  };
 
   async function createQuickCarnetDirect(rawName?: string): Promise<CanonicalSpace | null> {
     if (disposed || (rawName !== undefined && rawName.trim().length === 0)) return null;
@@ -406,6 +423,8 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
   async function createQuickCarnet(opts: QuickCarnetOptions = {}): Promise<CanonicalSpace | null> {
     if (opts.name !== undefined && opts.name.trim().length === 0) return null;
     if (opts.direct === true || typeof opts.name === 'string') return createQuickCarnetDirect(opts.name);
+    const { openQuickCarnetPrompt } = await import('./shellBackupHelpers.ts');
+    if (disposed) return null;
     return openQuickCarnetPrompt({
       doc: getDoc(), stack, i18n: i18nSvc, onSubmit: createQuickCarnetDirect,
       onTrack: (m) => { activeModals.add(m); }, onUntrack: untrack,
@@ -419,7 +438,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
       disposed = true;
       Array.from(activeModals).forEach((m) => void m.close('programmatic'));
       activeModals.clear();
-      pendingBlobCleanups.dispose();
+      pendingBlobCleanups?.dispose();
     },
   };
 }

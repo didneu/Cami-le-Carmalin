@@ -27,10 +27,7 @@ import { createButton, type ButtonController } from '../ui-kit/button.ts';
 import { mkEl } from '../ui-kit/domUtils.ts';
 import { createModal, type ModalController } from '../ui-kit/modal.ts';
 import type { NavigationOverlayStack, OverlayCloseReason } from '../ui-kit/modalStack.ts';
-import {
-  createShareChannelsPanel,
-  type ShareChannelsPanelController,
-} from '../ui-kit/shareChannelsPanel.ts';
+import type { ShareChannelsPanelController } from '../ui-kit/shareChannelsPanel.ts';
 import { getRegisteredBriquePluginLoader, type BriquePluginLoader } from './carnetViewHost.ts';
 import { extractEnabledModules } from './rendererHelpers.ts';
 import {
@@ -81,7 +78,7 @@ export interface CarnetToolsAndShareBridgeController {
   openShareForRecords(
     records: readonly CanonicalRecord[],
     space: CanonicalSpace | null
-  ): ShareChannelsPanelController;
+  ): Promise<ShareChannelsPanelController | null>;
   readEntityDevicePreferences(): Promise<EntityDevicePreferences>;
   dispose(): void;
 }
@@ -391,10 +388,13 @@ export function createCarnetToolsAndShareBridge(
     return modal;
   }
 
-  function openShareForRecords(
+  async function openShareForRecords(
     records: readonly CanonicalRecord[],
     space: CanonicalSpace | null
-  ): ShareChannelsPanelController {
+  ): Promise<ShareChannelsPanelController | null> {
+    if (isInactive()) return null;
+    const { createShareChannelsPanel } = await import('../ui-kit/shareChannelsPanel.ts');
+    if (isInactive()) return null;
     const adapter = createShareChannelAdapter(resolveShareNavigator(options.shareNavigator, options.win));
     const isVaultScoped = isVaultScopedShare(records, space);
     const subject = records.length === 1 ? records[0].title : space?.name;

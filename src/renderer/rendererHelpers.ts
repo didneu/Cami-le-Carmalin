@@ -33,7 +33,7 @@ import type {
   ElementEditorPriorityOption,
   ElementEditorStatusOption,
 } from '../ui-kit/elementEditorModal.ts';
-import type { SearchQueryValidationResult, ViewFiltersState, ViewSearchMode, ViewSortBy } from '../ui-kit/viewFiltersAndZoomPanel.ts';
+import type { SearchQueryValidationResult, ViewFiltersState, ViewSearchMode, ViewSortBy } from '../ui-kit/viewFiltersStateHelpers.ts';
 
 export const SYSTEM_STATUS_ORDER: readonly SystemStatusCode[] = [
   'active',

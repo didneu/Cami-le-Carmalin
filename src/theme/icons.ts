@@ -1,24 +1,24 @@
 /**
  * @file src/theme/icons.ts
- * @description Montage idempotent du sprite SVG unique (#cami-svg-sprite) et
- *   fabriques DOM pur pour icônes Clay 3D (1B–73B), .trash-icon-svg,
- *   récurrence / exception et logo officiel #brand-logo.
+ * @description Montage idempotent du sprite SVG unique (#cami-svg-sprite) avec noyau
+ *   immédiat (19 icônes + 4 symboles système) et injection différée des 54 icônes étendues.
  */
 
 import {
-  CLAY3D_ICON_IDS,
+  CLAY3D_CORE_ICON_IDS,
+  CLAY3D_CORE_SYMBOL_MARKUP,
   CLAY3D_SHARED_DEFS_MARKUP,
-  CLAY3D_SYMBOL_MARKUP,
   SYSTEM_SYMBOL_MARKUP,
-  type Clay3dIconId,
   type SystemSymbolId,
-} from './clay3dSymbols.ts';
+} from './clay3dCoreSymbols.ts';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export const SPRITE_ELEMENT_ID = 'cami-svg-sprite';
 export const FALLBACK_ICON_SYMBOL_ID = 'cami-ico-1B';
 
+const CLAY3D_ICON_IDS: readonly string[] = Array.from({ length: 73 }, (_, i) => `${i + 1}B`);
 const CLAY3D_ICON_ID_SET: ReadonlySet<string> = new Set<string>(CLAY3D_ICON_IDS);
+const CLAY3D_CORE_ICON_ID_SET: ReadonlySet<string> = new Set<string>(CLAY3D_CORE_ICON_IDS);
 
 const SYSTEM_VIEWBOX_BY_ID: Record<SystemSymbolId, string> = {
   'cami-ico-trash': '0 0 24 24',
@@ -26,6 +26,8 @@ const SYSTEM_VIEWBOX_BY_ID: Record<SystemSymbolId, string> = {
   'cami-ico-recurrence-exception': '0 0 24 24',
   'cami-ico-brand-logo': '0 0 64 64',
 };
+
+let extendedSymbolsPromise: Promise<Readonly<Record<string, string>>> | null = null;
 
 export interface IconSvgOptions {
   sizePx?: number;
@@ -35,29 +37,11 @@ export interface IconSvgOptions {
   doc?: Document;
 }
 
-export interface TrashIconSvgOptions {
-  sizePx?: number;
-  ariaLabel?: string;
-  title?: string;
-  className?: string;
-  doc?: Document;
-}
+export type TrashIconSvgOptions = IconSvgOptions;
+export type RecurrenceIconSvgOptions = IconSvgOptions;
 
-export interface RecurrenceIconSvgOptions {
-  sizePx?: number;
-  title?: string;
-  ariaLabel?: string;
-  className?: string;
-  doc?: Document;
-}
-
-export interface BrandLogoSvgOptions {
-  sizePx?: number;
-  title?: string;
-  ariaLabel?: string;
-  className?: string;
+export interface BrandLogoSvgOptions extends IconSvgOptions {
   id?: string;
-  doc?: Document;
 }
 
 function resolveDocument(doc?: Document): Document | null {
@@ -75,11 +59,9 @@ function normalizeClassTokens(raw?: string): string[] {
 }
 
 function mergeClassNames(requiredClass: string, extraClass?: string): string {
-  const merged = new Set<string>([
-    ...normalizeClassTokens(requiredClass),
-    ...normalizeClassTokens(extraClass),
-  ]);
-  return Array.from(merged).join(' ');
+  return Array.from(
+    new Set<string>([...normalizeClassTokens(requiredClass), ...normalizeClassTokens(extraClass)])
+  ).join(' ');
 }
 
 function normalizeSizePx(sizePx: number | undefined, fallbackPx: number): number {
@@ -93,39 +75,81 @@ function isSystemSymbolId(id: string): id is SystemSymbolId {
   return Object.prototype.hasOwnProperty.call(SYSTEM_SYMBOL_MARKUP, id);
 }
 
-export function isKnownClay3dIconId(id: string): id is Clay3dIconId {
+export function isKnownClay3dIconId(id: string): boolean {
   return typeof id === 'string' && CLAY3D_ICON_ID_SET.has(id);
 }
 
 export function resolveIconSymbolId(iconId: string): string {
   if (typeof iconId !== 'string') return FALLBACK_ICON_SYMBOL_ID;
   const trimmed = iconId.trim();
-  if (isKnownClay3dIconId(trimmed)) {
-    return `cami-ico-${trimmed}`;
-  }
-  if (isSystemSymbolId(trimmed)) {
-    return trimmed;
-  }
+  if (isKnownClay3dIconId(trimmed)) return `cami-ico-${trimmed}`;
+  if (isSystemSymbolId(trimmed)) return trimmed;
   const prefixed = `cami-ico-${trimmed}`;
-  if (isSystemSymbolId(prefixed)) {
-    return prefixed;
-  }
-  return FALLBACK_ICON_SYMBOL_ID;
+  return isSystemSymbolId(prefixed) ? prefixed : FALLBACK_ICON_SYMBOL_ID;
 }
 
 function resolveSymbolViewBox(symbolId: string): string {
-  if (isSystemSymbolId(symbolId)) {
-    return SYSTEM_VIEWBOX_BY_ID[symbolId];
-  }
-  return '4.5 4.5 55.5 55.5';
+  return isSystemSymbolId(symbolId) ? SYSTEM_VIEWBOX_BY_ID[symbolId] : '4.5 4.5 55.5 55.5';
 }
 
-export function ensureIconSpriteMounted(doc?: Document): SVGSVGElement | null {
+function loadExtendedSymbolMarkup(): Promise<Readonly<Record<string, string>>> {
+  if (!extendedSymbolsPromise) {
+    extendedSymbolsPromise = import('./clay3dExtendedSymbols.ts').then(
+      (mod) => mod.CLAY3D_EXTENDED_SYMBOL_MARKUP
+    );
+  }
+  return extendedSymbolsPromise;
+}
+
+async function injectExtendedIcons(
+  doc: Document | undefined,
+  autoMountCore: boolean
+): Promise<boolean> {
+  const targetDoc = resolveDocument(doc);
+  if (!targetDoc) return false;
+  const sprite = autoMountCore
+    ? ensureIconSpriteMountedInternal(targetDoc, false)
+    : (targetDoc.getElementById(SPRITE_ELEMENT_ID) as unknown as SVGSVGElement | null);
+  if (!sprite) return false;
+
+  const extendedMarkup = await loadExtendedSymbolMarkup();
+  const activeSprite = targetDoc.getElementById(SPRITE_ELEMENT_ID) as unknown as SVGSVGElement | null;
+  if (!activeSprite) return false;
+
+  const existingIds = new Set<string>();
+  for (const node of Array.from(activeSprite.querySelectorAll('symbol'))) {
+    const id = node.getAttribute('id');
+    if (id) existingIds.add(id);
+  }
+
+  let missingMarkup = '';
+  for (const [iconId, markup] of Object.entries(extendedMarkup)) {
+    if (!existingIds.has(`cami-ico-${iconId}`)) missingMarkup += markup;
+  }
+  if (missingMarkup.length === 0) return true;
+
+  const temp = targetDoc.createElementNS(SVG_NS, 'svg') as unknown as SVGSVGElement;
+  temp.innerHTML = missingMarkup;
+  for (const child of Array.from(temp.childNodes)) {
+    activeSprite.appendChild(child);
+  }
+  return true;
+}
+
+export function ensureExtendedIconsMounted(doc?: Document): Promise<boolean> {
+  return injectExtendedIcons(doc, true);
+}
+
+function ensureIconSpriteMountedInternal(
+  doc: Document | undefined,
+  scheduleExtended: boolean
+): SVGSVGElement | null {
   const targetDoc = resolveDocument(doc);
   if (!targetDoc) return null;
 
   const existing = targetDoc.getElementById(SPRITE_ELEMENT_ID);
   if (existing) {
+    if (scheduleExtended) void injectExtendedIcons(targetDoc, false).catch(() => false);
     return existing as unknown as SVGSVGElement;
   }
 
@@ -150,27 +174,32 @@ export function ensureIconSpriteMounted(doc?: Document): SVGSVGElement | null {
     sprite.style.pointerEvents = 'none';
   }
 
-  const allSymbols =
+  sprite.innerHTML =
     CLAY3D_SHARED_DEFS_MARKUP +
-    Object.values(CLAY3D_SYMBOL_MARKUP).join('') +
+    Object.values(CLAY3D_CORE_SYMBOL_MARKUP).join('') +
     Object.values(SYSTEM_SYMBOL_MARKUP).join('');
 
-  sprite.innerHTML = allSymbols;
-
   const firstChild = container.childNodes?.[0] ?? null;
-  if (firstChild) {
-    container.insertBefore(sprite, firstChild);
-  } else {
-    container.appendChild(sprite);
-  }
+  if (firstChild) container.insertBefore(sprite, firstChild);
+  else container.appendChild(sprite);
 
+  if (scheduleExtended) void injectExtendedIcons(targetDoc, false).catch(() => false);
   return sprite;
+}
+
+export function ensureIconSpriteMounted(doc?: Document): SVGSVGElement | null {
+  return ensureIconSpriteMountedInternal(doc, true);
 }
 
 export function createIconSvg(iconId: string, options: IconSvgOptions = {}): SVGSVGElement {
   const targetDoc = resolveDocument(options.doc);
   if (!targetDoc) {
     throw new Error('createIconSvg requiert un Document actif (navigateur ou domTestHarness).');
+  }
+
+  const trimmed = typeof iconId === 'string' ? iconId.trim() : '';
+  if (isKnownClay3dIconId(trimmed) && !CLAY3D_CORE_ICON_ID_SET.has(trimmed)) {
+    void injectExtendedIcons(targetDoc, false).catch(() => false);
   }
 
   const symbolId = resolveIconSymbolId(iconId);
@@ -181,19 +210,13 @@ export function createIconSvg(iconId: string, options: IconSvgOptions = {}): SVG
   svg.setAttribute('width', String(sizePx));
   svg.setAttribute('height', String(sizePx));
   svg.setAttribute('focusable', 'false');
-
-  if (isKnownClay3dIconId(iconId)) {
-    svg.setAttribute('data-clay-icon', iconId);
-  }
+  if (isKnownClay3dIconId(iconId)) svg.setAttribute('data-clay-icon', iconId);
 
   const cleanClass = normalizeClassTokens(options.className).join(' ');
-  if (cleanClass.length > 0) {
-    svg.setAttribute('class', cleanClass);
-  }
+  if (cleanClass.length > 0) svg.setAttribute('class', cleanClass);
 
   const cleanLabel = typeof options.ariaLabel === 'string' ? options.ariaLabel.trim() : '';
   const cleanTitle = typeof options.title === 'string' ? options.title.trim() : '';
-
   if (cleanLabel.length > 0 || cleanTitle.length > 0) {
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', cleanLabel || cleanTitle);
@@ -209,7 +232,6 @@ export function createIconSvg(iconId: string, options: IconSvgOptions = {}): SVG
   const useEl = targetDoc.createElementNS(SVG_NS, 'use');
   useEl.setAttribute('href', `#${symbolId}`);
   svg.appendChild(useEl);
-
   return svg;
 }
 
@@ -230,11 +252,9 @@ export function createRecurrenceIconSvg(
   const symbolId: SystemSymbolId = isException
     ? 'cami-ico-recurrence-exception'
     : 'cami-ico-recurrence';
-  const baseClass = isException ? 'cami-ico-recurrence-exception' : 'cami-ico-recurrence';
-
   return createIconSvg(symbolId, {
     sizePx: options.sizePx ?? 18,
-    className: mergeClassNames(baseClass, options.className),
+    className: mergeClassNames(symbolId, options.className),
     ariaLabel: options.ariaLabel,
     title: options.title,
     doc: options.doc,

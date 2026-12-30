@@ -24,7 +24,7 @@ import type { ProgressFeedbackController } from '../ui-kit/progressFeedback.ts';
 import {
   createDefaultViewFiltersState,
   type ViewFiltersState,
-} from '../ui-kit/viewFiltersAndZoomPanel.ts';
+} from '../ui-kit/viewFiltersStateHelpers.ts';
 import {
   clearRegisteredBriquePlugins,
   clearRegisteredViewPlugins,
@@ -274,11 +274,11 @@ export function createUniversalRenderer(
     if (carnets.length === 0) {
       activeCarnetId = null;
       header?.update({ carnets: [] });
-      cycle.mountFirstRun();
+      await cycle.mountFirstRun();
       return;
     }
     if (homeMode) {
-      cycle.mountCarnetsHub(carnets, activeCarnetId);
+      await cycle.mountCarnetsHub(carnets, activeCarnetId);
       return;
     }
     const found = activeCarnetId ? carnets.find((c) => c.id === activeCarnetId) : undefined;

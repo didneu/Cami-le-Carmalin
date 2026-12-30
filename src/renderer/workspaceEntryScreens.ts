@@ -1,8 +1,8 @@
 /**
  * @file src/renderer/workspaceEntryScreens.ts
- * @description Helpers de montage des écrans d'entrée (`First-Run` et hub multi-Carnets)
+ * @description Helpers de montage paresseux des écrans d'entrée (`First-Run` et hub multi-Carnets)
  *   extraits de `rendererWorkspaceCycle.ts` pour garder chaque module aéré (`<= 24 Ko`).
- *   Zéro import de `views`, `briques`, `templates`.
+ *   Charge `firstRunScreen.ts` et `carnetsHubScreen.ts` via `import()` uniquement à l'affichage.
  */
 
 import type { UUIDv7 } from '../contracts/core.ts';
@@ -12,14 +12,10 @@ import type { EntitlementGate } from '../kernel/entitlementGate.ts';
 import type { UiActionBus } from '../kernel/queryAndUiBus.ts';
 import type { UserContext } from '../kernel/userContext.ts';
 import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
-import {
-  createCarnetsHubScreen,
-  type CarnetsHubScreenController,
-} from '../ui-kit/carnetsHubScreen.ts';
-import {
-  createFirstRunScreen,
-  type FirstRunProfileDraft,
-  type FirstRunScreenController,
+import type { CarnetsHubScreenController } from '../ui-kit/carnetsHubScreen.ts';
+import type {
+  FirstRunProfileDraft,
+  FirstRunScreenController,
 } from '../ui-kit/firstRunScreen.ts';
 import type { HeaderOptionM1Controller } from '../ui-kit/headerOptionM1.ts';
 import { toHeaderSummary } from './rendererPreferences.ts';
@@ -36,9 +32,12 @@ export interface MountFirstRunParams {
   readonly onFirstRunCreate: (draft?: FirstRunProfileDraft) => Promise<void>;
   readonly onRestoreOrSync: () => void;
   readonly onOpenBackupModal: () => void;
+  readonly isStale?: () => boolean;
 }
 
-export function mountFirstRunEntry(params: MountFirstRunParams): FirstRunScreenController {
+export async function mountFirstRunEntry(
+  params: MountFirstRunParams
+): Promise<FirstRunScreenController | null> {
   params.header?.update({
     activeCarnet: null,
     showToolbar: false,
@@ -48,6 +47,8 @@ export function mountFirstRunEntry(params: MountFirstRunParams): FirstRunScreenC
   });
   params.actionBar?.deactivateRecord();
   params.actionBar?.clearSelection();
+  const { createFirstRunScreen } = await import('../ui-kit/firstRunScreen.ts');
+  if (params.isStale?.()) return null;
   const activeUser = params.userContext.getActiveUser();
   const controller = createFirstRunScreen({
     appVersion: params.appVersion,
@@ -82,9 +83,12 @@ export interface MountCarnetsHubParams {
   readonly onFirstRunCreate: () => Promise<void>;
   readonly onOpenCarnetSettings?: (carnetId: UUIDv7) => void;
   readonly onOpenBackupModal: () => void;
+  readonly isStale?: () => boolean;
 }
 
-export function mountCarnetsHubEntry(params: MountCarnetsHubParams): CarnetsHubScreenController {
+export async function mountCarnetsHubEntry(
+  params: MountCarnetsHubParams
+): Promise<CarnetsHubScreenController | null> {
   const summaries = params.carnets.map((c) =>
     toHeaderSummary(c, params.userContext, params.entitlementGate)
   );
@@ -100,6 +104,8 @@ export function mountCarnetsHubEntry(params: MountCarnetsHubParams): CarnetsHubS
   });
   params.actionBar?.deactivateRecord();
   params.actionBar?.clearSelection();
+  const { createCarnetsHubScreen } = await import('../ui-kit/carnetsHubScreen.ts');
+  if (params.isStale?.()) return null;
   const controller = createCarnetsHubScreen({
     carnets: summaries,
     activeCarnetId: params.activeCarnetId,

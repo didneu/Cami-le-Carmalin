@@ -18,7 +18,7 @@ import type { PermanentBannerStackController } from '../ui-kit/bannersAndOpfsScr
 import type { FirstRunProfileDraft } from '../ui-kit/firstRunScreen.ts';
 import type { HeaderOptionM1Controller } from '../ui-kit/headerOptionM1.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
-import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
+import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import {
   extractEnabledModules,
   type CarnetViewHostController,
@@ -101,8 +101,8 @@ export interface WorkspaceCycleController {
   toggleExpandAll(): void;
   toggleDndNesting(): boolean;
   selectAllVisible(): void;
-  mountFirstRun(): void;
-  mountCarnetsHub(carnets: readonly CanonicalSpace[], activeCarnetId: UUIDv7 | null): void;
+  mountFirstRun(): Promise<void>;
+  mountCarnetsHub(carnets: readonly CanonicalSpace[], activeCarnetId: UUIDv7 | null): Promise<void>;
   renderWorkspace(
     carnets: readonly CanonicalSpace[],
     activeSpace: CanonicalSpace,

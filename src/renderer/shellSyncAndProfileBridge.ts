@@ -14,7 +14,6 @@ import type { ModalController } from '../ui-kit/modal.ts';
 import type { DeviceProfilesModalOptions } from '../ui-kit/modalDeviceSettings.ts';
 import type { GlobalSyncConnectionOptions } from '../ui-kit/modalGlobalSyncSection.ts';
 import { navigationOverlayStack } from '../ui-kit/modalStack.ts';
-import { openFirstRunChoiceModal } from './shellBackupHelpers.ts';
 import {
   classifyLocalFolderError,
   executeRpcSyncCycle,
@@ -584,16 +583,21 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
     loadDeviceProfilesModalOptions,
     saveActiveDeviceComfortPrefs: async (prefs) => { await profileMgr.saveActiveProfilePrefs(prefs); },
     maybeOpenProfileRecoveryModal,
-    openFirstRunRestoreOrSyncModal: (): ModalController => openFirstRunChoiceModal({
-      doc: getDoc(),
-      stack,
-      i18n: i18nSvc,
-      onChooseZip: () => opts.onOpenBackupModal?.(),
-      onChooseLocalSync: chooseLocalFolder,
-      onChooseDriveSync: connectGoogleDrive,
-      onTrack: (m) => { activeModals.add(m); },
-      onUntrack: (m) => { activeModals.delete(m); },
-    }),
+    openFirstRunRestoreOrSyncModal: async (): Promise<ModalController | null> => {
+      if (disposed) return null;
+      const { openFirstRunChoiceModal } = await import('./shellBackupHelpers.ts');
+      if (disposed) return null;
+      return openFirstRunChoiceModal({
+        doc: getDoc(),
+        stack,
+        i18n: i18nSvc,
+        onChooseZip: () => opts.onOpenBackupModal?.(),
+        onChooseLocalSync: chooseLocalFolder,
+        onChooseDriveSync: connectGoogleDrive,
+        onTrack: (m) => { activeModals.add(m); },
+        onUntrack: (m) => { activeModals.delete(m); },
+      });
+    },
     dispose(): void {
       if (disposed) return;
       disposed = true;

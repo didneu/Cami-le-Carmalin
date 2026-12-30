@@ -21,12 +21,13 @@ import { mkEl } from '../ui-kit/domUtils.ts';
 import type { ElementEditorModalController } from '../ui-kit/elementEditorModal.ts';
 import type { ModalController } from '../ui-kit/modal.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
-import {
-  createViewFiltersAndZoomPanel,
-  type ViewFiltersAndZoomPanelController,
-  type ViewFiltersCategoryOption,
-  type ViewFiltersState,
+import type {
+  ViewFiltersAndZoomPanelController,
 } from '../ui-kit/viewFiltersAndZoomPanel.ts';
+import type {
+  ViewFiltersCategoryOption,
+  ViewFiltersState,
+} from '../ui-kit/viewFiltersStateHelpers.ts';
 import type {
   CarnetEditorOpenParams,
   EditorAndNoticeDeps,
@@ -179,6 +180,13 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
   const activeBriques = new Map<string, BriquePlugin<HTMLElement>>();
   const activeBriqueSlots = new Map<string, { readonly slot: HTMLElement; readonly instanceId?: string }>();
   let activeFiltersPanel: ViewFiltersAndZoomPanelController | null = null;
+  let pendingFiltersParams: CarnetFiltersMountParams | null = null;
+  let pendingFiltersState: ViewFiltersState | null = null;
+  let pendingFiltersModules: readonly string[] | null = null;
+  let pendingFiltersCategories: readonly ViewFiltersCategoryOption[] | undefined = undefined;
+  let filtersPlaceholderCleanup: (() => void) | null = null;
+  let filtersLoadSeq = 0;
+  let filtersOpenInFlight: Promise<void> | null = null;
   let activeEditorModal: ElementEditorModalController | null = null;
   let activeNoticeModal: ModalController | null = null;
   let mountedKey: string | null = null;
@@ -221,6 +229,14 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
   }
 
   function disposeFiltersPanel(): void {
+    filtersLoadSeq += 1;
+    filtersOpenInFlight = null;
+    pendingFiltersParams = null;
+    pendingFiltersState = null;
+    pendingFiltersModules = null;
+    pendingFiltersCategories = undefined;
+    filtersPlaceholderCleanup?.();
+    filtersPlaceholderCleanup = null;
     activeFiltersPanel?.unmount();
     activeFiltersPanel = null;
     lastFiltersSig = '';
@@ -402,35 +418,92 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
   function mountFiltersPanel(params: CarnetFiltersMountParams): void {
     disposeFiltersPanel();
     params.slotEl.replaceChildren();
-    lastFiltersSig = JSON.stringify(params.initialFilters);
+    pendingFiltersParams = params;
+    pendingFiltersState = params.initialFilters;
     const initialModules = extractEnabledModules(params.space);
     const initialCategories = extractCarnetCatalogs(params.space, i18nSvc).categoryOptions;
+    pendingFiltersModules = initialModules;
+    pendingFiltersCategories = initialCategories;
+    lastFiltersSig = JSON.stringify(params.initialFilters);
     lastModulesSig = JSON.stringify(initialModules);
     lastCategoriesSig = JSON.stringify(initialCategories);
-    activeFiltersPanel = createViewFiltersAndZoomPanel({
-      initialFilters: params.initialFilters,
-      initialZoomPrefs: params.initialZoomPrefs,
-      enabledModules: initialModules,
-      categoryOptions: initialCategories,
-      isSmallScreen: params.isSmallScreen,
-      hideTrigger: params.hideFiltersTrigger,
-      doc: params.doc,
-      win: params.win,
-      stack,
-      i18n: i18nSvc,
-      validateSearchQuery: (q, mode) => validateWorkspaceSearchQuery(q, mode, i18nSvc),
-      onChange: (next) => {
-        if (!validateWorkspaceSearchQuery(next.searchQuery, next.searchMode, i18nSvc).ok) return;
-        lastFiltersSig = JSON.stringify(next);
-        params.onApplyFilters(next);
-      },
-      onZoomChange: (nextPrefs) => {
-        applyZoomPrefs(nextPrefs, params.doc);
-        options.onZoomPersisted(nextPrefs);
-        void persistZoomPrefs(nextPrefs);
-      },
-    });
-    activeFiltersPanel.mount(params.slotEl);
+    const wrapEl = mkEl(params.doc, 'div', 'cami-filters-trigger-wrap') as HTMLDivElement;
+    if (params.hideFiltersTrigger) {
+      wrapEl.hidden = true;
+    }
+    const triggerBtn = mkEl(params.doc, 'button', 'cami-btn cami-filters-trigger') as HTMLButtonElement;
+    triggerBtn.type = 'button';
+    triggerBtn.setAttribute('aria-haspopup', 'dialog');
+    triggerBtn.setAttribute('aria-expanded', 'false');
+    triggerBtn.setAttribute('aria-label', i18nSvc.t('nav.display_filters'));
+    const onTriggerClick = (): void => {
+      void ensureAndOpenFiltersPanel();
+    };
+    triggerBtn.addEventListener('click', onTriggerClick);
+    wrapEl.appendChild(triggerBtn);
+    params.slotEl.appendChild(wrapEl);
+    filtersPlaceholderCleanup = () => {
+      triggerBtn.removeEventListener('click', onTriggerClick);
+      wrapEl.remove();
+    };
+  }
+
+  async function ensureAndOpenFiltersPanel(): Promise<void> {
+    if (hostDisposed) return;
+    if (activeFiltersPanel) {
+      activeFiltersPanel.open();
+      return;
+    }
+    const params = pendingFiltersParams;
+    if (!params) return;
+    const mySeq = filtersLoadSeq;
+    if (filtersOpenInFlight) {
+      await filtersOpenInFlight;
+      return;
+    }
+    const task = (async () => {
+      const { createViewFiltersAndZoomPanel } = await import('../ui-kit/viewFiltersAndZoomPanel.ts');
+      if (hostDisposed || mySeq !== filtersLoadSeq || !pendingFiltersParams) return;
+      const latestParams = pendingFiltersParams;
+      filtersPlaceholderCleanup?.();
+      filtersPlaceholderCleanup = null;
+      latestParams.slotEl.replaceChildren();
+      const panel = createViewFiltersAndZoomPanel({
+        initialFilters: pendingFiltersState ?? latestParams.initialFilters,
+        initialZoomPrefs: latestParams.initialZoomPrefs,
+        enabledModules: pendingFiltersModules ?? extractEnabledModules(latestParams.space),
+        categoryOptions: pendingFiltersCategories ?? extractCarnetCatalogs(latestParams.space, i18nSvc).categoryOptions,
+        isSmallScreen: latestParams.isSmallScreen,
+        hideTrigger: latestParams.hideFiltersTrigger,
+        doc: latestParams.doc,
+        win: latestParams.win,
+        stack,
+        i18n: i18nSvc,
+        validateSearchQuery: (q, mode) => validateWorkspaceSearchQuery(q, mode, i18nSvc),
+        onChange: (next) => {
+          if (!validateWorkspaceSearchQuery(next.searchQuery, next.searchMode, i18nSvc).ok) return;
+          pendingFiltersState = next;
+          lastFiltersSig = JSON.stringify(next);
+          latestParams.onApplyFilters(next);
+        },
+        onZoomChange: (nextPrefs) => {
+          applyZoomPrefs(nextPrefs, latestParams.doc);
+          options.onZoomPersisted(nextPrefs);
+          void persistZoomPrefs(nextPrefs);
+        },
+      });
+      activeFiltersPanel = panel;
+      panel.mount(latestParams.slotEl);
+      panel.open();
+    })();
+    filtersOpenInFlight = task;
+    try {
+      await task;
+    } finally {
+      if (filtersOpenInFlight === task) {
+        filtersOpenInFlight = null;
+      }
+    }
   }
 
   const editorDeps: EditorAndNoticeDeps = {
@@ -452,7 +525,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     onRequestRefresh: options.onRequestRefresh,
     runInternalDispatch: options.runInternalDispatch,
     onShareRecords: (records, space) => {
-      options.getToolsBridge?.()?.openShareForRecords(records, space);
+      void options.getToolsBridge?.()?.openShareForRecords(records, space);
     },
     readEntityPreferences: async () => {
       const tb = options.getToolsBridge?.();
@@ -467,14 +540,14 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     mountView,
     mountFiltersPanel,
     openFiltersPanel: () => {
-      activeFiltersPanel?.open();
+      void ensureAndOpenFiltersPanel();
     },
     syncFiltersPanel(next, enabledModules, categoryOptions): void {
-      if (!activeFiltersPanel) return;
       const nextFiltersSig = JSON.stringify(next);
       if (nextFiltersSig !== lastFiltersSig) {
         lastFiltersSig = nextFiltersSig;
-        activeFiltersPanel.setFilters(next);
+        pendingFiltersState = next;
+        activeFiltersPanel?.setFilters(next);
       }
       if (enabledModules) {
         const nextModulesSig = JSON.stringify(enabledModules);
@@ -482,7 +555,9 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
         if (nextModulesSig !== lastModulesSig || nextCategoriesSig !== lastCategoriesSig) {
           lastModulesSig = nextModulesSig;
           lastCategoriesSig = nextCategoriesSig;
-          activeFiltersPanel.setEnabledModules(enabledModules, categoryOptions);
+          pendingFiltersModules = enabledModules;
+          pendingFiltersCategories = categoryOptions;
+          activeFiltersPanel?.setEnabledModules(enabledModules, categoryOptions);
         }
       }
     },
