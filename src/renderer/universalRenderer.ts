@@ -145,6 +145,7 @@ export function createUniversalRenderer(
 
   async function hydrateInitialPreferences(notifyOnReconcile = false): Promise<void> {
     if (!doc || !bridge) return;
+    const syncSnap = syncBridge?.getHeaderSnapshot();
     const res = await hydrateShellPreferences({
       doc,
       bridge,
@@ -153,6 +154,8 @@ export function createUniversalRenderer(
       userContext,
       entitlementGate,
       menuDrawer,
+      googleAccountEmail: syncSnap?.accountLabel ?? null,
+      googleAccountDisplayName: syncSnap?.accountDisplayName ?? null,
       isDisposed: () => disposed,
     });
     if (!res) return;
@@ -347,8 +350,8 @@ export function createUniversalRenderer(
       onUndo: () => { void handleUndoRedo('undo'); },
       onAfterRestore: async () => {
         homeMode = false;
-        await hydrateInitialPreferences(true);
         await syncBridge?.hydrate();
+        await hydrateInitialPreferences(true);
         await requestRefresh();
       },
       onAfterSyncReload: async () => {
@@ -443,6 +446,9 @@ export function createUniversalRenderer(
     }));
     await hydrateInitialPreferences();
     await syncBridge?.hydrate();
+    if (syncBridge?.getHeaderSnapshot().accountLabel) {
+      await hydrateInitialPreferences(false);
+    }
     await requestRefresh();
   }
 

@@ -250,13 +250,13 @@ function createBrowserOAuthHostAdapter(
           return () => doc.removeEventListener('visibilitychange', handler);
         }
       : undefined,
-    subscribeFocus: win
+    subscribeFocus: typeof win?.addEventListener === 'function'
       ? (listener) => {
           win.addEventListener('focus', listener);
           return () => win.removeEventListener('focus', listener);
         }
       : undefined,
-    subscribeNetwork: win
+    subscribeNetwork: typeof win?.addEventListener === 'function'
       ? (listener) => {
           const onOnline = () => listener(true);
           const onOffline = () => listener(false);
@@ -301,7 +301,7 @@ function createBrowserPowerHostAdapter(win?: Window, doc?: Document): PowerGover
           return () => doc.removeEventListener('visibilitychange', handler);
         }
       : undefined,
-    subscribeNetwork: win
+    subscribeNetwork: typeof win?.addEventListener === 'function'
       ? (listener) => {
           const onOnline = () => listener(true);
           const onOffline = () => listener(false);
@@ -313,7 +313,7 @@ function createBrowserPowerHostAdapter(win?: Window, doc?: Document): PowerGover
           };
         }
       : undefined,
-    subscribeLifecycle: win
+    subscribeLifecycle: typeof win?.addEventListener === 'function'
       ? (listener) => {
           const onSleep = () => listener('sleep');
           const onWake = () => listener('wake');
@@ -350,6 +350,31 @@ export function createLazyShellSyncOptions(
   const nowFn = params.now ?? Date.now;
 
   const lazyProviders: LazyShellSyncProviders = {
+    pickLocalDirectoryNow: (): Promise<SafDirectoryHandleLike> => {
+      const w = win as (Window & {
+        showDirectoryPicker?: (opts?: SafDirectoryPickerOptions) => Promise<SafDirectoryHandleLike>;
+      }) | undefined;
+      const picker = w?.showDirectoryPicker;
+      if (typeof picker !== 'function') {
+        const err = new Error('FSA showDirectoryPicker is not supported by host.');
+        (err as { code?: string }).code = 'SAF_UNSUPPORTED_BROWSER';
+        return Promise.reject(err);
+      }
+      let pending: Promise<SafDirectoryHandleLike>;
+      try {
+        pending = picker.call(w, { id: 'cami_carmalin_root', mode: 'readwrite' });
+      } catch (syncErr) {
+        pending = Promise.reject(syncErr);
+      }
+      return pending.catch((err) => {
+        const name = err && typeof err === 'object' ? String((err as { name?: unknown }).name ?? '') : '';
+        if (err instanceof TypeError || name === 'NotSupportedError' || name === 'InvalidArgumentError') {
+          return picker.call(w, { mode: 'readwrite' });
+        }
+        throw err;
+      });
+    },
+
     loadSafTransport: async () => {
       const [{ SafLocalSyncTransport }, { PRIMARY_SAF_DIR_HANDLE_KEY }] = await Promise.all([
         import('../data-engine/safLocalTransport.ts'),

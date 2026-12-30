@@ -4182,6 +4182,19 @@ textarea.cami-field-control {
   gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
 }
 
+.cami-sync-feedback {
+  margin: 0;
+  padding: calc(var(--cami-space-2) * var(--cami-scale-ui)) calc(var(--cami-space-3) * var(--cami-scale-ui));
+  background-color: var(--cami-warning-bg);
+  color: var(--cami-warning-ink);
+  border: 1px solid var(--cami-warning);
+  border-left: 4px solid var(--cami-warning);
+  border-radius: var(--cami-radius-sm);
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  line-height: var(--cami-line-height);
+  overflow-wrap: anywhere;
+}
+
 .cami-device-profile-section {
   display: flex;
   flex-direction: column;

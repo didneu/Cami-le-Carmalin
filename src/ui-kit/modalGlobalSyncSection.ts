@@ -22,7 +22,9 @@ export interface GlobalSyncConnectionState {
 }
 
 export interface GlobalSyncConnectionOptions extends GlobalSyncConnectionState {
-  readonly onChooseLocalFolder?: () => void | Promise<void>;
+  readonly onChooseLocalFolder?: (
+    preferredTransport?: 'local_folder' | 'android_saf'
+  ) => void | Promise<void>;
   readonly onConnectGoogleDrive?: () => void | Promise<void>;
   readonly onReconnectGoogleDrive?: () => void | Promise<void>;
   readonly onSyncNow?: () => void | Promise<void>;
@@ -117,15 +119,24 @@ export function createGlobalSyncPanel(params: {
   let disposed = false;
   let curTransport: DeltaSyncTransportKind = 'none';
   let curFolder = 'Cami-le-Carmalin';
+  let actionFeedback: string | null = null;
 
   const runAction = (actionId: string, handler?: () => void | Promise<void>): void => {
     if (!handler || inFlight || disposed) return;
     inFlight = true;
+    actionFeedback = null;
     for (const b of buttons) b.setDisabled(true);
-    void Promise.resolve(handler())
+    let pending: void | Promise<void>;
+    try {
+      pending = handler();
+    } catch (syncErr) {
+      pending = Promise.reject(syncErr);
+    }
+    void Promise.resolve(pending)
       .catch((err) => {
         if (disposed) return;
         const msg = err instanceof Error && err.message.trim() ? err.message.trim() : t.t('app.unknown_error');
+        actionFeedback = msg;
         params.onActionError(msg);
       })
       .finally(() => {
@@ -151,6 +162,7 @@ export function createGlobalSyncPanel(params: {
 
   function render(transport: DeltaSyncTransportKind, rootFolderName: string): void {
     if (disposed) return;
+    if (transport !== curTransport) actionFeedback = null;
     curTransport = transport;
     curFolder = rootFolderName;
     const conn = readConn();
@@ -220,11 +232,13 @@ export function createGlobalSyncPanel(params: {
     };
 
     if (transport === 'local_folder' || transport === 'android_saf') {
+      const preferredKind: 'local_folder' | 'android_saf' =
+        transport === 'android_saf' ? 'android_saf' : 'local_folder';
       addBtn(
         'choose-local-folder',
         'sync.action_choose_local_folder',
         conn.hasLocalFolderHandle ? 'neutral' : 'primary',
-        conn.onChooseLocalFolder
+        conn.onChooseLocalFolder ? () => conn.onChooseLocalFolder!(preferredKind) : undefined
       );
     }
     if (conn.needsReconnectDrive) {
@@ -253,6 +267,12 @@ export function createGlobalSyncPanel(params: {
       addBtn('disconnect', 'sync.action_disconnect', 'danger', conn.onDisconnectSync);
     }
     if (actionsEl.childNodes.length > 0) panel.appendChild(actionsEl);
+    if (actionFeedback) {
+      const fbEl = mkEl(doc, 'p', 'cami-sync-feedback', actionFeedback);
+      fbEl.setAttribute('role', 'alert');
+      fbEl.setAttribute('data-sync-action-feedback', 'true');
+      panel.appendChild(fbEl);
+    }
     host.appendChild(panel);
   }
 

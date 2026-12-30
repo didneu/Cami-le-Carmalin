@@ -34,6 +34,9 @@ const KNOWN_KEYS = new Set<string>([
 
 const isPlainRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const pickFromSet = <T extends string>(v: unknown, set: Set<T>, fb: T): T => (typeof v === 'string' && set.has(v as T) ? (v as T) : fb);
+const normalizeIdentityEmail = (email?: string | null): string =>
+  typeof email === 'string' ? email.trim().toLowerCase() : '';
+const ACL_LEVEL_RANK: Readonly<Record<CarnetAccessLevel, number>> = { none: 0, read: 1, write: 2 };
 
 function cloneJsonValue(value: JsonValue): JsonValue {
   if (value === null || typeof value !== 'object') return value;
@@ -171,22 +174,63 @@ export class UserContext implements UserContextContract {
   getActiveUser(): UserProfile | null { return this.activeUserId ? this.users.get(this.activeUserId) ?? null : null; }
   listUsers(): readonly UserProfile[] { return Array.from(this.users.values()); }
 
+  private isSingleIdentityWorkspace(): boolean {
+    if (this.users.size <= 1) return true;
+    const identityKeys = new Set<string>();
+    for (const profile of this.users.values()) {
+      const email = normalizeIdentityEmail(profile.email);
+      identityKeys.add(email.length > 0 ? `email:${email}` : `id:${profile.userId}`);
+      if (identityKeys.size > 1) return false;
+    }
+    return true;
+  }
+
+  private isEquivalentOwner(rule: CarnetAccessRule, targetUser: UserProfile): boolean {
+    const ownerUserId = rule.ownerUserId;
+    if (ownerUserId === targetUser.userId) return true;
+    if (ownerUserId === null) return this.isSingleIdentityWorkspace() || targetUser.role === 'admin';
+    const ownerProfile = this.users.get(ownerUserId);
+    if (!ownerProfile) {
+      const hasExplicitAcl = Boolean(rule.acl && Object.keys(rule.acl).length > 0);
+      return (
+        rule.visibility === 'private' &&
+        !hasExplicitAcl &&
+        this.isSingleIdentityWorkspace() &&
+        targetUser.role === 'admin'
+      );
+    }
+    const targetEmail = normalizeIdentityEmail(targetUser.email);
+    const ownerEmail = normalizeIdentityEmail(ownerProfile.email);
+    return targetEmail.length > 0 && targetEmail === ownerEmail;
+  }
+
+  private resolveAclAccess(acl: CarnetAccessRule['acl'], targetUser: UserProfile): CarnetAccessLevel | null {
+    if (!acl) return null;
+    const direct = acl[targetUser.userId];
+    if (direct && VALID_ACCESS_LEVELS.has(direct)) return direct;
+    const targetEmail = normalizeIdentityEmail(targetUser.email);
+    if (targetEmail.length === 0) return null;
+    let best: CarnetAccessLevel | null = null;
+    for (const [uid, level] of Object.entries(acl)) {
+      if (!VALID_ACCESS_LEVELS.has(level)) continue;
+      if (normalizeIdentityEmail(this.users.get(uid)?.email) !== targetEmail) continue;
+      if (!best || ACL_LEVEL_RANK[level] > ACL_LEVEL_RANK[best]) best = level;
+    }
+    return best;
+  }
+
   getEffectiveAccess(rule: CarnetAccessRule, user?: UserProfile | null): CarnetAccessLevel {
     const targetUser = user === undefined ? this.getActiveUser() : user;
     if (!targetUser || !rule) return 'none';
-    const isOwner =
-      rule.ownerUserId === targetUser.userId ||
-      (rule.ownerUserId === null && (this.users.size <= 1 || targetUser.role === 'admin'));
+    const isOwner = this.isEquivalentOwner(rule, targetUser);
     if (rule.visibility === 'private') return isOwner ? 'write' : 'none';
     if (rule.visibility === 'shared') {
       if (isOwner) return 'write';
-      const aclAccess = rule.acl?.[targetUser.userId];
-      return aclAccess && VALID_ACCESS_LEVELS.has(aclAccess) ? aclAccess : 'none';
+      return this.resolveAclAccess(rule.acl, targetUser) ?? 'none';
     }
     if (rule.visibility === 'public') {
       if (targetUser.role === 'admin' || isOwner) return 'write';
-      const aclAccess = rule.acl?.[targetUser.userId];
-      return aclAccess && VALID_ACCESS_LEVELS.has(aclAccess) ? aclAccess : targetUser.defaultPublicCarnetAccess ?? 'read';
+      return this.resolveAclAccess(rule.acl, targetUser) ?? (targetUser.defaultPublicCarnetAccess ?? 'read');
     }
     return 'none';
   }

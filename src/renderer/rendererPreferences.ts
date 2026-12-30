@@ -186,6 +186,8 @@ export async function hydrateShellPreferences(params: {
   readonly userContext: UserContext;
   readonly entitlementGate: EntitlementGate;
   readonly menuDrawer: MainMenuDrawerController | null;
+  readonly googleAccountEmail?: string | null;
+  readonly googleAccountDisplayName?: string | null;
   readonly isDisposed: () => boolean;
 }): Promise<{
   readonly theme: string | null;
@@ -208,23 +210,46 @@ export async function hydrateShellPreferences(params: {
     writeVisualBootCache({ theme: th });
   }
 
-  for (const ps of profiles) {
-    params.userContext.upsertUser(normalizeUserProfile({ ...ps.payload, userId: ps.id }));
-  }
-  const hasSavedActive = (
-    devSettings.activeUserId &&
-    profiles.some((ps) => ps.id === devSettings.activeUserId)
-  );
-  let uid = hasSavedActive ? devSettings.activeUserId : (profiles[0]?.id ?? null);
-  let reconciled = false;
-
   const normEmail = (raw: unknown): string =>
     typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-  const activeSpace = uid ? profiles.find((ps) => ps.id === uid) : undefined;
-  const activeEmail = normEmail(activeSpace?.payload?.email);
-  if (activeEmail.length > 0) {
-    const matching = profiles.filter((ps) => normEmail(ps.payload?.email) === activeEmail);
-    if (matching.length > 1) {
+  const normName = (raw: unknown): string =>
+    typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  const isCustomName = (n: string): boolean => n.length > 0 && n !== 'utilisateur' && n !== 'cami';
+  const googleEmail = normEmail(params.googleAccountEmail);
+  const googleDisplayName =
+    typeof params.googleAccountDisplayName === 'string' ? params.googleAccountDisplayName.trim() : '';
+
+  const normalizedProfiles = profiles.map((ps) =>
+    normalizeUserProfile({ ...ps.payload, userId: ps.id })
+  );
+  const hasSavedActive = (
+    devSettings.activeUserId &&
+    normalizedProfiles.some((p) => p.userId === devSettings.activeUserId)
+  );
+  let uid = hasSavedActive ? devSettings.activeUserId : (normalizedProfiles[0]?.userId ?? null);
+  let reconciled = false;
+
+  if (normalizedProfiles.length > 0) {
+    const activeProfile = uid ? normalizedProfiles.find((p) => p.userId === uid) : undefined;
+    const activeEmail = normEmail(activeProfile?.email);
+    const matchEmail = activeEmail || googleEmail;
+    let matching = matchEmail.length > 0
+      ? normalizedProfiles.filter((p) => normEmail(p.email) === matchEmail)
+      : [];
+    if (matching.length === 0 && activeProfile) {
+      const activeNormName = normName(activeProfile.displayName);
+      if (isCustomName(activeNormName)) {
+        matching = normalizedProfiles.filter((p) => {
+          if (normName(p.displayName) !== activeNormName) return false;
+          const pe = normEmail(p.email);
+          return pe.length === 0 || (matchEmail.length > 0 && pe === matchEmail);
+        });
+      }
+    }
+    const needsPick =
+      matching.length > 1 ||
+      (matching.length === 1 && matching[0]!.userId !== uid);
+    if (needsPick) {
       const carnets = await params.queryBus.listSpaces('carnet');
       if (params.isDisposed()) return null;
       const ownedCount = new Map<string, number>();
@@ -236,21 +261,43 @@ export async function hydrateShellPreferences(params: {
         if (ownerId) ownedCount.set(ownerId, (ownedCount.get(ownerId) ?? 0) + 1);
       }
       const best = [...matching].sort((a, b) => {
-        const ca = ownedCount.get(a.id) ?? 0;
-        const cb = ownedCount.get(b.id) ?? 0;
+        const ca = ownedCount.get(a.userId) ?? 0;
+        const cb = ownedCount.get(b.userId) ?? 0;
         if (ca !== cb) return cb - ca;
-        if (a.id === uid) return -1;
-        if (b.id === uid) return 1;
-        return a.id.localeCompare(b.id);
+        const ea = normEmail(a.email) === matchEmail && matchEmail.length > 0 ? 1 : 0;
+        const eb = normEmail(b.email) === matchEmail && matchEmail.length > 0 ? 1 : 0;
+        if (ea !== eb) return eb - ea;
+        if (a.userId === uid) return -1;
+        if (b.userId === uid) return 1;
+        return a.userId.localeCompare(b.userId);
       })[0];
-      if (best && best.id !== uid) {
-        uid = best.id;
+      if (best && best.userId !== uid) {
+        uid = best.userId;
         reconciled = true;
       }
     }
+
+    const hydratedProfiles = normalizedProfiles.map((p) => {
+      if (p.userId !== uid || googleEmail.length === 0) return p;
+      if (normEmail(p.email).length > 0) return p;
+      return {
+        ...p,
+        email: googleEmail,
+        ...(p.displayName === 'Utilisateur' && googleDisplayName ? { displayName: googleDisplayName } : {}),
+      };
+    });
+    params.userContext.setUsers(hydratedProfiles, uid);
+  } else if (googleEmail.length > 0) {
+    const cur = params.userContext.getActiveUser();
+    if (cur && normEmail(cur.email).length === 0) {
+      params.userContext.upsertUser({
+        ...cur,
+        email: googleEmail,
+        ...(cur.displayName === 'Utilisateur' && googleDisplayName ? { displayName: googleDisplayName } : {}),
+      });
+    }
   }
 
-  if (uid) params.userContext.setActiveUser(uid);
   await params.dataPort.setDeviceKv('active_user_id', uid ?? null);
   if (reconciled && uid) {
     await params.dataPort.setDeviceKv('device_settings', {

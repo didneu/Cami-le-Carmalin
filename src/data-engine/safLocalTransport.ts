@@ -90,8 +90,8 @@ function isIgnoredScanFilename(name: string): boolean {
  * (`manifest.json`, `snapshots/base_active.pack`, `deltas/dev_<id>.jsonl`, `medias/`, `backups/`).
  */
 export class SafLocalSyncTransport implements SyncTransportAdapter {
-  readonly kind: Extract<DeltaSyncTransportKind, 'local_folder' | 'android_saf'>;
-  readonly transportId: string;
+  private _kind: Extract<DeltaSyncTransportKind, 'local_folder' | 'android_saf'>;
+  private readonly _transportIdOverride?: string;
 
   private rootHandle: SafDirectoryHandleLike | null;
   private readonly idbStore: SafIdbHandleStore;
@@ -108,17 +108,26 @@ export class SafLocalSyncTransport implements SyncTransportAdapter {
     this.rootHandle = options?.rootHandle ?? null;
     this.idbStore = options?.idbStore ?? createInMemorySafHandleStore();
     this.host = options?.host;
-    this.kind = options?.kind ?? 'local_folder';
-    const folderKey = this.rootHandle
-      ? resolveSafFolderKey(this.rootHandle)
-      : DEFAULT_SAF_ROOT_FOLDER_NAME;
-    this.transportId = options?.transportId ?? `${this.kind}:${folderKey}`;
+    this._kind = options?.kind ?? 'local_folder';
+    this._transportIdOverride = options?.transportId;
     this.gestureState = createSafGestureSessionState();
     this.writeRetryCount = Math.max(0, Math.trunc(options?.writeRetryCount ?? DEFAULT_WRITE_RETRY_COUNT));
     this.writeRetryDelayMs = Math.max(
       0,
       Math.trunc(options?.writeRetryDelayMs ?? DEFAULT_WRITE_RETRY_DELAY_MS)
     );
+  }
+
+  get kind(): Extract<DeltaSyncTransportKind, 'local_folder' | 'android_saf'> {
+    return this._kind;
+  }
+
+  get transportId(): string {
+    return this._transportIdOverride ?? `${this._kind}:${this.getFolderKey()}`;
+  }
+
+  setKind(kind: Extract<DeltaSyncTransportKind, 'local_folder' | 'android_saf'>): void {
+    this._kind = kind;
   }
 
   getRootHandle(): SafDirectoryHandleLike | null {
@@ -166,7 +175,7 @@ export class SafLocalSyncTransport implements SyncTransportAdapter {
     if (typeof picker !== 'function') {
       throw new SyncTransportError('IO_ERROR', 'FSA showDirectoryPicker is not supported by host.');
     }
-    void this.prepareFsaUserGestureIfActive({ forceManual: true });
+    this.gestureState.manualGestureUntilMs = (this.host?.now?.() ?? Date.now()) + 15_000;
     let handle: SafDirectoryHandleLike;
     try {
       handle = await picker({ id: 'cami_carmalin_root', mode: 'readwrite' });

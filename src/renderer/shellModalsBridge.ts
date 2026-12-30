@@ -73,6 +73,7 @@ export interface ShellModalsBridgeOptions {
   readonly getMenuDrawer?: () => MainMenuDrawerController | null;
   readonly onSettingsApplied?: (settings: LocalDeviceSettings) => void | Promise<void>;
   readonly onAfterRestore?: () => void | Promise<void>;
+  readonly onAfterProfileSaved?: () => void | Promise<void>;
   readonly onReloadView?: () => void | Promise<void>;
   readonly onCarnetDeleted?: (deletedCarnetId: UUIDv7) => void | Promise<void>;
   readonly onCheckDuplicates?: (carnetId: UUIDv7) => void;
@@ -182,7 +183,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         writeVisualBootCache({ theme: next.globalPrefs.theme });
         await syncBridge?.hydrate();
         pushInfo('notify.saved');
-        await options.onReloadView?.();
+        await (options.onAfterProfileSaved ? options.onAfterProfileSaved() : options.onReloadView?.());
       },
     });
     return track(modal);

@@ -317,8 +317,14 @@ export function openFirstRunChoiceModal(opts: OpenFirstRunChoiceModalOptions): M
       variant,
       doc,
       onClick: () => {
+        let pending: void | Promise<void>;
+        try {
+          pending = fn();
+        } catch {
+          pending = undefined;
+        }
         void modal.close('programmatic');
-        void fn();
+        void Promise.resolve(pending).catch(() => undefined);
       },
     });
     btn.element.setAttribute('data-first-run-choice', id);

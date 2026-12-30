@@ -29,6 +29,7 @@ import {
 import type { GoogleDriveSyncTransport } from '../data-engine/googleDriveTransport.ts';
 import type { GoogleDriveAuthSessionLike } from '../data-engine/googleDriveTransportHelpers.ts';
 import type { PowerAndSyncGovernor } from '../data-engine/powerGovernor.ts';
+import type { SafDirectoryHandleLike } from '../data-engine/safLocalHelpers.ts';
 import type { SafLocalSyncTransport } from '../data-engine/safLocalTransport.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { ComfortDevicePrefs, DeviceProfileManager } from '../kernel/deviceProfileManager.ts';
@@ -47,6 +48,7 @@ export interface SyncGoogleDriveAuthAdapter extends GoogleDriveAuthSessionLike {
     readonly connected: boolean;
     readonly state: DeltaSyncState;
     readonly accountEmail?: string | null;
+    readonly accountDisplayName?: string | null;
     readonly needsReconnectDrive: boolean;
     readonly lastSuccessAtMs: number | null;
     readonly lastErrorCode?: string;
@@ -68,6 +70,7 @@ export interface SyncGoogleDriveAuthAdapter extends GoogleDriveAuthSessionLike {
 }
 
 export interface LazyShellSyncProviders {
+  readonly pickLocalDirectoryNow?: () => Promise<SafDirectoryHandleLike>;
   readonly loadSafTransport?: () => Promise<SafLocalSyncTransport | null>;
   readonly loadGoogleDrive?: () => Promise<{
     readonly authSession: SyncGoogleDriveAuthAdapter;
@@ -85,6 +88,7 @@ export interface HeaderAuthAndSyncSnapshot {
   readonly pendingOpsCount: number;
   readonly lastErrorCode?: string;
   readonly accountLabel?: string | null;
+  readonly accountDisplayName?: string | null;
   readonly localFolderName?: string | null;
   readonly hasLocalFolderHandle?: boolean;
 }
@@ -124,7 +128,10 @@ export interface ShellSyncAndProfileBridgeController {
   handleHeaderReconnectDrive(): Promise<void>;
   handleHeaderSyncBadgeClick(): Promise<void>;
   runSyncNow(opts?: { readonly manual?: boolean }): Promise<boolean>;
-  chooseLocalFolder(): Promise<void>;
+  chooseLocalFolder(
+    preferredKind?: 'local_folder' | 'android_saf',
+    options?: { readonly suppressToast?: boolean }
+  ): Promise<void>;
   connectGoogleDrive(): Promise<void>;
   disconnectSync(): Promise<void>;
   getGlobalSyncConnectionOptions(): GlobalSyncConnectionOptions;
@@ -372,4 +379,85 @@ export async function persistSyncTransportPreference(
   } catch {
     // Conserver le transport actif en mémoire même si l'espace global est indisponible
   }
+}
+
+export interface LocalFolderErrorDiagnosis {
+  readonly kind: 'aborted' | 'iframe_blocked' | 'unsupported' | 'permission_denied' | 'generic';
+  readonly titleKey: string;
+  readonly whyKey: string;
+  readonly howToUnblockKey: string;
+  readonly dedupeKey: string;
+}
+
+export function isWindowInIframe(win?: Window): boolean {
+  const target = win ?? (typeof window !== 'undefined' ? window : undefined);
+  if (!target) return false;
+  try {
+    return target.self !== target.top;
+  } catch {
+    return true;
+  }
+}
+
+export function classifyLocalFolderError(
+  err: unknown,
+  preferredKind: 'local_folder' | 'android_saf',
+  inIframe: boolean
+): LocalFolderErrorDiagnosis {
+  if (isSyncAbortError(err)) {
+    return {
+      kind: 'aborted',
+      titleKey: '',
+      whyKey: '',
+      howToUnblockKey: '',
+      dedupeKey: 'sync-saf-aborted',
+    };
+  }
+  const name = err && typeof err === 'object' ? String((err as { name?: unknown }).name ?? '') : '';
+  const code = err && typeof err === 'object' ? String((err as { code?: unknown }).code ?? '') : '';
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err ?? '').toLowerCase();
+
+  if (code === 'SAF_UNSUPPORTED_BROWSER' || msg.includes('not supported by host')) {
+    return {
+      kind: 'unsupported',
+      titleKey:
+        preferredKind === 'android_saf'
+          ? 'sync.saf_android_unsupported_title'
+          : 'sync.saf_unsupported_title',
+      whyKey: 'sync.saf_unsupported_why',
+      howToUnblockKey: 'sync.saf_unsupported_how',
+      dedupeKey: 'sync-saf-picker-error',
+    };
+  }
+
+  if (
+    name === 'SecurityError' &&
+    (inIframe || msg.includes('sub frame') || msg.includes('iframe') || msg.includes('cross origin'))
+  ) {
+    return {
+      kind: 'iframe_blocked',
+      titleKey: 'sync.saf_iframe_blocked_title',
+      whyKey: 'sync.saf_iframe_blocked_why',
+      howToUnblockKey: 'sync.saf_iframe_blocked_how',
+      dedupeKey: 'sync-saf-picker-error',
+    };
+  }
+
+  if (name === 'NotAllowedError' || name === 'SecurityError' || code === 'AUTH_EXPIRED') {
+    return {
+      kind: 'permission_denied',
+      titleKey: 'sync.saf_permission_denied_title',
+      whyKey: 'sync.saf_permission_denied_why',
+      howToUnblockKey: 'sync.saf_permission_denied_how',
+      dedupeKey: 'sync-saf-picker-error',
+    };
+  }
+
+  return {
+    kind: 'generic',
+    titleKey: 'sync.state_error',
+    whyKey: 'sync.manual_error_why',
+    howToUnblockKey: 'sync.manual_error_how',
+    dedupeKey: 'sync-saf-picker-error',
+  };
 }

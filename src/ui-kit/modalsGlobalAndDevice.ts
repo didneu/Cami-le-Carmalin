@@ -349,9 +349,9 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
         }
       }
     },
-    onActionError: (msg) => {
-      saveErrorEl.textContent = msg;
-      saveErrorEl.removeAttribute('hidden');
+    onActionError: () => {
+      saveErrorEl.setAttribute('hidden', '');
+      saveErrorEl.textContent = '';
     },
   });
 

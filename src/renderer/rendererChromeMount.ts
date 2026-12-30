@@ -257,6 +257,7 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     i18n: p.i18nSvc,
     now: p.nowFn,
     onAfterRestore: p.onAfterRestore,
+    onAfterProfileSaved: p.onAfterSyncReload,
     onReloadView: p.onRequestRefresh,
     onSettingsApplied: async (s) => {
       p.setDevMode(s.devMode);
