@@ -191,11 +191,11 @@ function buildOrderBySql(query: PaginatedRecordsQuery): string {
     case 'title':
       return `LOWER(r.title) ${dir}, r.id ASC`;
     case 'start_local':
-      return `CASE WHEN r.start_local IS NULL THEN 1 ELSE 0 END ASC, r.start_local ${dir}, r.id ASC`;
+      return `CASE WHEN r.start_local IS NULL THEN 1 ELSE 0 END ASC, r.start_local ${dir}, r.rank_key ASC, r.id ASC`;
     case 'due_local':
-      return `CASE WHEN r.due_local IS NULL THEN 1 ELSE 0 END ASC, r.due_local ${dir}, r.id ASC`;
+      return `CASE WHEN r.due_local IS NULL THEN 1 ELSE 0 END ASC, r.due_local ${dir}, r.rank_key ASC, r.id ASC`;
     case 'end_local':
-      return `r.end_local IS NULL, r.end_local ${dir}, r.updated_at_ms DESC, r.id ASC`;
+      return `r.end_local IS NULL, r.end_local ${dir}, r.updated_at_ms DESC, r.rank_key ASC, r.id ASC`;
     case 'priority':
       return dir === 'DESC'
         ? `${PRIORITY_RANK_SQL} DESC, r.id ASC`

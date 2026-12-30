@@ -152,6 +152,21 @@ export interface ProjectedListOccurrenceMeta {
   readonly isDetachedOccurrence?: boolean;
 }
 
+/** Position de dépôt hiérarchique WBS lors d'un glisser-déposer en Vue Liste. */
+export type ListRecordHierarchyDropPosition = 'before' | 'after' | 'inside' | 'root';
+
+/** Plan pur de déplacement hiérarchique WBS et d'adoption éventuelle de date cible. */
+export interface ListRecordHierarchyMove {
+  readonly movedRecordId: UUIDv7;
+  readonly targetRecordId: UUIDv7 | null;
+  readonly position: ListRecordHierarchyDropPosition;
+  readonly nextParentId: UUIDv7 | null;
+  readonly rankUpdates: ReadonlyArray<{ readonly id: UUIDv7; readonly rankKey: string }>;
+  readonly adoptedPrimaryDate: string | null;
+  readonly descendantDateShiftDays: number;
+  readonly blockedReason?: 'locked_noop' | 'forbidden';
+}
+
 /** Contexte transmis à `ViewPlugin.mount()` / `update()` pour le rendu d'une vue de Carnet. */
 export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly carnetId: UUIDv7;
@@ -176,6 +191,7 @@ export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly expandedIds?: ReadonlySet<string>;
   readonly expandedDetailIds?: ReadonlySet<string>;
   readonly dndNestingEnabled?: boolean;
+  readonly adoptTargetDateOnDrop?: boolean;
   readonly useExternalActionBar?: boolean;
   readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
   readonly customFields?: readonly FieldDefinition[];
@@ -202,6 +218,7 @@ export interface ViewMountContext<TContainer = DomContainerLike> {
   ) => void;
   readonly onAction?: (actionId: string, state: ViewActionBarState) => void;
   readonly onReorderRecord?: (recordId: UUIDv7, nextRankKey: string) => void;
+  readonly onMoveRecord?: (move: ListRecordHierarchyMove) => void;
   readonly onRestoreRecord?: (recordId: UUIDv7) => void;
   readonly onPurgeRecord?: (recordId: UUIDv7) => void;
   readonly onResetFilters?: () => void;

@@ -200,9 +200,20 @@ export function readRecordFacetSortValue(
   return null;
 }
 
+function compareStr(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function compareRankAndId(left: CanonicalRecord, right: CanonicalRecord): number {
+  const rankCmp = compareStr(left.rankKey, right.rankKey);
+  if (rankCmp !== 0) return rankCmp;
+  return compareStr(left.id, right.id);
+}
+
 /**
  * Compare deux fiches par valeur de facette (`sortBy: 'facet'` + `sortFacetKey`, `1A`).
- * Les valeurs absentes (`null`) sont toujours placées en fin de liste, puis tie-break sur `id ASC`.
+ * Les valeurs absentes (`null`) sont toujours placées en fin de liste,
+ * puis tie-break strict sur `rankKey ASC` et `id ASC` (aligné SQLite).
  */
 export function compareRecordsByFacet(
   left: CanonicalRecord,
@@ -214,7 +225,7 @@ export function compareRecordsByFacet(
   const rightVal = readRecordFacetSortValue(right, sortFacetKey);
 
   if (leftVal === null && rightVal === null) {
-    return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+    return compareRankAndId(left, right);
   }
   if (leftVal === null) return 1;
   if (rightVal === null) return -1;
@@ -225,13 +236,11 @@ export function compareRecordsByFacet(
   } else if (typeof leftVal === 'boolean' && typeof rightVal === 'boolean') {
     cmp = Number(leftVal) - Number(rightVal);
   } else {
-    const leftText = String(leftVal).toLowerCase();
-    const rightText = String(rightVal).toLowerCase();
-    cmp = leftText < rightText ? -1 : leftText > rightText ? 1 : 0;
+    cmp = compareStr(String(leftVal).toLowerCase(), String(rightVal).toLowerCase());
   }
 
   if (cmp !== 0) {
     return direction === 'desc' ? -cmp : cmp;
   }
-  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+  return compareRankAndId(left, right);
 }

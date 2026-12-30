@@ -1455,4 +1455,33 @@ test('Prompt 2 — tri end_local ASC/DESC (nulls en fin) & filtre critique_dynam
   }
 });
 
+test('recordsRepository — tie-breaker rank_key ASC identique en SQLite et en RAM pour même start_local', () => {
+  const driver = createNodeSqliteTestDriver();
+  try {
+    initializeCanonicalDatabase(driver);
+    const carnetId = generateUuidV7();
+    const ctxGen = createTestContextFactory('dev-rank-tie');
 
+    // ID créé en premier avec rankKey plus grand ('b0'), ID créé en second avec rankKey plus petit ('a0')
+    const recRankB = upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Même date rang b0', rankKey: 'b0',
+      startLocal: '2026-07-10', facets: { custom: { groupe: 'G1' } },
+    }, ctxGen.next());
+    const recRankA = upsertRecord(driver, {
+      ownerCarnetId: carnetId, title: 'Même date rang a0', rankKey: 'a0',
+      startLocal: '2026-07-10', facets: { custom: { groupe: 'G1' } },
+    }, ctxGen.next());
+
+    const sqlOrder = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId, sortBy: 'start_local', sortDirection: 'asc', limit: 30, offset: 0,
+    }).items.map((r) => r.id);
+    const ramFacetOrder = queryRecordsPage(driver, {
+      ownerCarnetId: carnetId, sortBy: 'facet', sortFacetKey: 'custom:groupe', sortDirection: 'asc', limit: 30, offset: 0,
+    }).items.map((r) => r.id);
+
+    assert.deepEqual(sqlOrder, [recRankA.id, recRankB.id]);
+    assert.deepEqual(ramFacetOrder, [recRankA.id, recRankB.id]);
+  } finally {
+    driver.close();
+  }
+});
