@@ -21,11 +21,13 @@ import type { UserMenuPreferences } from '../contracts/extensibility.ts';
 import { MockEvent, installDomHarness } from './helpers/domTestHarness.ts';
 import { createNavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import { createHeaderOptionM1, type HeaderCarnetSummary } from '../ui-kit/headerOptionM1.ts';
+import { orderToolbarActions } from '../ui-kit/headerOptionM1Helpers.ts';
 import { createMainMenuDrawer } from '../ui-kit/mainMenuDrawer.ts';
 import { createFirstRunScreen, type FirstRunProfileDraft } from '../ui-kit/firstRunScreen.ts';
 import type { BriquePlugin } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
+import { buildV1HeaderToolbarActions } from '../renderer/headerToolbarBuilder.ts';
 import { createCarnetToolsAndShareBridge } from '../renderer/carnetToolsAndShareBridge.ts';
 import type { ShellModalsBridgeController } from '../renderer/shellModalsBridge.ts';
 import { createShellSyncAndProfileBridge } from '../renderer/shellSyncAndProfileBridge.ts';
@@ -825,5 +827,87 @@ test('Lot 4.1d.8 — shellSyncAndProfileBridge : état découplé Auth vs Synchr
     harness.cleanup();
   }
 });
+
+test('headerOptionM1 (Prompt 4) — zéro chevron, clic #brand-logo démonte Ligne 2, 8 icônes v1 & ordre libre', () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+    const builtLocked = buildV1HeaderToolbarActions({
+      i18nSvc: defaultI18n,
+      trashCount: 0,
+      includeTrashed: false,
+      readOnly: false,
+      showCompleted: false,
+      showRecurrences: false,
+      allSelected: false,
+      dndNestingEnabled: false,
+      allExpanded: false,
+      hasExpandableParents: false,
+      canLockNow: false,
+      onOpenTrash: () => {},
+    });
+    const iconById = new Map(builtLocked.map((a) => [a.id, a.iconId]));
+    assert.equal(iconById.get('new_element'), '25B');
+    assert.equal(iconById.get('display_filters'), '17B');
+    assert.equal(iconById.get('tools'), '57B');
+    assert.equal(iconById.get('show_completed'), '8B');
+    assert.equal(iconById.get('show_recurrences'), '9B');
+    assert.equal(iconById.get('select_all'), '10B');
+    assert.equal(iconById.get('dnd_nesting'), '11B');
+    assert.equal(iconById.get('print'), '29B');
+    const nestingLocked = builtLocked.find((a) => a.id === 'dnd_nesting');
+    assert.equal(nestingLocked?.className, 'is-nesting-locked');
+    assert.equal(nestingLocked?.title, defaultI18n.t('nav.dnd_nesting_off'));
+
+    const customOrder = ['trash', 'dnd_nesting', 'print', 'new_element'];
+    const ordered = orderToolbarActions(builtLocked, {
+      preset: 'personnalise',
+      pinnedActionIds: ['new_element', 'display_filters'],
+      actionOrder: customOrder,
+    });
+    assert.deepEqual(ordered.slice(0, 4).map((a) => a.id), customOrder);
+
+    const toggled: boolean[] = [];
+    const header = createHeaderOptionM1({
+      activeCarnet: SAMPLE_CARNETS[0],
+      carnets: SAMPLE_CARNETS.slice(0, 2),
+      securityState: 'unsecured',
+      toolbarActions: builtLocked,
+      stack,
+      doc,
+      onToggleToolbar: (c) => toggled.push(c),
+    });
+    header.mount(doc.body);
+
+    assert.equal(doc.querySelector('.cami-toolbar-toggle'), null, 'Zéro chevron ▴/▾ dans le DOM');
+    assert.notEqual(doc.querySelector('.cami-header-toolbar'), null);
+    assert.equal(header.element.getAttribute('data-toolbar-collapsed'), 'false');
+
+    const brandBtn = doc.querySelector('.cami-header-brand-btn[data-action="toggle-toolbar"]') as HTMLElement;
+    assert.ok(brandBtn);
+    assert.ok(brandBtn.querySelector('#brand-logo'), '#brand-logo reste à l’intérieur du bouton');
+    assert.equal(brandBtn.getAttribute('aria-expanded'), 'true');
+
+    brandBtn.click();
+    assert.deepEqual(toggled, [true]);
+    assert.equal(doc.querySelector('.cami-header-toolbar'), null, 'Ligne 2 démontée totalement du DOM');
+    assert.equal(header.element.getAttribute('data-toolbar-collapsed'), 'true');
+    assert.equal(doc.documentElement.style.getPropertyValue('--cami-header-total-height'), '56px');
+
+    const brandBtn2 = doc.querySelector('.cami-header-brand-btn[data-action="toggle-toolbar"]') as HTMLElement;
+    assert.equal(brandBtn2.getAttribute('aria-expanded'), 'false');
+    brandBtn2.click();
+    assert.deepEqual(toggled, [true, false]);
+    assert.notEqual(doc.querySelector('.cami-header-toolbar'), null, 'Ligne 2 réapparaît au second clic');
+    assert.equal(header.element.getAttribute('data-toolbar-collapsed'), 'false');
+
+    header.unmount();
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
 
 

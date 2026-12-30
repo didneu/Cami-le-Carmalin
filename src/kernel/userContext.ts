@@ -23,8 +23,8 @@ const VALID_ROLES = new Set<UserRole>(['admin', 'standard']);
 const VALID_APP_MODES = new Set<AppMode>(['simple', 'expert']);
 const VALID_ACCESS_LEVELS = new Set<CarnetAccessLevel>(['none', 'read', 'write']);
 const VALID_MENU_PRESETS = new Set<UserMenuPreset>(['epure', 'complet', 'personnalise']);
-const DEFAULT_PINNED_ACTIONS = ['menu_main', 'carnet_selector', 'new_element', 'display_filters', 'tools'] as const;
-const DEFAULT_ACTION_ORDER = ['menu_main', 'carnet_selector', 'new_element', 'display_filters', 'tools', 'quick_zoom', 'print', 'trash'] as const;
+const DEFAULT_PINNED_ACTIONS = ['new_element', 'display_filters', 'tools'] as const;
+const DEFAULT_ACTION_ORDER = [] as const;
 const KNOWN_KEYS = new Set<string>([
   'userId', 'displayName', 'email', 'personRecordId', 'icsOwnCalendarTarget', 'icsPreferLocalOpen',
   'role', 'locale', 'allowedAppMode', 'defaultPublicCarnetAccess', 'canCreatePrivateCarnet',

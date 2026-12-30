@@ -58,7 +58,11 @@ import {
   detectIsSmallViewport,
   readNonEmptyStr,
 } from './rendererHelpers.ts';
-import { executeActionBarCommand, persistDevModeFlag } from './rendererShellActions.ts';
+import {
+  executeActionBarCommand,
+  persistDevModeFlag,
+  persistToolbarActionOrder,
+} from './rendererShellActions.ts';
 import {
   createShellModalsBridge,
   DEVICE_SETTINGS_KV_KEY,
@@ -377,6 +381,17 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
       });
     },
     onToggleToolbar: p.onUserToggledToolbar,
+    onReorderToolbarActions: (nextOrder) => {
+      persistToolbarActionOrder({
+        nextOrder,
+        userContext: p.userContext,
+        queryBus: p.queryBus,
+        commandBus: p.commandBus,
+        getHeader: () => header,
+        isDisposed: p.isDisposed,
+        pushBlockedResult: p.pushBlockedResult,
+      });
+    },
     onToolbarAction: (actionId) => {
       const space = p.getLastActiveSpace();
       if (actionId === 'new_element' && !p.getReadOnly() && space) {

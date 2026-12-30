@@ -4,10 +4,12 @@ import type { ThemeId } from '../contracts/core.ts';
 import type { UserMenuPreferences, UserMenuPreset, UserProfile } from '../contracts/extensibility.ts';
 import type { DeltaSyncTransportKind, I18nContract } from '../contracts/workers.ts';
 import { i18n as defaultI18n, isLanguageSelectorVisible } from '../i18n/i18n.ts';
+import { createIconSvg, createTrashIconSvg } from '../theme/icons.ts';
 import { applyTheme } from '../theme/themeController.ts';
 import { createButton, type ButtonController } from './button.ts';
 import { clampInt, mkEl, resolveDoc } from './domUtils.ts';
 import { createField, type FieldController } from './field.ts';
+import { bindLazyMenuDrag } from './headerOptionM1Helpers.ts';
 import { createModal, type ModalController } from './modal.ts';
 import {
   createGlobalSyncPanel,
@@ -44,6 +46,8 @@ export interface GlobalAppPreferences {
 export interface MenuActionDescriptor {
   readonly id: string;
   readonly label: string;
+  readonly iconId?: string;
+  readonly trashIcon?: boolean;
   readonly locked?: boolean;
 }
 
@@ -66,15 +70,28 @@ export interface GlobalSettingsModalOptions {
   readonly i18n?: I18nContract;
 }
 
-const DEFAULT_MENU_DEFS: ReadonlyArray<readonly [string, string, boolean]> = [
-  ['menu_main', 'modal1.menu_act_main', true],
-  ['carnet_selector', 'modal1.menu_act_selector', true],
-  ['new_element', 'modal1.menu_act_new', true],
-  ['display_filters', 'modal1.menu_act_filters', true],
-  ['tools', 'modal1.menu_act_tools', true],
-  ['quick_zoom', 'modal1.menu_act_zoom', false],
-  ['print', 'modal1.menu_act_print', false],
-  ['trash', 'modal1.menu_act_trash', false],
+const DEFAULT_MENU_DEFS: ReadonlyArray<{
+  readonly id: string;
+  readonly key: string;
+  readonly iconId?: string;
+  readonly trashIcon?: boolean;
+}> = [
+  { id: 'new_element', key: 'action.new_element', iconId: '25B' },
+  { id: 'quick_voice', key: 'nav.quick_voice', iconId: '26B' },
+  { id: 'display_filters', key: 'nav.display_filters', iconId: '17B' },
+  { id: 'tools', key: 'nav.tools', iconId: '57B' },
+  { id: 'rename_carnet', key: 'nav.rename_carnet', iconId: '5B' },
+  { id: 'save_now', key: 'nav.save_now', iconId: '6B' },
+  { id: 'show_completed', key: 'nav.show_completed', iconId: '8B' },
+  { id: 'show_recurrences', key: 'nav.show_recurrences', iconId: '9B' },
+  { id: 'select_all', key: 'nav.select_all', iconId: '10B' },
+  { id: 'dnd_nesting', key: 'nav.dnd_nesting', iconId: '11B' },
+  { id: 'toggle_expand_all', key: 'nav.expand_all', iconId: '13B' },
+  { id: 'sort_order', key: 'nav.sort_order', iconId: '18B' },
+  { id: 'quick_zoom', key: 'nav.quick_zoom', iconId: '33B' },
+  { id: 'print', key: 'nav.print', iconId: '29B' },
+  { id: 'vault_lock', key: 'nav.vault_lock', iconId: '3B' },
+  { id: 'trash', key: 'nav.trash', trashIcon: true },
 ];
 
 const THEME_DEFS: ReadonlyArray<readonly [ThemeId, string]> = [
@@ -96,9 +113,15 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
   const t = options.i18n ?? defaultI18n;
   const stack = options.stack ?? navigationOverlayStack;
   const initialTheme = options.globalPrefs.theme;
-  const catalog =
+  const catalog: readonly MenuActionDescriptor[] =
     options.availableMenuActions ??
-    DEFAULT_MENU_DEFS.map(([id, key, locked]) => ({ id, label: t.t(key), locked }));
+    DEFAULT_MENU_DEFS.map((d) => ({
+      id: d.id,
+      label: t.t(d.key),
+      iconId: d.iconId,
+      trashIcon: d.trashIcon,
+      locked: false,
+    }));
 
   let draftProfile: UserProfile = {
     ...options.profile,
@@ -239,7 +262,7 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
   themeSec.appendChild(themeGroup);
   content.appendChild(themeSec);
 
-  // 3. Personnalisation des menus (Option M1)
+  // 3. Personnalisation des menus (Ligne 2 uniquement — Ligne 1 figée)
   const menuSec = mkSection(doc, t.t('modal1.menu_custom_section'));
   const orderListHost = mkEl(doc, 'div', 'cami-menu-order-list');
   let rowButtons: ButtonController[] = [];
@@ -277,6 +300,20 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
       renderMenuOrderList();
     },
   });
+  menuSec.appendChild(mkEl(doc, 'p', 'cami-menu-order-hint', t.t('modal1.menu_drag_hint')));
+
+  const unbindModalDnd = bindLazyMenuDrag({
+    doc,
+    host: orderListHost,
+    mode: 'vertical',
+    targetAttr: 'data-menu-order-id',
+    getFullOrder: () => getOrderedIds(),
+    onReorder: (nextOrder) => {
+      presetField.setValue('personnalise');
+      updateMenuPrefs({ preset: 'personnalise', actionOrder: [...nextOrder] });
+      renderMenuOrderList();
+    },
+  });
 
   function renderMenuOrderList(): void {
     for (const rb of rowButtons) rb.unmount();
@@ -288,7 +325,15 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
       const row = mkEl(doc, 'div', 'cami-menu-order-row');
       row.setAttribute('data-menu-order-id', id);
       if (desc.locked) row.setAttribute('data-locked-action', 'true');
-      row.appendChild(mkEl(doc, 'span', undefined, desc.label));
+      const iconWrap = mkEl(doc, 'span', 'cami-menu-order-icon');
+      iconWrap.setAttribute('aria-hidden', 'true');
+      if (desc.trashIcon) {
+        iconWrap.appendChild(createTrashIconSvg({ sizePx: 18, doc }));
+      } else if (desc.iconId) {
+        iconWrap.appendChild(createIconSvg(desc.iconId, { sizePx: 18, doc }));
+      }
+      row.appendChild(iconWrap);
+      row.appendChild(mkEl(doc, 'span', 'cami-menu-order-label', desc.label));
       if (desc.locked) {
         row.appendChild(mkEl(doc, 'span', 'cami-badge', t.t('modal1.menu_locked_tag')));
       } else {
@@ -326,11 +371,21 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
   }
   renderMenuOrderList();
   menuSec.appendChild(orderListHost);
-  pushBtn(menuSec, {
+  const menuActionsRow = mkEl(doc, 'div', 'cami-menu-order-actions');
+  pushBtn(menuActionsRow, {
+    label: t.t('modal1.menu_reset_order'),
+    variant: 'neutral',
+    onClick: () => {
+      updateMenuPrefs({ actionOrder: [] });
+      renderMenuOrderList();
+    },
+  }, ['data-action', 'reset-menu-order']);
+  pushBtn(menuActionsRow, {
     label: t.t('modal1.menu_device_labels_link'),
     variant: 'ghost',
     onClick: () => options.onOpenDeviceLabelsSettings?.(),
   }, ['data-action', 'open-device-labels']);
+  menuSec.appendChild(menuActionsRow);
   content.appendChild(menuSec);
 
   // 4. Dossier externe, Synchronisation & Sécurité
@@ -450,6 +505,7 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
     isDirty: () => dirty,
     onSaveShortcut: () => void submitSave(),
     onClose: (reason) => {
+      unbindModalDnd();
       syncPanel.dispose();
       if (!saved) applyTheme(initialTheme, doc, false);
       for (const f of fields) f.unmount();

@@ -273,8 +273,9 @@ test('Audit Tranche 3.3 (P0.1, P0.2, P0.6, P1.1-P1.5, P1.9, P2.5, P2.6) — focu
     (env.root.querySelector('[data-first-run-action="create-carnet"]') as any).click();
     await waitUntil(() => env.root.querySelector('.cami-workspace') !== null);
 
-    // P2.6 : ruban header replié par défaut sur mobile (isSmallScreen: true)
-    assert.equal(env.root.querySelector('.cami-header-toolbar')?.getAttribute('data-toolbar-collapsed'), 'true');
+    // P2.6 : ruban header replié par défaut sur mobile (isSmallScreen: true) et totalement absent du DOM
+    assert.equal(env.root.querySelector('.cami-header')?.getAttribute('data-toolbar-collapsed'), 'true');
+    assert.equal(env.root.querySelector('.cami-header-toolbar'), null);
 
     const profiles = await env.queryBus.listSpaces('user_profile');
     assert.equal(profiles[0]?.payload?.icsOwnCalendarTarget, '');

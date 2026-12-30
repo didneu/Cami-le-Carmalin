@@ -13,13 +13,16 @@ import { generateUuidV7 } from '../compute/uuidv7.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
 import type { UserContext } from '../kernel/userContext.ts';
+import { createDefaultSoloAdminProfile, normalizeUserProfile } from '../kernel/userContext.ts';
 import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
+import type { HeaderOptionM1Controller } from '../ui-kit/headerOptionM1.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import type { NotificationStackController } from '../ui-kit/notifications.ts';
 import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import type { CarnetViewHostController } from './carnetViewHost.ts';
 import { handleActionBarToggleDone } from './listCompletionHelpers.ts';
 import { buildDuplicateRecord, normalizeViewId } from './rendererHelpers.ts';
+import { createSpaceShell, isPlainObj } from './shellCarnetSettingsMapper.ts';
 import type { ShellModalsBridgeController } from './shellModalsBridge.ts';
 
 export interface ActionBarDispatchDeps {
@@ -405,3 +408,52 @@ export function attachShellGlobalListeners(deps: ShellKeyboardCleanupDeps): Arra
   cleanups.push(() => deps.doc.removeEventListener('keydown', onKeyDown as EventListener));
   return cleanups;
 }
+
+export function persistToolbarActionOrder(params: {
+  readonly nextOrder: readonly string[];
+  readonly userContext: UserContext;
+  readonly queryBus: QueryBus;
+  readonly commandBus: CommandBus;
+  readonly getHeader: () => HeaderOptionM1Controller | null;
+  readonly isDisposed: () => boolean;
+  readonly pushBlockedResult: (res: CommandExecutionResult) => void;
+}): void {
+  if (params.isDisposed()) return;
+  const active = params.userContext.getActiveUser() ?? createDefaultSoloAdminProfile();
+  const prevPrefs = active.menuPrefs;
+  const nextPrefs = {
+    ...prevPrefs,
+    preset: 'personnalise' as const,
+    actionOrder: [...params.nextOrder],
+  };
+  const nextProfile = { ...active, menuPrefs: nextPrefs };
+  params.userContext.upsertUser(nextProfile);
+  params.getHeader()?.update({ menuPrefs: nextPrefs });
+  void (async () => {
+    try {
+      const profileSpaces = await params.queryBus.listSpaces('user_profile');
+      if (params.isDisposed()) return;
+      const matched =
+        profileSpaces.find((s) => s.id === active.userId || s.payload?.userId === active.userId) ??
+        profileSpaces[0];
+      const base = matched ? normalizeUserProfile(matched.payload, active) : active;
+      const mergedProfile: JsonObject = {
+        ...(isPlainObj(matched?.payload) ? matched.payload : {}),
+        ...(base as unknown as JsonObject),
+        menuPrefs: nextPrefs as unknown as JsonObject,
+      };
+      const res = await params.commandBus.dispatch({
+        kind: 'space.upsert',
+        space: createSpaceShell(nextProfile.userId, 'user_profile', nextProfile.displayName, mergedProfile),
+      });
+      if (!res.ok && !params.isDisposed()) {
+        params.userContext.upsertUser({ ...active, menuPrefs: prevPrefs });
+        params.getHeader()?.update({ menuPrefs: prevPrefs });
+        params.pushBlockedResult(res);
+      }
+    } catch {
+      /* ignore unmount race */
+    }
+  })();
+}
+

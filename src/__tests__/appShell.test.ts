@@ -207,6 +207,12 @@ test('mountShell(doc) rétrocompatible monte le Micro-Noyau, First-Run, Menu ☰
     assert.equal(Boolean(harness.document.getElementById('cami-svg-sprite')), true, 'Sprite SVG monté');
     assert.equal(Boolean(harness.document.querySelector('header.cami-header')), true, 'En-tête M1 présent');
     assert.equal(Boolean(harness.document.getElementById('brand-logo')), true, 'Logo #brand-logo présent');
+    assert.equal(
+      Boolean(harness.document.querySelector('.cami-header-brand-btn[data-action="toggle-toolbar"] #brand-logo')),
+      true,
+      'Logo #brand-logo enveloppé dans le bouton bascule Ligne 2'
+    );
+    assert.equal(harness.document.querySelector('.cami-toolbar-toggle'), null, 'Zéro chevron .cami-toolbar-toggle');
     const viewport = harness.document.querySelector('.cami-viewport-main');
     assert.equal(Boolean(viewport?.classList.contains('cami-data-zone')), true, '.cami-data-zone présente');
     assert.equal(Boolean(viewport?.querySelector('.cami-first-run')), true, 'First-Run monté dans le viewport');

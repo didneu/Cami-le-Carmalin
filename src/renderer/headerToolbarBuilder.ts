@@ -46,7 +46,7 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
     {
       id: 'new_element',
       label: t.t('action.new_element'),
-      iconId: '1B',
+      iconId: '25B',
       variant: 'primary',
       requiresWrite: true,
       essential: true,
@@ -65,7 +65,7 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
     {
       id: 'display_filters',
       label: t.t('nav.display_filters'),
-      iconId: '2B',
+      iconId: '17B',
       variant: 'neutral',
       requiresWrite: false,
       essential: true,
@@ -73,7 +73,7 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
     {
       id: 'tools',
       label: t.t('nav.tools'),
-      iconId: '3B',
+      iconId: '57B',
       variant: 'neutral',
       requiresWrite: false,
       essential: true,
@@ -95,7 +95,7 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
     {
       id: 'show_completed',
       label: t.t('nav.show_completed'),
-      iconId: '40B',
+      iconId: '8B',
       variant: 'ghost',
       pressed: ctx.showCompleted,
       requiresWrite: false,
@@ -103,7 +103,7 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
     {
       id: 'show_recurrences',
       label: t.t('nav.show_recurrences'),
-      iconId: '42B',
+      iconId: '9B',
       variant: 'ghost',
       pressed: ctx.showRecurrences,
       requiresWrite: false,
@@ -111,7 +111,7 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
     {
       id: 'select_all',
       label: t.t('nav.select_all'),
-      iconId: '41B',
+      iconId: '10B',
       variant: 'ghost',
       pressed: ctx.allSelected,
       requiresWrite: true,
@@ -119,8 +119,10 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
     {
       id: 'dnd_nesting',
       label: t.t('nav.dnd_nesting'),
-      iconId: '12B',
+      title: ctx.dndNestingEnabled ? t.t('nav.dnd_nesting_on') : t.t('nav.dnd_nesting_off'),
+      iconId: '11B',
       variant: 'ghost',
+      className: ctx.dndNestingEnabled ? undefined : 'is-nesting-locked',
       pressed: ctx.dndNestingEnabled,
       requiresWrite: true,
     },
@@ -150,7 +152,7 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
     {
       id: 'print',
       label: t.t('nav.print'),
-      iconId: '14B',
+      iconId: '29B',
       variant: 'ghost',
       requiresWrite: false,
     },

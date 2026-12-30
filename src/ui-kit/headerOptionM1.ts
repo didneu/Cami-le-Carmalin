@@ -18,6 +18,7 @@ import {
 } from './modalStack.ts';
 import {
   DEFAULT_MOBILE_MAX_ACTIONS,
+  bindLazyMenuDrag,
   buildCarnetSelectorPopover,
   buildSecurityPanelPopover,
   defaultToolbarActions,
@@ -197,150 +198,145 @@ export function createHeaderOptionM1(
   function renderToolbar(readOnly: boolean): void {
     const shouldShow =
       props.showToolbar !== undefined ? props.showToolbar : props.activeCarnet !== null;
-    if (!shouldShow) {
+    const isExpanded = shouldShow && !toolbarCollapsed;
+    headerEl.setAttribute('data-toolbar-collapsed', isExpanded ? 'false' : 'true');
+    if (!isExpanded) {
       updateHeaderTotalHeight(false);
       return;
     }
+
     const toolbarWrap = mkEl(doc, 'div', 'cami-header-toolbar');
     toolbarWrap.setAttribute('role', 'toolbar');
-    toolbarWrap.setAttribute('data-toolbar-collapsed', toolbarCollapsed ? 'true' : 'false');
+    const baseActions =
+      props.toolbarActions ?? defaultToolbarActions(t, props.trashCount ?? 0, props.onOpenTrash);
+    const ordered = orderToolbarActions(baseActions, props.menuPrefs, readOnly);
+    const defaultCap = detectSmallViewport(props.isSmallScreen)
+      ? DEFAULT_MOBILE_MAX_ACTIONS
+      : ordered.length;
+    const cap = Math.max(1, props.maxVisibleToolbarActions ?? defaultCap);
+    const directActions = ordered.length > cap ? ordered.slice(0, cap) : ordered;
+    const overflowActions = ordered.length > cap ? ordered.slice(cap) : [];
+    const labelMode = props.buttonLabelMode ?? 'icon_text';
+    const itemsHost = mkEl(doc, 'div', 'cami-header-toolbar-items');
 
-    const toggleBtn = mkEl(
-      doc,
-      'button',
-      'cami-btn cami-btn--ghost cami-toolbar-toggle',
-      toolbarCollapsed ? '▾' : '▴'
-    ) as HTMLButtonElement;
-    toggleBtn.type = 'button';
-    toggleBtn.setAttribute('data-action', 'toggle-toolbar');
-    toggleBtn.setAttribute('aria-expanded', toolbarCollapsed ? 'false' : 'true');
-    toggleBtn.setAttribute(
-      'aria-label',
-      toolbarCollapsed ? t.t('action.expand') : t.t('action.collapse')
-    );
-    listen(toggleBtn, 'click', () => {
-      toolbarCollapsed = !toolbarCollapsed;
-      props.onToggleToolbar?.(toolbarCollapsed);
-      render();
-    });
-    toolbarWrap.appendChild(toggleBtn);
-
-    if (!toolbarCollapsed) {
-      const baseActions =
-        props.toolbarActions ?? defaultToolbarActions(t, props.trashCount ?? 0, props.onOpenTrash);
-      const ordered = orderToolbarActions(baseActions, props.menuPrefs, readOnly);
-      const defaultCap = detectSmallViewport(props.isSmallScreen)
-        ? DEFAULT_MOBILE_MAX_ACTIONS
-        : ordered.length;
-      const cap = Math.max(1, props.maxVisibleToolbarActions ?? defaultCap);
-      const directActions = ordered.length > cap ? ordered.slice(0, cap) : ordered;
-      const overflowActions = ordered.length > cap ? ordered.slice(cap) : [];
-      const labelMode = props.buttonLabelMode ?? 'icon_text';
-      const itemsHost = mkEl(doc, 'div', 'cami-header-toolbar-items');
-
-      for (const item of directActions) {
-        const hasTrashCount =
-          item.trashIcon && typeof item.counter === 'number' && item.counter > 0;
-        const label = hasTrashCount ? `${item.label} (${item.counter})` : item.label;
-        const hasIcon = Boolean(item.iconId || item.trashIcon);
-        const tooltip = item.title ?? label;
-        const cls = [item.className, item.pressed ? 'cami-toolbar-action--active' : '']
-          .filter(Boolean)
-          .join(' ');
-        const btn = createButton({
-          label,
-          iconId: item.iconId,
-          trashIcon: item.trashIcon,
-          variant: item.variant ?? 'neutral',
-          labelMode: hasIcon || item.variant === 'icon-only' ? 'icon_only' : labelMode,
-          className: cls || undefined,
-          title: tooltip,
-          ariaLabel: tooltip,
-          disabled: item.disabled,
+    for (const item of directActions) {
+      const hasTrashCount =
+        item.trashIcon && typeof item.counter === 'number' && item.counter > 0;
+      const label = hasTrashCount ? `${item.label} (${item.counter})` : item.label;
+      const hasIcon = Boolean(item.iconId || item.trashIcon);
+      const tooltip = item.title ?? label;
+      const cls = [item.className, item.pressed ? 'cami-toolbar-action--active' : '']
+        .filter(Boolean)
+        .join(' ');
+      const btn = createButton({
+        label,
+        iconId: item.iconId,
+        trashIcon: item.trashIcon,
+        variant: item.variant ?? 'neutral',
+        labelMode: hasIcon || item.variant === 'icon-only' ? 'icon_only' : labelMode,
+        className: cls || undefined,
+        title: tooltip,
+        ariaLabel: tooltip,
+        disabled: item.disabled,
+        doc,
+        onClick: () => {
+          item.onClick?.();
+          props.onToolbarAction?.(item.id);
+        },
+      });
+      if (hasTrashCount) {
+        const countBadge = mkEl(
           doc,
-          onClick: () => {
-            item.onClick?.();
-            props.onToolbarAction?.(item.id);
-          },
-        });
-        if (hasTrashCount) {
-          const countBadge = mkEl(
-            doc,
-            'span',
-            'cami-toolbar-trash-count',
-            `(${item.counter})`
-          );
-          countBadge.setAttribute('data-trash-count', String(item.counter));
-          btn.element.appendChild(countBadge);
-        }
-        btn.element.setAttribute('data-action-id', item.id);
-        if (typeof item.pressed === 'boolean') {
-          btn.element.setAttribute('aria-pressed', item.pressed ? 'true' : 'false');
-        }
-        btn.mount(itemsHost);
-        mountedButtons.push(btn);
+          'span',
+          'cami-toolbar-trash-count',
+          `(${item.counter})`
+        );
+        countBadge.setAttribute('data-trash-count', String(item.counter));
+        btn.element.appendChild(countBadge);
       }
-
-      if (overflowActions.length > 0) {
-        const moreBtn = createButton({
-          label: '…',
-          variant: 'ghost',
-          labelMode: 'text_only',
-          ariaLabel: t.t('nav.overflow_more'),
-          title: t.t('nav.overflow_more'),
-          doc,
-          onClick: () =>
-            openOverlayPopover(
-              'cami-toolbar-overflow',
-              t.t('nav.overflow_more'),
-              (panel) => {
-                panel.setAttribute('data-toolbar-overflow-menu', 'true');
-                for (const ov of overflowActions) {
-                  addPopoverBtn(
-                    panel,
-                    ov.label,
-                    'ghost',
-                    () => {
-                      closePopovers();
-                      ov.onClick?.();
-                      props.onToolbarAction?.(ov.id);
-                    },
-                    { 'data-action-id': ov.id },
-                    ov.iconId,
-                    ov.trashIcon,
-                    ov.pressed
-                  );
-                }
-              },
-              moreBtn.element
-            ),
-        });
-        moreBtn.element.setAttribute('data-action', 'toolbar-overflow');
-        moreBtn.mount(itemsHost);
-        mountedButtons.push(moreBtn);
+      btn.element.setAttribute('data-action-id', item.id);
+      if (typeof item.pressed === 'boolean') {
+        btn.element.setAttribute('aria-pressed', item.pressed ? 'true' : 'false');
       }
-
-      if (props.viewSelector && props.viewSelector.options.length > 0) {
-        const selCfg = props.viewSelector;
-        const selectEl = mkEl(doc, 'select', 'cami-field-control cami-header-view-select') as HTMLSelectElement;
-        selectEl.setAttribute('data-header-view-selector', 'true');
-        selectEl.setAttribute('aria-label', selCfg.ariaLabel);
-        for (const opt of selCfg.options) {
-          const optEl = mkEl(doc, 'option', undefined, opt.label) as HTMLOptionElement;
-          optEl.value = opt.id;
-          if (opt.disabled) optEl.disabled = true;
-          if (opt.title) optEl.title = opt.title;
-          if (opt.id === selCfg.activeViewId) optEl.selected = true;
-          selectEl.appendChild(optEl);
-        }
-        selectEl.value = selCfg.activeViewId;
-        listen(selectEl, 'change', () => selCfg.onChange(selectEl.value));
-        itemsHost.appendChild(selectEl);
-      }
-
-      toolbarWrap.appendChild(itemsHost);
+      btn.mount(itemsHost);
+      mountedButtons.push(btn);
     }
 
+    if (overflowActions.length > 0) {
+      const moreBtn = createButton({
+        label: '…',
+        variant: 'ghost',
+        labelMode: 'text_only',
+        ariaLabel: t.t('nav.overflow_more'),
+        title: t.t('nav.overflow_more'),
+        doc,
+        onClick: () =>
+          openOverlayPopover(
+            'cami-toolbar-overflow',
+            t.t('nav.overflow_more'),
+            (panel) => {
+              panel.setAttribute('data-toolbar-overflow-menu', 'true');
+              for (const ov of overflowActions) {
+                addPopoverBtn(
+                  panel,
+                  ov.label,
+                  'ghost',
+                  () => {
+                    closePopovers();
+                    ov.onClick?.();
+                    props.onToolbarAction?.(ov.id);
+                  },
+                  { 'data-action-id': ov.id },
+                  ov.iconId,
+                  ov.trashIcon,
+                  ov.pressed
+                );
+              }
+            },
+            moreBtn.element
+          ),
+      });
+      moreBtn.element.setAttribute('data-action', 'toolbar-overflow');
+      moreBtn.mount(itemsHost);
+      mountedButtons.push(moreBtn);
+    }
+
+    if (props.viewSelector && props.viewSelector.options.length > 0) {
+      const selCfg = props.viewSelector;
+      const selectEl = mkEl(doc, 'select', 'cami-field-control cami-header-view-select') as HTMLSelectElement;
+      selectEl.setAttribute('data-header-view-selector', 'true');
+      selectEl.setAttribute('aria-label', selCfg.ariaLabel);
+      for (const opt of selCfg.options) {
+        const optEl = mkEl(doc, 'option', undefined, opt.label) as HTMLOptionElement;
+        optEl.value = opt.id;
+        if (opt.disabled) optEl.disabled = true;
+        if (opt.title) optEl.title = opt.title;
+        if (opt.id === selCfg.activeViewId) optEl.selected = true;
+        selectEl.appendChild(optEl);
+      }
+      selectEl.value = selCfg.activeViewId;
+      listen(selectEl, 'change', () => selCfg.onChange(selectEl.value));
+      itemsHost.appendChild(selectEl);
+    }
+
+    if (directActions.length > 1) {
+      let currentOrder = ordered.map((a) => a.id);
+      listenerCleanups.push(
+        bindLazyMenuDrag({
+          doc,
+          host: itemsHost,
+          mode: 'horizontal',
+          targetAttr: 'data-action-id',
+          getFullOrder: () => currentOrder,
+          onReorder: (nextOrder) => {
+            currentOrder = [...nextOrder];
+            props.onReorderToolbarActions?.(nextOrder);
+          },
+        })
+      );
+    }
+
+    toolbarWrap.appendChild(itemsHost);
     headerEl.appendChild(toolbarWrap);
     updateHeaderTotalHeight(true);
   }
@@ -354,10 +350,25 @@ export function createHeaderOptionM1(
 
     const active = props.activeCarnet;
     const isReadOnly = active?.readOnly === true;
+    const shouldShowTb =
+      props.showToolbar !== undefined ? props.showToolbar : props.activeCarnet !== null;
     const leftZone = mkEl(doc, 'div', 'cami-header-left');
-    leftZone.appendChild(
+    const brandBtn = mkEl(doc, 'button', 'cami-header-brand-btn') as HTMLButtonElement;
+    brandBtn.type = 'button';
+    brandBtn.setAttribute('data-action', 'toggle-toolbar');
+    brandBtn.setAttribute('aria-expanded', shouldShowTb && !toolbarCollapsed ? 'true' : 'false');
+    const tbTitle = toolbarCollapsed ? t.t('nav.show_toolbar') : t.t('nav.hide_toolbar');
+    brandBtn.setAttribute('title', tbTitle);
+    brandBtn.setAttribute('aria-label', tbTitle);
+    brandBtn.appendChild(
       createBrandLogoSvg({ sizePx: 32, id: 'brand-logo', ariaLabel: t.t('app.name'), doc })
     );
+    listen(brandBtn, 'click', () => {
+      toolbarCollapsed = !toolbarCollapsed;
+      props.onToggleToolbar?.(toolbarCollapsed);
+      render();
+    });
+    leftZone.appendChild(brandBtn);
 
     const menuBtn = createButton({
       label: '☰',

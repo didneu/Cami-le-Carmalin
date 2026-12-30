@@ -1109,5 +1109,9 @@
   "nav.print": "Imprimer",
   "nav.vault_lock": "Coffre-fort",
   "nav.view_selector_future": "Bientôt disponible",
-  "nav.sync_profile_reconciled": "Profil utilisateur synchronisé : accès en écriture rétabli."
+  "nav.sync_profile_reconciled": "Profil utilisateur synchronisé : accès en écriture rétabli.",
+  "nav.hide_toolbar": "Masquer la barre d'outils",
+  "nav.show_toolbar": "Afficher la barre d'outils",
+  "modal1.menu_reset_order": "Réinitialiser l'ordre par défaut",
+  "modal1.menu_drag_hint": "Glissez-déposez les boutons (ou utilisez ↑ / ↓) pour réorganiser la barre d'outils."
 }

@@ -279,14 +279,16 @@ test('Modale 1 (Global) — Portée globale, 4 thèmes immédiats, menus ↑/↓
     }
     (modal.element.querySelector('[data-theme-choice="forest"]') as HTMLElement).click();
 
-    // Réordonnancement ↑ / ↓ des menus (quick_zoom passe au-dessus de tools)
+    // Réordonnancement ↑ / ↓ des menus (quick_zoom passe au-dessus de tools, zéro bouton Ligne 1 figé)
     const quickZoomRow = modal.element.querySelector('[data-menu-order-id="quick_zoom"]')!;
     (quickZoomRow.querySelector('[data-menu-move="up"]') as HTMLElement).click();
     const orderAfter = Array.from(modal.element.querySelectorAll('[data-menu-order-id]')).map((el) =>
       el.getAttribute('data-menu-order-id')
     );
     assert.ok(orderAfter.indexOf('quick_zoom') < orderAfter.indexOf('tools'));
-    assert.ok(modal.element.querySelector('[data-menu-order-id="menu_main"][data-locked-action="true"]'));
+    assert.equal(orderAfter.length, 16);
+    assert.equal(modal.element.querySelector('[data-menu-order-id="menu_main"]'), null);
+    assert.equal(modal.element.querySelector('[data-action="reset-menu-order"]') !== null, true);
 
     // Liens raccourcis libellés appareil et sauvegarde .zip
     (modal.element.querySelector('[data-action="open-device-labels"]') as HTMLElement).click();

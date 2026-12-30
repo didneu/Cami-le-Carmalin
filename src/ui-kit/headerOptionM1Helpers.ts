@@ -98,6 +98,7 @@ export interface HeaderOptionM1Props {
   readonly onOpenTrash?: () => void;
   readonly onToggleToolbar?: (collapsed: boolean) => void;
   readonly onToolbarAction?: (actionId: string) => void;
+  readonly onReorderToolbarActions?: (nextOrder: readonly string[]) => void;
 }
 
 export interface HeaderOptionM1Controller {
@@ -121,7 +122,6 @@ export type AddHeaderPopoverBtn = (
 ) => ButtonController;
 
 export const DEFAULT_MOBILE_MAX_ACTIONS = 4;
-const ESSENTIAL_ACTION_IDS = new Set(['new_element', 'display_filters', 'tools', 'trash']);
 const UNCATEGORIZED_KEY = '__uncategorized__';
 
 export function detectSmallViewport(override?: boolean): boolean {
@@ -145,7 +145,7 @@ export function defaultToolbarActions(
     {
       id: 'new_element',
       label: t.t('action.new_element'),
-      iconId: '1B',
+      iconId: '25B',
       variant: 'primary',
       requiresWrite: true,
       essential: true,
@@ -153,7 +153,7 @@ export function defaultToolbarActions(
     {
       id: 'display_filters',
       label: t.t('nav.display_filters'),
-      iconId: '2B',
+      iconId: '17B',
       variant: 'neutral',
       requiresWrite: false,
       essential: true,
@@ -161,7 +161,7 @@ export function defaultToolbarActions(
     {
       id: 'tools',
       label: t.t('nav.tools'),
-      iconId: '3B',
+      iconId: '57B',
       variant: 'neutral',
       requiresWrite: false,
       essential: true,
@@ -185,18 +185,16 @@ export function orderToolbarActions(
   readOnly = false
 ): HeaderToolbarAction[] {
   const visible = rawActions.filter((a) => !(readOnly && a.requiresWrite === true));
-  if (!menuPrefs) return [...visible];
+  if (!menuPrefs || menuPrefs.actionOrder.length === 0) return [...visible];
   const orderIndex = new Map<string, number>();
   menuPrefs.actionOrder.forEach((id, idx) => orderIndex.set(id, idx));
-  const pinnedSet = new Set(menuPrefs.pinnedActionIds);
   return [...visible].sort((a, b) => {
-    const aPin = a.essential === true || ESSENTIAL_ACTION_IDS.has(a.id) || pinnedSet.has(a.id);
-    const bPin = b.essential === true || ESSENTIAL_ACTION_IDS.has(b.id) || pinnedSet.has(b.id);
-    if (aPin !== bPin) return aPin ? -1 : 1;
     const aIdx = orderIndex.get(a.id);
     const bIdx = orderIndex.get(b.id);
     if (aIdx !== undefined && bIdx !== undefined) return aIdx - bIdx;
-    return aIdx !== undefined ? -1 : bIdx !== undefined ? 1 : 0;
+    if (aIdx !== undefined) return -1;
+    if (bIdx !== undefined) return 1;
+    return 0;
   });
 }
 
@@ -384,3 +382,99 @@ export function buildSecurityPanelPopover(
   );
   panel.appendChild(actions);
 }
+
+type LazyMenuDndModule = typeof import('./menuDragAndDrop.ts');
+type LazyMenuDndController = import('./menuDragAndDrop.ts').MenuDragController;
+let cachedLazyMenuDnd: LazyMenuDndModule | null = null;
+let pendingLazyMenuDnd: Promise<LazyMenuDndModule> | null = null;
+
+function loadLazyMenuDnd(): Promise<LazyMenuDndModule> {
+  if (cachedLazyMenuDnd) return Promise.resolve(cachedLazyMenuDnd);
+  if (!pendingLazyMenuDnd) {
+    pendingLazyMenuDnd = import('./menuDragAndDrop.ts').then((m) => {
+      cachedLazyMenuDnd = m;
+      return m;
+    });
+  }
+  return pendingLazyMenuDnd;
+}
+
+/** Lie paresseusement `menuDragAndDrop.ts` au premier `pointerdown`, `touchstart` ou `dragstart`. */
+export function bindLazyMenuDrag(opts: {
+  readonly doc: Document;
+  readonly host: HTMLElement;
+  readonly mode: 'horizontal' | 'vertical';
+  readonly targetAttr?: string;
+  readonly getFullOrder: () => readonly string[];
+  readonly onReorder: (nextOrder: readonly string[]) => void;
+}): () => void {
+  let ctrl: LazyMenuDndController | null = null;
+  let disposed = false;
+  const matches = (target: EventTarget | null): boolean => {
+    if (!opts.targetAttr) return true;
+    const el = target as { nodeType?: number; closest?: (s: string) => Element | null } | null;
+    return Boolean(el && el.nodeType === 1 && el.closest?.(`[${opts.targetAttr}]`));
+  };
+  const ensure = (cb: (c: LazyMenuDndController) => void): void => {
+    if (disposed) return;
+    if (ctrl) {
+      cb(ctrl);
+      return;
+    }
+    void loadLazyMenuDnd().then((mod) => {
+      if (disposed) return;
+      if (!ctrl) {
+        const cfg = {
+          doc: opts.doc,
+          host: opts.host,
+          getFullOrder: opts.getFullOrder,
+          onReorder: opts.onReorder,
+        };
+        ctrl = opts.mode === 'horizontal'
+          ? mod.attachToolbarHorizontalDrag(cfg)
+          : mod.attachModalVerticalDrag(cfg);
+      }
+      cb(ctrl);
+    }).catch(() => { /* ignore lazy chunk failure */ });
+  };
+  const bindReleaseStart = (
+    ev: Event,
+    upEvt: string,
+    cancelEvt: string,
+    invoke: (c: LazyMenuDndController) => void
+  ): void => {
+    if (!matches(ev.target)) return;
+    if (ctrl) {
+      invoke(ctrl);
+      return;
+    }
+    let released = false;
+    const onRel = (): void => { released = true; };
+    opts.doc.addEventListener(upEvt, onRel, { once: true });
+    opts.doc.addEventListener(cancelEvt, onRel, { once: true });
+    ensure((c) => {
+      opts.doc.removeEventListener(upEvt, onRel);
+      opts.doc.removeEventListener(cancelEvt, onRel);
+      if (!released) invoke(c);
+    });
+  };
+  const onPd = (ev: Event): void =>
+    bindReleaseStart(ev, 'pointerup', 'pointercancel', (c) => c.handlePointerDown(ev as PointerEvent));
+  const onTs = (ev: Event): void =>
+    bindReleaseStart(ev, 'touchend', 'touchcancel', (c) => c.handleTouchStart(ev as TouchEvent));
+  const onDs = (ev: Event): void => {
+    if (matches(ev.target)) ensure((c) => c.handleDragStart(ev as DragEvent));
+  };
+  opts.host.addEventListener('pointerdown', onPd);
+  opts.host.addEventListener('touchstart', onTs, { passive: true });
+  opts.host.addEventListener('dragstart', onDs);
+  return () => {
+    disposed = true;
+    opts.host.removeEventListener('pointerdown', onPd);
+    opts.host.removeEventListener('touchstart', onTs);
+    opts.host.removeEventListener('dragstart', onDs);
+    ctrl?.dispose();
+    ctrl = null;
+  };
+}
+
