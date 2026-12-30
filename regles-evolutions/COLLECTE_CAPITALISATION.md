@@ -4,7 +4,7 @@
 > **Portée :** Recueil cumulatif et évolutif de tous les constats, audits, diagnostics, propositions validées, corrections, modifications et ajouts issus des sessions de travail successives de *Cami le Carmalin*.  
 > **Modèles sources :** `Hydrogen`, `Helium` & `Neon` (diagnostics, cadrages, propositions et exécutions validées par l'utilisateur) — **Destination :** nouveau chat vierge `Neon` (Mode Max) pour **Étape 6 — Capitalisation généraliste** ([`GABARITS_AUDITS.md §1`](./GABARITS_AUDITS.md)).  
 > **Version applicative :** `v2.0.0.0` (inchangée, aucune incrémentation de `APP_VERSION`).  
-> **Statut des règles :** ce document est une collecte factuelle autonome cumulative *(lots A–G, I, J & K : `0` fichier de règles modifié ; lot H : mise à jour ciblée de `REGLES_CONCEPTION_DEV.md` et `REGLES_UI_UX.md` après accord explicite de l'utilisateur selon `REGLES_PROJET.md §2.0`)*.
+> **Statut des règles :** ce document est une collecte factuelle autonome cumulative *(lots A–G, I, J, K & L : `0` fichier de règles modifié ; lot H : mise à jour ciblée de `REGLES_CONCEPTION_DEV.md` et `REGLES_UI_UX.md` après accord explicite de l'utilisateur selon `REGLES_PROJET.md §2.0`)*.
 
 ---
 
@@ -20,7 +20,8 @@
 - **Lot H** *(sections H.1 à H.7)* — **Correctifs Multi-postes (Carnet bloqué en lecture seule sur un autre ordinateur), Connexions Locales / Android (SAF) inactives & Mise à jour validée des règles et de la documentation**
 - **Lot I** *(sections I.1 à I.7)* — **Diagnostic causes racines #3 (absence de mode « sans récurrence » par défaut), #4 (case « Terminé » sans effet), #5 (occurrences virtuelles sur éléments inactifs) & rédaction de `PROMPTS_ACTIFS.md` (2 prompts `[Helium]` + 1 audit N+1 `[Neon]`)**
 - **Lot J** *(sections J.1 à J.7)* — **Diagnostic causes racines #6 (confirmation de sortie intempestive), #7 (retour à l'URL précédente après Enregistrer), #8 (infobulle manquante sur la case de sélection), ajout des Prompts 4 `[Helium]` + 5 N+1 `[Neon]` dans `PROMPTS_ACTIFS.md` & mise à jour de `PLANNING_PROMPTS_FREETIER.md`**
-- **Lot K** *(sections K.1 à K.7 en fin de document)* — **Diagnostic complet Point #6 (Drag & Drop éléments imbriqués + boutons Ligne 2/Modale 1), écart de 8 icônes Clay 3D vs V1, bascule totale Ligne 2 par clic `#brand-logo` sans chevron, allègement démarrage `Option L1` (`491 Ko` ➔ `< 400 Ko`) & remplacement de `PROMPTS_ACTIFS.md` + `PLANNING_PROMPTS_FREETIER.md` (4 prompts `[Helium]`, zéro audit)**
+- **Lot K** *(sections K.1 à K.7)* — **Diagnostic complet Point #6 (Drag & Drop éléments imbriqués + boutons Ligne 2/Modale 1), écart de 8 icônes Clay 3D vs V1, bascule totale Ligne 2 par clic `#brand-logo` sans chevron, allègement démarrage `Option L1` (`491 Ko` ➔ `< 400 Ko`) & remplacement de `PROMPTS_ACTIFS.md` + `PLANNING_PROMPTS_FREETIER.md` (4 prompts `[Helium]`, zéro audit)**
+- **Lot L** *(sections L.1 à L.7 en fin de document)* — **Connexion Google Drive en preview AI Studio sans Firebase (`.env.local`), diagnostic *taratata* (maître invisible / 1ʳᵉ ligne occurrence), barre de progression minimaliste fixe en bas (tous cas), audit comparatif V1/V2 (`SUIVI_ECARTS_V1_V2.md`), arbitrages parité V1 (récurrences/exceptions DnD, maître inactif zéro calcul, WBS strict sans « parent seul », titre `<span role="button">`, recherche ancêtres & brouillons) & génération de `PROMPTS_ACTIFS.md` + `PLANNING_PROMPTS_FREETIER.md` (5 prompts + 1 audit N+1)**
 - **Prompt clé en main (`§8`)** — *Prompt généraliste auto-adaptatif d'analyse des causes profondes, failles de barrières et capitalisation durable couvrant dynamiquement tous les lots présents dans `COLLECTE_CAPITALISATION.md`*
 
 ---
@@ -240,7 +241,8 @@ DÉROULEMENT
    • **(b) Renforcement des barrières de conception, tests & audits (`METHODOLOGIE_EVOLUTION.md`, `GABARITS_AUDITS.md`, `MEMO_EXECUTION_COURTE.md`)** — fermer les angles morts récurrents entre tests « verts » et bugs réels (conception des cas limites/négatifs, tests de couture réels vs mocks, parité de migration, critères de recette/audit) ;
    • **(c) Règles normatives généralistes concises (`REGLES_CONCEPTION_DEV.md` ou `REGLES_UI_UX.md`)** — strict « Test des 3 OUI », `1–3` phrases max par règle dans le seul fichier canonique compétent ;
    • **(d) Actions ponctuelles d'hygiène & synchronisation hors règles intangibles** (ex. reliquats ouverts dans le dépôt ou documents vivants).
-5. **Arbitrage & STOP obligatoire** : pour chaque proposition, indiquer la famille de causes profondes neutralisée, l'étage du cycle sécurisé, le fichier cible et l'impact taille/plafond. Présenter des options numérotées (`Option A` complète / `Option B` garde-fous mécaniques + barrières de test/audit seuls / `Option C` à la carte / `✅ 0 ajustement`) et **STOPPER sans modifier aucun fichier de règles ni de code avant mon accord explicite (`REGLES_PROJET.md §2.0`)**. Après accord et application, si `/regles-evolutions/INSTRUCTIONS_SYSTEME_AI_STUDIO.md` est ajusté, rappeler explicitement de copier-coller son bloc brut dans le panneau *System Instructions* d'AI Studio.
+5. **Arbitrage & STOP obligatoire** : pour chaque proposition, indiquer la famille de causes profondes neutralisée, l'étage du cycle sécurisé, le fichier cible et l'impact taille/plafond. Présenter des options numérotées (`Option A` complète / `Option B` garde-fous mécaniques + barrières de test/audit seuls / `Option C` à la carte / `✅ 0 ajustement`) et **STOPPER sans modifier aucun fichier de règles, de code ni de prompts avant mon accord explicite (`REGLES_PROJET.md §2.0`)**.
+6. **Après accord — Découpage en prompts Free Tier & inscription dans les fichiers dédiés (zéro implémentation directe)** : une fois mon accord validé sur l'option retenue, ne pas implémenter les modifications dans ce chat ; découper le périmètre retenu (détecteurs mécaniques + auto-tests, mises à jour ciblées des règles/méthodologie/gabarits, hygiène) en **prompts courts et autonomes organisés en tranches selon le plan Free Tier prévu** (`REGLES_PROJET.md §1.2`, `METHODOLOGIE_EVOLUTION.md §2.8 & §3.1`, `Option 10A`, `1` prompt = `1` nouveau chat vierge, modèle IA conseillé `[Flash|Hydrogen|Helium|Neon]` par prompt + `1` court prompt d'audit `N+1` `[Neon]` si `N >= 2` ou lot critique). Inscrire directement les prompts au format Obsidian (blocs bruts 4 accents graves, par paquets `<= 25 Ko`) dans `/regles-evolutions/PROMPTS_ACTIFS.md` (sans les afficher dans le chat) et mettre à jour le calendrier prudent Free Tier dans `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md` (en livrant uniquement un bref résumé `3–5` lignes en réponse). Si un prompt prévoit d'ajuster `/regles-evolutions/INSTRUCTIONS_SYSTEME_AI_STUDIO.md`, y inclure le rappel explicite de copier-coller son bloc brut dans le panneau *System Instructions* d'AI Studio.
 ````
 
 ---
@@ -1201,5 +1203,118 @@ DÉROULEMENT
 2. **Test d'effet métier obligatoire pour toute bascule/option d'interface (`METHODOLOGIE_EVOLUTION.md §2.8` / `GABARITS_AUDITS.md`) :** un bouton bascule ou réglage d'interface (mode, verrou, filtre, préférences) ne peut être considéré livré sur la seule présence d'un attribut `aria-pressed` ou `data-*` ; un test de couture doit prouver le changement effectif de comportement métier dans ses deux états (`activé` vs `désactivé`).
 3. **Vérification 1-à-1 des actifs/icônes et des cas limites avant toute promesse de parité V1 (`METHODOLOGIE_EVOLUTION.md §2.2 / §2.8`) :** lorsqu'une évolution porte ou rétablit une fonctionnalité issue de la V1 (icônes, raccourcis, imbrication, persistance), vérifier systématiquement chaque identifiant d'actif et chaque sous-cas structurel (éléments imbriqués, actions verrouillées, dates/descendants) directement dans la référence V1 en lecture seule, et présenter les arbitrages/options avant toute rédaction de prompts.
 4. **Séparation stricte des modules hors premier écran (`REGLES_CONCEPTION_DEV.md` / `ARCHITECTURE_TECHNIQUE.md`) :** tout écran secondaire, panneau de filtres/partage, moteur d'interaction déclenché à la demande (glisser-déposer de menus, dictée vocale, sauvegarde ZIP, repli Node) et jeu d'icônes secondaires non visibles au premier rendu doivent être isolés derrière un `import()` dynamique afin de préserver durablement une marge confortable (`>= 15 %`) sous le budget bundle de démarrage.
+
+---
+
+## Lot L — Connexion Drive Preview AI Studio sans Firebase, diagnostic *taratata* (parité V1 récurrences/occurrences/exceptions), barre de progression minimaliste en bas, audit V1/V2 & génération des prompts (`Prompts 1 à 6`)
+
+> **Date :** `30/12/2026`  
+> **Modèle source :** **`Neon`** (déblocage connexion Google Drive en preview AI Studio via `.env.local`, diagnostic sur données V2 réelles, audit comparatif V1 vs V2 en lecture seule, création de `/regles-evolutions/SUIVI_ECARTS_V1_V2.md`, puis rédaction de `/regles-evolutions/PROMPTS_ACTIFS.md` et `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md`).  
+> **Statut d'exécution :** **1 configuration locale non versionnée exécutée (`.env.local` + `restart_dev_server`) ; `0` fichier de code applicatif (`src/`), `0` test et `0` fichier de règles modifiés** — implémentation complète planifiée dans `6` nouveaux chats vierges (`Prompts 1–5` + `Prompt 6 N+1`).  
+> **Version applicative :** `v2.0.0.0` (inchangée, aucune incrémentation de `APP_VERSION`).
+
+### L.1 Contexte, échanges chronologiques & décisions utilisateur validées
+
+1. **Déblocage de la connexion Google Drive dans la fenêtre Preview d'AI Studio (exécuté après accord) :**
+   - Impossible de se connecter en local, par Google Drive ou par Android SAF dans la preview pour reproduire les anomalies sur les données V2 réelles de test stockées sur Drive.
+   - **Décision validée (`Option B`, zéro Firebase) :** réutilisation du Client ID OAuth 2.0 Web public déjà configuré par l'utilisateur (`VITE_GOOGLE_DRIVE_CLIENT_ID` écrit dans `/.env.local`, exclu par `.gitignore` via `.env*`, + redémarrage dev server + ajout de l'origine JS et URI de redirection de la preview dans Google Cloud Console) ➔ connexion Google Drive fonctionnelle et données V2 de test chargées.
+2. **Anomalie *taratata* & barre de progression de synchronisation (diagnostics & recadrage V1 strict) :**
+   - **Barre de progression :** l'utilisateur rejette la modale/carte volumineuse en haut d'écran (qui décale tout le contenu pendant plusieurs secondes) et le bouton « Annuler » jugé inutile ; il valide pour **tous les cas** de progression (synchro, sauvegardes, déduplication, calculs) un affichage minimaliste unique : **uniquement la fine ligne bleue de progression tout en bas de l'écran en surimpression fixe (`position: fixed; bottom: 0`, zéro décalage) avec son pourcentage affiché en fin de barre (à droite)**.
+   - **Récurrences, occurrences virtuelles & exceptions (alignement strict sur la V1 + précision sur maîtres inactifs) :**
+     - Les occurrences sont des **affichages purement virtuels** : **non modifiables**, **ni cochables** (pas de case « Terminé »), **ni sélectionnables** (pas de case de sélection multiple).
+     - Les occurrences virtuelles ne doivent s'afficher **que si l'élément maître lui-même est affiché** (zéro promotion d'occurrence orpheline).
+     - **Maître inactif (`Terminé`, `Supprimé`, `Archivable` ou `Archivé`) :** il **conserve sa définition de récurrence**, mais **interdiction absolue de calculer ni d'afficher** la moindre occurrence tant qu'il n'est pas actif.
+     - Cliquer/sélectionner une occurrence virtuelle **renvoie systématiquement à l'élément maître** pour toute modification.
+     - **Seul le drag-and-drop d'une occurrence virtuelle vers une autre date crée une exception** : un élément réel autonome (modifiable, cochable, sélectionnable) lié à l'élément maître précédent et à sa date source (zéro exception sur la même journée ; rationalisation `J1→J2→J3` sans exception fantôme ; réabsorption en virtuel sur `J1→J2→J1` si inchangée).
+     - Cocher « Terminé » sur un maître récurrent archive l'échéance terminée (`Terminé`, gardant sa règle sans calcul d'occurrences) et fait avancer l'élément maître actif sur la prochaine échéance active (avec rattrapage propre pour les données existantes déjà affectées comme *taratata*).
+3. **Audit comparatif des autres écarts V1 vs V2 & décisions immédiates :**
+   - Création de `/regles-evolutions/SUIVI_ECARTS_V1_V2.md` pour consigner les écarts V1/V2 et permettre les commentaires ultérieurs de l'utilisateur (les boutons inline par ligne vs barre d'actions fixe et les tranches ultérieures `4.2`–`Étape 5` restant hors chantier immédiat).
+   - **4 écarts supplémentaires validés pour intégration immédiate dans les prompts :**
+     1. **Protection stricte des parents WBS :** supprimer l'option *« Terminer le parent seul »* ; un parent ne peut jamais passer seul à `Terminé`, `Supprimé`, `Archivable` ou `Archivé` tant que tous ses enfants ne le sont pas (seuls *« Toute la branche »* ou *« Annuler »*).
+     2. **Règles de récurrence avancées complètes (parité V1) :** occurrences multiples intra-journalières (`N fois/jour`), multi-semaines du mois + jours par semaine, multi-mois, jours chômés configurables et jours fériés personnalisés du Carnet.
+     3. **Sélection texte des titres en Vue Liste :** remplacer `<button>` par `<span role="button" tabindex="0">` (parité V1) pour débloquer la sélection glissée souris dans Chromium.
+     4. **Recherche arborescence & brouillons automatiques d'éditeur (parité V1) :** auto-isolation/dépliage des ancêtres WBS lors d'une recherche (avec restauration du pliage à l'effacement) et sauvegarde/reprise automatique de brouillon dans la modale d'édition (via `local_device_kv`, RAM-only sur coffre chiffré).
+4. **Mode de livraison validé :** ne pas coder directement dans ce chat, mais générer les prompts prêts à exécuter dans des chats vierges (`PROMPTS_ACTIFS.md` + `PLANNING_PROMPTS_FREETIER.md`) sans les afficher dans le chat.
+
+### L.2 Inventaire des fichiers créés, modifiés et inspectés (Lot L — mesures sur disque au `30/12/2026`)
+
+#### Fichiers créés ou modifiés (4 fichiers hors code `src/`)
+| Fichier | Lignes | Octets | Nature de l'opération |
+| :--- | ---: | ---: | :--- |
+| `.env.local` *(gitignored via `.env*`)* | 2 | 196 | Configuration locale `VITE_GOOGLE_DRIVE_CLIENT_ID` (OAuth 2.0 Web public existant, zéro secret, zéro Firebase) pour la preview AI Studio |
+| `regles-evolutions/SUIVI_ECARTS_V1_V2.md` | 69 | 4 688 | Nouveau document de suivi des écarts V1 ➔ V2 avec Table des matières enrichie et zones de commentaires utilisateur |
+| `regles-evolutions/PROMPTS_ACTIFS.md` | 301 | 39 535 | Remplacement complet par `5` prompts d'exécution (`1×Flash`, `3×Helium`, `1×Neon`) + `1` court `Prompt 6 (N+1) [Neon]` |
+| `regles-evolutions/PLANNING_PROMPTS_FREETIER.md` | 21 | 2 843 | Remplacement complet par le calendrier prudent Free Tier (`2` jours · `3` prompts/jour · `6` chats vierges) |
+
+#### Principaux fichiers inspectés en lecture seule (0 modification de `src/`)
+| Fichier | Taille / Portée | Rôle dans le diagnostic |
+| :--- | ---: | :--- |
+| `src/renderer/listRecurrenceProjection.ts` & `listCompletionHelpers.ts` | 17,4 / 15,2 Ko | Cause racine *taratata* (`isMasterOccMaterialized` masque définitivement le maître et promeut `virtualSlots[0]` même avec `showRecurrences: false`) + option WBS `parent_only` dans la modale |
+| `src/kernel/commandBusRecurrenceHelpers.ts`, `commandBus.ts`, `commandBusBriquesAndTrash.ts` | 7,3 / 19,6 / 19,3 Ko | Matérialisation d'occurrence `0` laissant le maître sur la vieille date ; absence de verrou noyau empêchant de passer un parent seul à `termine`/`archivable`/`supprime`/archivé avec enfants actifs |
+| `src/views/list/{listViewRowRenderer,listViewRowDetails,listViewDragAndDrop,listViewWbsHelpers,index}.ts` & `src/renderer/rendererWorkspaceCycleHelpers.ts` | 17,8 / 18,1 / 17,5 / 12,8 / 21,2 / 17,0 Ko | Cases `doneCheckbox` et `checkbox` sélection rendues actives sur occurrences virtuelles ; boutons *Terminer/Détacher occurrence* présents ; DnD occurrence virtuelle bloqué (`listView.dnd_move_forbidden`) ; titre `<button>` bloquant la sélection glissée souris |
+| `src/ui-kit/progressFeedback.ts`, `src/renderer/{rendererChromeMount,shellSyncAndProfileBridge}.ts`, `src/theme/base.css` | 14,4 / 21,2 / 23,1 Ko | `.cami-progress-feedback` monté en flux (`display: block`) sous `<header>` ➔ layout shift ; synchro lancée en `'panel'` avec bouton Annuler |
+| `src/compute/recurrenceEngine.ts`, `src/briques/recurrences/{index,recurrenceHelpers}.ts`, `src/i18n/recurrenceSummary.ts` | 18,6 / 21,4 / 17,7 / 20,4 Ko | Écarts de capacité vs V1 (absence de multi-occurrences/jour, multi-semaines, multi-mois, jours fériés personnalisés) ; proximité du seuil `22 Ko` sur `briques/recurrences/index.ts` (`21,4 Ko`) |
+| `src/data-engine/{formDraftsStore,dataWorkerHandlers,dataWorkerClient}.ts`, `src/ui-kit/elementEditorModal.ts`, `src/renderer/carnetEditorAndNotice.ts` | 13,7 / 20,0 / 20,9 Ko | Magasin `formDraftsStore.ts` + purge au démarrage déjà prêts, mais non câblés à `elementEditorModal.ts` / `carnetEditorAndNotice.ts` |
+| `src/__tests__/listCountersDoneRecurrencesFlow.test.ts` (Flux 12, l. 1445–1484) | 69,9 Ko | Le test Flux 12 validait et figeait l'ancien modèle V2 divergent (`occ 0` matérialisée + masquage maître + promotion `occ 1`) |
+| `reference_historique_v1/src/domain/{recurrenceEngine,recurrenceMath,datesAndIdentity,hierarchyAndSelection}.ts` & `src/ui/views/{surgicalAndProgressiveView,listAndDailyViews}.ts` | Lecture seule | Source canonique V1 vérifiée : `!isVirtual` sans checkboxes ni actions destructives, accès au maître (`parent_element_id`), `dissociateVirtualOccurrence` + `reconcileMovedRecurringException` (`J1→J2→J3` / `J1→J2→J1`), `toggleElementCompleteWithRecurrence`, `validateParentHierarchyTransition` bloquant tout parent seul |
+
+### L.3 Causes racines exactes identifiées (6 familles distinctes)
+
+1. **Divergence silencieuse de paradigme métier V1 ➔ V2 sur les récurrences (bug *taratata*) :**
+   - Lors du portage en V2, la complétion d'un maître récurrent a été conçue en créant une occurrence `0` matérialisée (`<seriesId>|<anchorIso>|0`) puis en masquant le maître (`isMasterOccMaterialized`) pour promouvoir une occurrence virtuelle à sa place — à l'opposé de la V1 où le maître avance sur la prochaine échéance active et reste toujours réel en 1ʳᵉ ligne.
+   - Simultanément, la V2 a rendu les occurrences virtuelles cochables et sélectionnables, a exposé des boutons « Terminer/Détacher cette occurrence », a bloqué leur drag-and-drop (seul vecteur légitime de création d'exception en V1) et a validé ce modèle divergent dans `Flux 12`.
+2. **Feedback asynchrone monté dans le flux documentaire (`CLS`) & surcharge UI :**
+   - `.cami-progress-feedback` était monté en `display: block` entre `<header>` et `<main>` ; toute synchronisation dépassant `250 ms` ouvrait une carte `'panel'` haute avec bouton Annuler et décalait tout l'écran vers le bas puis vers le haut.
+3. **Rupture d'invariant hiérarchique WBS (`parent_only` + noyau non verrouillé) :**
+   - `listCompletionHelpers.ts` proposait une option *« Terminer le parent seul »* contraire à l'invariant V1 (un parent ne peut jamais être clos/supprimé/archivé avec des enfants actifs), et `CommandBus` ne bloquait pas au niveau noyau un `record.update` (`termine`/`archivable`/archivé) ou `record.trash` sans cascade sur un parent ayant des enfants actifs.
+4. **Parité partielle des règles de récurrence V1 :**
+   - Le moteur V2 couvrait `daily`/`weekly`/`monthly`/`yearly` simples + sam/dim, mais avait laissé de côté `occurrencesPerDay` (multi-occurrences intra-journalières), `byWeeksOfMonth` + `byWeekDaysMap`, `byMonths` et les jours fériés personnalisés présents dans `reference_historique_v1/src/domain/recurrenceMath.ts`.
+5. **Limitation navigateur native `<button>` vs `user-select: text` :**
+   - Un `<button>` dans Chromium ignore la sélection glissée souris malgré `user-select: text` en CSS (seul `<span role="button">` la permet nativement, comme en V1).
+6. **Coutures inachevées entre moteur déjà présent et UI (brouillons & recherche WBS) :**
+   - `formDraftsStore.ts` et `purgeExpiredFormDrafts` existaient déjà côté `data-engine` sans être branchés sur la modale d'édition d'élément ; et l'auto-isolation/dépliage des ancêtres WBS lors d'une recherche active n'était pas encore relié à l'état de pliage de la Vue Liste.
+
+### L.4 Architecture cible & découpage validé (`PROMPTS_ACTIFS.md` — 5 prompts + 1 audit N+1)
+
+- **Prompt 1 `[Flash]` :** barre de progression minimaliste unique en bas d'écran (`position: fixed; bottom: 0`, fine ligne bleue + `%` à droite, zéro cadre/bouton Annuler, zéro décalage) + titre Vue Liste `<span role="button" tabindex="0">` sélectionnable souris.
+- **Prompt 2 `[Helium]` :** contrats + moteur pur + résumés FR des récurrences avancées V1 (`occurrencesPerDay`, `byWeeksOfMonth`, `byWeekDaysMap`, `byMonths`, `businessDaysConfig` avec jours chômés & fériés personnalisés) + `computeNextActiveOccurrenceIso` + garde stricte `isSeriesEligible` (zéro calcul si maître non actif, même avec `enabled: true`).
+- **Prompt 3 `[Neon]` :** cycle de vie V1 strict récurrences/occurrences/exceptions (maître toujours réel en 1ʳᵉ ligne + historique `termine` gardant sa règle + rattrapage *taratata*, zéro occurrence sans maître affiché, occurrences sans checkboxes renvoyant vers le maître, exceptions uniquement par DnD avec rationalisation `J1→J2→J3` / réabsorption `J1→J2→J1`) + protection WBS stricte UI + `CommandBus` (suppression `parent_only`, blocage parent seul sur `Terminé`/`Supprimé`/`Archivable`/`Archivé`).
+- **Prompt 4 `[Helium]` :** éditeur avancé V1 de la brique `recurrences` (scission préventive `recurrenceAdvancedFieldsUi.ts`, suppression des boutons d'occurrence virtuelle obsolètes) + section *Jours ouvrés & fériés* dans Modale 3 (*Réglages du Carnet*).
+- **Prompt 5 `[Helium]` :** recherche WBS auto-isolante/auto-dépliante (restauration du pliage à l'effacement), brouillons automatiques de la modale d'édition (`carnetEditorDraftHelpers.ts` branché sur `local_device_kv`, RAM-only si `vaultScope`), batterie complète et recette Chromium (`1280×800` + `390×844`).
+- **Prompt 6 `[Neon]` :** audit unique `N+1` de fin de lot (`GABARITS_AUDITS.md`, 6 étapes avec Porte d'arrêt Arbitrage & Capitalisation).
+
+### L.5 Vérifications effectuées (Lot L)
+
+- Connexion Drive Preview : vérifiée fonctionnelle en réel par l'utilisateur après création de `/.env.local` et `restart_dev_server` (`curl` ayant confirmé l'injection de `VITE_GOOGLE_DRIVE_CLIENT_ID` par Vite).
+- `timeout -k 3 45s npm run test:guard` exécuté après écriture des fichiers `.md` :
+  - A détecté immédiatement l'absence initiale de `## Table des matières` enrichie dans le nouveau `regles-evolutions/SUIVI_ECARTS_V1_V2.md` ➔ corrigé immédiatement, puis recontrôlé `2/2` verts via `architectureGuard.test.ts` (`Tables des matières enrichies|Liens Markdown relatifs`).
+  - A mis au jour **2 anomalies préexistantes dans le dépôt** (antérieures à ce chat, non touchées conformément au Mode Génération de Prompts) : `ARCHITECTURE_MAP.md` à **`16,5 Ko`** (`> 16 Ko` plafond dur) et un ancien `dist/assets/index--fkQpQu4.js` non minifié à **`749,44 kB`** (`> 500 kB`) — resserrement de `ARCHITECTURE_MAP.md` explicitement inscrit dans l'acceptation du Prompt 1.
+
+### L.6 Points de vigilance & écarts de processus relevés (Lot L)
+
+1. **Première réponse biaisée par le code V2 existant au lieu de vérifier la V1 d'emblée :** face à l'anomalie *taratata*, le premier diagnostic a expliqué le code V2 et proposé des aménagements à l'intérieur du modèle V2 avant que l'utilisateur ne rappelle qu'il fallait reproduire exactement le modèle V1 ; seule la consultation directe de `/reference_historique_v1/` au tour suivant a révélé l'ampleur réelle des divergences (occurrences virtuelles sans checkboxes, zéro promotion orpheline, DnD créateur exclusif d'exceptions).
+2. **Tests unitaires « verts » figeant une divergence fonctionnelle (`Flux 12`) :** `listCountersDoneRecurrencesFlow.test.ts` (Flux 12) testait et verrouillait explicitement la disparition du maître (`querySelector('[data-record-id="${series.id}"]') === null`) et la promotion de l'occurrence virtuelle `occ 1` — démontrant qu'un test écrit *à partir du code V2* plutôt qu'à partir du contrat métier V1 peut cimenter un bug fonctionnel.
+3. **Dette documentaire préexistante sur `ARCHITECTURE_MAP.md` (`16,5 Ko > 16 Ko`) :** le chantier précédent (Prompt 4 du Lot K) a laissé `ARCHITECTURE_MAP.md` au-dessus de son plafond dur de `16 Ko`, faisant échouer `npm run test:guard`.
+4. **Module moteur déjà codé mais jamais câblé à l'UI (`formDraftsStore.ts`) :** signe d'un découpage vertical incomplet (couche `data-engine` livrée et testée en isolation sans couture vers `elementEditorModal.ts`).
+5. **Écriture de `PROMPTS_ACTIFS.md` (`39 535` octets) en un seul appel :** même écart que le Lot K (à scinder systématiquement en paquets `<= 25 Ko` `Overwrite` + `Append` selon `REGLES_PROJET.md §1.2`).
+6. **Ajustement éventuel futur de `REGLES_UI_UX.md §5.4` (non touché sans accord) :** `REGLES_UI_UX.md §5.4` mentionne encore *« barre fine sous en-tête ou panneau dédié avec %, étape et [ Annuler ] »* alors que l'utilisateur a validé une unique barre fine bleue + `%` fixe en bas sans panneau ni bouton Annuler ; à arbitrer lors de l'Étape 6 Capitalisation `Neon`.
+
+### L.7 Pistes structurées pour l'Étape 6 — Capitalisation généraliste (`Neon`, Lot L)
+
+*(Compléments sans doublon aux sections §7 et §B.7–§K.7.)*
+
+#### A. Détecteurs mécaniques prioritaires (avec auto-tests synthétiques dans `architectureGuard*.test.ts`)
+1. **Détecteur de modules moteur « orphelins » (livrés dans `src/data-engine/` ou `src/compute/` mais jamais importés hors tests/purge) :** repère précocement une fonctionnalité codée côté backend/moteur (comme `formDraftsStore.ts`) mais jamais câblée à l'interface utilisateur.
+2. **Détecteur CSS de composants de feedback transitoires dans le flux (`CLS`) :** vérifier que les conteneurs globaux de feedback transitoire (`.cami-progress-feedback`, `.cami-toast-stack`) déclarent `position: fixed` dans `src/theme/base.css` afin d'interdire structurellement tout décalage d'écran à leur apparition.
+3. **Détecteur d'incompatibilité `<button>` + `user-select: text` :** signaler dans `src/views/` tout élément `<button>` dont la classe CSS associe `user-select: text` (ineffectif en sélection glissée sous Chromium), invitant à utiliser un `<span role="button" tabindex="0">`.
+4. **Contrôle préventif de taille sur `ARCHITECTURE_MAP.md` (ex. alerte à `14,5 Ko` avant le plafond dur `16 Ko`) :** évite de dépasser silencieusement le plafond lors de la synthèse de clôture d'un lot.
+
+#### B. Règles normatives généralistes candidates (`Test des 3 OUI`, `1–3` phrases max)
+1. **Vérification obligatoire de la référence métier existante avant diagnostic/proposition (`METHODOLOGIE_EVOLUTION.md §2.2 / §2.8`) :** lorsqu'une anomalie porte sur une mécanique héritée d'une version antérieure de référence (récurrences, hiérarchie, drag-and-drop, recherche), inspecter systématiquement l'implémentation de référence en lecture seule *avant* de proposer une correction afin de ne jamais entériner ni figer en test une dérive de modèle métier.
+2. **Indicateurs de progression & feedbacks transitoires strictement hors-flux (`REGLES_UI_UX.md §5.4`) :** tout indicateur transitoire asynchrone (progression, synchronisation, toast) doit être positionné hors du flux documentaire (`position: fixed`) afin de garantir zéro décalage de mise en page (`CLS = 0`) à son apparition comme à sa disparition.
+3. **Séparation stricte entre entités réelles et projections virtuelles (`REGLES_CONCEPTION_DEV.md`) :** une projection virtuelle (occurrence calculée à la volée) n'est jamais directement éditable, cochable ni sélectionnable, ne s'affiche jamais sans son entité maître visible, et n'est jamais calculée pour une entité maître inactive (qui conserve néanmoins sa règle en base) ; sa matérialisation en exception autonome n'intervient que sur geste métier dédié (ex. déplacement vers une autre date).
+4. **Verrouillage noyau des invariants hiérarchiques (`REGLES_CONCEPTION_DEV.md`) :** un invariant structurel parent/enfant (interdiction de clore, supprimer ou archiver un parent seul ayant des enfants actifs) doit être appliqué **à la fois** dans l'interface (absence d'option illégale) et dans le bus de commandes du noyau (rejet garanti même en appel direct ou groupé).
+5. **Contrôle systématique `test:guard` sur tout nouveau document `/regles-evolutions/*.md` (`REGLES_PROJET.md §4`) :** exécuter `npm run test:guard` après la création de tout nouveau fichier Markdown dans `/regles-evolutions/` afin de vérifier immédiatement la présence de la `## Table des matières` enrichie et l'intégrité des liens relatifs.
+
 
 

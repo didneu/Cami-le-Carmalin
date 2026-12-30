@@ -1,255 +1,300 @@
-# Prompts d'Exécution Actifs — Allègement Démarrage (Option L1) & Drag & Drop Fidèle V1 (Éléments Imbriqués + Barre d'Outils Ligne 2 + Icônes V1)
+# Prompts d'Exécution Actifs — Parité V1 (Barre de progression minimaliste, Récurrences/Exceptions, WBS strict, Titre sélectionnable, Recherche & Brouillons)
 
 > **Périmètre validé :**
-> 1. **Allègement du bundle de démarrage (`Option L1`)** : passer `dist/assets/index-*.js` de `491,16 kB` à `< 400 kB` via chargement paresseux `import()` des 5 modules non indispensables au premier écran + chargement différé des icônes Clay 3D secondaires hors en-tête initial.
-> 2. **Drag & Drop des éléments Vue Liste fidèle v1 (incluant éléments imbriqués)** : tie-breaker `rank_key ASC`, rééquilibrage automatique des clés `'n'` identiques, imbrication `before`/`inside`/`after`/`root` (vers et depuis les sous-éléments + zone de dépôt racine + garde anti-cycle + dépliage auto du parent + réouverture ancêtres fermés si déplacé actif), **adoption de la date cible** en Vue Liste avec décalage automatique `deltaDays` des descendants datés (pilotée par option par vue `adoptTargetDateOnDrop`), bascule d'autorisation via le bouton `dnd_nesting`, comportement mixte v1 préservant la sélection texte souris + appui long tactile `260 ms` sans poignée visible, autoscroll `rAF`, badge flottant et `1 Undo` atomique.
-> 3. **En-tête Ligne 1/Ligne 2, icônes v1 & Drag & Drop paresseux (`Option 5A`) des boutons** : Ligne 1 figée (réservée au développeur), **retrait définitif du chevron `▴`/`▾`** de la Ligne 2, **clic sur le logo tout à gauche de la Ligne 1 (`#brand-logo`)** pour faire apparaître/disparaître totalement la Ligne 2, **rétablissement des 8 icônes Clay 3D v1 exactes** sur les boutons de menu, et réorganisation libre par glisser-déposer (chargé en `import()` paresseux `Option 5A`, `0 Ko` boot) sur **tous les boutons de la Ligne 2** et dans **Modale 1** (+ bouton *« Réinitialiser l'ordre par défaut »*).
+> 1. **Barre de progression minimaliste fixe en bas d'écran (tous les cas)** : fine ligne bleue pleine largeur en surimpression fixe (`bottom: 0`, zéro décalage) + pourcentage discret à droite en fin de barre, sans cadre/modale ni bouton « Annuler ».
+> 2. **Récurrences, occurrences virtuelles & exceptions (modèle V1 strict)** : maître toujours réel en 1ʳᵉ ligne (complétion archive l'échéance terminée en **conservant sa définition de récurrence** et avance le maître actif sur la prochaine échéance + rattrapage des séries existantes comme *taratata*), **interdiction absolue de calculer/afficher des occurrences si le maître n'est pas actif** (`Terminé`, `Supprimé`, `Archivable`, `Archivé`), occurrences affichées uniquement si le maître est affiché, non modifiables / sans case « Terminé » ni sélection multiple, clic/sélection ➔ renvoi au maître, création d'exception **uniquement par drag-and-drop d'occurrence vers une autre date** (rationalisation `J1→J2→J3` et réabsorption `J1→J2→J1`).
+> 3. **Règles de récurrence avancées (parité V1)** : occurrences multiples intra-journalières (`N fois/jour`), multi-semaines du mois + jours par semaine, multi-mois, jours chômés configurables et jours fériés personnalisés.
+> 4. **Protection stricte des parents WBS** : suppression de « Terminer le parent seul » ; un parent ne peut jamais passer seul à `Terminé`, `Supprimé`, `Archivable` ou `Archivé` tant que tous ses enfants ne le sont pas (seuls *« Toute la branche »* ou *« Annuler »*).
+> 5. **Titre sélectionnable en Vue Liste** : `<span role="button">` (parité V1) pour la sélection glissée souris dans Chromium.
+> 6. **Recherche arborescence & brouillons automatiques d'éditeur (parité V1)** : auto-isolation/dépliage des ancêtres WBS en recherche et sauvegarde/reprise auto de brouillon dans la modale d'édition.
 >
-> **Découpage :** `4` prompts `[Helium]` (zéro prompt d'audit `N+1` pour l'instant selon accord utilisateur).
-> **Discipline :** `1` prompt = `1` nouveau chat vierge · Profil 1 (`ETAT_REPRISE.md`, `ARCHITECTURE_MAP.md`, `MEMO_EXECUTION_COURTE.md`) · **`APP_VERSION` = `v2.0.0.0` (inchangée)** · Progression visible `▶ <Lot/Test> — <repère bref> (max <N>s)` · Budget boot `dist/assets/index-*.js < 500 kB` (cible `< 410 kB` après L1) · Push GitHub après chaque prompt.
+> **Découpage :** `5` prompts de développement (`1×Flash`, `3×Helium`, `1×Neon`) + `1` court `Prompt 6 (N+1)` unique `[Neon]`.
+> **Discipline :** `1` prompt = `1` nouveau chat vierge · Profil 1 (`ETAT_REPRISE.md`, `ARCHITECTURE_MAP.md`, `MEMO_EXECUTION_COURTE.md`) · **`APP_VERSION` = `v2.0.0.0` (inchangée)** · Progression visible `▶ <Lot/Test> — <repère bref> (max <N>s)` · Budget boot `dist/assets/index-*.js < 500 kB` · Push GitHub après chaque prompt.
 
 ---
 
-## Prompt 1 : Allègement du démarrage — Chargement paresseux des écrans/panneaux secondaires et icônes Clay 3D étendues (Option L1) [Helium]
+## Prompt 1 : Barre de progression minimaliste fixe en bas d'écran (tous les cas) & Titre sélectionnable en Vue Liste (`<span role="button">`) [Flash]
 
 ````
-Prompt 1 : Allègement du démarrage — Chargement paresseux des écrans/panneaux secondaires et icônes Clay 3D étendues (Option L1) [Helium]
+Prompt 1 : Barre de progression minimaliste fixe en bas d'écran (tous les cas) & Titre sélectionnable en Vue Liste (`<span role="button">`) [Flash]
 
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Mode Défaut — Nouveau chat vierge)
-COMPARTIMENT : `src/appEntry.ts` + `src/renderer/` + `src/ui-kit/` + `src/theme/`
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Flash (Mode Défaut — Nouveau chat vierge)
+COMPARTIMENT : `src/ui-kit/` + `src/theme/base.css` + `src/views/list/` + `src/renderer/`
 VERSION : v2.0.0.0 (inchangée — ne jamais incrémenter APP_VERSION)
 
 OBJECTIF
-Alléger durablement le bundle initial `dist/assets/index-*.js` (de `491,16 kB` vers `< 400 kB`, marge `> 100 kB` sous le plafond `500 kB`) selon l'Option L1 validée, sans aucune régression visuelle ni fonctionnelle au premier écran.
+Remplacer partout le panneau volumineux et le bouton « Annuler » de progression par une unique fine ligne bleue fixe en bas d'écran avec pourcentage en fin de barre (zéro décalage du contenu), et passer le titre des lignes Vue Liste en `<span role="button">` (parité v1) pour autoriser la sélection glissée souris dans Chromium.
 
 LECTURES PRÉALABLES
 ▸ Profil 1 : `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
-▸ Fichiers ciblés : `src/appEntry.ts` (l. 1–180), `src/renderer/carnetToolsAndShareBridge.ts`, `src/renderer/workspaceEntryScreens.ts`, `src/renderer/shellModalsBridge.ts` (l. 1–90), `src/renderer/shellSyncAndProfileBridge.ts` (l. 1–90), `src/ui-kit/viewFiltersAndZoomPanel.ts` (l. 1–90), `src/theme/icons.ts`, `src/theme/clay3dSymbols.ts`, `src/__tests__/iconsAndSymbols.test.ts`.
+▸ Fichiers ciblés : `src/ui-kit/progressFeedback.ts`, `src/renderer/shellSyncAndProfileBridge.ts` (l. 285–320), `src/theme/base.css` (l. 750–805, 845–915, 1495–1550, 1795–1830 et `.cami-list-title-btn`), `src/views/list/listViewRowRenderer.ts` (l. 255–295), `src/views/list/listViewDragAndDrop.ts` (l. 1–120), `src/__tests__/feedbackAndBanners.test.ts` (l. 330–490).
 
 FICHIERS & SPÉCIFICATIONS (seuil préventif <= 22 Ko / plafond dur 26 Ko)
-▸ 1. Panneau Filtres & Zoom (`src/ui-kit/viewFiltersStateHelpers.ts` nouveau <= 3 Ko) :
-  • Extraire `ViewFiltersState`, `DEFAULT_VIEW_FILTERS`, `createDefaultViewFiltersState` et `countActiveViewFilters` dans `src/ui-kit/viewFiltersStateHelpers.ts` (ré-exportés depuis `viewFiltersAndZoomPanel.ts` pour rétrocompatibilité).
-  • Remplacer les imports statiques de `viewFiltersAndZoomPanel.ts` dans `src/renderer/{universalRenderer,rendererWorkspaceCycle,rendererChromeMount,carnetToolsAndShareBridge}.ts` par `viewFiltersStateHelpers.ts` (types + helpers purs) et charger `openViewFiltersAndZoomPanel` via `await import('../ui-kit/viewFiltersAndZoomPanel.ts')` uniquement à l'ouverture du panneau.
-▸ 2. Panneau Partage (`src/renderer/carnetToolsAndShareBridge.ts`) :
-  • Remplacer l'import statique de `../ui-kit/shareChannelsPanel.ts` par `await import('../ui-kit/shareChannelsPanel.ts')` uniquement à l'ouverture du partage/outils.
-▸ 3. Écrans d'entrée (`src/renderer/workspaceEntryScreens.ts`) :
-  • Charger `../ui-kit/firstRunScreen.ts` et `../ui-kit/carnetsHubScreen.ts` via `import()` dynamique uniquement lorsque ces écrans sont effectivement affichés.
-▸ 4. Sauvegarde ZIP (`src/renderer/shellModalsBridge.ts` & `src/renderer/shellSyncAndProfileBridge.ts`) :
-  • Charger `./shellBackupHelpers.ts` via `import()` dynamique uniquement lors d'une action sauvegarde/restauration/export ou synchronisation qui l'utilise.
-▸ 5. Repli Node hors navigateur (`src/appEntryNodeFallback.ts` nouveau <= 8 Ko + `src/appEntry.ts`) :
-  • Extraire `createNodeFallbackWorkerPort` et ses imports `data-engine` hors navigateur dans `src/appEntryNodeFallback.ts`, et le charger dans `src/appEntry.ts` via `await import('./appEntryNodeFallback.ts')` uniquement quand `typeof Worker === 'undefined'`.
-▸ 6. Sprite icônes Clay 3D différé (`src/theme/clay3dCoreSymbols.ts` + `src/theme/clay3dExtendedSymbols.ts` + `src/theme/clay3dSymbols.ts` + `src/theme/icons.ts`) :
-  • Isoler dans `src/theme/clay3dCoreSymbols.ts` : `CLAY3D_SHARED_DEFS_MARKUP`, `SYSTEM_SYMBOL_MARKUP` (les 4 symboles système) et les `19` icônes Clay 3D nécessaires dès le premier écran (`1B`, `2B`, `3B`, `4B`, `5B`, `6B`, `8B`, `9B`, `10B`, `11B`, `13B`, `17B`, `18B`, `25B`, `26B`, `29B`, `33B`, `57B`, `73B`).
-  • Placer les `54` autres icônes dans `src/theme/clay3dExtendedSymbols.ts` ; garder dans `src/theme/clay3dSymbols.ts` tous les exports historiques complets (`CLAY3D_ICON_IDS`, `CLAY3D_SHARED_DEFS_MARKUP`, `CLAY3D_SYMBOL_MARKUP`, `SYSTEM_SYMBOL_MARKUP`) en assemblant noyau + extension.
-  • Dans `src/theme/icons.ts` : ne plus importer `clay3dSymbols.ts` statiquement (importer uniquement `clay3dCoreSymbols.ts`), conserver `CLAY3D_ICON_IDS` léger (liste générée `'1B'..'73B'`) pour `isKnownClay3dIconId`/`resolveIconSymbolId`, monter immédiatement le noyau dans `ensureIconSpriteMounted(doc)` et exposer `ensureExtendedIconsMounted(doc): Promise<boolean>` (déclenchée en arrière-plan non bloquante dans `ensureIconSpriteMounted` et à la demande dans `createIconSvg` dès qu'une icône hors noyau est demandée) qui injecte les symboles étendus manquants dans `#cami-svg-sprite` sans doublon d'ID.
+▸ 1. Barre de progression minimaliste unique (`src/ui-kit/progressFeedback.ts` + `src/renderer/shellSyncAndProfileBridge.ts`) :
+  • Unifier le rendu des présentations `thin_bar` et `panel` en une unique bande minimale collée en bas : piste fine bleue (`role="progressbar"`, `aria-valuemin="0"`, `aria-valuemax="100"`, `aria-live="polite"`, remplissage GPU `--cami-progress-ratio` / `scaleX`) + libellé pourcentage discret `.cami-progress-percent` aligné à droite en fin de barre (vide si indéterminé, `<N> %` si déterminé).
+  • Ne plus rendre de carte/modale, ni d'en-tête textuel volumineux, ni de bouton « Annuler » (`.cami-progress-cancel-btn` supprimé du rendu). Conserver le seuil anti-clignotement `250 ms`, le lisseur monotone `rAF` 60 fps, le maintien `~250 ms` à `100 %` et `prefers-reduced-motion`.
+  • Dans `src/renderer/shellSyncAndProfileBridge.ts` : démarrer et mettre à jour la synchro avec `presentation: 'thin_bar', cancellable: false` (allège le fichier sous `23 Ko`).
+▸ 2. Ancrage fixe tout en bas sans layout shift (`src/theme/base.css`) :
+  • Fixer `.cami-progress-feedback` en `position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--cami-z-toast); pointer-events: none; padding-bottom: env(safe-area-inset-bottom, 0px);` (zéro impact sur le flux documentaire, rien ne bouge à l'écran).
+  • Disposer la piste bleue (`flex: 1 1 auto`, hauteur fine `4px`) et `.cami-progress-percent` (police discrète tabular-nums à droite, `flex: 0 0 auto`) sur une seule ligne horizontale compacte. Vérifier que `.cami-toast-stack` reste dégagé au-dessus sans chevauchement.
+▸ 3. Titre sélectionnable en Vue Liste (`src/views/list/listViewRowRenderer.ts` + `src/theme/base.css`) :
+  • Remplacer `<button class="cami-list-title-btn cami-card-trigger">` par `<span role="button" tabindex="0" class="cami-list-title-btn cami-card-trigger">` avec écouteur `keydown` (`Enter` / `Space` ➔ `onToggleRowActivation`), en conservant `data-list-title="true"`, `aria-expanded`, `click` et `dblclick`.
+  • Vérifier dans `src/theme/base.css` que `.cami-list-title-btn` garde l'apparence exacte et `user-select: text` (désactivé uniquement sous `body.is-dnd-dragging`), et dans `listViewDragAndDrop.ts` que la sélection glissée souris reste libre avant seuil `9 px`.
 
 TESTS & CAS E/S
-▸ `src/__tests__/iconsAndSymbols.test.ts` : conserver toutes les vérifications des `73` icônes + `4` symboles système sans doublon, vérifier le montage noyau synchrone de `ensureIconSpriteMounted(doc)` puis l'injection idempotente complète via `await ensureExtendedIconsMounted(doc)` atteignant exactement `77` symboles (`<= 280` l. pour `icons.ts`, zéro emoji corbeille).
-▸ Vérifier les suites existantes : `viewFiltersAndZoomPanel.test.ts`, `shareChannelsPanel.test.ts`, `scopeModals.test.ts`, `universalRenderer.test.ts`, `appShell.test.ts`.
+▸ `src/__tests__/feedbackAndBanners.test.ts` : adapter les assertions `ProgressFeedback` au rendu minimaliste unifié (zéro `.cami-progress-cancel-btn`, piste + `.cami-progress-percent` vide en indéterminé et `72 %` en déterminé, seuil `250 ms`, GPU-only `--cami-progress-ratio`, maintien `100 %`, cycle `unmount()`).
+▸ `src/__tests__/listView.test.ts` : vérifier que `[data-list-title="true"]` est un `SPAN` avec `role="button"` et `tabindex="0"`, réagissant au clic, double-clic et `Enter`/`Space`.
 
 VÉRIFICATIONS (disjoncteurs anti-gel obligatoires)
 ▸ Avant chaque commande, afficher `▶ <Lot/Test> — <repère bref> (max <N>s)` :
-  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 60s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=50000 src/__tests__/iconsAndSymbols.test.ts src/__tests__/viewFiltersAndZoomPanel.test.ts src/__tests__/shareChannelsPanel.test.ts src/__tests__/universalRenderer.test.ts src/__tests__/appShell.test.ts` ➔ `timeout -k 3 130s npm test` ➔ `timeout -k 3 30s npm run check-version` ➔ `timeout -k 3 60s npm run build` ➔ `timeout -k 3 45s npm run test:guard`
+  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 45s npm run test:guard` ➔ `timeout -k 3 60s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=50000 src/__tests__/feedbackAndBanners.test.ts src/__tests__/listView.test.ts`
 
 ACCEPTATION
-- `dist/assets/index-*.js < 410 kB` (objectif `365–395 kB`, contre `491,16 kB` avant), zéro régression sur le premier écran et les panneaux paresseux.
-- Tous tests verts, tous fichiers <= 26 Ko (cible <= 22 Ko), `/ARCHITECTURE_MAP.md` et `/regles-evolutions/ETAT_REPRISE.md` mis à jour, `APP_VERSION` = `v2.0.0.0` inchangée.
+- Toute barre de progression s'affiche uniquement en fine ligne bleue fixe tout en bas + `%` en fin de barre, sans cadre ni bouton Annuler, avec zéro décalage d'écran.
+- Le titre des lignes Vue Liste est un `<span role="button">` sélectionnable à la souris et accessible au clavier.
+- Tous tests ciblés + `lint` + `test:guard` verts, tous fichiers `<= 26 Ko` (cible `<= 22 Ko`), `/ARCHITECTURE_MAP.md` (resserré `<= 16 Ko`) et `/regles-evolutions/ETAT_REPRISE.md` mis à jour, `APP_VERSION` = `v2.0.0.0` inchangée.
 ````
 
 ---
 
-## Prompt 2 : Tri SQL/RAM `rank_key`, contrats & calculs purs Drag & Drop WBS v1 (éléments imbriqués + adoption date cible) [Helium]
+## Prompt 2 : Moteur & Contrats de récurrences avancées (parité V1 : multi-occurrences/jour, multi-semaines, multi-mois, jours fériés) & garde stricte maître inactif [Helium]
 
 ````
-Prompt 2 : Tri SQL/RAM `rank_key`, contrats & calculs purs Drag & Drop WBS v1 (éléments imbriqués + adoption date cible) [Helium]
+Prompt 2 : Moteur & Contrats de récurrences avancées (parité V1 : multi-occurrences/jour, multi-semaines, multi-mois, jours fériés) & garde stricte maître inactif [Helium]
 
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Mode Défaut — Nouveau chat vierge)
-COMPARTIMENT : `src/contracts/` + `src/data-engine/` + `src/views/list/`
+COMPARTIMENT : `src/contracts/` + `src/compute/` + `src/i18n/`
 VERSION : v2.0.0.0 (inchangée — ne jamais incrémenter APP_VERSION)
 
 OBJECTIF
-Corriger les causes racines moteur qui bloquaient le réordonnancement (tie-breaker SQL/RAM sans `rank_key` et clés `'n'` identiques), enrichir le contrat Vue Liste pour l'imbrication WBS et l'adoption de date par vue, et implémenter les fonctions pures complètes de planification Drag & Drop v1 (éléments racine et imbriqués, adoption date cible + décalage descendants, garde anti-cycle, verrou `dndNestingEnabled`, garde sélection texte souris).
+Étendre les contrats, le moteur pur de récurrences et les résumés humains français à toutes les possibilités de la v1 (occurrences multiples intra-journalières, multi-semaines du mois + jours par semaine, multi-mois, jours chômés configurables et jours fériés personnalisés), tout en verrouillant l'interdiction stricte de calculer la moindre occurrence dès qu'un maître n'est plus actif (même s'il conserve sa définition de récurrence).
 
 LECTURES PRÉALABLES
 ▸ Profil 1 : `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
-▸ Fichiers ciblés : `src/contracts/plugins.ts` (l. 190–290), `src/data-engine/recordsQueryEngine.ts` (l. 170–230), `src/data-engine/recordsQueryRamHelpers.ts` (l. 195–250), `src/views/list/listViewWbsHelpers.ts`, `src/compute/rankKey.ts`, `reference_historique_v1/src/domain/hierarchyAndSelection.ts` (l. 2645–2810, lecture seule de référence métier v1).
+▸ Fichiers ciblés : `src/contracts/workerQueries.ts` (sections `Recurrence*`), `src/contracts/store.ts` (payload Carnet), `src/compute/recurrenceMath.ts`, `src/compute/recurrenceEngine.ts`, `src/i18n/recurrenceSummary.ts`, `src/i18n/fr.json` (clés `recurrence.*`), `reference_historique_v1/src/domain/recurrenceMath.ts` (l. 30–170, 595–860, lecture seule de référence v1), `reference_historique_v1/src/domain/datesAndIdentity.ts` (l. 80–95, 395–495, lecture seule).
 
 FICHIERS & SPÉCIFICATIONS (seuil préventif <= 22 Ko / plafond dur 26 Ko)
-▸ 1. Contrats (`src/contracts/plugins.ts`) :
-  • Ajouter `ListRecordHierarchyDropPosition = 'before' | 'after' | 'inside' | 'root'`.
-  • Ajouter `ListRecordHierarchyMove` : `{ readonly movedRecordId: UUIDv7; readonly targetRecordId: UUIDv7 | null; readonly position: ListRecordHierarchyDropPosition; readonly nextParentId: UUIDv7 | null; readonly rankUpdates: ReadonlyArray<{ readonly id: UUIDv7; readonly rankKey: string }>; readonly adoptedPrimaryDate: string | null; readonly descendantDateShiftDays: number; readonly blockedReason?: 'locked_noop' | 'forbidden'; }`.
-  • Dans `ListViewProps` : ajouter `readonly adoptTargetDateOnDrop?: boolean;` (défaut `true` en Vue Liste ; conçu pour être `false` dans de futures vues mono-jour comme Vue Journée) et `readonly onMoveRecord?: (move: ListRecordHierarchyMove) => void;` (conserver `onReorderRecord` pour rétrocompatibilité).
-▸ 2. Tie-breaker `rank_key ASC` (`src/data-engine/recordsQueryEngine.ts` & `src/data-engine/recordsQueryRamHelpers.ts`) :
-  • Dans `recordsQueryEngine.ts` (construction `ORDER BY` pour `start_local`, `due_local`, `end_local`) : ajouter `r.rank_key ASC` avant `r.id ASC` (ex. `..., r.rank_key ASC, r.id ASC`).
-  • Dans `recordsQueryRamHelpers.ts` (`compareRecordsByFacet`) : appliquer exactement le même tie-breaker `compareStr(a.rankKey, b.rankKey)` avant `compareStr(a.id, b.id)` afin que SQLite et RAM produisent un ordre strictement identique pour deux éléments partageant la même date.
-▸ 3. Module pur de planification Drag & Drop WBS (`src/views/list/listViewDndPlan.ts` nouveau <= 14 Ko) :
-  • `computeHierarchyHoverZone(clientY, rect, nestingEnabled)`: fidèle v1 (`<= 28 %` ➔ `'before'`, `>= 72 %` ➔ `'after'`, centre `28 %–72 %` ➔ `'inside'` si `nestingEnabled` vrai, sinon seuil `50 %` `'before'`/`'after'`).
-  • `canAssignParentRecord(records, movedId, nextParentId)`: interdit `movedId === nextParentId` et tout cycle (un parent ne peut jamais devenir enfant de l'un de ses descendants à n'importe quelle profondeur).
-  • `extractPrimaryDateYmd(record)` & `shiftYmdByDays(ymd, deltaDays)` & `diffYmdDays(fromYmd, toYmd)` : manipulent les dates calendaires `YYYY-MM-DD` (priorité `start_local`, sinon `due_local`, sinon `end_local`) sans dérive fuseau horaire (UTC pur).
-  • `computeHierarchyMovePlan(params)` :
-    - Détermine `nextParentId` selon `position` : `'inside'` ➔ `target.id`, `'root'` ➔ `null`, `'before'`/`'after'` ➔ `target.parentId ?? null`.
-    - Vérifie le verrou `dndNestingEnabled === false` : si `position === 'inside'` ou `nextParentId !== (moved.parentId ?? null)`, retourne un statut `'locked_noop'` (zéro mutation silencieuse).
-    - Vérifie `canAssignParentRecord` : si cycle, retourne un statut `'forbidden'`.
-    - Calcule les nouvelles `rankUpdates` dans la fratrie cible (`siblings` filtrés sur `parentId === nextParentId`, hors `moved`) : essaie `generateRankKeyBetween(prevKey, nextKey)` ; **dès qu'il y a collision ou clés identiques (cas `'n'` / `'n'`), rééquilibre automatiquement la fratrie** via `rebalanceRankKeys` (ou retourne les `rankUpdates` pour toute la fratrie ordonnée) — zéro échec silencieux !
-    - Calcule l'adoption de date cible si `adoptTargetDateOnDrop !== false` :
-      * sur `'before'`/`'after'`/`'inside'` avec cible datée ➔ `adoptedPrimaryDate = extractPrimaryDateYmd(target)` et `descendantDateShiftDays = diffYmdDays(oldMovedDate, adoptedPrimaryDate)` (ou `0` si `moved` n'était pas daté) ;
-      * sur `'root'` ou cible sans date ou `adoptTargetDateOnDrop === false` ➔ `adoptedPrimaryDate = null`, `descendantDateShiftDays = 0` (dates conservées).
-  • `shouldSuppressElementDragForTextSelection(opts)` : fidèle v1 — autorise la sélection/copie de texte horizontale sur le titre à la souris, et bascule en drag dès que la souris sort verticalement de `>= 9 px` ou quitte le rectangle de la ligne.
+▸ 1. Contrats (`src/contracts/workerQueries.ts`, `0` octet runtime) :
+  • Ajouter `BusinessDaysConfigV2` : `{ readonly enabled?: boolean; readonly nonWorkingDays?: readonly number[]; readonly holidays?: readonly IsoDateOnly[]; }`.
+  • Étendre `RecurrenceRuleSpec` (champs optionnels rétrocompatibles) :
+    - `readonly occurrencesPerDay?: number;` (`1..12`, multi-occurrences intra-journalières v1),
+    - `readonly byWeeksOfMonth?: readonly (1 | 2 | 3 | 4 | 5)[];`,
+    - `readonly byWeekDaysMap?: Readonly<Record<string, readonly number[]>>;` (jours ISO `1..7` par semaine du mois),
+    - `readonly byMonths?: readonly number[];` (`1..12`),
+    - `readonly businessDaysConfig?: BusinessDaysConfigV2;`.
+  • Étendre `VirtualOccurrenceSlot` avec `readonly occurrenceTotal?: number;` (nombre total d'occurrences sur la journée lorsque `> 1`) et `ComputeRecurrenceExpandInput` avec `readonly businessDaysConfig?: BusinessDaysConfigV2;`.
+▸ 2. Garde stricte maître inactif & moteur v1 complet (`src/compute/recurrenceMath.ts`, `src/compute/recurrenceEngine.ts`, créer `src/compute/recurrenceAdvancedSlots.ts` `<= 16 Ko` pour garder chaque module `<= 20 Ko`) :
+  • **Interdiction absolue de calcul si maître inactif :** dans `isSeriesEligible`, retourner `null` immédiatement dès que `record.statusCode !== 'active'` (`termine`, `archivable`, `supprime`, etc.), `deletedAt != null`, `trashedAtMs != null` ou `archivedAtMs != null` — **sans** exiger que `facets.recurrences.enabled` soit mis à `false`.
+  • Transplanter fidèlement les algorithmes v1 (`reference_historique_v1/src/domain/recurrenceMath.ts`) :
+    - **Multi-occurrences/jour (`occurrencesPerDay` = `m > 1`)** : sur `D_0`, le créneau `occIdx = 0` (1ʳᵉ occurrence) est porté par le maître et les créneaux intra-journaliers `1..m-1` sont générés sur `D_0` ; sur chaque date suivante, génération de `m` slots (`occurrenceTotal = m`).
+    - **Mensuel multi-semaines + `byWeekDaysMap`** : génération ordonnée pour chaque semaine sélectionnée (`1..4` et `5` = dernière semaine) et ses jours ISO associés.
+    - **Annuel multi-mois (`byMonths`)** : génération sur chaque mois sélectionné (combinable avec multi-semaines ou jour fixe borné au dernier jour du mois / bissextile).
+    - **Jours ouvrés & fériés personnalisés** : fusionner `rule.businessDaysConfig` et `input.businessDaysConfig` (défaut non-ouvrés `[6, 7]` + liste `holidays` `YYYY-MM-DD`). Sur quotidienne `interval === 1`, sauter les jours non ouvrés/fériés ; sur autres périodicités avec `businessDaysOnly: true`, décaler au prochain jour ouvré non férié.
+  • Exposer un helper pur `computeNextActiveOccurrenceIso(record, afterIso, options)` qui renvoie la prochaine date `IsoDateOnly` strictement postérieure à `afterIso` en sautant les dates présentes dans `suppressedDates` (exceptions existantes), ou `null` si la limite de fin (`untilDate` / `maxCount`) est atteinte.
+▸ 3. Résumés humains français (`src/i18n/recurrenceSummary.ts` + `src/i18n/fr.json` — scinder un helper si `recurrenceSummary.ts` approche `22 Ko`) :
+  • Formater lisiblement `occurrencesPerDay > 1` (*« 3 fois par jour »*), `byWeeksOfMonth` / `byWeekDaysMap`, `byMonths` (*« en janv., juin »*) et jours ouvrés hors fériés.
 
 TESTS & CAS E/S
-▸ Nouveau `src/__tests__/listViewDndPlan.test.ts` couvrant :
-  1. Réordonnancement entre deux éléments ayant tous deux `rankKey === 'n'` ➔ rééquilibrage propre sans exception, ordre final exact.
-  2. Élément racine déposé `inside` un autre ➔ `nextParentId = target.id` + adoption date cible + `descendantDateShiftDays` exact.
-  3. Élément déposé `before`/`after` un sous-élément ➔ adopte le même `nextParentId = target.parentId` + date cible.
-  4. Sous-élément déplacé vers un autre parent (`inside` ou `before`/`after` enfant d'un autre parent) et sous-élément remonté à la racine (`'root'` ou `before`/`after` racine ➔ `nextParentId = null`, date conservée sur `'root'`).
-  5. Garde anti-cycle (`parent` dans son propre petit-enfant ➔ `'forbidden'`) et verrou `dndNestingEnabled === false` (`'inside'` ou changement de parent ➔ `'locked_noop'`, réordonnancement même fratrie autorisé).
-  6. Option `adoptTargetDateOnDrop: false` (prête pour future Vue Journée) ➔ `adoptedPrimaryDate === null` et `descendantDateShiftDays === 0`.
-  7. Garde sélection texte souris (`< 9 px` dans le titre ➔ drag suspendu ; `>= 9 px` ou sortie du cadre ➔ drag autorisé).
-▸ `src/__tests__/storageRepositories.test.ts` (ou test dédié) : vérifier que deux enregistrements à même `start_local` sont triés par `rank_key ASC` (en SQLite ET en RAM).
+▸ `src/__tests__/recurrenceEngine.test.ts` :
+  1. Maître avec `enabled: true` mais `statusCode: 'termine'`, `'archivable'`, `'supprime'`, ou `archivedAtMs != null` ➔ `0` occurrence calculée.
+  2. Quotidienne `occurrencesPerDay: 3` ➔ sur `D_0` génère 2 occurrences intra-journalières (`occIdx` 1, 2 ; `occurrenceTotal = 3`), puis 3 par jour suivant.
+  3. Mensuelle `byWeeksOfMonth: [1, 3]` + `byWeekDaysMap: { '1': [1], '3': [5] }` ➔ 1ᵉʳ lundi et 3ᵉ vendredi exacts.
+  4. Annuelle `byMonths: [1, 7]` + jour `31` ➔ 31 janv. et 31 juil. ; bissextile 29 fév. borné 28 fév.
+  5. `businessDaysOnly: true` avec `holidays: ['2026-05-01']` (vendredi férié) ➔ décalé au lundi `2026-05-04` (saut férié + week-end).
+  6. `computeNextActiveOccurrenceIso` saute une date couverte par exception et respecte `untilDate` / `maxCount`.
+  7. Entrées invalides (`occurrencesPerDay: 0 / 99`, `byMonths: [0, 13]`, `holidays` malformé) ➔ normalisation défensive sans exception.
+▸ `src/__tests__/recurrenceV2SummariesAndAnchor.test.ts` : résumés français des règles avancées v1.
 
 VÉRIFICATIONS (disjoncteurs anti-gel obligatoires)
 ▸ Avant chaque commande, afficher `▶ <Lot/Test> — <repère bref> (max <N>s)` :
-  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 60s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=50000 src/__tests__/contractsZeroRuntime.test.ts src/__tests__/listViewDndPlan.test.ts src/__tests__/storageRepositories.test.ts` ➔ `timeout -k 3 130s npm test` ➔ `timeout -k 3 30s npm run check-version` ➔ `timeout -k 3 60s npm run build` ➔ `timeout -k 3 45s npm run test:guard`
+  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 45s npm run test:guard` ➔ `timeout -k 3 60s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=50000 src/__tests__/contractsZeroRuntime.test.ts src/__tests__/recurrenceEngine.test.ts src/__tests__/recurrenceV2SummariesAndAnchor.test.ts`
 
 ACCEPTATION
-- Tie-breaker `rank_key ASC` aligné SQLite & RAM ; contrat `ListRecordHierarchyMove` + `adoptTargetDateOnDrop` propre (zéro runtime dans `src/contracts/`).
-- Tous les cas de déplacement racine/imbriqué/sortie racine/anti-cycle/verrou/date cible/sélection texte prouvés par tests unitaires verts.
-- Tous fichiers <= 26 Ko (cible <= 22 Ko), `dist/assets/index-*.js < 410 kB`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/ETAT_REPRISE.md` mis à jour, `APP_VERSION` = `v2.0.0.0` inchangée.
+- Toutes les règles avancées v1 + jours fériés personnalisés + `computeNextActiveOccurrenceIso` fonctionnent de manière déterministe et 100 % rétrocompatible.
+- Zéro calcul d'occurrence dès qu'un maître n'est plus actif, tout en conservant sa définition de récurrence.
+- Tous tests verts, tous fichiers `<= 26 Ko` (cible `<= 22 Ko`), `/ARCHITECTURE_MAP.md` et `/regles-evolutions/ETAT_REPRISE.md` mis à jour, `APP_VERSION` = `v2.0.0.0` inchangée.
 ````
 
 ---
 
-## Prompt 3 : Drag & Drop complet des éléments Vue Liste (fidèle v1 : éléments imbriqués, adoption date cible, mixte sélection texte souris + appui long tactile `260 ms` & `1 Undo` atomique) [Helium]
+## Prompt 3 : Cycle de vie récurrences, occurrences virtuelles & exceptions (modèle V1 strict) + Protection WBS stricte des parents [Neon]
 
 ````
-Prompt 3 : Drag & Drop complet des éléments Vue Liste (fidèle v1 : éléments imbriqués, adoption date cible, mixte sélection texte souris + appui long tactile `260 ms` & `1 Undo` atomique) [Helium]
+Prompt 3 : Cycle de vie récurrences, occurrences virtuelles & exceptions (modèle V1 strict) + Protection WBS stricte des parents [Neon]
 
-MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Mode Défaut — Nouveau chat vierge)
-COMPARTIMENT : `src/views/list/` + `src/renderer/` + `src/theme/base.css` + `src/i18n/fr.json`
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge)
+COMPARTIMENT : `src/kernel/` + `src/renderer/` + `src/views/list/` + `src/i18n/fr.json`
 VERSION : v2.0.0.0 (inchangée — ne jamais incrémenter APP_VERSION)
 
 OBJECTIF
-Brancher l'expérience complète de glisser-déposer des éléments en Vue Liste exactement comme en v1 : réordonnancement et imbrication vers/depuis les sous-éléments, zone de dépôt racine, adoption de la date cible + décalage des descendants datés, comportement mixte souris (sélection texte préservée sur le titre) + appui long tactile `260 ms` sans aucune poignée visible, badge flottant, autoscroll continu et annulation atomique en `1 Undo`.
+Rétablir intégralement le modèle v1 des récurrences, occurrences virtuelles et exceptions (maître toujours réel en 1ʳᵉ ligne, rattrapage du cas *taratata*, zéro occurrence orpheline si maître non affiché, occurrences non modifiables/non cochables/non sélectionnables renvoyant vers le maître, création d'exception uniquement par drag-and-drop d'occurrence vers une autre date avec rationalisation `J1→J2→J3` / réabsorption `J1→J2→J1`), et verrouiller strictement la hiérarchie WBS (un parent ne peut jamais passer seul à `Terminé`, `Supprimé`, `Archivable` ou `Archivé` tant que ses enfants sont actifs).
 
 LECTURES PRÉALABLES
 ▸ Profil 1 : `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
-▸ Fichiers ciblés : `src/views/list/listViewDndPlan.ts`, `src/views/list/listViewRowRenderer.ts`, `src/views/list/index.ts`, `src/renderer/rendererWorkspaceCycle.ts` (l. 300–480), `src/renderer/rendererWorkspaceCycleHelpers.ts`, `src/theme/base.css` (l. 3200–3290), `src/i18n/fr.json` (l. 500–600), `reference_historique_v1/src/ui/views/listAndDailyViews.ts` (l. 1545–1740 et 2310–2540, référence visuelle/ergonomique lecture seule).
+▸ Fichiers ciblés : `src/kernel/commandBusRecurrenceHelpers.ts`, `src/kernel/commandBusBriquesAndTrash.ts`, `src/kernel/commandBus.ts` (l. 375–430), `src/renderer/listRecurrenceProjection.ts`, `src/renderer/listCompletionHelpers.ts`, `src/renderer/rendererWorkspaceCycleHelpers.ts`, `src/views/list/listViewRowRenderer.ts`, `src/views/list/listViewRowDetails.ts`, `src/views/list/listViewDragAndDrop.ts`, `src/views/list/index.ts`, `reference_historique_v1/src/domain/recurrenceEngine.ts` (l. 174–368, 563–900, lecture seule de référence v1).
 
 FICHIERS & SPÉCIFICATIONS (seuil préventif <= 22 Ko / plafond dur 26 Ko)
-▸ 1. Contrôleur interactif DnD Vue Liste (`src/views/list/listViewDragAndDrop.ts` nouveau <= 18 Ko) :
-  • Zéro poignée visible ; zéro interception sur `[data-list-toggle-done="true"]`, `[data-list-select="true"]`, boutons chevron/actions, liens ou champs de saisie.
-  • **Mode Souris (mixte sélection texte v1)** :
-    - Sur le titre texte, la sélection et copie texte à la souris restent libres ; dès un déplacement vertical franc (`>= 9 px`) ou sortie du cadre de la ligne (`shouldSuppressElementDragForTextSelection`), la sélection provisoire est nettoyée et le glisser-déposer démarre fluide.
-    - Sur le reste de la ligne (hors cases/boutons), le drag démarre dès `>= 5 px` de mouvement.
-  • **Mode Tactile (`260 ms` v1)** :
-    - `touchstart` (1 doigt) arme un timer de `260 ms` ; tout mouvement `> 12 px` avant `260 ms` annule le drag pour laisser le scroll naturel intact.
-    - Une fois le drag actif, `touchmove` avec `{ passive: false }` appelle `preventDefault()` et suit le doigt (`document.elementFromPoint`).
-  • **Zones de dépôt & retours visuels v1** :
-    - Détection live via `computeHierarchyHoverZone` (`before` / `inside` / `after`) + zone dédiée `.cami-hierarchy-root-dropzone` (affichée/activée dès qu'un sous-élément est glissé, permettant de le remonter à la racine `'root'`).
-    - Classes live : `.is-dnd-dragging`, `.is-dnd-drop-before`, `.is-dnd-drop-after`, `.is-dnd-drop-inside`, `.is-dnd-drop-forbidden`, `.is-dnd-root-target`.
-    - Badge flottant `#dnd-hierarchy-floating-badge` suivant le curseur/doigt (libellés i18n : *Déplacer avant*, *Déplacer après*, *Imbriquer dans*, *Remonter à la racine*, *Imbrication verrouillée*, *Déplacement impossible*).
-    - Autoscroll continu `requestAnimationFrame` lorsque le pointeur approche des bords haut/bas du conteneur/viewport (`~64 px`) et suppression du `click` fantôme post-drag (`~300 ms`).
-    - Nettoyage intégral dans `dispose()` (listeners `window`/`document`, timers, `rAF`, badge flottant).
-▸ 2. Rendu Vue Liste (`src/views/list/listViewRowRenderer.ts` & `src/views/list/index.ts` — rester <= 22 Ko chacun) :
-  • Poser `data-parent-id` et `data-primary-date` sur chaque ligne `[data-list-record-id]`.
-  • Retirer l'ancien DnD partiel de `listViewRowRenderer.ts` et monter `createListViewDragAndDropController` dans `src/views/list/index.ts` avec la zone `.cami-hierarchy-root-dropzone` et `adoptTargetDateOnDrop: props.adoptTargetDateOnDrop ?? true`.
-  • Respecter `dndNestingEnabled` lu dynamiquement depuis le conteneur/props (jamais de décalage d'état après clic sur le bouton `dnd_nesting`).
-▸ 3. Mutation atomique `1 Undo` (`src/renderer/rendererWorkspaceCycleHelpers.ts` & `src/renderer/rendererWorkspaceCycle.ts`) :
-  • Implémenter un helper pur (ex. `buildHierarchyMoveRecordPatches` dans `rendererWorkspaceCycleHelpers.ts` ou un mini helper dédié `src/renderer/hierarchyMoveHelpers.ts` <= 8 Ko si `rendererWorkspaceCycleHelpers.ts` > 20 Ko) qui prépare tous les `CanonicalRecord` modifiés en une seule passe :
-    - applique `nextParentId` et toutes les `rankUpdates` de la fratrie ;
-    - applique `adoptedPrimaryDate` sur l'élément déplacé (champ date principal + préservation de l'écart `end_local` si présent) ;
-    - si `descendantDateShiftDays !== 0`, décale automatiquement tous les descendants datés de l'élément déplacé du même nombre de jours ;
-    - si l'élément déplacé est actif (`statusCode !== 'termine'`), rouvre les ancêtres cibles éventuellement marqués `termine` (fidèle v1).
-  • Câbler `onMoveRecord` dans `rendererWorkspaceCycle.ts` :
-    - si `move.blockedReason === 'locked_noop'` ou `'forbidden'`, notifier discrètement l'utilisateur (sans mutation) ;
-    - sinon exécuter une **seule commande atomique réversible (`1 Undo`)** via `commandBus` (mettant à jour le lot complet de records et restaurant exactement les états `before` au `Undo`), ajouter `move.nextParentId` dans `expandedWbsIds` pour déplier automatiquement le parent cible, puis rafraîchir la Vue Liste.
-▸ 4. Styles & I18n (`src/theme/base.css` & `src/i18n/fr.json`) :
-  • Ajouter les styles sobres et lisibles pour `.is-dnd-dragging`, `.is-dnd-drop-before`, `.is-dnd-drop-after`, `.is-dnd-drop-inside`, `.is-dnd-drop-forbidden`, `.cami-hierarchy-root-dropzone` et `#dnd-hierarchy-floating-badge` (respect thème clair/sombre).
-  • Ajouter les clés i18n `listView.dnd_*` dans `src/i18n/fr.json`.
+▸ 1. Complétion d'un maître récurrent & rattrapage données v2 existantes (`src/kernel/commandBusRecurrenceHelpers.ts` + `src/renderer/listCompletionHelpers.ts`) :
+  • Lorsqu'on coche « Terminé » sur un élément maître récurrent actif :
+    1. Créer en base l'enregistrement historique de l'échéance terminée (`statusCode: 'termine'`, date courante, **conservant intacte sa définition `facets.recurrences`** — zéro calcul/affichage car inactif).
+    2. Avancer automatiquement la date d'ancrage (et décaler `startLocal`/`endLocal`/`dueLocal` du même `deltaDays`) de **l'élément maître actif** sur la prochaine échéance active (`computeNextActiveOccurrenceIso`, en sautant les dates déjà couvertes par des exceptions et en préservant le lien de toutes les exceptions futures sur `seriesId`) — le tout dans **1 seule transaction `Undo` atomique**. Si aucune échéance suivante n'existe (limite atteinte), le maître passe simplement à `Terminé` (en gardant sa règle).
+  • **Rattrapage des données v2 existantes (cas *taratata*)** : lorsqu'un maître actif a déjà une occurrence `0` matérialisée `termine` issue de l'ancien comportement v2 (`<seriesId>|<anchorIso>|0`), ne pas masquer le maître derrière une occurrence virtuelle ; recaler proprement la projection (et lors de la prochaine complétion/réparation, aligner sa date d'ancrage sur la prochaine échéance active) afin que la 1ʳᵉ ligne visible soit toujours l'élément maître réel.
+▸ 2. Projection des occurrences conditionnée au maître (`src/renderer/listRecurrenceProjection.ts`) :
+  • Zéro calcul et zéro affichage pour tout maître non actif (`statusCode !== 'active'`, `deletedAt != null`, `trashedAtMs != null`, `archivedAtMs != null`).
+  • **Supprimer la promotion d'occurrence virtuelle orpheline** (`isMasterOccMaterialized` + `virtualSlots[0]`) : si l'élément maître n'est pas affiché dans la liste filtrée courante (masqué, filtré hors plage, terminé ou récurrences masquées), **n'afficher aucune occurrence virtuelle** de sa série.
+▸ 3. Occurrences virtuelles non modifiables / non cochables / non sélectionnables & renvoi vers le maître (`src/views/list/listViewRowRenderer.ts`, `listViewRowDetails.ts`, `src/views/list/index.ts`, `src/renderer/rendererWorkspaceCycleHelpers.ts`) :
+  • Lorsque `occMeta?.isVirtualOccurrence === true` :
+    - **Ne pas rendre** la case à cocher « Terminé » (`doneCheckbox`) ni la case de sélection multiple (`checkbox`), exactement comme en v1 (`!isVirtual`).
+    - Dans `listViewRowDetails.ts` : supprimer les boutons *« Terminer cette occurrence »* et *« Détacher cette occurrence »* ; afficher à la place un bouton **« Modifier l'élément maître »** appelant `onOpenRecord(occMeta.seriesRecordId, null)`.
+    - Lorsqu'une occurrence virtuelle est cliquée/activée ou ouverte (barre d'actions fixe, double-clic, bouton Modifier), **renvoyer systématiquement sur l'élément maître** (`occMeta.seriesRecordId`, `occurrenceKey: null`) pour toute modification ; interdire la sélection multiple sur une occurrence virtuelle.
+▸ 4. Création d'exception UNIQUEMENT par drag-and-drop d'occurrence (`src/views/list/listViewDragAndDrop.ts`, `src/renderer/rendererWorkspaceCycleHelpers.ts`, `src/kernel/commandBusRecurrenceHelpers.ts` — créer un sous-module frère `src/renderer/recurrenceExceptionDndHelpers.ts` `<= 12 Ko` si besoin) :
+  • Autoriser le drag-and-drop d'une ligne `isVirtualOccurrence === true` en Vue Liste (hors imbrication `inside` / changement de parent WBS) :
+    - Même date (`targetDate === occurrenceDate`) : simple réordonnancement visuel, **zéro exception créée**.
+    - Autre date (`targetDate !== occurrenceDate`) : déclencher `record.detach_recurrence` en `1 Undo` atomique pour créer une **exception** — un nouvel élément réel autonome (modifiable, cochable, sélectionnable, `facets.recurrences.enabled = false` par défaut) lié à l'élément maître précédent et à sa date source (`recurrenceOriginKey`), masquant uniquement le créneau virtuel remplacé.
+  • Rationalisation fidèle v1 sur le déplacement d'une exception déjà existante (`recurrenceOriginKey != null`) :
+    - `J1 -> J2 -> J3` : conserver strictement `originDate = J1` (zéro exception fantôme sur `J2`).
+    - `J1 -> J2 -> J1` : si l'exception n'a pas été modifiée par ailleurs (titre, notes, statut, catégories, priorité, sous-éléments) et que le maître génère toujours `J1`, supprimer l'exception redondante en `1 Undo` pour la réabsorber proprement en occurrence virtuelle (zéro doublon).
+▸ 5. Protection stricte WBS des parents (`src/renderer/listCompletionHelpers.ts`, `src/kernel/commandBus.ts`, `src/kernel/commandBusBriquesAndTrash.ts`, `src/i18n/fr.json`) :
+  • Dans `listCompletionHelpers.ts` : supprimer définitivement le bouton/choix **« Terminer le parent seul »** (`parent_only`) ; la modale ne propose plus que **« Terminer toute la branche »** ou **« Annuler »**.
+  • Dans le noyau (`commandBus.ts` pour `record.update` passant à `termine`/`archivable`/`archivedAtMs != null`, et `commandBusBriquesAndTrash.ts` pour `record.trash` sans `cascadeActiveChildren: true`) : vérifier s'il existe au moins un descendant non clos/non supprimé ; si oui, **bloquer strictement** (`fail('VALIDATION_ERROR', ...)` / message explicite) toute clôture/suppression/archivage du parent seul (seule l'opération sur toute la branche en `1 Undo` ou l'annulation est autorisée).
 
-TESTS & CAS E/S (couture réelle)
-▸ `src/__tests__/listView.test.ts` :
-  • Vérifier le montage de `.cami-hierarchy-root-dropzone`, `data-parent-id`, `data-primary-date`, l'émission de `onMoveRecord` pour `before`, `inside`, `after` et `root`, la non-interception des cases `[data-list-toggle-done="true"]` et `[data-list-select="true"]`, et le nettoyage propre de `#dnd-hierarchy-floating-badge` sur `unmount()`.
-▸ `src/__tests__/carnet1CoreFlow.test.ts` :
-  • Scénario complet sur moteur SQLite + `CommandBus` :
-    1. Déplacer élément A (`2026-06-01`, avec sous-élément A1 du `2026-06-03`) en `inside` d'un parent B (`2026-06-10`, initialement replié) ➔ `A.parentId === B.id`, `A` adopte `2026-06-10`, `A1` est décalé au `2026-06-12` (`+9 j`), `B` est déplié automatiquement.
-    2. Déplacer `A1` vers `'root'` ➔ `A1.parentId === null` et date conservée (`2026-06-12`).
-    3. Déclencher `Undo` ➔ tout revient exactement à l'état antérieur en **un seul Undo** (hiérarchie, `rankKey` et dates).
+TESTS & CAS E/S (couture réelle SQLite + CommandBus + DOM)
+▸ `src/__tests__/listCountersDoneRecurrencesFlow.test.ts` (mettre à jour Flux 12 et ajouter cas ciblés) :
+  1. Cocher « Terminé » sur maître récurrent ➔ historique créé `termine` (gardant `facets.recurrences.enabled === true`, `0` occurrence générée pour lui) + maître actif avancé à la prochaine échéance + toujours visible en 1ʳᵉ ligne + `1 Undo` restaure exactement l'état initial.
+  2. Série existante avec `occ 0` matérialisée (cas *taratata*) ➔ le maître réapparaît en 1ʳᵉ ligne (jamais caché derrière une occurrence virtuelle).
+  3. Maître filtré/masqué/terminé/supprimé/archivé ➔ `0` occurrence virtuelle calculée ni affichée.
+  4. Occurrence virtuelle affichée ➔ zéro `[data-list-toggle-done]` et zéro `[data-list-select]` dans sa ligne ; clic Modifier / double-clic ouvre le maître (`seriesRecordId`).
+  5. Drag-and-drop d'occurrence virtuelle vers autre date ➔ crée une exception autonome cochable/sélectionnable liée au maître ; même date ➔ zéro exception ; `J1->J2->J3` garde `J1` ; `J1->J2->J1` non modifiée ➔ réabsorbée en virtuel.
+  6. Parent WBS avec enfant actif : modale sans option `parent_only` (uniquement branche ou annuler) ; tentative `record.update` (`termine`/`archivable`/archivé) ou `record.trash` seul ➔ bloquée par `CommandBus`.
 
 VÉRIFICATIONS (disjoncteurs anti-gel obligatoires)
 ▸ Avant chaque commande, afficher `▶ <Lot/Test> — <repère bref> (max <N>s)` :
-  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 60s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=50000 src/__tests__/listViewDndPlan.test.ts src/__tests__/listView.test.ts src/__tests__/carnet1CoreFlow.test.ts` ➔ `timeout -k 3 130s npm test` ➔ `timeout -k 3 30s npm run check-version` ➔ `timeout -k 3 60s npm run build` ➔ `timeout -k 3 45s npm run test:guard`
+  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 45s npm run test:guard` ➔ `timeout -k 3 90s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=80000 src/__tests__/commandBus.test.ts src/__tests__/listCountersDoneRecurrencesFlow.test.ts src/__tests__/listView.test.ts src/__tests__/carnet1CoreFlow.test.ts`
 
 ACCEPTATION
-- Drag & Drop des éléments Vue Liste 100 % fonctionnel (racine, imbrication vers/depuis sous-éléments, remontée racine, adoption date cible + décalage descendants, verrou `dnd_nesting`, sélection texte souris préservée, tactile `260 ms`, `1 Undo` atomique).
-- Tous tests verts, tous fichiers <= 26 Ko (cible <= 22 Ko), `dist/assets/index-*.js < 410 kB`, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/ETAT_REPRISE.md` mis à jour, `APP_VERSION` = `v2.0.0.0` inchangée.
+- Modèle v1 complet et sans faille sur les récurrences, occurrences virtuelles, exceptions DnD et rattrapage *taratata*.
+- Protection WBS stricte verrouillée UI + `CommandBus` (zéro clôture/suppression/archivage d'un parent seul ayant des enfants actifs).
+- Tous tests verts, tous fichiers `<= 26 Ko` (cible `<= 22 Ko`), `/ARCHITECTURE_MAP.md` et `/regles-evolutions/ETAT_REPRISE.md` mis à jour, `APP_VERSION` = `v2.0.0.0` inchangée.
 ````
 
 ---
 
-## Prompt 4 : En-tête (icônes v1, clic logo ➔ Ligne 2 sans chevron `▴`/`▾`, bouton `dnd_nesting`), Drag & Drop paresseux (`Option 5A`) Ligne 2 + Modale 1 (+ Réinitialiser) & Recette Chromium complète [Helium]
+## Prompt 4 : Éditeur de récurrences avancées V1 (brique `recurrences` & réglages jours ouvrés/fériés du Carnet) [Helium]
 
 ````
-Prompt 4 : En-tête (icônes v1, clic logo ➔ Ligne 2 sans chevron `▴`/`▾`, bouton `dnd_nesting`), Drag & Drop paresseux (`Option 5A`) Ligne 2 + Modale 1 (+ Réinitialiser) & Recette Chromium complète [Helium]
+Prompt 4 : Éditeur de récurrences avancées V1 (brique `recurrences` & réglages jours ouvrés/fériés du Carnet) [Helium]
 
 MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Mode Défaut — Nouveau chat vierge)
-COMPARTIMENT : `src/ui-kit/` + `src/renderer/` + `src/theme/base.css` + `src/i18n/fr.json`
+COMPARTIMENT : `src/briques/recurrences/` + `src/ui-kit/` + `src/renderer/` + `src/theme/base.css` + `src/i18n/fr.json`
 VERSION : v2.0.0.0 (inchangée — ne jamais incrémenter APP_VERSION)
 
 OBJECTIF
-Rétablir les icônes Clay 3D exactes de la v1 sur les boutons de menu, retirer définitivement le chevron `▴`/`▾` de la Ligne 2 afin que le clic sur l'icône tout à gauche de la Ligne 1 (`#brand-logo`) fasse disparaître ou apparaître totalement la Ligne 2 (Ligne 1 figée, réservée au développeur), activer le glisser-déposer paresseux (`Option 5A`, `0 Ko` boot) sur tous les boutons de la Ligne 2 et dans Modale 1 (+ « Réinitialiser l'ordre par défaut »), puis exécuter la recette Chromium complète desktop & mobile.
+Rendre intégralement configurables dans l'interface utilisateur toutes les possibilités de récurrence v1 exposées au Prompt 2 (occurrences par jour, multi-semaines du mois + jours par semaine, multi-mois, jours chômés et jours fériés personnalisés du Carnet), en scindant `src/briques/recurrences/index.ts` pour rester largement sous `22 Ko` et en nettoyant les anciens boutons d'action d'occurrence virtuelle.
 
 LECTURES PRÉALABLES
 ▸ Profil 1 : `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
-▸ Fichiers ciblés : `src/renderer/headerToolbarBuilder.ts`, `src/ui-kit/headerOptionM1.ts`, `src/ui-kit/headerOptionM1Helpers.ts`, `src/ui-kit/modalsGlobalAndDevice.ts`, `src/renderer/rendererChromeMount.ts` (l. 220–430), `src/renderer/shellModalsBridge.ts` (l. 120–260), `src/theme/base.css` (autour `.cami-header`), `src/i18n/fr.json` (sections `nav.*` et `modal1.*`).
+▸ Fichiers ciblés : `src/briques/recurrences/index.ts` (`21,4 Ko` — scission obligatoire), `src/briques/recurrences/recurrenceHelpers.ts`, `src/briques/recurrences/recurrenceAnchorUi.ts`, `src/renderer/shellCarnetSettingsMapper.ts`, `src/ui-kit/modalsCarnetAndShared.ts` (ou sous-module `modalCarnet*` par `grep`), `src/renderer/listRecurrenceProjection.ts` (passage `businessDaysConfig` du Carnet), `src/i18n/fr.json` (section `brique.recurrences.*`).
 
 FICHIERS & SPÉCIFICATIONS (seuil préventif <= 22 Ko / plafond dur 26 Ko)
-▸ 1. Rétablissement exact des 8 icônes Clay 3D v1 (`src/renderer/headerToolbarBuilder.ts` & `src/ui-kit/headerOptionM1Helpers.ts`) :
-  • Corriger les icônes divergentes pour correspondre exactement à la v1 :
-    - `new_element` : `'1B'` ➔ `'25B'` (cercle vert `+`)
-    - `display_filters` : `'2B'` ➔ `'17B'` (entonnoir filtres)
-    - `tools` : `'3B'` ➔ `'57B'` (engrenage outils)
-    - `show_completed` : `'40B'` ➔ `'8B'` (œil + coche)
-    - `show_recurrences` : `'42B'` ➔ `'9B'` (double flèche boucle)
-    - `select_all` : `'41B'` ➔ `'10B'` (double case cochée)
-    - `dnd_nesting` : `'12B'` ➔ `'11B'` (imbrication + cadenas, avec classe `.is-nesting-locked` quand `!ctx.dndNestingEnabled` et infobulle explicite activée/verrouillée)
-    - `print` : `'14B'` ➔ `'29B'` (imprimante)
-  • Conserver : `quick_voice: '26B'`, `rename_carnet: '5B'`, `save_now: '6B'`, `toggle_expand_all: '13B'`, `sort_order: '18B'`, `quick_zoom: '33B'`, `vault_lock: '3B'`, `trash: trashIcon: true` (`.trash-icon-svg`, zéro emoji).
-  • Appliquer aussi `'25B'`, `'17B'`, `'57B'` dans `defaultToolbarActions` (`headerOptionM1Helpers.ts`).
-▸ 2. En-tête Ligne 1 figée & bascule totale Ligne 2 par clic sur `#brand-logo` (`src/ui-kit/headerOptionM1.ts`, `src/ui-kit/headerOptionM1Helpers.ts`, `src/theme/base.css`) :
-  • **Ligne 1 non modifiable par l'utilisateur** (aucun attribut draggable ni gestionnaire de réorganisation sur Ligne 1).
-  • **Retirer définitivement le bouton chevron `.cami-toolbar-toggle` (`▴`/`▾`)** de la Ligne 2.
-  • Envelopper le logo SVG `#brand-logo` (tout à gauche de la Ligne 1) dans un `<button type="button" class="cami-header-brand-btn" data-action="toggle-toolbar">` (conservant strictement `id="brand-logo"` sur le `<svg>` interne) avec `aria-expanded` et `title` dynamique (*Masquer / Afficher la barre d'outils*) :
-    - Au clic, basculer `toolbarCollapsed`, appeler `props.onToggleToolbar?.(toolbarCollapsed)` et re-rendre.
-    - Quand `toolbarCollapsed === true` (ou `!shouldShow`), **ne pas monter `.cami-header-toolbar` dans le DOM du tout** (disparition totale de la Ligne 2 à l'écran, pas seulement de son contenu), poser `data-toolbar-collapsed="true"` sur `<header>` et mettre à jour `--cami-header-total-height` (`56px` / hauteur réelle de Ligne 1 seule).
-  • Corriger `orderToolbarActions` (`headerOptionM1Helpers.ts`) : lorsque `menuPrefs.actionOrder` contient des IDs, respecter **strictement l'ordre exact défini par l'utilisateur** pour TOUS les boutons de la Ligne 2 (sans regrouper de force `essential`/`pinned` devant les autres).
-  • Ajouter `readonly onReorderToolbarActions?: (nextOrder: readonly string[]) => void;` dans `HeaderOptionM1Props`.
-▸ 3. Moteur Drag & Drop paresseux des boutons (`Option 5A`, `src/ui-kit/menuDragAndDrop.ts` nouveau <= 12 Ko) :
-  • Chargé **uniquement via `import('./menuDragAndDrop.ts')` au premier `pointerdown` ou `dragstart`** sur `.cami-header-toolbar-items` (Ligne 2) ou sur la liste des boutons dans Modale 1 (`0 Ko` ajouté au bundle initial `index-*.js`).
-  • **Ligne 2 (horizontal)** : glisser-déposer libre sur tous les boutons `[data-action-id]` (souris dès `>= 5 px` + appui long tactile `260 ms` avec `touchmove { passive: false }`), indicateur visuel d'insertion avant/après (`.is-menu-drop-before`, `.is-menu-drop-after`, `.is-menu-dragging`), suppression du `click` fantôme post-drag et appel immédiat `onReorderToolbarActions(nextOrder)` (ne déplace jamais le sélecteur de vue ni le bouton `…`).
-  • **Modale 1 (vertical)** : glisser-déposer vertical des lignes de boutons de la Ligne 2 (souris + tactile `260 ms`) synchronisé avec les boutons clavier `↑`/`↓`.
-▸ 4. Modale 1 & persistance immédiate (`src/ui-kit/modalsGlobalAndDevice.ts`, `src/renderer/rendererChromeMount.ts`, `src/renderer/shellModalsBridge.ts`, `src/i18n/fr.json`) :
-  • Aligner le catalogue de personnalisation Modale 1 sur les **16 boutons de la Ligne 2** (avec leurs icônes Clay 3D v1 et libellés i18n, sans les boutons figés de Ligne 1), tous déplaçables librement.
-  • Ajouter le bouton **« Réinitialiser l'ordre par défaut »** (`data-action="reset-menu-order"`) dans la section *Menus & boutons* de Modale 1.
-  • Câbler `onReorderToolbarActions` dans `rendererChromeMount.ts` pour persister immédiatement `user_profile.menuPrefs.actionOrder` via `shellModalsBridge` / `dataPort` et mettre à jour l'en-tête en direct.
+▸ 1. Scission & champs avancés v1 de la brique Récurrences (`src/briques/recurrences/recurrenceAdvancedFieldsUi.ts` nouveau `<= 14 Ko` + `recurrenceHelpers.ts` + `index.ts`) :
+  • Étendre `RecurrenceDraft` (`recurrenceHelpers.ts`) avec : `occurrencesPerDay` (`1..12`), `byWeeksOfMonth`, `byWeekDaysMap`, `byMonths`, validation défensive et sérialisation/désérialisation fidèle vers `facets.recurrences.rule`.
+  • Extraire dans `recurrenceAdvancedFieldsUi.ts` les contrôles ergonomiques progressifs (divulgation selon périodicité active) :
+    - Quotidienne / autres : champ numérique **Occurrences par jour** (`1..12`) ;
+    - Mensuelle : mode multi-semaines (`1ʳᵉ`, `2ᵉ`, `3ᵉ`, `4ᵉ`, `Dernière`) + cases jours de semaine par semaine sélectionnée ;
+    - Annuelle : sélecteur multi-mois (`Janv.` .. `Déc.`) combinable avec jour fixe ou semaines/jours ;
+    - Aperçu live mis à jour à chaque changement via `formatRecurrenceHumanSummary`.
+  • Dans `src/briques/recurrences/index.ts` : retirer les boutons obsolètes *« Terminer l'occurrence »* / *« Détacher l'occurrence »* (modèle v1) afin de garder `index.ts` `<= 18 Ko`.
+▸ 2. Jours non ouvrés & Jours fériés personnalisés dans les Réglages du Carnet (`src/ui-kit/modalCarnet*.ts`, `src/renderer/shellCarnetSettingsMapper.ts`, `src/renderer/listRecurrenceProjection.ts`) :
+  • Ajouter dans Modale 3 (*Réglages du Carnet*) une section compacte *Jours ouvrés & fériés* permettant de choisir les jours chômés (défaut sam/dim) et d'ajouter/retirer des dates fériées `YYYY-MM-DD` (persistance dans `space.payload.businessDaysConfig`).
+  • Transmettre `space.payload.businessDaysConfig` lors de la projection (`listRecurrenceProjection.ts`) et de la complétion (`listCompletionHelpers.ts`).
+▸ 3. Styles & I18n (`src/theme/base.css` + `src/i18n/fr.json`) :
+  • Styles sobres et responsives (desktop + `390 px` mobile, zéro débordement horizontal) pour les grilles compactes semaines/mois/fériés et toutes les nouvelles clés `i18n` françaises.
 
 TESTS & CAS E/S (couture réelle)
-▸ `src/__tests__/navigationShell.test.ts` & `src/__tests__/appShell.test.ts` :
-  • Vérifier l'absence totale de `.cami-toolbar-toggle` ; vérifier que cliquer sur `.cami-header-brand-btn` (contenant `#brand-logo`) fait disparaître totalement `.cami-header-toolbar` du DOM (`querySelector('.cami-header-toolbar') === null`) puis la fait réapparaître au second clic.
-  • Vérifier les `8` icônes Clay 3D v1 rétablies (`25B`, `17B`, `57B`, `8B`, `9B`, `10B`, `11B`, `29B`) et que `orderToolbarActions` autorise le placement libre de n'importe quel bouton (y compris `new_element`, `trash`, `dnd_nesting`).
-▸ `src/__tests__/scopeModals.test.ts` & nouveau `src/__tests__/menuDragAndDrop.test.ts` :
-  • Vérifier le DnD horizontal Ligne 2 (réordonnancement + appel `onReorderToolbarActions` + non-déclenchement du clic après drop), le DnD vertical en Modale 1, le catalogue complet de Ligne 2 et le bouton « Réinitialiser l'ordre par défaut ».
+▸ `src/__tests__/recurrenceV2SummariesAndAnchor.test.ts` & `src/__tests__/scopeModals.test.ts` :
+  • Couture éditeur brique `recurrences` ➔ sérialisation `facets.recurrences.rule` ➔ réouverture ➔ moteur `expandRecurrenceWindow` (multi/jour, multi-semaines, multi-mois).
+  • Couture Modale 3 *Réglages du Carnet* ➔ ajout/suppression d'un jour férié personnalisé ➔ sauvegarde Carnet ➔ report effectif au jour ouvré suivant dans la projection.
+  • Tests négatifs : date fériée invalide rejetée proprement, `occurrencesPerDay` hors bornes borné/bloqué, `unmount()` sans fuite d'écouteurs.
+
+VÉRIFICATIONS (disjoncteurs anti-gel obligatoires)
+▸ Avant chaque commande, afficher `▶ <Lot/Test> — <repère bref> (max <N>s)` :
+  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 45s npm run test:guard` ➔ `timeout -k 3 75s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=65000 src/__tests__/recurrenceV2SummariesAndAnchor.test.ts src/__tests__/scopeModals.test.ts src/__tests__/carnet1CoreFlow.test.ts`
+
+ACCEPTATION
+- Toutes les options de récurrence v1 + jours chômés/fériés du Carnet sont éditables, persistées et effectives de bout en bout.
+- `src/briques/recurrences/index.ts` scindé (`<= 18 Ko`), tous fichiers `<= 26 Ko` (cible `<= 22 Ko`), zéro débordement mobile, tests verts, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/ETAT_REPRISE.md` mis à jour, `APP_VERSION` = `v2.0.0.0` inchangée.
+````
+
+---
+
+## Prompt 5 : Recherche avec auto-dépliage d'ancêtres WBS, Brouillons automatiques de l'éditeur (parité V1) & Recette Chromium complète [Helium]
+
+````
+Prompt 5 : Recherche avec auto-dépliage d'ancêtres WBS, Brouillons automatiques de l'éditeur (parité V1) & Recette Chromium complète [Helium]
+
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Helium (Mode Défaut — Nouveau chat vierge)
+COMPARTIMENT : `src/views/list/` + `src/ui-kit/` + `src/renderer/` + `src/theme/base.css` + `src/i18n/fr.json`
+VERSION : v2.0.0.0 (inchangée — ne jamais incrémenter APP_VERSION)
+
+OBJECTIF
+Aligner sur la v1 l'isolation/auto-dépliage des ancêtres WBS lors d'une recherche active et la sauvegarde/reprise automatique des brouillons dans la modale d'édition d'élément (via `local_device_kv` avec isolation RAM stricte en coffre chiffré), puis exécuter la batterie complète et la recette interactive Chromium desktop & mobile couvrant les 6 volets du lot.
+
+LECTURES PRÉALABLES
+▸ Profil 1 : `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/MEMO_EXECUTION_COURTE.md`.
+▸ Fichiers ciblés : `src/views/list/listViewWbsHelpers.ts`, `src/renderer/rendererWorkspaceCycle.ts`, `src/renderer/workspaceViewBuilder.ts`, `src/data-engine/formDraftsStore.ts` (format clé `draft:*`, TTL `14 j`, debounce `400 ms`, `isVaultScoped` RAM-only), `src/ui-kit/elementEditorModal.ts`, `src/renderer/carnetEditorAndNotice.ts` (`20,9 Ko` — créer helper frère), `reference_historique_v1/src/ui/views/listAndDailyViews.ts` (l. 944–1000, lecture seule) et `reference_historique_v1/src/ui/core/formDraftPersistenceUi.ts` (lecture seule).
+
+FICHIERS & SPÉCIFICATIONS (seuil préventif <= 22 Ko / plafond dur 26 Ko)
+▸ 1. Recherche sur arborescence — isolation & auto-dépliage des ancêtres WBS (`src/views/list/listViewWbsHelpers.ts` + `src/renderer/workspaceViewBuilder.ts` + `src/renderer/rendererWorkspaceCycle.ts`) :
+  • Ajouter un helper pur `expandSearchAncestorBranches(matchedRecords, allCarnetRecords)` qui retourne `{ recordsWithAncestors, directMatchIds, ancestorIds }` : pour chaque sous-élément trouvé par la recherche (texte, booléenne ou regex), remonter sa chaîne de `parentId` (avec garde anti-cycle) afin d'inclure ses ancêtres dans l'arborescence affichée sans polluer avec les branches sœurs non concernées.
+  • Dès qu'une recherche est active : mémoriser un instantané de `expandedWbsIds` si ce n'est pas déjà fait, ajouter tous les `ancestorIds` dans les nœuds dépliés pour révéler automatiquement les sous-éléments trouvés, et poser `data-search-match="direct"` / `data-search-match="ancestor"` sur les lignes (style subtil distinguant correspondance directe et ancêtre de contexte).
+  • Dès que la recherche est effacée : restaurer exactement l'état `expandedWbsIds` d'avant recherche.
+▸ 2. Brouillons automatiques dans la modale d'édition (`src/renderer/carnetEditorDraftHelpers.ts` nouveau `<= 10 Ko` + `src/ui-kit/elementEditorModal.ts` + `src/renderer/carnetEditorAndNotice.ts`) :
+  • Dans `carnetEditorDraftHelpers.ts` : gérer lecture/écriture/suppression des brouillons (`draft:element_editor:<carnetId>:<recordId|new>`, debounce `400 ms`, TTL `14 j`) via `dataPort.getDeviceKv` / `setDeviceKv` pour un Carnet standard, et **exclusivement en Map RAM de session** (jamais sur disque/SQLite) lorsque le Carnet est chiffré (`isVaultScoped === true`), conformément à `formDraftsStore.ts`.
+  • Dans `elementEditorModal.ts` : ajouter un callback optionnel `onDraftChange?: (draft: ElementEditorDraft) => void` déclenché à toute modification utilisateur, et un bandeau discret optionnel en haut de formulaire lorsque `restorableDraft` est fourni (*« Un brouillon non enregistré a été retrouvé »* + boutons **« Restaurer le brouillon »** et **« Ignorer »**).
+  • Dans `carnetEditorAndNotice.ts` : sauvegarder automatiquement pendant la saisie, proposer la reprise à la réouverture si un brouillon existe et diffère de l'enregistrement courant, et **purger immédiatement le brouillon** après enregistrement réussi ou clic « Ignorer » / annulation confirmée.
+
+TESTS & CAS E/S (couture réelle)
+▸ `src/__tests__/listView.test.ts` & `src/__tests__/carnet1CoreFlow.test.ts` :
+  • Recherche correspondant uniquement à un sous-élément de niveau 2 (parent et grand-parent repliés) ➔ ancêtres automatiquement inclus (`data-search-match="ancestor"`), branche dépliée, sous-élément visible (`data-search-match="direct"`), branches non concernées absentes ; effacement recherche ➔ pliage restauré.
+▸ `src/__tests__/elementEditorModal.test.ts` & `src/__tests__/carnet1CoreFlow.test.ts` :
+  • Saisie partielle + fermeture sans enregistrer (ou réouverture simulée) ➔ bandeau brouillon affiché ; « Restaurer » rétablit les champs ; « Enregistrer » purge le brouillon ; sur Carnet `vaultScope != null`, zéro écriture dans `local_device_kv` (RAM uniquement).
 
 VÉRIFICATIONS & RECETTE NAVIGATEUR RÉEL (disjoncteurs anti-gel obligatoires)
 ▸ Avant chaque commande, afficher `▶ <Lot/Test> — <repère bref> (max <N>s)` :
-  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 60s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=50000 src/__tests__/navigationShell.test.ts src/__tests__/scopeModals.test.ts src/__tests__/menuDragAndDrop.test.ts src/__tests__/appShell.test.ts` ➔ `timeout -k 3 130s npm test` ➔ `timeout -k 3 30s npm run check-version` ➔ `timeout -k 3 60s npm run build` ➔ `timeout -k 3 45s npm run test:guard`
+  `timeout -k 3 45s npm run lint` ➔ `timeout -k 3 75s node scripts/runTestsSafe.mjs --test-timeout=10000 --file-timeout=20000 --total-timeout=65000 src/__tests__/elementEditorModal.test.ts src/__tests__/listView.test.ts src/__tests__/carnet1CoreFlow.test.ts` ➔ `timeout -k 3 130s npm test` ➔ `timeout -k 3 30s npm run check-version` ➔ `timeout -k 3 60s npm run build` ➔ `timeout -k 3 45s npm run test:guard`
 ▸ Recette interactive Chromium (`timeout -k 2 10s playwright-cli close-all` avant/après, `1280×800` + `390×844`, `0` erreur console) sur `http://localhost:3000` :
-  1. Vérifier les icônes Clay 3D v1 des boutons de la Ligne 2 et l'absence du chevron `▴`/`▾`.
-  2. Cliquer sur le logo tout à gauche de la Ligne 1 (`#brand-logo`) ➔ la Ligne 2 disparaît totalement de l'écran ; recliquer ➔ elle réapparaît intégralement.
-  3. Glisser-déposer un bouton de la Ligne 2 à une nouvelle position, recharger la page ➔ l'ordre personnalisé est conservé ; ouvrir Modale 1 ➔ réordonner par glisser-déposer puis tester « Réinitialiser l'ordre par défaut ».
-  4. En Vue Liste : (a) activer le bouton `dnd_nesting` (`11B`), glisser un élément daté `inside` un autre élément à une autre date ➔ imbrication + dépliage auto du parent + adoption de la date cible + décalage des sous-éléments ; (b) sortir un sous-élément vers la zone racine ➔ redevient racine ; (c) désactiver `dnd_nesting` ➔ imbrication bloquée, réordonnancement même niveau conservé ; (d) `1 Undo` annule proprement ; (e) sélection texte à la souris sur un titre préservée.
+  1. Vérifier la barre bleue minimaliste fixe tout en bas + `%` (zéro décalage du contenu, zéro bouton Annuler) et la sélection glissée souris sur un titre en Vue Liste.
+  2. Créer un élément récurrent (tester une règle avancée v1 + férié), vérifier maître en 1ʳᵉ ligne, occurrences virtuelles sans cases à cocher, clic occurrence ➔ éditeur du maître, DnD occurrence vers autre date ➔ exception autonome, cocher « Terminé » sur maître ➔ maître avance sur l'échéance suivante et élément terminé conserve sa règle avec 0 occurrence.
+  3. Tester un parent WBS avec enfant actif : vérifier l'absence de « Terminer le parent seul » (uniquement branche ou annuler).
+  4. Tester une recherche ciblant un sous-élément replié (auto-dépliage ancêtre + restauration à l'effacement) et la reprise d'un brouillon d'éditeur.
 
 ACCEPTATION
-- Icônes v1 rétablies, zéro chevron `▴`/`▾`, clic logo ➔ disparition/apparition totale de la Ligne 2, Ligne 1 figée, DnD paresseux (`Option 5A`) Ligne 2 + Modale 1 + Réinitialiser persisté, DnD éléments Vue Liste fidèle v1 vérifié en Chromium.
-- Tous tests verts, tous fichiers <= 26 Ko (cible <= 22 Ko), `dist/assets/index-*.js < 420 kB` (largement `< 500 kB`), `0` erreur console desktop & mobile, `/ARCHITECTURE_MAP.md` et `/regles-evolutions/ETAT_REPRISE.md` synchronisés, `APP_VERSION` = `v2.0.0.0` inchangée.
+- Recherche WBS auto-dépliante et brouillons automatiques d'éditeur (standard + coffre RAM-only) opérationnels et prouvés par tests + recette Chromium (`0` erreur console desktop & mobile).
+- Batterie complète verte (`npm test`, `build`, `test:guard`, `dist/assets/index-*.js < 500 kB`), tous fichiers `<= 26 Ko` (cible `<= 22 Ko`), `/ARCHITECTURE_MAP.md` et `/regles-evolutions/ETAT_REPRISE.md` synchronisés, `APP_VERSION` = `v2.0.0.0` inchangée.
+````
+
+---
+
+## Prompt 6 : Audit de fin de lot (N+1) — Parité V1 (Barre de progression, Récurrences/Exceptions, WBS strict, Titre, Recherche & Brouillons) [Neon]
+
+````
+Prompt 6 : Audit de fin de lot (N+1) — Parité V1 (Barre de progression, Récurrences/Exceptions, WBS strict, Titre, Recherche & Brouillons) [Neon]
+
+MODÈLE IA RECOMMANDÉ POUR L'EXÉCUTION : Neon (Mode Max — Nouveau chat vierge)
+COMPARTIMENT : Audit transversal fin de lot (`Prompts 1 à 5`)
+VERSION : v2.0.0.0 (inchangée — ne jamais incrémenter APP_VERSION)
+
+OBJECTIF
+Exécuter l'audit unique `N+1` de fin de lot couvrant les `5` prompts de parité v1 (barre de progression minimaliste en bas, récurrences avancées & exceptions DnD, protection stricte parents WBS, titre sélectionnable, recherche arborescente et brouillons automatiques) selon le protocole canonique en `6` étapes avec Porte d'arrêt Arbitrage et Étape 6 Capitalisation.
+
+LECTURES PRÉALABLES
+▸ Profil 2 : `/regles-evolutions/REGLES_PROJET.md`, `/regles-evolutions/ETAT_REPRISE.md`, `/ARCHITECTURE_MAP.md`, `/regles-evolutions/METHODOLOGIE_EVOLUTION.md`, et la section `Audit N+1` de `/regles-evolutions/GABARITS_AUDITS.md` (par `grep` + fenêtre).
+
+VÉRIFICATIONS & POINTS D'AUDIT CIBLÉS
+▸ Contrôler dans l'ordre (`timeout -k 3 <N>s`, progression `▶ <Lot/Test> — <repère bref> (max <N>s)`) : `npm run lint` ➔ `npm test` ➔ `npm run check-version` ➔ `npm run build` ➔ `npm run test:guard`.
+▸ Auditer spécifiquement :
+  1. Étanchéité DAG, tailles réelles (`<= 22–26 Ko`, zéro compaction), budget boot `dist/assets/index-*.js < 500 kB`, ratio Micro-Noyau `< 15 %`.
+  2. Zéro régression sur les invariants v1 : zéro calcul/affichage d'occurrences sur maître inactif, zéro case/sélection sur occurrence virtuelle, rationalisation exceptions `J1→J2→J3` / `J1→J2→J1`, rattrapage *taratata*, verrou parent WBS sur tous les statuts clos/supprimé/archivé, isolation RAM des brouillons de coffre chiffré.
+  3. Recette visuelle rapide sur `dist/` ou `http://localhost:3000` si un doute subsiste (`playwright-cli close-all` avant/après, `0` erreur console).
+▸ Respecter strictement la **Porte d'arrêt Arbitrage** avant toute correction d'assainissement, puis conclure par l'Étape 6 (synchronisation `/ARCHITECTURE_MAP.md`, `/regles-evolutions/ETAT_REPRISE.md`, `COCKPIT_PROJET §1` et capitalisation).
 ````
