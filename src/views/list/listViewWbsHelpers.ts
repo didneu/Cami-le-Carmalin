@@ -187,15 +187,26 @@ export function resolveAccessibleHiddenRecurrencesCount(
   const safeCount = Math.max(0, hiddenRecurrencesCount);
   if (safeCount === 0 || records.length === 0) return safeCount;
 
-  const masters = records.filter(
+  const allMasters = records.filter(
     (rec) => !rec.recurrenceOriginKey && resolveRecordRecurrenceState(rec).isRecurring
   );
-  if (masters.length === 0) return safeCount;
+  if (allMasters.length === 0) return safeCount;
+
+  const activeMasters = allMasters.filter(
+    (rec) =>
+      rec.deletedAt === null &&
+      rec.trashedAtMs === null &&
+      rec.archivedAtMs === null &&
+      rec.statusCode !== 'termine' &&
+      rec.statusCode !== 'archivable' &&
+      rec.statusCode !== 'supprime'
+  );
+  if (activeMasters.length === 0) return 0;
 
   const visibleIds = new Set(
     buildVisibleWbsRows(records, expandedIds).map((row) => row.record.id)
   );
-  return masters.some((rec) => visibleIds.has(rec.id)) ? safeCount : 0;
+  return activeMasters.some((rec) => visibleIds.has(rec.id)) ? safeCount : 0;
 }
 
 /**
@@ -296,6 +307,9 @@ export function resolveRecordRecurrenceState(record: CanonicalRecord): {
 } {
   const facets = isRecordObject(record.facets) ? record.facets : {};
   const recFacet = isRecordObject(facets.recurrences) ? facets.recurrences : null;
+  if (recFacet && (recFacet.enabled === false || recFacet.isRecurring === false)) {
+    return { isRecurring: false, isException: false };
+  }
   const isException =
     Boolean(recFacet && recFacet.isException === true) ||
     Boolean(recFacet && recFacet.detached === true);

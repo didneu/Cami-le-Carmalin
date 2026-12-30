@@ -33,6 +33,7 @@ import categoriesDefault, {
   type CategoryItemDef,
 } from '../briques/categories/index.ts';
 import recurrencesDefault, {
+  buildDisabledRecurrenceFacet,
   createRecurrenceBadgeElement,
   getRecurrencesDictionaryEntries,
   readRecurrenceEditorRule,
@@ -816,7 +817,7 @@ test('Ancrage piloté par carnetPrimaryDateField : zéro select, mention lecture
     await Promise.resolve();
     assert.equal(savedChanges.length, 1);
     assert.equal(savedChanges[0].rule.anchor, 'start');
-    assert.equal((savedChanges[0].value.rule as Record<string, unknown>).anchor, 'start');
+    assert.equal((savedChanges[0].value?.rule as Record<string, unknown>).anchor, 'start');
 
     // Date principale vidée (même si dueLocal est rempli) -> alerte pédagogique 4B + blocage sauvegarde
     draftState.startLocal = null;
@@ -837,7 +838,7 @@ test('Ancrage piloté par carnetPrimaryDateField : zéro select, mention lecture
     assert.equal(startBox.children.length, 0);
     assert.equal(listeners.size, 0);
 
-    // 2. carnetPrimaryDateField = 'due' -> libellé 'Échéance' + alerte 4B si échéance vide
+    // 2. carnetPrimaryDateField = 'due' -> mode 'none' par défaut, libellé 'Échéance', alerte 4B visible dès activation
     const dueBox = harness.document.createElement('div');
     recurrencesBriquePlugin.mount({
       container: dueBox as unknown as HTMLElement,
@@ -853,7 +854,12 @@ test('Ancrage piloté par carnetPrimaryDateField : zéro select, mention lecture
       dueBox.querySelector('[data-recurrence-anchor-info="true"]')?.textContent,
       i18n.t('brique.recurrences.anchor_readonly_carnet', { field: 'Échéance' })
     );
+    const dueFreqSel = dueBox.querySelector('select[name="frequency"]')!;
+    assert.equal(dueFreqSel.value, 'none');
     const dueWarn = dueBox.querySelector('[data-recurrence-warning="no-anchor"]');
+    assert.ok(dueWarn && dueWarn.getAttribute('hidden') !== null);
+    dueFreqSel.value = 'weekly';
+    dueFreqSel.dispatchEvent(new MockEvent('change', { bubbles: true }));
     assert.ok(dueWarn && dueWarn.getAttribute('hidden') === null);
     assert.equal(
       dueWarn!.textContent,
@@ -890,6 +896,122 @@ test('Ancrage piloté par carnetPrimaryDateField : zéro select, mention lecture
     );
     recurrencesBriquePlugin.unmount(customBox as unknown as HTMLElement);
     assert.equal(customBox.children.length, 0);
+  } finally {
+    recurrencesBriquePlugin.unmount();
+    harness.cleanup();
+  }
+});
+
+test('Mode sans récurrence par défaut : ponctuel sur saisie de date, retour none avant sauvegarde et désactivation persistante', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const space = makeSpace({ id: 'c-none-mode', kind: 'carnet', name: 'Ponctuel' });
+
+    // 1. Nouvel élément + saisie de date -> reste 'none', zéro facette récurrente émise
+    const newBox = harness.document.createElement('div');
+    const newChanges: RecurrenceFacetChange[] = [];
+    const dateListeners = new Set<() => void>();
+    const newDraft = { startLocal: '' };
+    recurrencesBriquePlugin.mount({
+      container: newBox as unknown as HTMLElement,
+      carnetId: 'c-none-mode',
+      space,
+      enabledModules: ['recurrences'],
+      readOnly: false,
+      doc,
+      syncDraftOnInput: true,
+      record: makeRecord({ id: 'r-new-ponctuel', title: 'Nouveau' }),
+      getExactAnchorDateIso: () => newDraft.startLocal,
+      subscribeDatesChange: (fn) => {
+        dateListeners.add(fn);
+        return () => { dateListeners.delete(fn); };
+      },
+      onFacetChange: (ch) => { newChanges.push(ch); },
+    });
+
+    const freqSel = newBox.querySelector('select[name="frequency"]')!;
+    const firstOpt = freqSel.querySelector('option');
+    assert.equal(firstOpt?.getAttribute('value'), 'none');
+    assert.equal(freqSel.value, 'none');
+    assert.ok(newBox.querySelector('.cami-brique-recurrence-weekdays')?.getAttribute('hidden') !== null);
+    assert.ok(newBox.querySelector('.cami-brique-recurrence-monthly')?.getAttribute('hidden') !== null);
+    assert.ok(newBox.querySelector('.cami-field-check-row')?.getAttribute('hidden') !== null);
+    assert.ok(newBox.querySelector('.cami-brique-recurrence-end-row')?.getAttribute('hidden') !== null);
+    assert.ok(newBox.querySelector('[data-recurrence-warning="no-anchor"]')?.getAttribute('hidden') !== null);
+    assert.equal(
+      newBox.querySelector('.cami-brique-recurrence-summary')?.textContent,
+      i18n.t('brique.recurrences.summary_none')
+    );
+
+    newDraft.startLocal = '2026-09-10';
+    for (const fn of dateListeners) fn();
+    await Promise.resolve();
+    assert.equal(freqSel.value, 'none');
+    assert.equal(newChanges.length, 0, 'Aucune récurrence hebdomadaire silencieuse lors de la saisie de date');
+
+    // 2. Passage à 'weekly' -> sous-champs visibles + facette active ; retour à 'none' -> value: null
+    freqSel.value = 'weekly';
+    freqSel.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(newChanges.length, 1);
+    assert.equal(newChanges[0].value?.enabled, true);
+    assert.ok(newBox.querySelector('.cami-brique-recurrence-weekdays')?.getAttribute('hidden') === null);
+    assert.ok(newBox.querySelector('.cami-brique-recurrence-end-row')?.getAttribute('hidden') === null);
+
+    freqSel.value = 'none';
+    freqSel.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(newChanges.length, 2);
+    assert.equal(newChanges[1].value, null);
+    assert.ok(newBox.querySelector('.cami-brique-recurrence-weekdays')?.getAttribute('hidden') !== null);
+    recurrencesBriquePlugin.unmount(newBox as unknown as HTMLElement);
+
+    // 3. Élément déjà récurrent -> passage à 'none' + sauvegarde -> persiste { enabled: false } et usage exclu
+    const recBox = harness.document.createElement('div');
+    const savedChanges: RecurrenceFacetChange[] = [];
+    const existingFacet = toCanonicalRecurrenceFacet(makeRule({ frequency: 'weekly', interval: 1, anchor: 'start' }));
+    const existingRecord = makeRecord({
+      id: 'r-existing-rec',
+      title: 'Déjà récurrent',
+      startLocal: '2026-09-10',
+      facets: { recurrences: { ...existingFacet, note: 'persist' } },
+    });
+    assert.equal(recurrencesBriquePlugin.detecterUsageDansDonnees([existingRecord], space)?.affectedRecordsCount, 1);
+
+    recurrencesBriquePlugin.mount({
+      container: recBox as unknown as HTMLElement,
+      carnetId: 'c-none-mode',
+      space,
+      enabledModules: ['recurrences'],
+      readOnly: false,
+      doc,
+      record: existingRecord,
+      onFacetChange: (ch) => { savedChanges.push(ch); },
+    });
+
+    const recFreqSel = recBox.querySelector('select[name="frequency"]')!;
+    assert.equal(recFreqSel.value, 'weekly');
+    recFreqSel.value = 'none';
+    recFreqSel.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    recBox.querySelector('button.cami-btn--primary')!.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    await Promise.resolve();
+
+    assert.equal(savedChanges.length, 1);
+    assert.deepEqual(savedChanges[0].value, buildDisabledRecurrenceFacet(existingRecord.facets.recurrences));
+    assert.equal(savedChanges[0].value?.enabled, false);
+    assert.equal(savedChanges[0].value?.note, 'persist');
+
+    const disabledRecord = makeRecord({
+      ...existingRecord,
+      facets: { recurrences: savedChanges[0].value! },
+    });
+    const isRecurringFalseRecord = makeRecord({
+      id: 'r-isrec-false',
+      title: 'Flag false',
+      facets: { recurrences: { isRecurring: false, rule: { frequency: 'daily', interval: 1 } } },
+    });
+    assert.equal(recurrencesBriquePlugin.detecterUsageDansDonnees([disabledRecord, isRecurringFalseRecord], space), null);
   } finally {
     recurrencesBriquePlugin.unmount();
     harness.cleanup();

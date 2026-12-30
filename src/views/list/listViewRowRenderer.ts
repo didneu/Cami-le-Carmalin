@@ -394,13 +394,23 @@ export function renderListRows(params: RenderRowsParams): void {
     if (!params.readOnly && !params.includeTrashed) {
       const doneSlot = mkEl(doc, 'span', 'cami-list-done-slot cami-no-print');
       doneSlot.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
+      doneSlot.addEventListener(
+        'dragstart',
+        (ev: Event) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+        },
+        { signal }
+      );
       const doneCheckbox = mkEl(
         doc,
         'input',
         'cami-list-done-checkbox cami-no-print'
       ) as HTMLInputElement;
       doneCheckbox.type = 'checkbox';
+      doneCheckbox.draggable = false;
       doneCheckbox.setAttribute('type', 'checkbox');
+      doneCheckbox.setAttribute('draggable', 'false');
       doneCheckbox.checked = isCompleted;
       doneCheckbox.setAttribute('data-list-toggle-done', 'true');
       const doneAria = i18nSvc.t(

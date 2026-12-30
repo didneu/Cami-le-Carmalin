@@ -42,6 +42,7 @@ export interface RecurrenceFormControls {
   readonly anchorInfoEl: HTMLElement;
   readonly gridEl: HTMLElement;
   readonly freqSel: HTMLSelectElement;
+  readonly intWrap: HTMLElement;
   readonly intInput: HTMLInputElement;
   readonly weekdaysRow: HTMLElement;
   readonly dayBtns: HTMLButtonElement[];
@@ -215,7 +216,8 @@ export function buildRecurrenceFormControls(
   seq: number,
   draftRule: RecurrenceEditorRule,
   anchorLabel: string,
-  initialAnchorDateIso: string
+  initialAnchorDateIso: string,
+  draftEnabled = true
 ): RecurrenceFormControls {
   const noAnchorEl = mkEl(
     doc,
@@ -231,9 +233,16 @@ export function buildRecurrenceFormControls(
   errorEl.setAttribute('hidden', '');
 
   const freqWrap = mkEl(doc, 'div', 'cami-field cami-brique-recurrence-field');
+  const freqOptions: Array<readonly [string, string]> = [
+    ['none', i18nSvc.t('brique.recurrences.freq_none')],
+    ...FREQUENCIES.map((f): readonly [string, string] => [f, i18nSvc.t(`brique.recurrences.freq_${f}`)]),
+  ];
   const freqSel = buildSelect(
-    doc, 'frequency', FREQUENCIES.map((f) => [f, i18nSvc.t(`brique.recurrences.freq_${f}`)]),
-    draftRule.frequency, i18nSvc.t('brique.recurrences.frequency_label')
+    doc,
+    'frequency',
+    freqOptions,
+    draftEnabled ? draftRule.frequency : 'none',
+    i18nSvc.t('brique.recurrences.frequency_label')
   );
   freqWrap.appendChild(mkEl(doc, 'label', 'cami-field-label', i18nSvc.t('brique.recurrences.frequency_label')));
   freqWrap.appendChild(freqSel);
@@ -346,7 +355,7 @@ export function buildRecurrenceFormControls(
   actionsEl.appendChild(cancelBtn);
 
   return {
-    noAnchorEl, anchorInfoEl, gridEl, freqSel, intInput,
+    noAnchorEl, anchorInfoEl, gridEl, freqSel, intWrap, intInput,
     weekdaysRow, dayBtns, monthlyRow, monthlyModeSel, monthDayInput, nthOrdSel, nthWdSel,
     bizRow, bizCheck, endRow, endModeSel, untilInput, countInput, durAmountInput, durUnitSel,
     errorEl, actionsEl, saveBtn, cancelBtn,

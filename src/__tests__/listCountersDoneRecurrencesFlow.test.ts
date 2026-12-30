@@ -1102,14 +1102,17 @@ test('Flux 8 — Clic direct [data-action-id="show_recurrences"] (aria-pressed, 
       'La clé matérialisée doit utiliser l’ancre endLocal (2026-05-09)'
     );
 
-    // 2e clic direct -> aria-pressed="false", classe retirée, occurrences virtuelles remasquées
+    // 2e clic direct -> aria-pressed="false", classe retirée, occurrences virtuelles remasquées (sauf l'occurrence active promue d'endAnchored)
     (env.root.querySelector('.cami-header [data-action-id="show_recurrences"]') as HTMLElement).click();
     await waitUntil('occurrences virtuelles remasquées au 2e clic', () => {
       const btn = env.root.querySelector('.cami-header [data-action-id="show_recurrences"]');
+      const virtuals = Array.from(env.root.querySelectorAll('[data-virtual-occurrence="true"]'));
       return (
         btn?.getAttribute('aria-pressed') === 'false' &&
         !btn.classList.contains('cami-toolbar-action--active') &&
-        env.root.querySelectorAll('[data-virtual-occurrence="true"]').length === 0
+        env.root.querySelector(`[data-record-id="${endAnchored.id}"]`) === null &&
+        virtuals.length === 1 &&
+        virtuals[0]?.getAttribute('data-occurrence-key') === `${endAnchored.id}|2026-06-09|1`
       );
     });
   } finally {
@@ -1439,4 +1442,42 @@ test('Flux 11 — Tri par défaut primary_date (start/due/end/custom:*), ordre 2
   }
 });
 
-
+test('Flux 12 — Case Terminé ponctuel/récurrent occ 0, promotion, zéro virtuelle inactive & enabled:false', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    const carnet = makeCarnet(ownerId, 'Carnet Prompt 2', { hideCompletedByDefault: true, hideRecurrencesByDefault: true, primaryDateField: 'due' });
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+    const ponctuel = makeRec(carnet.id, { title: 'Ponctuel Daté', rankKey: 'a0', timeMode: 'date_only', dueLocal: '2026-05-18' });
+    const series = makeRec(carnet.id, { title: 'Série Active', rankKey: 'a1', timeMode: 'date_only', dueLocal: '2026-05-15', facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1 } } } });
+    const disabled = makeRec(carnet.id, { title: 'Sans Réc', rankKey: 'a2', timeMode: 'date_only', dueLocal: '2026-05-19', facets: { recurrences: { enabled: false, rule: { frequency: 'weekly', interval: 1 } } } });
+    for (const r of [ponctuel, series, disabled]) await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: r });
+    renderer = createRenderer(env);
+    await renderer.mount(env.root);
+    await waitUntil('3 lignes montées', () => env.root.querySelector(`[data-record-id="${ponctuel.id}"]`) !== null && env.root.querySelector(`[data-record-id="${disabled.id}"]`) !== null);
+    assert.equal(env.root.querySelector(`[data-record-id="${disabled.id}"] .cami-ico-recurrence`), null);
+    const toggleCb = (sel: string, checked: boolean): void => { const el = env.root.querySelector(sel) as HTMLInputElement; el.checked = checked; el.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event); };
+    const setToggles = async (keys: readonly string[]): Promise<void> => {
+      (env.root.querySelector('.cami-filters-trigger') as HTMLElement).click();
+      await waitUntil('filtres ouverts', () => env.harness.document.querySelector('[data-filters-toggle="showCompleted"]') !== null);
+      for (const k of keys) { const el = env.harness.document.querySelector(`[data-filters-toggle="${k}"]`) as unknown as HTMLInputElement; el.checked = true; el.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event); }
+      (env.harness.document.querySelector('.cami-filters-panel .btn-modal-close') as unknown as HTMLElement).click();
+    };
+    toggleCb(`[data-record-id="${ponctuel.id}"] [data-list-toggle-done="true"]`, true);
+    await waitUntil('ponctuel masqué', () => env.root.querySelector(`[data-record-id="${ponctuel.id}"]`) === null);
+    await setToggles(['showCompleted']);
+    await waitUntil('ponctuel coché affiché', () => env.root.querySelector(`[data-record-id="${ponctuel.id}"]`)?.classList.contains('cami-list-row--completed') === true);
+    toggleCb(`[data-record-id="${ponctuel.id}"] [data-list-toggle-done="true"]`, false);
+    await waitUntil('ponctuel rouvert', () => env.root.querySelector(`[data-record-id="${ponctuel.id}"]`)?.getAttribute('data-status-code') === 'active');
+    toggleCb(`[data-record-id="${series.id}"] [data-list-toggle-done="true"]`, true);
+    await waitUntil('occ 0 matérialisée et occ 1 promue', () => env.root.querySelector(`[data-occurrence-key="${series.id}|2026-05-22|1"]`) !== null && env.root.querySelector(`[data-occurrence-key="${series.id}|2026-05-15|0"]`)?.classList.contains('cami-list-row--completed') === true && env.root.querySelector(`[data-record-id="${series.id}"]`) === null);
+    const mat0Id = env.root.querySelector(`[data-occurrence-key="${series.id}|2026-05-15|0"]`)!.getAttribute('data-record-id')!;
+    toggleCb(`[data-record-id="${mat0Id}"] [data-list-toggle-done="true"]`, false);
+    await waitUntil('occ 0 rouverte sans doublon', () => env.root.querySelector(`[data-record-id="${mat0Id}"]`)?.getAttribute('data-status-code') === 'active' && env.root.querySelector(`[data-record-id="${series.id}"]`) === null);
+    for (const statusCode of ['termine', 'archivable', 'supprime'] as const) await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: makeRec(carnet.id, { title: `Inact ${statusCode}`, rankKey: 'b0', timeMode: 'date_only', dueLocal: '2026-05-15', statusCode, facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1 } } } }) });
+    await setToggles(['showRecurrences', 'showCompleted', 'showArchivable']);
+    await flush(60);
+    assert.equal(env.root.querySelectorAll('[data-virtual-occurrence="true"][data-status-code="termine"], [data-virtual-occurrence="true"][data-status-code="archivable"], [data-virtual-occurrence="true"][data-status-code="supprime"]').length, 0);
+  } finally { teardown(env, renderer); }
+});

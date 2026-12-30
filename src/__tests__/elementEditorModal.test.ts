@@ -739,15 +739,16 @@ test('Couture réelle modale éditeur → brique Récurrences sans mock : ancrag
       i18n.t('brique.recurrences.anchor_readonly_carnet', { field: 'Date de début' })
     );
     const noAnchorWarn = root.querySelector('[data-recurrence-warning="no-anchor"]');
-    assert.ok(noAnchorWarn && !noAnchorWarn.hasAttribute('hidden'));
+    assert.ok(noAnchorWarn && noAnchorWarn.hasAttribute('hidden'));
+
+    // Activation récurrence sans date -> avertissement 4B + erreur explicite + blocage sauvegarde
+    setControlValue(root.querySelector('[data-editor-field="title"]'), 'Récurrence sans date');
+    setControlValue(root.querySelector('select[name="frequency"]'), 'weekly', 'change');
+    assert.equal(noAnchorWarn.hasAttribute('hidden'), false);
     assert.equal(
       noAnchorWarn.textContent,
       i18n.t('brique.recurrences.anchor_empty_warning', { field: 'Date de début' })
     );
-
-    // Activation récurrence sans date -> erreur explicite + blocage sauvegarde
-    setControlValue(root.querySelector('[data-editor-field="title"]'), 'Récurrence sans date');
-    setControlValue(root.querySelector('select[name="frequency"]'), 'weekly', 'change');
     const recErr = root.querySelector('.cami-brique-recurrence-error');
     assert.ok(recErr && !recErr.hasAttribute('hidden'));
     assert.equal(recErr.textContent, i18n.t('brique.recurrences.error_anchor_required'));

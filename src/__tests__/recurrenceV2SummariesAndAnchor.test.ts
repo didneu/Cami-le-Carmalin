@@ -14,7 +14,9 @@ import type { CanonicalRecord } from '../contracts/store.ts';
 import { expandRecurrenceWindow } from '../compute/recurrenceEngine.ts';
 import { resolveRecurrenceAnchorIso } from '../compute/recurrenceMath.ts';
 import {
+  buildDisabledRecurrenceFacet,
   readRecurrenceEditorRule,
+  summarizeRecurrenceRule,
   toCanonicalRecurrenceFacet,
   validateRecurrenceRuleDraft,
   type RecurrenceEditorRule,
@@ -213,6 +215,15 @@ test('recurrenceHelpers : validation, sérialisation et round-trip du mode de fi
   assert.equal(roundTrip.durationUnit, 'month');
   assert.equal(roundTrip.anchor, 'due');
   assert.equal(roundTrip.businessDaysOnly, true);
+
+  const disabled = buildDisabledRecurrenceFacet({ ...facet, customMeta: 'keep-me' });
+  assert.equal(disabled.enabled, false);
+  assert.equal(disabled.customMeta, 'keep-me');
+  assert.ok(disabled.rule !== undefined);
+  assert.equal(
+    summarizeRecurrenceRule(valid, i18n, '2026-05-01', false),
+    i18n.t('brique.recurrences.summary_none')
+  );
 });
 
 test('recurrenceSummary : résumés en français naturel (longs, courts et sans règle)', () => {

@@ -4,7 +4,7 @@
 > **Portée :** Recueil cumulatif et évolutif de tous les constats, audits, diagnostics, propositions validées, corrections, modifications et ajouts issus des sessions de travail successives de *Cami le Carmalin*.  
 > **Modèles sources :** `Hydrogen`, `Helium` & `Neon` (diagnostics, cadrages, propositions et exécutions validées par l'utilisateur) — **Destination :** nouveau chat vierge `Neon` (Mode Max) pour **Étape 6 — Capitalisation généraliste** ([`GABARITS_AUDITS.md §1`](./GABARITS_AUDITS.md)).  
 > **Version applicative :** `v2.0.0.0` (inchangée, aucune incrémentation de `APP_VERSION`).  
-> **Statut des règles :** ce document est une collecte factuelle autonome cumulative *(lots A–G : `0` fichier de règles modifié ; lot H : mise à jour ciblée de `REGLES_CONCEPTION_DEV.md` et `REGLES_UI_UX.md` après accord explicite de l'utilisateur selon `REGLES_PROJET.md §2.0`)*.
+> **Statut des règles :** ce document est une collecte factuelle autonome cumulative *(lots A–G & I : `0` fichier de règles modifié ; lot H : mise à jour ciblée de `REGLES_CONCEPTION_DEV.md` et `REGLES_UI_UX.md` après accord explicite de l'utilisateur selon `REGLES_PROJET.md §2.0`)*.
 
 ---
 
@@ -17,7 +17,8 @@
 - **Lot E** *(sections E.1 à E.7)* — **Sous-tranche `4.1e` : Dictée vocale rapide « Nouveau » (`SpeechRecognition` paresseux, Option 1 + Choix A)**
 - **Lot F** *(sections F.1 à F.7)* — **Hub « Mes Carnets » & sélecteur `5A`, Fusion intelligente (`smart_merge`) & synchro Drive, grille de recette `RECETTE_UTILISATEUR.md` & préparation du prompt `4.1e`**
 - **Lot G** *(sections G.1 à G.7)* — **Diagnostic approfondi d'affichage des occurrences virtuelles, cadrage récurrences multi-dates & projection (passé + à venir + annuel), et création des 4 prompts dédiés (`CORRECTIF_RECURRENCES-PROMPTS_ACTIFS.md`)**
-- **Lot H** *(sections H.1 à H.7 en fin de document)* — **Correctifs Multi-postes (Carnet bloqué en lecture seule sur un autre ordinateur), Connexions Locales / Android (SAF) inactives & Mise à jour validée des règles et de la documentation**
+- **Lot H** *(sections H.1 à H.7)* — **Correctifs Multi-postes (Carnet bloqué en lecture seule sur un autre ordinateur), Connexions Locales / Android (SAF) inactives & Mise à jour validée des règles et de la documentation**
+- **Lot I** *(sections I.1 à I.7 en fin de document)* — **Diagnostic causes racines #3 (absence de mode « sans récurrence » par défaut), #4 (case « Terminé » sans effet), #5 (occurrences virtuelles sur éléments inactifs) & rédaction de `PROMPTS_ACTIFS.md` (2 prompts `[Helium]` + 1 audit N+1 `[Neon]`)**
 - **Prompt clé en main (`§8`)** — *Prompt généraliste auto-adaptatif d'analyse des causes profondes, failles de barrières et capitalisation durable couvrant dynamiquement tous les lots présents dans `COLLECTE_CAPITALISATION.md`*
 
 ---
@@ -907,4 +908,97 @@ DÉROULEMENT
 3. **Canal unique de retour d'erreur par contexte de surface (`REGLES_UI_UX.md` — déjà amorcé en `§3.4`, à vérifier pour homogénéité) :** lorsqu'une action échoue dans une modale qui demeure ouverte, le message d'erreur pédagogique s'affiche en un seul endroit intégré à la modale (zéro toast flottant superposé en doublon) ; un toast flottant dédupliqué n'est émis que si le déclencheur a fermé sa modale ou opère hors modale.
 4. **Détection précoce par capture visuelle systématique des cas d'erreur UI (`GABARITS_AUDITS.md` / `MEMO_EXECUTION_COURTE.md`) :** les recettes visuelles Chromium ne doivent pas vérifier uniquement le chemin nominal réussi, mais aussi **au moins un état d'erreur déclenché depuis une modale ouverte** afin de détecter immédiatement les chevauchements (toasts, badges, scroll de modale) invisibles aux tests unitaires DOM.
 
+---
 
+## Lot I — Diagnostic causes racines (#3 mode « sans récurrence », #4 case « Terminé », #5 occurrences inactives) & rédaction de `PROMPTS_ACTIFS.md`
+
+> **Date :** `30/12/2026`  
+> **Modèles sources :** **`Neon`** (diagnostic en lecture seule des 3 problèmes & proposition des prompts copiables) puis **`Helium`** (vérifications finales ciblées en lecture seule & inscription validée dans `/regles-evolutions/PROMPTS_ACTIFS.md`).  
+> **Statut d'exécution :** **diagnostic et prompts rédigés uniquement — `0` fichier de code, `0` test et `0` fichier de règles modifiés** (exécution prévue dans des chats vierges séparés).  
+> **Version applicative :** `v2.0.0.0` (inchangée, aucune incrémentation de `APP_VERSION`).
+
+### I.1 Contexte, demandes chronologiques & décisions utilisateur validées
+
+1. **Demande 1 (lecture seule + porte d'arrêt *« Attends mon accord avant de continuer »*) :** proposer en bloc copiable les prompts nécessaires (avec recommandation de modèle IA) pour corriger 3 anomalies dans de nouveaux chats vierges :
+   - **#3 — Absence de mode « sans récurrence » par défaut** : un élément doit par défaut être ponctuel (sans récurrence), mais ce comportement par défaut — et même l'option — semblent absents.
+   - **#4 — Case « Terminé » sans effet** : cliquer sur la case à cocher « Terminé » ne coche ni ne décoche l'élément, ne modifie pas son affichage et ne change pas son statut.
+   - **#5 — Occurrences virtuelles sur les éléments inactifs** : vérifier qu'aucun élément terminé, supprimé ou archivé ne continue d'afficher des occurrences virtuelles.
+2. **Demande 2 (`« Oui, inscrivez dans les prompts actifs. »`) :** inscription des 3 prompts validés (`Prompt 1` & `Prompt 2` `[Helium]` + `Prompt 3 (N+1)` `[Neon]`) dans `/regles-evolutions/PROMPTS_ACTIFS.md`.
+
+### I.2 Inventaire des fichiers modifiés et inspectés (Lot I — mesures sur disque au `30/12/2026`)
+
+#### Fichier modifié (1)
+| Fichier | Lignes | Octets | Nature de la modification |
+| :--- | ---: | ---: | :--- |
+| `regles-evolutions/PROMPTS_ACTIFS.md` | 146 | 17 044 | Réécriture pour la série #3/#4/#5 : `Prompt 1` (`[Helium]` mode « sans récurrence » par défaut + exclusion moteur inactifs), `Prompt 2` (`[Helium]` case « Terminé » fiable + projection occurrences inactives/occIdx 0 + recette Chromium) et `Prompt 3 (N+1)` (`[Neon]` audit de clôture court) |
+
+#### Principaux fichiers inspectés en lecture seule (0 modification)
+| Fichier | Lignes | Octets | Rôle dans le diagnostic |
+| :--- | ---: | ---: | :--- |
+| `src/briques/recurrences/index.ts` | 486 | 19 257 | `syncDraftLive()` sans garde `if (!draftEnabled)`, `subscribeDatesChange`, `detecterUsageDansDonnees` |
+| `src/briques/recurrences/recurrenceAnchorUi.ts` | 412 | 16 729 | `freqSel` sans option `'none'` |
+| `src/briques/recurrences/recurrenceHelpers.ts` | 466 | 17 423 | `defaultRule()` initialisé à `frequency: 'weekly'` avec `draftEnabled = false` |
+| `src/compute/recurrenceEngine.ts` | 520 | 18 527 | `isSeriesEligible` (l. 77–88) n'excluant pas `termine` ni `archivable` |
+| `src/renderer/listRecurrenceProjection.ts` | 423 | 16 162 | Maître poussé inconditionnellement même si `allMaterialized` contient `occIdx: 0` ; absence de filtre d'inactivité |
+| `src/renderer/listCompletionHelpers.ts` | 435 | 15 066 | Branche `record.complete_recurrence` (l. 258–275) déclenchée sur tout maître daté devenu récurrent |
+| `src/renderer/carnetEditorAndNotice.ts` | 566 | 20 881 | Relais `onFacetChange` (`delete nextFacets[key]` inopérant face à `mergeFacets` pass-through) |
+| `src/kernel/commandBusHelpers.ts` | 340 | 16 746 | `mergeFacets` (l. 152–160) ignorant les clés absentes ou `null` |
+| `src/views/list/listViewRowRenderer.ts` | 614 | **21 581** | Case `doneCheckbox` dans `<li draggable="true">` (proche du seuil préventif `22 Ko`) |
+| `src/views/list/listViewWbsHelpers.ts` | 359 | 12 289 | `resolveRecordRecurrenceState` ignorant `enabled === false`, `resolveAccessibleHiddenRecurrencesCount` |
+| `src/i18n/recurrenceSummary.ts` | 501 | 20 406 | Vérifié conforme : `readRecurrenceSummaryInput` (l. 279) et `formatRecurrenceHumanSummary` (l. 370) gèrent déjà `enabled === false` |
+| `src/i18n/fr.json` | 1 105 | 73 174 | Clés existantes `summary_none` / `short_none` présentes, clé `freq_none` absente |
+| `src/renderer/workspaceViewBuilder.ts` | 506 | 18 832 | Chargement `materializedOriginKeys` et passage à `projectListRecordsWithRecurrences` |
+| `src/renderer/rendererWorkspaceCycleHelpers.ts` | 382 | 14 708 | Relais `onToggleDone` vers `handleToggleRecordDone` |
+
+### I.3 Causes racines exactes identifiées (réaction en chaîne systémique)
+
+1. **#3 — Activation silencieuse d'une récurrence hebdomadaire sur tout élément daté :**
+   - `elementEditorSections.ts:288` monte immédiatement la brique `recurrences` à l'ouverture de l'éditeur (même accordéon replié).
+   - `defaultRule()` (`recurrenceHelpers.ts:127–151`) initialise `frequency: 'weekly'` alors que `draftEnabled = false`.
+   - Dès la saisie d'une date, `subscribeDatesChange` appelle `syncDatePartsFromAnchor()` puis `syncDraftLive()`, qui **ne teste jamais `if (!draftEnabled)`** et émet silencieusement `{ enabled: true, rule: { frequency: 'weekly', ... } }` à chaque élément daté !
+   - De plus, `freqSel` ne propose aucune option `'none'` (« Aucune (élément ponctuel) »), les sous-champs restent visibles, et **désactiver une récurrence existante échoue si l'on supprime la clé** : `mergeFacets` (`commandBusHelpers.ts:152–160`) et `mergeFacetsPassThrough` (`recordsRepository.ts:83–100`) conservent les clés absentes ou ignorent `null` sur un objet existant — il faut persister explicitement `{ ...prev, enabled: false }`.
+   - `resolveRecordRecurrenceState` (`listViewWbsHelpers.ts:304`) et `detecterUsageDansDonnees` (`briques/recurrences/index.ts:464`) ne vérifiaient pas `enabled === false` / `isRecurring === false` (contrairement à `readRecurrenceSummaryInput` et `hasRecurrenceRuleFacet`).
+2. **#4 — Case « Terminé » sans effet (conséquence directe de #3 + défaut de projection `occIdx: 0`) :**
+   - À cause de #3, tout élément daté déclenchait la branche récurrente (`listCompletionHelpers.ts:258–275`), appelant `record.complete_recurrence` pour `occIdx: 0` (`seriesId|anchorIso|0`).
+   - `execRecurrenceStep` crée une **nouvelle fiche matérialisée** `statusCode: 'termine'` en laissant la **fiche maître intacte (`statusCode: 'active'`, même `anchorIso`)**.
+   - `listRecurrenceProjection.ts:350–352` réinsère **inconditionnellement la fiche maître** même quand `allMaterialized` contient `${rec.id}|${anchorIso}|0`. Avec `hideCompletedByDefault: true` (défaut du Carnet #1), la copie terminée disparaît aussitôt : la case revient décochée, le statut reste `Activé`, et un 2ᵉ clic est un no-op idempotent ! Ce défaut touche aussi toute série *réellement* récurrente.
+   - Risque annexe défensif : la case `doneCheckbox` est imbriquée dans un `<li draggable="true">` (`listViewRowRenderer.ts:239, 394–423`), sans blocage de `dragstart` sur `doneSlot`/`doneCheckbox`.
+3. **#5 — Occurrences virtuelles générées/comptées pour les éléments inactifs :**
+   - `isSeriesEligible` (`compute/recurrenceEngine.ts:77–88`) exclut `deletedAt`, `supprime`, `trashedAtMs` et `archivedAtMs`, mais **pas `statusCode === 'termine'` ni `statusCode === 'archivable'`**.
+   - `listRecurrenceProjection.ts` (`hasCandidateSeries`, `hasAnyEligibleSeries`, boucle de projection) et `resolveAccessibleHiddenRecurrencesCount` (`listViewWbsHelpers.ts:190`) ne filtrent pas non plus les fiches inactives — ce qui fait apparaître des occurrences virtuelles héritant du statut `termine`/`archivable` et gonfle `hiddenRecurrencesCount` dès que `showCompleted` ou `showArchivable` est actif.
+
+### I.4 Découpage des correctifs inscrits dans `PROMPTS_ACTIFS.md`
+
+- **Prompt 1 (`[Helium]`)** : option `'none'` (`brique.recurrences.freq_none`), masquage des sous-champs en mode ponctuel, garde `if (!draftEnabled)` dans `syncDraftLive()`, helper `buildDisabledRecurrenceFacet` (`{ ...prev, enabled: false }`), correction `detecterUsageDansDonnees`, et exclusion `termine`/`archivable` dans `isSeriesEligible`.
+- **Prompt 2 (`[Helium]`)** : prédicat `isSeriesActiveForProjection` appliqué en projection et dans `resolveAccessibleHiddenRecurrencesCount`, suppression du doublon maître quand `allMaterialized.has(masterOriginKey)` (avec promotion de `virtualSlots[0]` si `showRecurrences === false`), garde actif sur `handleToggleRecordDone`, filtrage `enabled === false` dans `resolveRecordRecurrenceState`, protection `draggable = false` / `dragstart` sur la case « Terminé », tests de couture réelle (`Flux 10` préservé) et recette Chromium `desktop` + `mobile`.
+- **Prompt 3 / N+1 (`[Neon]`)** : audit court transversal de clôture après exécution des Prompts 1 et 2, batterie complète et mise à jour de `ETAT_REPRISE.md`.
+
+### I.5 Vérifications effectuées (Lot I)
+
+- Aucune modification de code ni d'exécution de tests/build requise (session de diagnostic et d'écriture de prompts uniquement).
+- Contrôles en lecture seule exécutés : inspection ciblée (`view_file`, `grep`, `wc -lc`), vérification des scripts exacts dans `package.json` (`lint`, `test:guard`, `test`, `build`, `check-version`) et respect des tailles préventives (`listViewRowRenderer.ts` déjà `21 581` o signalé en vigilance dans le Prompt 2).
+
+### I.6 Points de vigilance & écarts de processus relevés (Lot I)
+
+1. **Écrasement de `/regles-evolutions/PROMPTS_ACTIFS.md` sans archivage préalable :** lors de l'inscription des Prompts 1–3 (#3/#4/#5), l'ancien contenu de `PROMPTS_ACTIFS.md` (tranche *Date principale du Carnet, Tri, Couleurs 1.A & Récurrences*, Prompts 1–7, dont le code était déjà présent dans le dépôt : `primaryDateMath.ts`, `carnetPrimaryDateField`, `normalizePrimaryDateField`) a été remplacé directement sans vérifier formellement si un `Prompt 7` d'audit ou une archive dédiée restait ouverte.
+2. **Angle mort de simulation dans les tests UI existants :** `listCountersDoneRecurrencesFlow.test.ts` simulait la case « Terminé » par `cb.checked = true; dispatchEvent('change')` plutôt qu'un clic réel dans un `<li draggable="true">`, et ne testait pas l'interaction *création d'un élément daté via l'éditeur (brique repliée montée)* ➔ *clic « Terminé » en Vue Liste*.
+3. **Asymétrie des lecteurs de facettes optionnelles :** `readRecurrenceSummaryInput` et `hasRecurrenceRuleFacet` vérifiaient `enabled === false || isRecurring === false`, tandis que `resolveRecordRecurrenceState` et `detecterUsageDansDonnees` vérifiaient uniquement la présence d'un objet `facets.recurrences` — source de désynchronisation dès l'introduction d'une désactivation `enabled: false`.
+4. **Hétérogénéité du contrat `mergeFacets` vs suppression de facette :** `carnetEditorAndNotice.ts:471` faisait `delete nextFacets[key]` lorsqu'une brique émettait `null`, croyant supprimer la facette en base — or `mergeFacets` / `mergeFacetsPassThrough` conservent les clés absentes en SQLite (suppression silencieusement annulée à la sauvegarde !).
+5. **Plafond préventif proche (`> 21 Ko`) :** `src/views/list/listViewRowRenderer.ts` (`21 581` o), `src/renderer/carnetEditorAndNotice.ts` (`20 881` o) et `src/i18n/recurrenceSummary.ts` (`20 406` o).
+6. **Divergence de nommage des scripts dans les propositions de chat vs `package.json` :** la proposition initiale en chat citait `npm run typecheck` alors que le script canonique du dépôt est `npm run lint` — corrigé immédiatement lors de l'inscription dans `PROMPTS_ACTIFS.md`.
+
+### I.7 Pistes structurées pour l'Étape 6 — Capitalisation généraliste (`Neon`, Lot I)
+
+*(Compléments sans doublon aux sections §7, §B.7, §C.6, §D.4, §E.7, §F.7, §G.7 et §H.7.)*
+
+#### A. Détecteurs mécaniques prioritaires (avec auto-tests synthétiques dans `architectureGuard*.test.ts`)
+1. **Détecteur de script npm inexistant dans `PROMPTS_ACTIFS.md` / `MEMO_EXECUTION_COURTE.md` :** vérifier que toute commande `npm run <script>` citée dans les prompts actifs correspond à une clé réelle de `package.json` (ex. `lint` vs `typecheck`).
+2. **Détecteur de suppression silencieuse de facette avant fusion pass-through :** repérer les patterns `delete nextFacets[key]` suivis d'un patch vers `mergeFacets` / `mergeFacetsPassThrough` (risque de réapparition de la facette en base après rechargement).
+3. **Prédicat canonique unique par concept de statut/facette :** détecter les tests ad hoc dupliqués de `statusCode === 'supprime'` ou `facets.recurrences` qui omettent `termine`/`archivable` ou `enabled === false` hors des helpers canoniques.
+
+#### B. Règles normatives généralistes candidates (`Test des 3 OUI`, `1–3` phrases max)
+1. **Garde d'activation explicite dans les briques montées repliées (`REGLES_CONCEPTION_DEV.md`) :** une brique optionnelle montée dans un éditeur (même en accordéon replié) ne doit jamais émettre de facette active ni basculer silencieusement `enabled = true` en réaction à la saisie d'un champ parent (date, titre, statut) tant que l'utilisateur n'a pas explicitement activé cette brique.
+2. **Contrat symétrique de désactivation sur stockage *pass-through* (`REGLES_CONCEPTION_DEV.md`) :** lorsqu'un dépôt fusionne les objets JSON/facettes en mode *pass-through* (préservation des clés absentes), désactiver une fonctionnalité optionnelle déjà persistée impose un drapeau explicite (`enabled: false`) — jamais un simple `delete` — et **tous** les lecteurs (UI, icônes, compteurs d'usage, moteur) doivent réutiliser un unique prédicat canonique qui respecte ce drapeau.
+3. **Unicité du prédicat d'activité pour toute projection ou génération dérivée (`REGLES_CONCEPTION_DEV.md`) :** tout moteur, projection, compteur ou action automatique opérant sur des éléments « vivants » (occurrences virtuelles, rappels, agrégats) doit filtrer via un prédicat canonique unique excluant tous les états terminaux/inactifs (`termine`, `archivable`, `supprime`, `deletedAt`, `trashedAtMs`, `archivedAtMs`).
+4. **Tests parcours complet « création formulaire ➔ action liste » (`METHODOLOGIE_EVOLUTION.md §2.8` / `GABARITS_AUDITS.md`) :** pour tout bug d'interaction liste (case à cocher, bouton ligne), exiger au moins un test de couture partant d'un élément **créé via le flux réel d'édition** (montage des briques optionnelles inclus) et vérifiant l'état post-rafraîchissement avec les filtres par défaut actifs (`hideCompletedByDefault`, `showRecurrences: false`) ainsi qu'un vrai clic souris en navigateur lorsque le contrôle est imbriqué dans un conteneur `draggable="true"`.
+5. **Contrôle avant écrasement de `PROMPTS_ACTIFS.md` (`METHODOLOGIE_EVOLUTION.md §2.8`) :** vérifier systématiquement l'en-tête et la clôture dans `ETAT_REPRISE.md` (ou archiver/créer une paire préfixée) avant de remplacer `PROMPTS_ACTIFS.md` — même si le code des prompts précédents semble déjà présent.

@@ -64,9 +64,9 @@ export interface RecurrenceValidationResult {
 export interface RecurrenceFacetChange {
   readonly briqueId: 'recurrences';
   readonly facetKey: 'recurrences';
-  readonly value: JsonObject;
+  readonly value: JsonObject | null;
   readonly rule: RecurrenceEditorRule;
-  readonly facet: JsonObject;
+  readonly facet: JsonObject | null;
 }
 
 export interface CompleteRecurrenceParams {
@@ -326,6 +326,12 @@ export function toCanonicalRecurrenceFacet(
     }
   }
   return { ...base, enabled: true, rule: ruleObj };
+}
+
+/** Construit une facette explicitement désactivée en préservant les clés existantes (Pass-Through SQLite). */
+export function buildDisabledRecurrenceFacet(prevFacet?: unknown): JsonObject {
+  const base: JsonObject = isPlainObj(prevFacet) ? { ...prevFacet } : {};
+  return { ...base, enabled: false };
 }
 
 /** Fabrique DOM pure du badge vectoriel (`#cami-ico-recurrence` ou `#cami-ico-recurrence-exception`). */

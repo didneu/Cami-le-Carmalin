@@ -80,7 +80,11 @@ function isSeriesEligible(
 ): ParsedIsoDateParts | null {
   if (!isPlainObject(record)) return null;
   if (record.deletedAt !== null && record.deletedAt !== undefined) return null;
-  if (record.statusCode === 'supprime') return null;
+  if (
+    record.statusCode === 'supprime' ||
+    record.statusCode === 'termine' ||
+    record.statusCode === 'archivable'
+  ) return null;
   if (record.trashedAtMs !== null && record.trashedAtMs !== undefined) return null;
   if (record.archivedAtMs !== null && record.archivedAtMs !== undefined) return null;
   const anchorIso = resolveRecurrenceAnchorIso(record, anchor);

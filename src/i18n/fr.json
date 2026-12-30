@@ -610,6 +610,7 @@
   "dictionary.brique.categories.category_ids.description": "Liste des catégories associées à l'élément (multi-sélection).",
   "brique.recurrences.description": "Règles de répétition avec limites facultatives de fin et gestion des occurrences.",
   "brique.recurrences.usage_summary": "{{count}} élément(s) utilisent une règle de récurrence.",
+  "brique.recurrences.freq_none": "Aucune (élément ponctuel)",
   "brique.recurrences.freq_daily": "Quotidienne",
   "brique.recurrences.freq_weekly": "Hebdomadaire",
   "brique.recurrences.freq_monthly": "Mensuelle",

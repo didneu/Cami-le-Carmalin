@@ -27,6 +27,7 @@ import type { ViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
 import {
   formatRecurrenceOriginKey,
   hasRecurrenceRuleFacet,
+  isSeriesActiveForProjection,
 } from './listRecurrenceProjection.ts';
 import { isPlainRecord } from './rendererHelpers.ts';
 
@@ -255,7 +256,12 @@ export async function handleToggleRecordDone(
     (ctx.queryBus ? await ctx.queryBus.getRecord(realId) : null);
   if (!record || ctx.isDisposed()) return false;
 
-  if (targetDone && !record.recurrenceOriginKey && hasRecurrenceRuleFacet(record)) {
+  if (
+    targetDone &&
+    !record.recurrenceOriginKey &&
+    hasRecurrenceRuleFacet(record) &&
+    isSeriesActiveForProjection(record)
+  ) {
     const { extractRecurrenceRule, resolveRecurrenceAnchorIso } = await import(
       '../compute/recurrenceEngine.ts'
     );

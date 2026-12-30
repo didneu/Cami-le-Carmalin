@@ -482,6 +482,20 @@ test('3 limites RecurrenceEndRule, exclusions, séries inéligibles et computeNe
     archivedAtMs: 1_767_225_800_000,
     facets: { recurrences: { rule: { frequency: 'daily', interval: 1 } } },
   });
+  const doneRec = makeSeriesRecord({
+    id: 'ser-done',
+    statusCode: 'termine',
+    facets: { recurrences: { enabled: true, rule: { frequency: 'daily', interval: 1 } } },
+  });
+  const archivableRec = makeSeriesRecord({
+    id: 'ser-archivable',
+    statusCode: 'archivable',
+    facets: { recurrences: { enabled: true, rule: { frequency: 'daily', interval: 1 } } },
+  });
+  const disabledRec = makeSeriesRecord({
+    id: 'ser-disabled',
+    facets: { recurrences: { enabled: false, rule: { frequency: 'daily', interval: 1 } } },
+  });
   const undatedRec = makeSeriesRecord({
     id: 'ser-nodate',
     startLocal: null,
@@ -497,6 +511,9 @@ test('3 limites RecurrenceEndRule, exclusions, séries inéligibles et computeNe
       deletedRec,
       supprimeStatusRec,
       archivedRec,
+      doneRec,
+      archivableRec,
+      disabledRec,
       undatedRec,
     ],
     windowStartIso: '2026-04-01',
@@ -510,6 +527,9 @@ test('3 limites RecurrenceEndRule, exclusions, séries inéligibles et computeNe
       ['ser-excl', '2026-04-04', 3],
     ]
   );
+  assert.equal(computeNextOccurrenceAfter(doneRec, '2026-04-01', 0), null);
+  assert.equal(computeNextOccurrenceAfter(archivableRec, '2026-04-01', 0), null);
+  assert.equal(computeNextOccurrenceAfter(disabledRec, '2026-04-01', 0), null);
   const nextAfterExcluded = computeNextOccurrenceAfter(excludedRec, '2026-04-01', 0);
   assert.equal(nextAfterExcluded?.originDate, '2026-04-03');
   assert.equal(nextAfterExcluded?.occIdx, 2);

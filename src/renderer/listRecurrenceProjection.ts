@@ -85,6 +85,18 @@ export function isRecurringRecord(record: CanonicalRecord): boolean {
   return hasRecurrenceRuleFacet(record);
 }
 
+/** Indique si une fiche est active et éligible à la projection d'occurrences virtuelles. */
+export function isSeriesActiveForProjection(rec: CanonicalRecord): boolean {
+  return (
+    rec.deletedAt === null &&
+    rec.trashedAtMs === null &&
+    rec.archivedAtMs === null &&
+    rec.statusCode !== 'termine' &&
+    rec.statusCode !== 'archivable' &&
+    rec.statusCode !== 'supprime'
+  );
+}
+
 /** Sérialise canoniquement une clé d'occurrence `<seriesId>|<originDate>|<occIdx>`. */
 export function formatRecurrenceOriginKey(
   seriesId: UUIDv7,
@@ -276,7 +288,7 @@ export async function projectListRecordsWithRecurrences(
   }
 
   const hasCandidateSeries = items.some(
-    (rec) => !rec.recurrenceOriginKey && hasRecurrenceRuleFacet(rec)
+    (rec) => !rec.recurrenceOriginKey && isSeriesActiveForProjection(rec) && hasRecurrenceRuleFacet(rec)
   );
   if (!hasCandidateSeries) {
     return { records: items, projectedOccurrences, hiddenRecurrencesCount: 0 };
@@ -291,7 +303,7 @@ export async function projectListRecordsWithRecurrences(
   } = await import('../compute/recurrenceEngine.ts');
 
   const hasAnyEligibleSeries = items.some((rec) => {
-    if (rec.recurrenceOriginKey) return false;
+    if (rec.recurrenceOriginKey || !isSeriesActiveForProjection(rec)) return false;
     const rule = extractRecurrenceRule(rec);
     return (
       rule !== null &&
@@ -342,13 +354,18 @@ export async function projectListRecordsWithRecurrences(
   };
 
   for (const rec of items) {
-    const rule = !rec.recurrenceOriginKey ? extractRecurrenceRule(rec) : null;
+    const isActiveSeries = !rec.recurrenceOriginKey && isSeriesActiveForProjection(rec);
+    const rule = isActiveSeries ? extractRecurrenceRule(rec) : null;
     const anchorIso = rule
       ? resolveRecurrenceAnchorIso(rec, effectiveCarnetPrimary ?? rule.anchor)
       : null;
+    const masterOriginKey = anchorIso ? formatRecurrenceOriginKey(rec.id, anchorIso, 0) : null;
+    const isMasterOccMaterialized = Boolean(masterOriginKey && allMaterialized.has(masterOriginKey));
 
-    if (!hasExplicitDateRange || matchesExplicitDateRange(rec, fromIso, toIso, anchorIso)) {
-      projectedList.push(rec);
+    if (!isMasterOccMaterialized) {
+      if (!hasExplicitDateRange || matchesExplicitDateRange(rec, fromIso, toIso, anchorIso)) {
+        projectedList.push(rec);
+      }
     }
 
     if (!rule || !anchorIso) continue;
@@ -370,12 +387,8 @@ export async function projectListRecordsWithRecurrences(
     const virtualSlots = expanded.occurrences.filter(
       (slot) => slot.originDate !== anchorIso && !allMaterialized.has(slot.originKey)
     );
-    if (hideVirtuals) {
-      hiddenRecurrencesCount += virtualSlots.length;
-      continue;
-    }
 
-    for (const slot of virtualSlots) {
+    const pushVirtualSlot = (slot: (typeof virtualSlots)[number]): boolean => {
       const displayId = slot.originKey;
       const occKey: RecurrenceIdempotencyKey = {
         seriesId: slot.seriesRecordId,
@@ -401,7 +414,7 @@ export async function projectListRecordsWithRecurrences(
       };
       const slotAnchorDate = slot.anchorCustomLocal ?? slot.originDate;
       if (hasExplicitDateRange && !matchesExplicitDateRange(virtualRecord, fromIso, toIso, slotAnchorDate)) {
-        continue;
+        return false;
       }
       projectedOccurrences[displayId] = {
         displayId,
@@ -411,6 +424,23 @@ export async function projectListRecordsWithRecurrences(
         isDetachedOccurrence: false,
       };
       projectedList.push(virtualRecord);
+      return true;
+    };
+
+    if (hideVirtuals) {
+      if (isMasterOccMaterialized && virtualSlots.length > 0) {
+        const promoted = pushVirtualSlot(virtualSlots[0]);
+        hiddenRecurrencesCount += promoted
+          ? Math.max(0, virtualSlots.length - 1)
+          : virtualSlots.length;
+      } else {
+        hiddenRecurrencesCount += virtualSlots.length;
+      }
+      continue;
+    }
+
+    for (const slot of virtualSlots) {
+      pushVirtualSlot(slot);
     }
   }
 

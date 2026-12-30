@@ -15,8 +15,11 @@ import { MockEvent, installDomHarness } from './helpers/domTestHarness.ts';
 import {
   buildVisibleWbsRows,
   computeReorderRankKey,
+  resolveAccessibleHiddenRecurrencesCount,
   resolveListEmptyStateKind,
 } from '../views/list/listViewWbsHelpers.ts';
+import { projectListRecordsWithRecurrences } from '../renderer/listRecurrenceProjection.ts';
+import { createDefaultViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
 import listViewPlugin, {
   createListViewController,
   type ListViewMountContext,
@@ -903,5 +906,120 @@ test('ListView — P1.1 : infobulle ↻ et panneau Détails reflètent carnetPri
   }
 });
 
+test('listView — Prompt 2 : drag bloqué sur case Terminé, enabled:false sans icône et récurrences inactives exclues', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const host = doc.createElement('div');
+    doc.body.appendChild(host);
 
+    const rec1 = makeRecord({
+      id: 'rec-drag-1',
+      title: 'Élément 1',
+      rankKey: 'a0',
+      dueLocal: '2026-05-15',
+      facets: {
+        recurrences: {
+          enabled: false,
+          rule: { frequency: 'weekly', interval: 1 },
+        },
+      },
+    });
+    const rec2 = makeRecord({
+      id: 'rec-drag-2',
+      title: 'Élément 2',
+      rankKey: 'a2',
+      dueLocal: '2026-05-16',
+    });
 
+    const reordered: string[] = [];
+    const ctrl = createListViewController({
+      carnetId: '01950000-0000-7000-8000-000000000001',
+      space: makeSpace(),
+      container: host,
+      readOnly: false,
+      enabledModules: ['wbs', 'statuts', 'recurrences'],
+      records: [rec1, rec2],
+      doc,
+      onReorderRecord: (id) => reordered.push(id),
+    });
+
+    // 1. Aucune icône récurrence quand facets.recurrences.enabled === false
+    assert.equal(host.querySelector('[data-record-id="rec-drag-1"] .cami-ico-recurrence'), null);
+
+    // 2. dragstart sur doneSlot est bloqué et doneCheckbox.draggable === false
+    const doneSlot = host.querySelector('[data-record-id="rec-drag-1"] .cami-list-done-slot') as HTMLElement;
+    const doneCb = host.querySelector('[data-record-id="rec-drag-1"] [data-list-toggle-done="true"]') as HTMLInputElement;
+    assert.equal(doneCb.draggable, false);
+    assert.equal(doneCb.getAttribute('draggable'), 'false');
+
+    const dragEv = new MockEvent('dragstart', { bubbles: true, cancelable: true });
+    doneSlot.dispatchEvent(dragEv as unknown as Event);
+    assert.equal(dragEv.defaultPrevented, true);
+
+    const row2 = host.querySelector('[data-record-id="rec-drag-2"]') as HTMLElement;
+    row2.dispatchEvent(new MockEvent('drop', { cancelable: true }) as unknown as Event);
+    assert.deepEqual(reordered, []);
+
+    // 3. resolveAccessibleHiddenRecurrencesCount ignore les maîtres inactifs
+    const doneMaster = makeRecord({
+      id: 'm-done',
+      title: 'Maître terminé',
+      rankKey: 'b0',
+      statusCode: 'termine',
+      dueLocal: '2026-05-15',
+      facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1 } } },
+    });
+    assert.equal(resolveAccessibleHiddenRecurrencesCount([doneMaster], new Set(), 5), 0);
+
+    // 4. projectListRecordsWithRecurrences : 0 virtuelle et hiddenRecurrencesCount === 0 sur éléments inactifs
+    const baseFilters = {
+      ...createDefaultViewFiltersState(),
+      showRecurrences: true,
+      showCompleted: true,
+      showArchivable: true,
+    };
+    const inactiveRecords: CanonicalRecord[] = [
+      doneMaster,
+      makeRecord({
+        id: 'm-archivable',
+        title: 'Archivable',
+        rankKey: 'b1',
+        statusCode: 'archivable',
+        dueLocal: '2026-05-15',
+        facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1 } } },
+      }),
+      makeRecord({
+        id: 'm-supprime',
+        title: 'Supprimé',
+        rankKey: 'b2',
+        statusCode: 'supprime',
+        dueLocal: '2026-05-15',
+        facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1 } } },
+      }),
+      makeRecord({
+        id: 'm-archived-ms',
+        title: 'Archivé ms',
+        rankKey: 'b3',
+        archivedAtMs: 123456,
+        dueLocal: '2026-05-15',
+        facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1 } } },
+      }),
+    ];
+    const projected = await projectListRecordsWithRecurrences({
+      items: inactiveRecords,
+      materializedOriginKeys: new Set(),
+      enabledModules: ['recurrences'],
+      includeTrashed: false,
+      filters: baseFilters,
+      nowMs: Date.UTC(2026, 4, 15, 10, 0, 0),
+    });
+    assert.equal(projected.records.length, inactiveRecords.length);
+    assert.equal(projected.hiddenRecurrencesCount, 0);
+    assert.equal(Object.keys(projected.projectedOccurrences).length, 0);
+
+    ctrl.unmount();
+  } finally {
+    harness.cleanup();
+  }
+});

@@ -35,6 +35,7 @@ import {
   DURATION_UNITS,
   MAX_RECURRENCE_COUNT,
   MAX_RECURRENCE_INTERVAL,
+  buildDisabledRecurrenceFacet,
   createRecurrenceBadgeElement,
   getRecurrencesDictionaryEntries,
   hasActiveRecurrenceRule,
@@ -61,6 +62,7 @@ export {
   DURATION_UNITS,
   MAX_RECURRENCE_COUNT,
   MAX_RECURRENCE_INTERVAL,
+  buildDisabledRecurrenceFacet,
   createRecurrenceBadgeElement,
   getRecurrencesDictionaryEntries,
   readExactAnchorDateIso,
@@ -152,6 +154,7 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
 
   let committedEnabled = hasActiveRecurrenceRule(ctx.record);
   let draftEnabled = committedEnabled;
+  let draftDirtyActive = false;
   let committedRule = readRecurrenceEditorRule(ctx.record);
   let draftRule: RecurrenceEditorRule = {
     ...committedRule,
@@ -238,7 +241,8 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     recSeq,
     draftRule,
     anchorFieldLabel,
-    initBaseIso
+    initBaseIso,
+    draftEnabled
   );
 
   const showErrors = (errs: readonly string[]): void => {
@@ -255,18 +259,22 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     const anchorIso = resolveExactAnchorIso();
     summaryEl.textContent = summarizeRecurrenceRule(draftRule, i18nSvc, anchorIso, draftEnabled);
     ui.anchorInfoEl.textContent = formatAnchorReadonlyText(anchorFieldLabel, anchorIso, i18nSvc);
-    setElHidden(ui.noAnchorEl, anchorIso.length > 0);
+    setElHidden(ui.noAnchorEl, !draftEnabled || anchorIso.length > 0);
   };
   const syncVisibility = (): void => {
-    setElHidden(ui.weekdaysRow, draftRule.frequency !== 'weekly');
-    setElHidden(ui.monthlyRow, draftRule.frequency !== 'monthly');
-    setElHidden(ui.monthDayInput, draftRule.monthlyMode !== 'month_day');
-    setElHidden(ui.nthOrdSel, draftRule.monthlyMode !== 'nth_weekday');
-    setElHidden(ui.nthWdSel, draftRule.monthlyMode !== 'nth_weekday');
-    setElHidden(ui.untilInput, draftRule.endMode !== 'until_date');
-    setElHidden(ui.countInput, draftRule.endMode !== 'max_count');
-    setElHidden(ui.durAmountInput, draftRule.endMode !== 'duration');
-    setElHidden(ui.durUnitSel, draftRule.endMode !== 'duration');
+    const active = draftEnabled;
+    setElHidden(ui.intWrap, !active);
+    setElHidden(ui.weekdaysRow, !active || draftRule.frequency !== 'weekly');
+    setElHidden(ui.monthlyRow, !active || draftRule.frequency !== 'monthly');
+    setElHidden(ui.monthDayInput, !active || draftRule.monthlyMode !== 'month_day');
+    setElHidden(ui.nthOrdSel, !active || draftRule.monthlyMode !== 'nth_weekday');
+    setElHidden(ui.nthWdSel, !active || draftRule.monthlyMode !== 'nth_weekday');
+    setElHidden(ui.bizRow, !active);
+    setElHidden(ui.endRow, !active);
+    setElHidden(ui.untilInput, !active || draftRule.endMode !== 'until_date');
+    setElHidden(ui.countInput, !active || draftRule.endMode !== 'max_count');
+    setElHidden(ui.durAmountInput, !active || draftRule.endMode !== 'duration');
+    setElHidden(ui.durUnitSel, !active || draftRule.endMode !== 'duration');
     syncSummary();
   };
   const syncDatePartsFromAnchor = (anchorIso: string): void => {
@@ -283,7 +291,7 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     }
   };
   const syncInputsFromDraft = (): void => {
-    ui.freqSel.value = draftRule.frequency;
+    ui.freqSel.value = draftEnabled ? draftRule.frequency : 'none';
     ui.intInput.value = String(draftRule.interval);
     ui.bizCheck.checked = draftRule.businessDaysOnly;
     ui.monthlyModeSel.value = draftRule.monthlyMode;
@@ -298,22 +306,36 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     syncDayButtons();
     syncVisibility();
   };
+  const emitDraftChange = (val: JsonObject | null): void => {
+    if (!ctx.onFacetChange) return;
+    void ctx.onFacetChange({
+      briqueId: 'recurrences', facetKey: 'recurrences', value: val, rule: draftRule, facet: val,
+    });
+  };
   const syncDraftLive = (): void => {
     const anchorIso = resolveExactAnchorIso();
+    const anchorErr = i18nSvc.t('brique.recurrences.error_anchor_required');
     syncSummary();
-    if (draftEnabled && !anchorIso) {
-      showErrors([i18nSvc.t('brique.recurrences.error_anchor_required')]);
+    if (!draftEnabled) {
+      if (ui.errorEl.textContent === anchorErr) showErrors([]);
+      if (!ctx.syncDraftOnInput || !ctx.onFacetChange) return;
+      if (committedEnabled) {
+        emitDraftChange(buildDisabledRecurrenceFacet(stateFacets.recurrences));
+      } else if (draftDirtyActive) {
+        draftDirtyActive = false;
+        emitDraftChange(null);
+      }
       return;
     }
-    if (ui.errorEl.textContent === i18nSvc.t('brique.recurrences.error_anchor_required')) {
-      showErrors([]);
+    if (!anchorIso) {
+      showErrors([anchorErr]);
+      return;
     }
+    if (ui.errorEl.textContent === anchorErr) showErrors([]);
     if (!ctx.syncDraftOnInput || !ctx.onFacetChange) return;
     if (!validateRecurrenceRuleDraft(draftRule, anchorIso, i18nSvc).ok) return;
-    const nextFacet = toCanonicalRecurrenceFacet(draftRule, stateFacets.recurrences);
-    void ctx.onFacetChange({
-      briqueId: 'recurrences', facetKey: 'recurrences', value: nextFacet, rule: draftRule, facet: nextFacet,
-    });
+    draftDirtyActive = true;
+    emitDraftChange(toCanonicalRecurrenceFacet(draftRule, stateFacets.recurrences));
   };
   const markMutated = (): void => {
     draftEnabled = true;
@@ -334,6 +356,13 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     });
   }
   listen(ui.freqSel, 'change', () => {
+    if (ui.freqSel.value === 'none') {
+      draftEnabled = false;
+      showErrors([]);
+      syncVisibility();
+      syncDraftLive();
+      return;
+    }
     draftRule = { ...draftRule, frequency: ui.freqSel.value as RecurrenceFrequency };
     draftEnabled = true;
     syncVisibility();
@@ -381,6 +410,38 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
   }
 
   listen(ui.saveBtn, 'click', () => {
+    if (!draftEnabled) {
+      if (!committedEnabled) {
+        showErrors([]);
+        return;
+      }
+      const nextFacet = buildDisabledRecurrenceFacet(stateFacets.recurrences);
+      const nextFacets: Record<string, JsonObject> = { ...stateFacets, recurrences: nextFacet };
+      void (async () => {
+        const ok = await persistRecurrenceFacet({
+          onFacetChange: ctx.onFacetChange,
+          commandBus: ctx.commandBus,
+          recordId: ctx.record?.id,
+          carnetId: ctx.carnetId,
+          draftRule,
+          nextFacet,
+          nextFacets,
+        });
+        if (abortController.signal.aborted) return;
+        if (!ok) {
+          showErrors([i18nSvc.t('brique.recurrences.error_save')]);
+          return;
+        }
+        committedEnabled = false;
+        draftEnabled = false;
+        draftDirtyActive = false;
+        stateFacets = nextFacets;
+        showErrors([]);
+        syncVisibility();
+        renderBadge();
+      })();
+      return;
+    }
     const check = validateRecurrenceRuleDraft(draftRule, resolveExactAnchorIso(), i18nSvc);
     if (!check.ok) {
       showErrors(check.errors);
@@ -405,6 +466,7 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
       }
       committedEnabled = true;
       draftEnabled = true;
+      draftDirtyActive = false;
       committedRule = { ...draftRule, byWeekdays: [...draftRule.byWeekdays] };
       stateFacets = nextFacets;
       showErrors([]);
@@ -417,10 +479,13 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     draftRule = { ...committedRule, byWeekdays: [...committedRule.byWeekdays] };
     syncInputsFromDraft();
     showErrors([]);
-    if (ctx.syncDraftOnInput && ctx.onFacetChange && isPlainObj(stateFacets.recurrences)) {
-      void ctx.onFacetChange({
-        briqueId: 'recurrences', facetKey: 'recurrences', value: stateFacets.recurrences, rule: committedRule, facet: stateFacets.recurrences,
-      });
+    if (ctx.syncDraftOnInput && ctx.onFacetChange) {
+      if (isPlainObj(stateFacets.recurrences)) {
+        emitDraftChange(stateFacets.recurrences);
+      } else if (draftDirtyActive) {
+        draftDirtyActive = false;
+        emitDraftChange(null);
+      }
     }
   });
 
@@ -461,7 +526,9 @@ export const recurrencesBriquePlugin: RecurrencesBriquePlugin = {
     let affectedRecordsCount = 0;
     for (const rec of records) {
       if (rec.deletedAt !== null) continue;
-      if (extractRecurrenceRule(rec) !== null || (isPlainObj(rec.facets?.recurrences) && Object.keys(rec.facets.recurrences).length > 0)) {
+      const recFacet = rec.facets?.recurrences;
+      if (isPlainObj(recFacet) && (recFacet.enabled === false || recFacet.isRecurring === false)) continue;
+      if (extractRecurrenceRule(rec) !== null || (isPlainObj(recFacet) && Object.keys(recFacet).length > 0)) {
         affectedRecordsCount += 1;
       }
     }
