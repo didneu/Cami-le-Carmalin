@@ -372,9 +372,12 @@ test('ProgressFeedback — opération < 250 ms invisible (0 flash), >= 250 ms vi
     const valAt60 = Number(bar.getAttribute('aria-valuenow'));
     assert.equal(valAt60, 60);
 
-    const fill = asHtml(pf.element.querySelector('.cami-progress-panel-fill'));
+    const fill = asHtml(pf.element.querySelector('.cami-progress-thin-fill'));
     assert.equal(fill.style.getPropertyValue('--cami-progress-ratio'), '0.6');
     assert.equal(fill.style.getPropertyValue('width'), '', 'Aucun style width inline : GPU-only via --cami-progress-ratio');
+
+    const percentEl = pf.element.querySelector('.cami-progress-percent');
+    assert.equal(percentEl?.textContent, '60 %');
 
     // Régression amont à 45 % : doit rester strictement >= 60 %
     pf.updateOperations([{ ...slowOp, percent: 45 }]);
@@ -389,6 +392,7 @@ test('ProgressFeedback — opération < 250 ms invisible (0 flash), >= 250 ms vi
     }
     assert.equal(bar.getAttribute('aria-valuenow'), '100');
     assert.equal(fill.style.getPropertyValue('--cami-progress-ratio'), '1');
+    assert.equal(percentEl?.textContent, '100 %');
     assert.equal(pf.element.querySelectorAll('[role="progressbar"]').length, 1, 'Doit être maintenu brièvement à 100 %');
 
     clock += 260;
@@ -401,7 +405,7 @@ test('ProgressFeedback — opération < 250 ms invisible (0 flash), >= 250 ms vi
   }
 });
 
-test('ProgressFeedback — indeterminate -> determinate, opérations simultanées thin_bar + panel, Annuler et prefers-reduced-motion', () => {
+test('ProgressFeedback — rendu minimaliste unifié, indeterminate -> determinate, zéro bouton Annuler et prefers-reduced-motion', () => {
   const harness = installDomHarness({
     mediaMatches: { '(prefers-reduced-motion: reduce)': true },
   });
@@ -442,45 +446,43 @@ test('ProgressFeedback — indeterminate -> determinate, opérations simultanée
     clock += 300;
     bus.emitEvents([thinOp, panelOp]);
 
-    const thinEl = pf.element.querySelector('.cami-progress-thin')!;
-    const panelEl = pf.element.querySelector('.cami-progress-panel')!;
-    assert.ok(thinEl && panelEl, 'thin_bar et panel simultanés doivent coexister sans se masquer');
+    const opSyncRow = pf.element.querySelector('[data-operation-id="op-sync"]')!;
+    const opImportRow = pf.element.querySelector('[data-operation-id="op-import"]')!;
+    assert.ok(opSyncRow && opImportRow, 'thin_bar et panel simultanés doivent coexister sans se masquer');
 
-    // Phase indeterminate : aucun aria-valuenow ni faux pourcentage
-    assert.equal(thinEl.getAttribute('data-indeterminate'), 'true');
-    assert.equal(thinEl.hasAttribute('aria-valuenow'), false);
-    const panelTrack = panelEl.querySelector('[role="progressbar"]')!;
-    assert.equal(panelEl.getAttribute('data-indeterminate'), 'true');
-    assert.equal(panelTrack.hasAttribute('aria-valuenow'), false);
-    assert.equal(panelEl.querySelector('.cami-progress-panel-percent')?.textContent, '');
+    // Zéro bouton Annuler dans le rendu minimaliste unifié
+    assert.equal(pf.element.querySelectorAll('.cami-progress-cancel-btn').length, 0, 'Zéro bouton Annuler dans le rendu minimaliste');
 
-    // Bouton Annuler visible uniquement sur panel cancellable: true
-    const cancelBtn = asHtml(panelEl.querySelector('.cami-progress-cancel-btn'));
-    assert.ok(cancelBtn);
-    assert.equal(thinEl.querySelector('.cami-progress-cancel-btn'), null);
+    // Phase indeterminate : aucun aria-valuenow ni faux pourcentage, .cami-progress-percent vide
+    const opSyncTrack = opSyncRow.querySelector('[role="progressbar"]')!;
+    const opImportTrack = opImportRow.querySelector('[role="progressbar"]')!;
+    assert.equal(opSyncRow.getAttribute('data-indeterminate'), 'true');
+    assert.equal(opSyncTrack.hasAttribute('aria-valuenow'), false);
+    assert.equal(opSyncRow.querySelector('.cami-progress-percent')?.textContent, '');
+
+    assert.equal(opImportRow.getAttribute('data-indeterminate'), 'true');
+    assert.equal(opImportTrack.hasAttribute('aria-valuenow'), false);
+    assert.equal(opImportRow.querySelector('.cami-progress-percent')?.textContent, '');
 
     // Transition indeterminate -> determinate (en reduced-motion, mise à jour directe sans saccade rAF)
     bus.emitEvents([
       { ...thinOp, phaseMode: 'determinate', percent: 50 },
       { ...panelOp, phaseMode: 'determinate', labelKey: 'progress.backup_import_apply', percent: 72 },
     ]);
-    assert.equal(thinEl.hasAttribute('data-indeterminate'), false);
-    assert.equal(thinEl.getAttribute('aria-valuenow'), '50');
-    assert.equal(panelEl.hasAttribute('data-indeterminate'), false);
-    assert.equal(panelTrack.getAttribute('aria-valuenow'), '72');
-    assert.equal(panelEl.querySelector('.cami-progress-panel-percent')?.textContent, '72 %');
+    assert.equal(opSyncRow.hasAttribute('data-indeterminate'), false);
+    assert.equal(opSyncTrack.getAttribute('aria-valuenow'), '50');
+    assert.equal(opSyncRow.querySelector('.cami-progress-percent')?.textContent, '50 %');
 
-    // Clic sur [ Annuler ] appelle onCancel et bus.cancel
-    cancelBtn.click();
-    assert.deepEqual(cancelledFromCallback, ['op-import']);
-    assert.deepEqual(bus.cancelledIds, ['op-import']);
+    assert.equal(opImportRow.hasAttribute('data-indeterminate'), false);
+    assert.equal(opImportTrack.getAttribute('aria-valuenow'), '72');
+    assert.equal(opImportRow.querySelector('.cami-progress-percent')?.textContent, '72 %');
 
-    // Vérifier absence de bouton Annuler quand cancellable: false
-    bus.emitEvents([{ ...panelOp, phaseMode: 'determinate', percent: 80, cancellable: false }]);
-    assert.equal(pf.element.querySelector('.cami-progress-cancel-btn'), null);
+    // Zéro bouton Annuler même en déterminé
+    assert.equal(pf.element.querySelectorAll('.cami-progress-cancel-btn').length, 0);
 
     detach();
     pf.unmount();
+    assert.equal(pf.element.querySelectorAll('[role="progressbar"]').length, 0, 'unmount() doit purger les barres');
   } finally {
     harness.cleanup();
   }

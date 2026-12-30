@@ -2,15 +2,15 @@
  * @file src/ui-kit/progressFeedback.ts
  * @description Composant UI officiel de la 10e brique socle obligatoire
  *   `progress-feedback` (`REGLES_UI_UX.md §5.4`, `ARCHITECTURE_TECHNIQUE §12.8`) :
- *   seuil anti-clignotement `250 ms`, lisseur monotone `rAF` `60 fps` GPU-only
- *   (`--cami-progress-ratio`), maintien ~`250 ms` à `100 %`, transition
- *   `indeterminate -> determinate`, 2 présentations simultanées (`thin_bar` / `panel`) et WCAG.
+ *   barre de progression minimaliste unique collée en bas d'écran (piste fine bleue
+ *   + pourcentage discret à droite), seuil anti-clignotement `250 ms`, lisseur
+ *   monotone `rAF` `60 fps` GPU-only (`--cami-progress-ratio`), maintien ~`250 ms`
+ *   à `100 %`, transition `indeterminate -> determinate` et prefers-reduced-motion.
  */
 
 import type { ProgressBusContract, ProgressEvent } from '../contracts/commands.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
-import { createButton, type ButtonController } from './button.ts';
 import { resolveDoc } from './domUtils.ts';
 
 export const PROGRESS_ANTI_FLICKER_MS = 250;
@@ -36,10 +36,7 @@ interface OperationDomNodes {
   readonly wrapper: HTMLDivElement;
   readonly progressbar: HTMLDivElement;
   readonly fill: HTMLDivElement;
-  readonly labelEl: HTMLSpanElement | null;
-  readonly percentEl: HTMLSpanElement | null;
-  readonly actionsEl: HTMLDivElement | null;
-  cancelBtn: ButtonController | null;
+  readonly percentEl: HTMLSpanElement;
 }
 
 interface OperationState {
@@ -67,7 +64,11 @@ function mkDiv(doc: Document, className: string): HTMLDivElement {
 
 function isReducedMotionPreferred(win: Window | null): boolean {
   if (!win || typeof win.matchMedia !== 'function') return false;
-  try { return Boolean(win.matchMedia('(prefers-reduced-motion: reduce)')?.matches); } catch { return false; }
+  try {
+    return Boolean(win.matchMedia('(prefers-reduced-motion: reduce)')?.matches);
+  } catch {
+    return false;
+  }
 }
 
 export function createProgressFeedback(options: ProgressFeedbackOptions = {}): ProgressFeedbackController {
@@ -78,10 +79,6 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
   const nowFn = options.now ?? (() => Date.now());
   const root = mkDiv(doc, 'cami-progress-feedback');
   root.setAttribute('data-cami-progress-feedback', 'true');
-  const thinSlot = mkDiv(doc, 'cami-progress-thin-slot');
-  const panelSlot = mkDiv(doc, 'cami-progress-panel-slot');
-  root.appendChild(thinSlot);
-  root.appendChild(panelSlot);
 
   const ops = new Map<string, OperationState>();
   let rafId: number | null = null;
@@ -106,14 +103,21 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
   };
 
   const clearOpTimers = (state: OperationState): void => {
-    if (state.revealTimer !== null) { clearTimeout(state.revealTimer); state.revealTimer = null; }
-    if (state.doneHoldTimer !== null) { clearTimeout(state.doneHoldTimer); state.doneHoldTimer = null; }
+    if (state.revealTimer !== null) {
+      clearTimeout(state.revealTimer);
+      state.revealTimer = null;
+    }
+    if (state.doneHoldTimer !== null) {
+      clearTimeout(state.doneHoldTimer);
+      state.doneHoldTimer = null;
+    }
   };
 
   const destroyOpDom = (state: OperationState): void => {
     if (!state.dom) return;
-    if (state.dom.cancelBtn) { state.dom.cancelBtn.unmount(); state.dom.cancelBtn = null; }
-    if (state.dom.wrapper.parentNode) state.dom.wrapper.parentNode.removeChild(state.dom.wrapper);
+    if (state.dom.wrapper.parentNode) {
+      state.dom.wrapper.parentNode.removeChild(state.dom.wrapper);
+    }
     state.dom = null;
   };
 
@@ -133,16 +137,6 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
     return reduced;
   };
 
-  const handleCancelClick = (operationId: string): void => {
-    const state = ops.get(operationId);
-    if (state?.dom?.cancelBtn) {
-      state.dom.cancelBtn.setDisabled(true);
-      state.dom.cancelBtn.setLabel(translator.t('progress.cancelling'));
-    }
-    options.onCancel?.(operationId);
-    attachedBus?.cancel(operationId);
-  };
-
   function syncOpDom(state: OperationState): void {
     if (!state.dom) return;
     const { event, dom } = state;
@@ -152,83 +146,61 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
     dom.wrapper.setAttribute('data-operation-id', state.operationId);
     dom.wrapper.setAttribute('data-presentation', event.presentation);
     dom.progressbar.setAttribute('aria-label', labelText);
-    if (dom.labelEl) dom.labelEl.textContent = labelText;
 
     if (isIndeterminate) {
       dom.wrapper.setAttribute('data-indeterminate', 'true');
       dom.wrapper.classList.add('cami-progress--indeterminate');
       dom.progressbar.removeAttribute('aria-valuenow');
-      if (dom.percentEl) dom.percentEl.textContent = '';
+      dom.percentEl.textContent = '';
     } else {
       dom.wrapper.removeAttribute('data-indeterminate');
       dom.wrapper.classList.remove('cami-progress--indeterminate');
       const rounded = Math.round(state.displayedPercent);
       dom.progressbar.setAttribute('aria-valuenow', String(rounded));
-      dom.fill.style.setProperty('--cami-progress-ratio', String(Number((state.displayedPercent / 100).toFixed(4))));
-      if (dom.percentEl) dom.percentEl.textContent = `${rounded} %`;
-    }
-
-    if (event.presentation === 'panel' && dom.actionsEl) {
-      const showCancel = Boolean(event.cancellable) && !state.finishing;
-      if (showCancel && !dom.cancelBtn) {
-        dom.cancelBtn = createButton({
-          label: translator.t('action.cancel'), variant: 'neutral', className: 'cami-progress-cancel-btn', doc,
-          onClick: () => handleCancelClick(state.operationId),
-        });
-        dom.cancelBtn.mount(dom.actionsEl);
-      } else if (!showCancel && dom.cancelBtn) {
-        dom.cancelBtn.unmount();
-        dom.cancelBtn = null;
-      }
+      dom.fill.style.setProperty(
+        '--cami-progress-ratio',
+        String(Number((state.displayedPercent / 100).toFixed(4)))
+      );
+      dom.percentEl.textContent = `${rounded} %`;
     }
   }
 
   function buildOpDom(state: OperationState): OperationDomNodes {
-    if (state.event.presentation === 'thin_bar') {
-      const wrapper = mkDiv(doc, 'cami-progress-thin');
-      wrapper.setAttribute('role', 'progressbar');
-      wrapper.setAttribute('aria-valuemin', '0');
-      wrapper.setAttribute('aria-valuemax', '100');
-      wrapper.setAttribute('aria-live', 'polite');
-      const fill = mkDiv(doc, 'cami-progress-thin-fill');
-      fill.style.setProperty('--cami-progress-ratio', '0');
-      wrapper.appendChild(fill);
-      thinSlot.appendChild(wrapper);
-      return { wrapper, progressbar: wrapper, fill, labelEl: null, percentEl: null, actionsEl: null, cancelBtn: null };
-    }
+    const wrapper = mkDiv(doc, 'cami-progress-row');
+    wrapper.setAttribute('data-operation-id', state.operationId);
+    wrapper.setAttribute('data-presentation', state.event.presentation);
 
-    const wrapper = mkDiv(doc, 'cami-progress-panel');
-    wrapper.setAttribute('aria-live', 'polite');
-    const header = mkDiv(doc, 'cami-progress-panel-header');
-    const labelEl = doc.createElement('span') as HTMLSpanElement;
-    labelEl.className = 'cami-progress-panel-label';
-    const percentEl = doc.createElement('span') as HTMLSpanElement;
-    percentEl.className = 'cami-progress-panel-percent';
-    header.appendChild(labelEl);
-    header.appendChild(percentEl);
+    const progressbar = mkDiv(doc, 'cami-progress-track');
+    progressbar.setAttribute('role', 'progressbar');
+    progressbar.setAttribute('aria-valuemin', '0');
+    progressbar.setAttribute('aria-valuemax', '100');
+    progressbar.setAttribute('aria-live', 'polite');
 
-    const track = mkDiv(doc, 'cami-progress-panel-track');
-    track.setAttribute('role', 'progressbar');
-    track.setAttribute('aria-valuemin', '0');
-    track.setAttribute('aria-valuemax', '100');
-    const fill = mkDiv(doc, 'cami-progress-panel-fill');
+    const fill = mkDiv(doc, 'cami-progress-thin-fill');
     fill.style.setProperty('--cami-progress-ratio', '0');
-    track.appendChild(fill);
+    progressbar.appendChild(fill);
 
-    const actionsEl = mkDiv(doc, 'cami-progress-panel-actions');
-    wrapper.appendChild(header);
-    wrapper.appendChild(track);
-    wrapper.appendChild(actionsEl);
-    panelSlot.appendChild(wrapper);
-    return { wrapper, progressbar: track, fill, labelEl, percentEl, actionsEl, cancelBtn: null };
+    const percentEl = doc.createElement('span') as HTMLSpanElement;
+    percentEl.className = 'cami-progress-percent';
+
+    wrapper.appendChild(progressbar);
+    wrapper.appendChild(percentEl);
+    root.appendChild(wrapper);
+
+    return { wrapper, progressbar, fill, percentEl };
   }
 
   function revealOperation(state: OperationState): void {
     if (isUnmounted || state.visible) return;
-    if (state.revealTimer !== null) { clearTimeout(state.revealTimer); state.revealTimer = null; }
+    if (state.revealTimer !== null) {
+      clearTimeout(state.revealTimer);
+      state.revealTimer = null;
+    }
     state.visible = true;
     state.dom = buildOpDom(state);
-    if (syncReducedMotionAttr()) state.displayedPercent = Math.max(state.displayedPercent, state.targetPercent);
+    if (syncReducedMotionAttr()) {
+      state.displayedPercent = Math.max(state.displayedPercent, state.targetPercent);
+    }
     syncOpDom(state);
     ensureRafRunning();
   }
@@ -240,14 +212,23 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
     let needsMore = false;
     for (const state of ops.values()) {
       if (!state.visible || !state.dom) continue;
-      if ((state.event.phaseMode !== 'determinate' && !state.finishing) || state.displayedPercent >= state.targetPercent) continue;
+      if (
+        (state.event.phaseMode !== 'determinate' && !state.finishing) ||
+        state.displayedPercent >= state.targetPercent
+      ) {
+        continue;
+      }
       if (reduced) {
         state.displayedPercent = state.targetPercent;
       } else {
         const diff = state.targetPercent - state.displayedPercent;
-        if (diff <= 0.4) state.displayedPercent = state.targetPercent;
-        else {
-          state.displayedPercent = Math.min(state.targetPercent, state.displayedPercent + Math.max(0.5, diff * (state.finishing ? 0.5 : 0.35)));
+        if (diff <= 0.4) {
+          state.displayedPercent = state.targetPercent;
+        } else {
+          state.displayedPercent = Math.min(
+            state.targetPercent,
+            state.displayedPercent + Math.max(0.5, diff * (state.finishing ? 0.5 : 0.35))
+          );
           needsMore = true;
         }
       }
@@ -263,8 +244,12 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
     for (const state of ops.values()) {
       if (!state.visible || (state.event.phaseMode !== 'determinate' && !state.finishing)) continue;
       if (state.displayedPercent < state.targetPercent) {
-        if (reduced) { state.displayedPercent = state.targetPercent; syncOpDom(state); }
-        else needsRaf = true;
+        if (reduced) {
+          state.displayedPercent = state.targetPercent;
+          syncOpDom(state);
+        } else {
+          needsRaf = true;
+        }
       }
     }
     if (needsRaf) rafId = scheduleRaf(() => tickRaf());
@@ -278,7 +263,10 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
     if (syncReducedMotionAttr()) state.displayedPercent = 100;
     syncOpDom(state);
     ensureRafRunning();
-    state.doneHoldTimer = setTimeout(() => { state.doneHoldTimer = null; removeOperation(state.operationId); }, PROGRESS_DONE_HOLD_MS);
+    state.doneHoldTimer = setTimeout(() => {
+      state.doneHoldTimer = null;
+      removeOperation(state.operationId);
+    }, PROGRESS_DONE_HOLD_MS);
   }
 
   function updateOperations(events: readonly ProgressEvent[]): void {
@@ -292,10 +280,17 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
       if (!state) {
         if (event.done || event.cancelled) continue;
         const created: OperationState = {
-          operationId: event.operationId, event, startedAtMs: currentNow,
-          visible: false, finishing: false, doneAtMs: null, displayedPercent: 0,
+          operationId: event.operationId,
+          event,
+          startedAtMs: currentNow,
+          visible: false,
+          finishing: false,
+          doneAtMs: null,
+          displayedPercent: 0,
           targetPercent: event.phaseMode === 'determinate' ? clampPercent(event.percent) : 0,
-          revealTimer: null, doneHoldTimer: null, dom: null,
+          revealTimer: null,
+          doneHoldTimer: null,
+          dom: null,
         };
         ops.set(event.operationId, created);
         created.revealTimer = setTimeout(() => {
@@ -310,15 +305,22 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
       if (event.phaseMode === 'determinate') {
         state.targetPercent = Math.max(state.targetPercent, state.displayedPercent, clampPercent(event.percent));
       }
-      if (event.cancelled) { removeOperation(event.operationId); continue; }
-      if (!state.visible && currentNow - state.startedAtMs >= PROGRESS_ANTI_FLICKER_MS) revealOperation(state);
+      if (event.cancelled) {
+        removeOperation(event.operationId);
+        continue;
+      }
+      if (!state.visible && currentNow - state.startedAtMs >= PROGRESS_ANTI_FLICKER_MS) {
+        revealOperation(state);
+      }
       if (event.done) {
         if (!state.visible) removeOperation(event.operationId);
         else beginDoneHold(state);
         continue;
       }
       if (state.visible) {
-        if (presentationChanged) { destroyOpDom(state); state.dom = buildOpDom(state); }
+        if (presentationChanged && state.dom) {
+          state.dom.wrapper.setAttribute('data-presentation', event.presentation);
+        }
         syncOpDom(state);
         ensureRafRunning();
       }
@@ -326,29 +328,49 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
 
     for (const [opId, state] of Array.from(ops.entries())) {
       if (state.finishing) {
-        if (state.doneAtMs !== null && currentNow - state.doneAtMs >= PROGRESS_DONE_HOLD_MS) removeOperation(opId);
+        if (state.doneAtMs !== null && currentNow - state.doneAtMs >= PROGRESS_DONE_HOLD_MS) {
+          removeOperation(opId);
+        }
       } else if (!seenIds.has(opId)) {
         removeOperation(opId);
       }
     }
   }
 
-  const detachBus = (): void => { if (busUnsubscribe) { busUnsubscribe(); busUnsubscribe = null; } attachedBus = null; };
+  const detachBus = (): void => {
+    if (busUnsubscribe) {
+      busUnsubscribe();
+      busUnsubscribe = null;
+    }
+    attachedBus = null;
+  };
 
   return {
-    get element(): HTMLDivElement { return root; },
-    mount(container): void { isUnmounted = false; syncReducedMotionAttr(); container.appendChild(root); },
+    get element(): HTMLDivElement {
+      return root;
+    },
+    mount(container): void {
+      isUnmounted = false;
+      syncReducedMotionAttr();
+      container.appendChild(root);
+    },
     unmount(): void {
-      isUnmounted = true; detachBus(); stopRaf();
+      isUnmounted = true;
+      detachBus();
+      stopRaf();
       for (const opId of Array.from(ops.keys())) removeOperation(opId);
       if (root.parentNode) root.parentNode.removeChild(root);
     },
     updateOperations,
     attachBus(bus: ProgressBusContract): () => void {
-      detachBus(); attachedBus = bus; updateOperations(bus.getActiveOperations());
+      detachBus();
+      attachedBus = bus;
+      updateOperations(bus.getActiveOperations());
       const unsub = bus.subscribe((events) => updateOperations(events));
       busUnsubscribe = unsub;
-      return () => { if (busUnsubscribe === unsub) detachBus(); };
+      return () => {
+        if (busUnsubscribe === unsub) detachBus();
+      };
     },
   };
 }

@@ -31,13 +31,9 @@ import {
 } from './shellDeltaSyncRunner.ts';
 
 export type {
-  DeltaSyncRpcDataPort,
-  HeaderAuthAndSyncSnapshot,
-  LazyShellSyncProviders,
-  ShellSyncAndProfileBridgeController,
-  ShellSyncAndProfileBridgeOptions,
-  SyncGoogleDriveAuthAdapter,
-  SyncKvDataPort,
+  DeltaSyncRpcDataPort, HeaderAuthAndSyncSnapshot, LazyShellSyncProviders,
+  ShellSyncAndProfileBridgeController, ShellSyncAndProfileBridgeOptions,
+  SyncGoogleDriveAuthAdapter, SyncKvDataPort,
 };
 
 const DEFAULT_AUTOSAVE_MS = 300_000;
@@ -291,7 +287,7 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
     const progHandle = (manual || !hasCheckedRecoveryAfterSync)
       ? progressBus.start({
           source: 'data_worker',
-          presentation: 'panel',
+          presentation: 'thin_bar',
           phaseMode: 'indeterminate',
           labelKey: 'sync.state_syncing',
           cancellable: true,
@@ -309,7 +305,7 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
         onProgress: progHandle
           ? (ev) => {
               if (!ac.signal.aborted && !ev.done) {
-                progressBus.emit({ ...ev, operationId: progHandle.operationId, presentation: 'panel' });
+                progressBus.emit({ ...ev, operationId: progHandle.operationId, presentation: 'thin_bar' });
               }
             }
           : undefined,

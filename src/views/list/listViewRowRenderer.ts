@@ -260,12 +260,12 @@ export function renderListRows(params: RenderRowsParams): void {
 
     const titleBtn = mkEl(
       doc,
-      'button',
+      'span',
       'cami-list-title-btn cami-card-trigger',
       rec.title
-    ) as HTMLButtonElement;
-    titleBtn.type = 'button';
-    titleBtn.setAttribute('type', 'button');
+    ) as HTMLElement;
+    titleBtn.setAttribute('role', 'button');
+    titleBtn.setAttribute('tabindex', '0');
     titleBtn.setAttribute('data-list-title', 'true');
     titleBtn.setAttribute('aria-expanded', isDetailsExpanded ? 'true' : 'false');
     titleBtn.addEventListener(
@@ -281,6 +281,18 @@ export function renderListRows(params: RenderRowsParams): void {
       (ev: Event) => {
         ev.stopPropagation();
         params.onOpenRecord?.(rec.id, occMeta?.occurrenceKey ?? null);
+      },
+      { signal }
+    );
+    titleBtn.addEventListener(
+      'keydown',
+      (ev: Event) => {
+        const ke = ev as KeyboardEvent;
+        if (ke.key === 'Enter' || ke.key === ' ' || ke.key === 'Spacebar') {
+          ke.preventDefault();
+          ev.stopPropagation();
+          params.onToggleRowActivation(rec.id);
+        }
       },
       { signal }
     );

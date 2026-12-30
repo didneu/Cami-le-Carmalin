@@ -636,8 +636,13 @@ test('listView — Correctif 4.1 : actif fiable + dépliage inline complet, doub
     assert.deepEqual(doneToggled, [{ id: 'rec-a', done: true }]);
     assert.equal(ctrl.getActiveRecordId(), null, 'Cocher Terminé ne doit pas activer la ligne');
 
+    const titleA = host.querySelector('[data-record-id="rec-a"] [data-list-title="true"]') as HTMLElement;
+    assert.equal(titleA.tagName, 'SPAN', 'Le titre doit être un SPAN pour autoriser la sélection texte souris');
+    assert.equal(titleA.getAttribute('role'), 'button');
+    assert.equal(titleA.getAttribute('tabindex'), '0');
+
     // Arbitrage n°25 : clic A -> actif + déplié inline complet sans ouvrir la modale
-    (host.querySelector('[data-record-id="rec-a"] [data-list-title="true"]') as HTMLElement).click();
+    titleA.click();
     assert.deepEqual(opened, [], 'Simple clic ne doit jamais ouvrir la modale édition');
     const rowA = host.querySelector('[data-record-id="rec-a"]');
     assert.equal(rowA?.getAttribute('data-active-element'), 'true');
@@ -663,6 +668,17 @@ test('listView — Correctif 4.1 : actif fiable + dépliage inline complet, doub
     (host.querySelector('[data-record-id="rec-b"] [data-list-title="true"]') as HTMLElement).click();
     assert.equal(ctrl.getActiveRecordId(), null);
     assert.equal(host.querySelector('[data-record-id="rec-b"] [data-list-row-details="true"]'), null);
+
+    // Clavier accessible : Enter et Space sur le titre activent/replient la ligne
+    titleA.dispatchEvent(
+      new MockEvent('keydown', { key: 'Enter', cancelable: true }) as unknown as Event
+    );
+    assert.equal(ctrl.getActiveRecordId(), 'rec-a', 'Enter sur le titre doit activer la ligne');
+
+    titleA.dispatchEvent(
+      new MockEvent('keydown', { key: ' ', cancelable: true }) as unknown as Event
+    );
+    assert.equal(ctrl.getActiveRecordId(), null, 'Space sur le titre doit désactiver la ligne');
 
     // Double-clic PC sur le titre -> déclenche onOpenRecord (Modifier)
     (host.querySelector('[data-record-id="rec-a"] [data-list-title="true"]') as HTMLElement).dispatchEvent(
@@ -777,6 +793,9 @@ test('listView — Prompt 6 : ordre DOM 2.B1, tons 1.A, non-duplication de date 
     assert.equal(mainChildren[1]?.getAttribute('data-list-expand'), 'true');
     assert.equal(mainChildren[2]?.classList.contains('cami-list-done-slot'), true);
     assert.equal(mainChildren[3]?.getAttribute('data-list-title'), 'true');
+    assert.equal(mainChildren[3]?.tagName, 'SPAN');
+    assert.equal(mainChildren[3]?.getAttribute('role'), 'button');
+    assert.equal(mainChildren[3]?.getAttribute('tabindex'), '0');
     assert.equal(mainChildren[4]?.classList.contains('cami-ico-recurrence'), true);
 
     const metaChildren = Array.from(parentRow.querySelector('.cami-list-row-meta')!.children);

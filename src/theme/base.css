@@ -754,7 +754,7 @@ textarea.cami-field-control {
 .cami-toast-stack {
   position: fixed;
   left: max(calc(var(--cami-space-4) * var(--cami-scale-ui)), env(safe-area-inset-left, 0px));
-  bottom: max(calc(var(--cami-space-4) * var(--cami-scale-ui)), env(safe-area-inset-bottom, 0px));
+  bottom: calc(max(calc(var(--cami-space-4) * var(--cami-scale-ui)), env(safe-area-inset-bottom, 0px)) + 12px);
   z-index: var(--cami-z-toast);
   display: flex;
   flex-direction: column;
@@ -848,13 +848,36 @@ textarea.cami-field-control {
   100% { transform: translateX(300%); }
 }
 
-.cami-progress-thin {
-  position: relative;
+.cami-progress-feedback {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--cami-z-toast);
+  pointer-events: none;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cami-progress-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
   width: 100%;
+  padding: 0 calc(var(--cami-space-2) * var(--cami-scale-ui));
+  box-sizing: border-box;
+}
+
+.cami-progress-track,
+.cami-progress-thin {
+  flex: 1 1 auto;
   height: 4px;
+  position: relative;
   overflow: hidden;
   background-color: var(--cami-surface-alt);
-  z-index: var(--cami-z-banner);
+  border-radius: var(--cami-radius-full);
 }
 
 .cami-progress-thin-fill,
@@ -868,32 +891,26 @@ textarea.cami-field-control {
 }
 
 .cami-progress-thin[data-indeterminate="true"] .cami-progress-thin-fill,
-.cami-progress-panel[data-indeterminate="true"] .cami-progress-panel-fill {
+.cami-progress-track[data-indeterminate="true"] .cami-progress-thin-fill,
+.cami-progress-row[data-indeterminate="true"] .cami-progress-thin-fill,
+.cami-progress-panel[data-indeterminate="true"] .cami-progress-panel-fill,
+.cami-progress--indeterminate .cami-progress-thin-fill,
+.cami-progress--indeterminate .cami-progress-panel-fill {
   width: 35%;
   transform: translateX(-100%);
   animation: cami-progress-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-.cami-progress-panel {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
-  padding: calc(var(--cami-space-3) * var(--cami-scale-ui)) calc(var(--cami-space-4) * var(--cami-scale-ui));
-  border-radius: var(--cami-radius-lg);
-  border: 1px solid var(--cami-border-strong);
-  background-color: var(--cami-surface);
-  color: var(--cami-ink);
-  box-shadow: var(--cami-shadow-lg);
-}
-
-.cami-progress-panel-track {
-  position: relative;
-  width: 100%;
-  height: 10px;
-  overflow: hidden;
-  border-radius: var(--cami-radius-full);
-  background-color: var(--cami-surface-alt);
-  border: 1px solid var(--cami-border);
+.cami-progress-percent {
+  flex: 0 0 auto;
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  font-variant-numeric: tabular-nums;
+  color: var(--cami-accent);
+  font-weight: 700;
+  min-width: 3ch;
+  text-align: right;
+  line-height: 1;
+  user-select: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -1798,7 +1815,6 @@ textarea.cami-field-control {
   max-width: 680px;
 }
 
-.cami-progress-feedback,
 .cami-progress-thin-slot,
 .cami-progress-panel-slot {
   display: block;
@@ -3607,6 +3623,7 @@ body.is-dnd-dragging {
 }
 
 .cami-list-title-btn {
+  display: inline-block;
   flex: 1 1 auto;
   min-width: 0;
   padding: 0;
