@@ -6,8 +6,23 @@
  */
 
 import type { IsoDateOnly, RecurrenceDurationUnit, RecurrenceEndRule } from '../contracts/core.ts';
-import type { RecurrenceAnchorKey, RecurrenceFrequency } from '../contracts/workerQueries.ts';
+import type {
+  BusinessDaysConfigV2,
+  RecurrenceAnchorKey,
+  RecurrenceFrequency,
+} from '../contracts/workerQueries.ts';
 import type { I18nContract } from '../contracts/workers.ts';
+import {
+  formatBusinessDaysClauseFr,
+  formatMonthsClauseFr,
+  formatOccurrencesPerDayClauseFr,
+  formatWeeksOfMonthClauseFr,
+  getOrdinalLabel,
+  getWeekdayFullLabel,
+  hasAdvancedSummaryDetails,
+  joinNaturalFrenchList,
+  readAdvancedSummaryFields,
+} from './recurrenceSummaryAdvanced.ts';
 
 export interface RecurrenceSummaryInput {
   readonly enabled?: boolean;
@@ -18,6 +33,11 @@ export interface RecurrenceSummaryInput {
   readonly nthWeekday?: { readonly ordinal: number; readonly weekday: number } | null;
   readonly anchor?: RecurrenceAnchorKey;
   readonly businessDaysOnly?: boolean;
+  readonly businessDaysConfig?: BusinessDaysConfigV2;
+  readonly occurrencesPerDay?: number;
+  readonly byWeeksOfMonth?: readonly (1 | 2 | 3 | 4 | 5)[];
+  readonly byWeekDaysMap?: Readonly<Record<string, readonly number[]>>;
+  readonly byMonths?: readonly number[];
   readonly endRule?: RecurrenceEndRule;
 }
 
@@ -106,16 +126,6 @@ function getIsoWeekdayFromParts(parts: { y: number; m: number; d: number }): num
   return wd === 0 ? 7 : wd;
 }
 
-function getWeekdayFullLabel(wd: number, i18nSvc: I18nContract): string {
-  if (wd === 1) return i18nSvc.t('brique.recurrences.weekday_full_1');
-  if (wd === 2) return i18nSvc.t('brique.recurrences.weekday_full_2');
-  if (wd === 3) return i18nSvc.t('brique.recurrences.weekday_full_3');
-  if (wd === 4) return i18nSvc.t('brique.recurrences.weekday_full_4');
-  if (wd === 5) return i18nSvc.t('brique.recurrences.weekday_full_5');
-  if (wd === 6) return i18nSvc.t('brique.recurrences.weekday_full_6');
-  return i18nSvc.t('brique.recurrences.weekday_full_7');
-}
-
 function getMonthNameLabel(month1: number, i18nSvc: I18nContract): string {
   if (month1 === 1) return i18nSvc.t('brique.recurrences.month_1');
   if (month1 === 2) return i18nSvc.t('brique.recurrences.month_2');
@@ -129,22 +139,6 @@ function getMonthNameLabel(month1: number, i18nSvc: I18nContract): string {
   if (month1 === 10) return i18nSvc.t('brique.recurrences.month_10');
   if (month1 === 11) return i18nSvc.t('brique.recurrences.month_11');
   return i18nSvc.t('brique.recurrences.month_12');
-}
-
-function getOrdinalLabel(ordinal: number, i18nSvc: I18nContract): string {
-  if (ordinal === -1 || ordinal === 5) return i18nSvc.t('brique.recurrences.ord_last').toLowerCase();
-  if (ordinal === 1) return i18nSvc.t('brique.recurrences.ord_1');
-  if (ordinal === 2) return i18nSvc.t('brique.recurrences.ord_2');
-  if (ordinal === 3) return i18nSvc.t('brique.recurrences.ord_3');
-  return i18nSvc.t('brique.recurrences.ord_4');
-}
-
-function joinNaturalFrenchList(items: readonly string[], i18nSvc: I18nContract): string {
-  if (items.length === 0) return '';
-  if (items.length === 1) return items[0];
-  const conj = i18nSvc.t('brique.recurrences.list_and');
-  if (items.length === 2) return `${items[0]} ${conj} ${items[1]}`;
-  return `${items.slice(0, -1).join(', ')} ${conj} ${items[items.length - 1]}`;
 }
 
 /** Formate une date ISO `YYYY-MM-DD` en français naturel (ex. `30 juin 2027`, `1er mai 2027`). */
@@ -323,6 +317,8 @@ export function readRecurrenceSummaryInput(
       ? { ordinal: nthObj.ordinal, weekday: nthObj.weekday }
       : null;
 
+  const advanced = readAdvancedSummaryFields(rawRule, recFacet);
+
   return {
     input: {
       enabled: true,
@@ -333,6 +329,7 @@ export function readRecurrenceSummaryInput(
       ...(nthWeekday ? { nthWeekday } : {}),
       anchor,
       businessDaysOnly: rawRule.businessDaysOnly === true,
+      ...advanced,
       endRule: parseEndRuleLoose(rawRule.endRule ?? recFacet.endRule),
     },
     anchorDateIso,
@@ -399,7 +396,15 @@ export function formatRecurrenceHumanSummary(
         ? i18nSvc.t('brique.recurrences.every_month')
         : i18nSvc.t('brique.recurrences.every_n_months', { count: interval })
     );
-    if (source.nthWeekday) {
+    if (source.byWeeksOfMonth && source.byWeeksOfMonth.length > 0) {
+      const clause = formatWeeksOfMonthClauseFr(
+        source.byWeeksOfMonth,
+        source.byWeekDaysMap,
+        source.byWeekdays,
+        i18nSvc
+      );
+      if (clause.length > 0) parts.push(clause);
+    } else if (source.nthWeekday) {
       const ord = getOrdinalLabel(source.nthWeekday.ordinal, i18nSvc);
       const wd = getWeekdayFullLabel(source.nthWeekday.weekday, i18nSvc);
       parts.push(i18nSvc.t('brique.recurrences.on_nth_weekday', { ordinal: ord, weekday: wd }));
@@ -416,7 +421,24 @@ export function formatRecurrenceHumanSummary(
         ? i18nSvc.t('brique.recurrences.every_year')
         : i18nSvc.t('brique.recurrences.every_n_years', { count: interval })
     );
-    if (d0Parts) {
+    if (source.byMonths && source.byMonths.length > 0) {
+      if (source.byWeeksOfMonth && source.byWeeksOfMonth.length > 0) {
+        const clause = formatWeeksOfMonthClauseFr(
+          source.byWeeksOfMonth,
+          source.byWeekDaysMap,
+          source.byWeekdays,
+          i18nSvc
+        );
+        if (clause.length > 0) parts.push(clause);
+      } else if (source.byMonthDay) {
+        const dayStr = source.byMonthDay === 1
+          ? i18nSvc.t('brique.recurrences.day_first')
+          : String(source.byMonthDay);
+        parts.push(i18nSvc.t('brique.recurrences.on_day', { day: dayStr }));
+      }
+      const monthsClause = formatMonthsClauseFr(source.byMonths, i18nSvc);
+      if (monthsClause.length > 0) parts.push(monthsClause);
+    } else if (d0Parts) {
       const dayNum = source.byMonthDay ?? d0Parts.d;
       const dayStr = dayNum === 1 ? i18nSvc.t('brique.recurrences.day_first') : String(dayNum);
       const monthName = getMonthNameLabel(d0Parts.m, i18nSvc);
@@ -424,19 +446,27 @@ export function formatRecurrenceHumanSummary(
     }
   }
 
+  const perDayClause = formatOccurrencesPerDayClauseFr(source.occurrencesPerDay, i18nSvc);
+  if (perDayClause.length > 0) parts.push(perDayClause);
+
   const endClause = formatEndClauseFr(source.endRule, i18nSvc);
   if (endClause.length > 0) parts.push(endClause);
 
   let text = parts.join(', ');
-  if (source.businessDaysOnly) {
-    text = `${text} (${i18nSvc.t('brique.recurrences.summary_business_days')})`;
+  const bizClause = formatBusinessDaysClauseFr(
+    source.businessDaysOnly,
+    source.businessDaysConfig,
+    i18nSvc
+  );
+  if (bizClause.length > 0) {
+    text = `${text} (${bizClause})`;
   }
   return text;
 }
 
 /**
  * Retourne un libellé court lisible pour les badges et en-têtes d'accordéon.
- * Si la règle comporte des précisions (jours, nième jour, fin V2, jours ouvrés),
+ * Si la règle comporte des précisions (jours, nième jour, fin V2, jours ouvrés, champs avancés v1),
  * retourne le résumé complet en français naturel.
  */
 export function formatRecurrenceShortLabel(
@@ -450,7 +480,13 @@ export function formatRecurrenceShortLabel(
   const hasEndRule = Boolean(source.endRule && source.endRule.kind !== 'none');
   const hasCustomWeekly = Boolean(source.frequency === 'weekly' && source.byWeekdays && source.byWeekdays.length > 0);
   const hasCustomMonthly = Boolean(source.frequency === 'monthly' && (source.nthWeekday || source.byMonthDay));
-  if (!hasEndRule && !source.businessDaysOnly && !hasCustomWeekly && !hasCustomMonthly) {
+  if (
+    !hasEndRule &&
+    !source.businessDaysOnly &&
+    !hasCustomWeekly &&
+    !hasCustomMonthly &&
+    !hasAdvancedSummaryDetails(source)
+  ) {
     if (source.frequency === 'daily' && source.interval === 1) {
       return i18nSvc.t('brique.recurrences.short_daily');
     }

@@ -14,6 +14,7 @@ import type {
 } from '../contracts/core.ts';
 import type { CanonicalRecord } from '../contracts/store.ts';
 import type {
+  BusinessDaysConfigV2,
   RecurrenceAnchorKey,
   RecurrenceFrequency,
   RecurrenceNthWeekday,
@@ -257,6 +258,83 @@ export function buildRecurrenceOriginKey(
   return `${seriesRecordId}|${normalizedDate}|${safeIdx}`;
 }
 
+export const MIN_OCCURRENCES_PER_DAY = 1;
+export const MAX_OCCURRENCES_PER_DAY = 12;
+
+const WEEK_KEY_RE = /^(?:([1-9]|1[0-2]):)?([1-5])$/;
+
+function parseOccurrencesPerDay(raw: unknown): number | undefined {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+  const truncated = Math.trunc(raw);
+  if (truncated <= MIN_OCCURRENCES_PER_DAY) return undefined;
+  return Math.min(MAX_OCCURRENCES_PER_DAY, truncated);
+}
+
+function parseWeeksOfMonth(raw: unknown): readonly (1 | 2 | 3 | 4 | 5)[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const set = new Set<1 | 2 | 3 | 4 | 5>();
+  for (const item of raw) {
+    if (typeof item === 'number' && Number.isInteger(item) && item >= 1 && item <= 5) {
+      set.add(item as 1 | 2 | 3 | 4 | 5);
+    }
+  }
+  if (set.size === 0) return undefined;
+  return Array.from(set).sort((a, b) => a - b);
+}
+
+function parseWeekDaysMap(
+  raw: unknown
+): Readonly<Record<string, readonly number[]>> | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const result: Record<string, readonly number[]> = {};
+  let hasEntry = false;
+  for (const [key, value] of Object.entries(raw)) {
+    const trimmedKey = key.trim();
+    if (!WEEK_KEY_RE.test(trimmedKey)) continue;
+    const days = parseWeekdays(value);
+    if (!days) continue;
+    result[trimmedKey] = days;
+    hasEntry = true;
+  }
+  return hasEntry ? result : undefined;
+}
+
+function parseMonths(raw: unknown): readonly number[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const set = new Set<number>();
+  for (const item of raw) {
+    if (typeof item === 'number' && Number.isInteger(item) && item >= 1 && item <= 12) {
+      set.add(item);
+    }
+  }
+  if (set.size === 0) return undefined;
+  return Array.from(set).sort((a, b) => a - b);
+}
+
+function parseBusinessDaysConfig(raw: unknown): BusinessDaysConfigV2 | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const enabled = typeof raw.enabled === 'boolean' ? raw.enabled : undefined;
+  let nonWorkingDays: readonly number[] | undefined;
+  if (Array.isArray(raw.nonWorkingDays)) {
+    const set = new Set<number>();
+    for (const item of raw.nonWorkingDays) {
+      if (typeof item === 'number' && Number.isInteger(item) && item >= 1 && item <= 7) {
+        set.add(item);
+      }
+    }
+    nonWorkingDays = Array.from(set).sort((a, b) => a - b);
+  }
+  const holidays = parseExcludedDates(raw.holidays);
+  if (enabled === undefined && nonWorkingDays === undefined && holidays === undefined) {
+    return undefined;
+  }
+  return {
+    ...(enabled !== undefined ? { enabled } : {}),
+    ...(nonWorkingDays !== undefined ? { nonWorkingDays } : {}),
+    ...(holidays ? { holidays } : {}),
+  };
+}
+
 /**
  * Lit défensivement la règle de récurrence depuis `record.facets.recurrences`.
  * Tolère les anciens formats partiels et rejette sans exception les règles corrompues.
@@ -309,6 +387,13 @@ export function extractRecurrenceRule(record: CanonicalRecord): RecurrenceRuleSp
 
   const anchor = parseAnchor(rawRule.anchor ?? facet.anchor);
   const businessDaysOnly = rawRule.businessDaysOnly === true ? true : undefined;
+  const businessDaysConfig = parseBusinessDaysConfig(
+    rawRule.businessDaysConfig ?? facet.businessDaysConfig
+  );
+  const occurrencesPerDay = parseOccurrencesPerDay(rawRule.occurrencesPerDay);
+  const byWeeksOfMonth = parseWeeksOfMonth(rawRule.byWeeksOfMonth);
+  const byWeekDaysMap = parseWeekDaysMap(rawRule.byWeekDaysMap);
+  const byMonths = parseMonths(rawRule.byMonths);
 
   return {
     frequency,
@@ -318,6 +403,11 @@ export function extractRecurrenceRule(record: CanonicalRecord): RecurrenceRuleSp
     ...(nthWeekday ? { nthWeekday } : {}),
     ...(anchor ? { anchor } : {}),
     ...(businessDaysOnly ? { businessDaysOnly } : {}),
+    ...(businessDaysConfig ? { businessDaysConfig } : {}),
+    ...(occurrencesPerDay !== undefined ? { occurrencesPerDay } : {}),
+    ...(byWeeksOfMonth ? { byWeeksOfMonth } : {}),
+    ...(byWeekDaysMap ? { byWeekDaysMap } : {}),
+    ...(byMonths ? { byMonths } : {}),
     ...(endRule ? { endRule } : {}),
     ...(excludedOriginDates ? { excludedOriginDates } : {}),
     ...(maxWindowOccurrences !== undefined ? { maxWindowOccurrences } : {}),

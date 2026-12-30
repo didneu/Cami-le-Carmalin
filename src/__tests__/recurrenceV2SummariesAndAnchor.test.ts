@@ -537,3 +537,85 @@ test('listRecurrenceProjection : pilotage strict par space.payload.primaryDateFi
     'ser-space-primary|2026-07-20|2',
   ]);
 });
+
+test('recurrenceSummary : résumés français des règles avancées v1 (multi-occ/jour, multi-semaines, multi-mois, hors fériés)', () => {
+  const multiPerDay = formatRecurrenceHumanSummary(
+    { frequency: 'daily', interval: 1, occurrencesPerDay: 3 },
+    i18n,
+    '2026-05-01'
+  );
+  assert.match(multiPerDay, /3 fois par jour/i);
+
+  const multiWeeks = formatRecurrenceHumanSummary(
+    {
+      frequency: 'monthly',
+      interval: 1,
+      byWeeksOfMonth: [1, 3],
+      byWeekDaysMap: { '1': [1], '3': [5] },
+    },
+    i18n,
+    '2026-01-01'
+  );
+  assert.match(multiWeeks, /1er lundi et le 3e vendredi/i);
+
+  const multiMonths = formatRecurrenceHumanSummary(
+    {
+      frequency: 'yearly',
+      interval: 1,
+      byMonths: [1, 6],
+    },
+    i18n,
+    '2026-01-15'
+  );
+  assert.match(multiMonths, /en janv\., juin/i);
+
+  const bizHolidays = formatRecurrenceHumanSummary(
+    {
+      frequency: 'monthly',
+      interval: 1,
+      byMonthDay: 1,
+      businessDaysOnly: true,
+      businessDaysConfig: { enabled: true, holidays: ['2026-05-01'] },
+    },
+    i18n,
+    '2026-05-01'
+  );
+  assert.match(bizHolidays, /jours ouvrés hors fériés/i);
+
+  const shortFromRecord = formatRecordRecurrenceShortLabel(
+    {
+      startLocal: '2026-05-01',
+      facets: {
+        recurrences: {
+          enabled: true,
+          rule: { frequency: 'daily', interval: 1, occurrencesPerDay: 3 },
+        },
+      },
+    },
+    i18n
+  );
+  assert.match(shortFromRecord, /3 fois par jour/i);
+
+  const fullFromRecord = formatRecordRecurrenceHumanSummary(
+    {
+      startLocal: '2026-01-31',
+      facets: {
+        recurrences: {
+          enabled: true,
+          rule: {
+            frequency: 'yearly',
+            interval: 1,
+            byMonths: [1, 6],
+            byMonthDay: 31,
+            businessDaysOnly: true,
+            businessDaysConfig: { holidays: ['2026-01-01'] },
+          },
+        },
+      },
+    },
+    i18n
+  );
+  assert.match(fullFromRecord, /en janv\., juin/i);
+  assert.match(fullFromRecord, /jours ouvrés hors fériés/i);
+});
+

@@ -147,6 +147,13 @@ export interface RecurrenceNthWeekday {
 /** Clé d'ancrage de date pour une règle de récurrence (dates natives ou champ date personnalisé). */
 export type RecurrenceAnchorKey = 'due' | 'start' | 'end' | `custom:${string}`;
 
+/** Configuration des jours ouvrés et jours fériés personnalisés (`v2`). */
+export interface BusinessDaysConfigV2 {
+  readonly enabled?: boolean;
+  readonly nonWorkingDays?: readonly number[];
+  readonly holidays?: readonly IsoDateOnly[];
+}
+
 /** Spécification pure d'une règle de récurrence (réutilise `core.ts#RecurrenceEndRule`). */
 export interface RecurrenceRuleSpec {
   readonly frequency: RecurrenceFrequency;
@@ -156,6 +163,11 @@ export interface RecurrenceRuleSpec {
   readonly nthWeekday?: RecurrenceNthWeekday | null;
   readonly anchor?: RecurrenceAnchorKey;
   readonly businessDaysOnly?: boolean;
+  readonly businessDaysConfig?: BusinessDaysConfigV2;
+  readonly occurrencesPerDay?: number;
+  readonly byWeeksOfMonth?: readonly (1 | 2 | 3 | 4 | 5)[];
+  readonly byWeekDaysMap?: Readonly<Record<string, readonly number[]>>;
+  readonly byMonths?: readonly number[];
   readonly endRule?: RecurrenceEndRule;
   readonly excludedOriginDates?: readonly IsoDateOnly[];
   readonly maxWindowOccurrences?: number;
@@ -166,6 +178,7 @@ export interface VirtualOccurrenceSlot {
   readonly seriesRecordId: UUIDv7;
   readonly originDate: string;
   readonly occIdx: number;
+  readonly occurrenceTotal?: number;
   readonly originKey: RecurrenceOriginKey;
   readonly startLocal: string;
   readonly endLocal: string | null;
@@ -181,6 +194,7 @@ export interface ComputeRecurrenceExpandInput {
   readonly windowEndIso: string;
   readonly maxOccurrencesPerSeries?: number;
   readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
+  readonly businessDaysConfig?: BusinessDaysConfigV2;
 }
 
 /** Sortie d'expansion fenêtrée retournant les créneaux et les séries tronquées. */

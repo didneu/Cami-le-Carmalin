@@ -1,16 +1,14 @@
 /**
  * @file src/compute/recurrenceEngine.ts
  * @description Moteur pur et déterministe d'expansion fenêtrée de récurrences v2
- *   (`4.1a.3`, zéro DOM, zéro import v1, adossé à `recurrenceMath.ts` et `dateTimeMath.ts`) :
- *   - fréquences `daily`, `weekly` (multi-jours ISO `1..7`), `monthly` (jour fixe borné
- *     ou `nthWeekday`), `yearly` (gestion bissextile `29 fév -> 28 fév`) ;
- *   - préservation DST-safe de l'heure murale et des durées relatives `(end - start)` / `(due - start)` ;
- *   - garde-fou anti-saturation `B1` (`MAX_OCCURRENCES_PER_SERIES = 400`, plafond dur `1 000`).
+ *   (parité v1 : multi-occurrences/jour, multi-semaines + `byWeekDaysMap`, multi-mois,
+ *   jours ouvrés & fériés personnalisés ; garde stricte maître inactif ; plafond `B1`).
  */
 
 import type { IsoDateOnly, UUIDv7 } from '../contracts/core.ts';
 import type { CanonicalRecord } from '../contracts/store.ts';
 import type {
+  BusinessDaysConfigV2,
   ComputeRecurrenceExpandInput,
   ComputeRecurrenceExpandOutput,
   RecurrenceAnchorKey,
@@ -21,7 +19,6 @@ import {
   addCalendarDays,
   daysInMonth,
   parseIsoDateParts,
-  shiftLocalIso,
   type ParsedIsoDateParts,
 } from './dateTimeMath.ts';
 import {
@@ -29,7 +26,19 @@ import {
   normalizePrimaryDateField,
 } from './primaryDateMath.ts';
 import {
+  buildSlotForOccurrence,
+  collectMonthSelectedDates,
+  collectYearSelectedDates,
+  hasAdvancedMonthDates,
+  hasAdvancedYearDates,
+  isNonWorkingDateIso,
+  resolveBusinessDaysPolicy,
+  runMultiDatePeriodLoop,
+  shiftToNextWorkingDateIso,
+} from './recurrenceAdvancedSlots.ts';
+import {
   HARD_MAX_OCCURRENCES_PER_SERIES,
+  MAX_OCCURRENCES_PER_DAY,
   MAX_OCCURRENCES_PER_SERIES,
   buildRecurrenceOriginKey,
   computeRecurrenceEndDateIso,
@@ -38,8 +47,6 @@ import {
   formatDateOnly,
   getIsoWeekday,
   isPlainObject,
-  parseCustomAnchorFieldKey,
-  readCustomAnchorRawValue,
   resolveNthWeekdayInMonth,
   resolveRecurrenceAnchorIso,
   toDateOnlyIso,
@@ -55,6 +62,14 @@ export {
 };
 
 const MAX_SAFE_ITERATIONS_PER_SERIES = 20_000;
+const MAX_OCC_PREFIX_COUNT_STEPS = 240;
+
+export interface NextActiveOccurrenceOptions {
+  readonly currentOccIdx?: number;
+  readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
+  readonly businessDaysConfig?: BusinessDaysConfigV2;
+  readonly suppressedDates?: readonly IsoDateOnly[];
+}
 
 interface SeriesExpandResult {
   readonly slots: readonly VirtualOccurrenceSlot[];
@@ -68,82 +83,25 @@ function resolveEffectiveAnchor(
   if (carnetPrimaryDateField !== undefined) {
     return normalizePrimaryDateField(carnetPrimaryDateField);
   }
-  if (rule.anchor !== undefined) {
-    return rule.anchor;
-  }
-  return DEFAULT_PRIMARY_DATE_FIELD;
+  return rule.anchor ?? DEFAULT_PRIMARY_DATE_FIELD;
 }
 
+/**
+ * Garde stricte : interdit absolument tout calcul d'occurrence dès qu'un maître
+ * n'est plus actif (`statusCode !== 'active'`, supprimé, en corbeille ou archivé),
+ * sans exiger que `facets.recurrences.enabled` soit mis à `false`.
+ */
 function isSeriesEligible(
   record: CanonicalRecord,
   anchor?: RecurrenceAnchorKey
 ): ParsedIsoDateParts | null {
   if (!isPlainObject(record)) return null;
+  if (record.statusCode !== 'active') return null;
   if (record.deletedAt !== null && record.deletedAt !== undefined) return null;
-  if (
-    record.statusCode === 'supprime' ||
-    record.statusCode === 'termine' ||
-    record.statusCode === 'archivable'
-  ) return null;
   if (record.trashedAtMs !== null && record.trashedAtMs !== undefined) return null;
   if (record.archivedAtMs !== null && record.archivedAtMs !== undefined) return null;
   const anchorIso = resolveRecurrenceAnchorIso(record, anchor);
   return anchorIso ? parseIsoDateParts(anchorIso) : null;
-}
-
-function adjustToBusinessDay(isoDate: IsoDateOnly): IsoDateOnly {
-  const parts = parseIsoDateParts(isoDate);
-  if (!parts) return isoDate;
-  const wd = getIsoWeekday(parts.year, parts.month, parts.day);
-  if (wd === 6) return addCalendarDays(isoDate, 2) ?? isoDate;
-  if (wd === 7) return addCalendarDays(isoDate, 1) ?? isoDate;
-  return isoDate;
-}
-
-function isWeekendIso(isoDate: IsoDateOnly): boolean {
-  const parts = parseIsoDateParts(isoDate);
-  if (!parts) return false;
-  const wd = getIsoWeekday(parts.year, parts.month, parts.day);
-  return wd === 6 || wd === 7;
-}
-
-function buildSlotForOccurrence(
-  record: CanonicalRecord,
-  d0Iso: IsoDateOnly,
-  originDate: IsoDateOnly,
-  occIdx: number,
-  anchor?: RecurrenceAnchorKey
-): VirtualOccurrenceSlot | null {
-  const deltaDays = diffCalendarDays(d0Iso, originDate);
-  const shiftedStart = record.startLocal ? shiftLocalIso(record.startLocal, { deltaDays }) : null;
-  const endLocal = record.endLocal ? shiftLocalIso(record.endLocal, { deltaDays }) : null;
-  const dueLocal = record.dueLocal ? shiftLocalIso(record.dueLocal, { deltaDays }) : null;
-
-  const customFieldKey = parseCustomAnchorFieldKey(anchor);
-  let anchorCustomLocal: string | null | undefined;
-  if (customFieldKey) {
-    const rawCustom = readCustomAnchorRawValue(record, customFieldKey);
-    anchorCustomLocal = rawCustom ? shiftLocalIso(rawCustom, { deltaDays }) : null;
-  }
-
-  const startLocal = shiftedStart ?? dueLocal ?? endLocal ?? anchorCustomLocal ?? originDate;
-  if (!startLocal) return null;
-
-  return {
-    seriesRecordId: record.id,
-    originDate,
-    occIdx,
-    originKey: buildRecurrenceOriginKey(record.id, originDate, occIdx),
-    startLocal,
-    endLocal,
-    dueLocal,
-    ...(customFieldKey
-      ? {
-          anchorCustomFieldKey: customFieldKey,
-          anchorCustomLocal: anchorCustomLocal ?? null,
-        }
-      : {}),
-  };
 }
 
 function resolveEffectiveCap(rule: RecurrenceRuleSpec, inputMax?: number): number {
@@ -169,9 +127,12 @@ function expandSingleSeries(
   windowStartIso: IsoDateOnly,
   windowEndIso: IsoDateOnly,
   maxEmit: number,
-  keepLatestOnCap: boolean
+  keepLatestOnCap: boolean,
+  inputBusinessDaysConfig?: BusinessDaysConfigV2,
+  extraExcludedDates?: readonly IsoDateOnly[]
 ): SeriesExpandResult {
   const d0Iso = formatDateOnly(d0Parts.year, d0Parts.month, d0Parts.day);
+  const d0Wd = getIsoWeekday(d0Parts.year, d0Parts.month, d0Parts.day);
   const endBoundaryIso = computeRecurrenceEndDateIso(d0Iso, rule.endRule);
   const effectiveEndIso =
     endBoundaryIso !== null && endBoundaryIso < windowEndIso ? endBoundaryIso : windowEndIso;
@@ -184,12 +145,26 @@ function expandSingleSeries(
     rule.endRule?.kind === 'count'
       ? Math.max(1, Math.trunc(rule.endRule.maxOccurrences))
       : null;
+
   const excludedSet = new Set<IsoDateOnly>(rule.excludedOriginDates ?? []);
+  if (extraExcludedDates) {
+    for (const rawDate of extraExcludedDates) {
+      const normalized = toDateOnlyIso(rawDate);
+      if (normalized) excludedSet.add(normalized);
+    }
+  }
+
   const emittedDates = new Set<IsoDateOnly>();
   const slots: VirtualOccurrenceSlot[] = [];
   const interval = Math.max(1, Math.trunc(rule.interval));
-  const bizOnly = rule.businessDaysOnly === true;
-  const skipWeekendDaily = bizOnly && rule.frequency === 'daily' && interval === 1;
+  const bizPolicy = resolveBusinessDaysPolicy(rule, inputBusinessDaysConfig);
+  const bizOnly = bizPolicy.enabled;
+  const skipNonWorkingDaily = bizOnly && rule.frequency === 'daily' && interval === 1;
+  const perDay =
+    rule.occurrencesPerDay && rule.occurrencesPerDay > 1
+      ? Math.min(MAX_OCCURRENCES_PER_DAY, Math.trunc(rule.occurrencesPerDay))
+      : 1;
+
   let truncated = false;
   let slotWriteIdx = 0;
   let iterations = 0;
@@ -201,39 +176,63 @@ function expandSingleSeries(
     return slots;
   };
 
-  const tryEmit = (rawOriginDate: IsoDateOnly, occIdx: number): 'continue' | 'stop' => {
-    if (maxCount !== null && occIdx >= maxCount) return 'stop';
-    if (skipWeekendDaily && isWeekendIso(rawOriginDate)) {
-      if (rawOriginDate > effectiveEndIso) return 'stop';
+  const pushSlot = (slot: VirtualOccurrenceSlot): 'continue' | 'stop' => {
+    if (slots.length >= maxEmit) {
+      truncated = true;
+      if (!keepLatestOnCap) return 'stop';
+      slots[slotWriteIdx] = slot;
+      slotWriteIdx = (slotWriteIdx + 1) % maxEmit;
       return 'continue';
     }
-    const originDate = bizOnly && !skipWeekendDaily
-      ? adjustToBusinessDay(rawOriginDate)
-      : rawOriginDate;
+    slots.push(slot);
+    return 'continue';
+  };
+
+  const tryEmitDay = (rawOriginDate: IsoDateOnly, dayOccIdx: number): 'continue' | 'stop' => {
+    if (perDay === 1 && maxCount !== null && dayOccIdx >= maxCount) return 'stop';
+    if (perDay > 1 && maxCount !== null && dayOccIdx * perDay >= maxCount) return 'stop';
+
+    if (skipNonWorkingDaily && isNonWorkingDateIso(rawOriginDate, bizPolicy)) {
+      return rawOriginDate > effectiveEndIso ? 'stop' : 'continue';
+    }
+
+    const originDate =
+      bizOnly && !skipNonWorkingDaily
+        ? shiftToNextWorkingDateIso(rawOriginDate, bizPolicy)
+        : rawOriginDate;
+
     if (originDate > effectiveEndIso) {
-      if (rawOriginDate > effectiveEndIso) return 'stop';
-      return 'continue';
+      return rawOriginDate > effectiveEndIso ? 'stop' : 'continue';
     }
     if (originDate < d0Iso || originDate < windowStartIso) return 'continue';
     if (excludedSet.has(originDate) || excludedSet.has(rawOriginDate)) return 'continue';
     if (emittedDates.has(originDate)) return 'continue';
-    if (slots.length >= maxEmit) {
-      truncated = true;
-      if (!keepLatestOnCap) {
+
+    if (perDay === 1) {
+      const slot = buildSlotForOccurrence(record, d0Iso, originDate, dayOccIdx, effectiveAnchor);
+      if (!slot) return 'continue';
+      emittedDates.add(originDate);
+      return pushSlot(slot);
+    }
+
+    // Multi-occurrences/jour : sur D_0, occIdx 0 est porté par le maître (émet 1..perDay-1) ;
+    // sur chaque date suivante, génère perDay créneaux (0..perDay-1) avec occurrenceTotal = perDay.
+    const startSubIdx = rawOriginDate === d0Iso ? 1 : 0;
+    emittedDates.add(originDate);
+    for (let s = startSubIdx; s < perDay; s += 1) {
+      if (maxCount !== null && dayOccIdx * perDay + s >= maxCount) {
         return 'stop';
       }
-      const slot = buildSlotForOccurrence(record, d0Iso, originDate, occIdx, effectiveAnchor);
-      if (slot) {
-        emittedDates.add(originDate);
-        slots[slotWriteIdx] = slot;
-        slotWriteIdx = (slotWriteIdx + 1) % maxEmit;
-      }
-      return 'continue';
-    }
-    const slot = buildSlotForOccurrence(record, d0Iso, originDate, occIdx, effectiveAnchor);
-    if (slot) {
-      emittedDates.add(originDate);
-      slots.push(slot);
+      const slot = buildSlotForOccurrence(
+        record,
+        d0Iso,
+        originDate,
+        s,
+        effectiveAnchor,
+        perDay
+      );
+      if (!slot) continue;
+      if (pushSlot(slot) === 'stop') return 'stop';
     }
     return 'continue';
   };
@@ -241,11 +240,13 @@ function expandSingleSeries(
   if (rule.frequency === 'daily') {
     const startDelta = diffCalendarDays(d0Iso, windowStartIso);
     let firstK = startDelta > 0 ? Math.floor(startDelta / interval) : 0;
+    if (bizOnly && !skipNonWorkingDaily && firstK > 0) firstK -= 1;
     if (keepLatestOnCap) {
       const endDelta = diffCalendarDays(d0Iso, effectiveEndIso);
       const lastK = endDelta >= 0 ? Math.floor(endDelta / interval) : 0;
+      const baseDays = Math.ceil(maxEmit / perDay);
       const neededSteps =
-        (bizOnly ? Math.ceil((maxEmit * 7) / 5) : maxEmit) + excludedSet.size + 14;
+        (bizOnly ? Math.ceil((baseDays * 7) / 5) : baseDays) + excludedSet.size + 14;
       if (lastK - firstK + 1 > neededSteps) {
         firstK = Math.max(firstK, lastK - neededSteps);
       }
@@ -254,14 +255,13 @@ function expandSingleSeries(
       iterations += 1;
       const candidate = addCalendarDays(d0Iso, k * interval);
       if (!candidate) break;
-      if (tryEmit(candidate, k) === 'stop') break;
+      if (tryEmitDay(candidate, k) === 'stop') break;
     }
     if (iterations >= MAX_SAFE_ITERATIONS_PER_SERIES) truncated = true;
     return { slots: finalizeSlots(), truncated };
   }
 
   if (rule.frequency === 'weekly') {
-    const d0Wd = getIsoWeekday(d0Parts.year, d0Parts.month, d0Parts.day);
     const weekdays =
       rule.byWeekdays && rule.byWeekdays.length > 0 ? rule.byWeekdays : [d0Wd];
     const monday0 = addCalendarDays(d0Iso, -(d0Wd - 1));
@@ -275,10 +275,12 @@ function expandSingleSeries(
     const cycleDays = interval * 7;
     const diffFromMonday0 = diffCalendarDays(monday0, windowStartIso);
     let firstW = diffFromMonday0 > 0 ? Math.floor(diffFromMonday0 / cycleDays) : 0;
+    if (bizOnly && firstW > 0) firstW -= 1;
     if (keepLatestOnCap) {
       const diffEndFromMonday0 = diffCalendarDays(monday0, effectiveEndIso);
       const lastW = diffEndFromMonday0 >= 0 ? Math.floor(diffEndFromMonday0 / cycleDays) : 0;
-      const neededWeeks = Math.ceil((maxEmit + excludedSet.size + 4) / weekdays.length) + 4;
+      const baseDays = Math.ceil(maxEmit / perDay);
+      const neededWeeks = Math.ceil((baseDays + excludedSet.size + 4) / weekdays.length) + 4;
       if (lastW - firstW + 1 > neededWeeks) {
         firstW = Math.max(firstW, lastW - neededWeeks);
       }
@@ -303,7 +305,7 @@ function expandSingleSeries(
           break;
         }
         if (candidate < d0Iso) continue;
-        const status = tryEmit(candidate, occIdx);
+        const status = tryEmitDay(candidate, occIdx);
         occIdx += 1;
         if (status === 'stop') {
           stopOuter = true;
@@ -318,105 +320,139 @@ function expandSingleSeries(
   if (rule.frequency === 'monthly') {
     const baseMonthIdx = d0Parts.year * 12 + (d0Parts.month - 1);
     const anchorDay = rule.byMonthDay ?? d0Parts.day;
-    const monthDateForK = (k: number): IsoDateOnly | null => {
+    const useMultiDates = hasAdvancedMonthDates(rule);
+
+    const monthDatesForK = (k: number): IsoDateOnly[] => {
       const targetMonthIdx = baseMonthIdx + k * interval;
       const targetYear = Math.floor(targetMonthIdx / 12);
-      if (targetYear < 0 || targetYear > 9999) return null;
+      if (targetYear < 0 || targetYear > 9999) return [];
       const targetMonth1 = targetMonthIdx - targetYear * 12 + 1;
+      if (useMultiDates) {
+        return collectMonthSelectedDates(targetYear, targetMonth1, rule, anchorDay, d0Wd);
+      }
       if (rule.nthWeekday) {
-        return resolveNthWeekdayInMonth(
-          targetYear,
-          targetMonth1,
-          rule.nthWeekday.ordinal,
-          rule.nthWeekday.weekday
-        );
+        return [
+          resolveNthWeekdayInMonth(
+            targetYear,
+            targetMonth1,
+            rule.nthWeekday.ordinal,
+            rule.nthWeekday.weekday
+          ),
+        ];
       }
       const clampedDay = Math.min(anchorDay, daysInMonth(targetYear, targetMonth1));
-      return formatDateOnly(targetYear, targetMonth1, clampedDay);
+      return [formatDateOnly(targetYear, targetMonth1, clampedDay)];
     };
-
-    const candidate0 = monthDateForK(0);
-    if (!candidate0) return { slots: [], truncated: false };
-    const firstValidK = candidate0 < d0Iso ? 1 : 0;
 
     const winStartParts = parseIsoDateParts(windowStartIso);
     const winStartMonthIdx = winStartParts
       ? winStartParts.year * 12 + (winStartParts.month - 1)
       : baseMonthIdx;
-    const jumpK =
+    let startK =
       winStartMonthIdx > baseMonthIdx
         ? Math.floor((winStartMonthIdx - baseMonthIdx) / interval)
         : 0;
-    let startK = Math.max(firstValidK, jumpK);
-    if (keepLatestOnCap) {
-      const winEndParts = parseIsoDateParts(effectiveEndIso);
-      const endMonthIdx = winEndParts
-        ? winEndParts.year * 12 + (winEndParts.month - 1)
-        : baseMonthIdx;
-      const lastK =
-        endMonthIdx >= baseMonthIdx ? Math.floor((endMonthIdx - baseMonthIdx) / interval) : 0;
-      const neededMonths = maxEmit + excludedSet.size + 6;
-      if (lastK - startK + 1 > neededMonths) {
-        startK = Math.max(startK, lastK - neededMonths);
+    if (bizOnly && startK > 0) startK -= 1;
+
+    if (!useMultiDates) {
+      const candidate0 = monthDatesForK(0)[0];
+      if (!candidate0) return { slots: [], truncated: false };
+      const firstValidK = candidate0 < d0Iso ? 1 : 0;
+      startK = Math.max(firstValidK, startK);
+      if (keepLatestOnCap) {
+        const winEndParts = parseIsoDateParts(effectiveEndIso);
+        const endMonthIdx = winEndParts
+          ? winEndParts.year * 12 + (winEndParts.month - 1)
+          : baseMonthIdx;
+        const lastK =
+          endMonthIdx >= baseMonthIdx ? Math.floor((endMonthIdx - baseMonthIdx) / interval) : 0;
+        const neededMonths = Math.ceil(maxEmit / perDay) + excludedSet.size + 6;
+        if (lastK - startK + 1 > neededMonths) {
+          startK = Math.max(startK, lastK - neededMonths);
+        }
       }
+      for (let k = startK; iterations < MAX_SAFE_ITERATIONS_PER_SERIES; k += 1) {
+        iterations += 1;
+        const candidate = monthDatesForK(k)[0];
+        if (!candidate) break;
+        if (tryEmitDay(candidate, k - firstValidK) === 'stop') break;
+      }
+      if (iterations >= MAX_SAFE_ITERATIONS_PER_SERIES) truncated = true;
+      return { slots: finalizeSlots(), truncated };
     }
 
+    const multiRes = runMultiDatePeriodLoop({
+      d0Iso,
+      startK,
+      effectiveEndIso,
+      maxIterations: MAX_SAFE_ITERATIONS_PER_SERIES,
+      maxPrefixSteps: MAX_OCC_PREFIX_COUNT_STEPS,
+      getDatesForPeriod: monthDatesForK,
+      tryEmitDay,
+    });
+    return { slots: finalizeSlots(), truncated: truncated || multiRes.truncated };
+  }
+
+  // Fréquence `'yearly'` (multi-mois `byMonths`, multi-semaines ou jour fixe / bissextile).
+  const anchorDay = rule.byMonthDay ?? d0Parts.day;
+  const useMultiYear = hasAdvancedYearDates(rule);
+
+  const yearDatesForK = (k: number): IsoDateOnly[] => {
+    const targetYear = d0Parts.year + k * interval;
+    if (targetYear < 0 || targetYear > 9999) return [];
+    if (useMultiYear) {
+      return collectYearSelectedDates(targetYear, rule, d0Parts.month, anchorDay, d0Wd);
+    }
+    const clampedDay = Math.min(anchorDay, daysInMonth(targetYear, d0Parts.month));
+    return [formatDateOnly(targetYear, d0Parts.month, clampedDay)];
+  };
+
+  const winStartParts = parseIsoDateParts(windowStartIso);
+  let startK =
+    winStartParts && winStartParts.year > d0Parts.year
+      ? Math.floor((winStartParts.year - d0Parts.year) / interval)
+      : 0;
+  if (bizOnly && startK > 0) startK -= 1;
+
+  if (!useMultiYear) {
+    const candidate0 = yearDatesForK(0)[0];
+    if (!candidate0) return { slots: [], truncated: false };
+    const firstValidK = candidate0 < d0Iso ? 1 : 0;
+    startK = Math.max(firstValidK, startK);
+    if (keepLatestOnCap) {
+      const winEndParts = parseIsoDateParts(effectiveEndIso);
+      const lastK =
+        winEndParts && winEndParts.year >= d0Parts.year
+          ? Math.floor((winEndParts.year - d0Parts.year) / interval)
+          : 0;
+      const neededYears = Math.ceil(maxEmit / perDay) + excludedSet.size + 6;
+      if (lastK - startK + 1 > neededYears) {
+        startK = Math.max(startK, lastK - neededYears);
+      }
+    }
     for (let k = startK; iterations < MAX_SAFE_ITERATIONS_PER_SERIES; k += 1) {
       iterations += 1;
-      const candidate = monthDateForK(k);
+      const candidate = yearDatesForK(k)[0];
       if (!candidate) break;
-      if (tryEmit(candidate, k - firstValidK) === 'stop') break;
+      if (tryEmitDay(candidate, k - firstValidK) === 'stop') break;
     }
     if (iterations >= MAX_SAFE_ITERATIONS_PER_SERIES) truncated = true;
     return { slots: finalizeSlots(), truncated };
   }
 
-  // Fréquence `'yearly'` (gestion bissextile `29 fév -> 28 fév` les années non bissextiles).
-  const anchorDay = rule.byMonthDay ?? d0Parts.day;
-  const yearDateForK = (k: number): IsoDateOnly | null => {
-    const targetYear = d0Parts.year + k * interval;
-    if (targetYear < 0 || targetYear > 9999) return null;
-    const clampedDay = Math.min(anchorDay, daysInMonth(targetYear, d0Parts.month));
-    return formatDateOnly(targetYear, d0Parts.month, clampedDay);
-  };
-
-  const candidate0 = yearDateForK(0);
-  if (!candidate0) return { slots: [], truncated: false };
-  const firstValidK = candidate0 < d0Iso ? 1 : 0;
-
-  const winStartParts = parseIsoDateParts(windowStartIso);
-  const jumpK =
-    winStartParts && winStartParts.year > d0Parts.year
-      ? Math.floor((winStartParts.year - d0Parts.year) / interval)
-      : 0;
-  let startK = Math.max(firstValidK, jumpK);
-  if (keepLatestOnCap) {
-    const winEndParts = parseIsoDateParts(effectiveEndIso);
-    const lastK =
-      winEndParts && winEndParts.year >= d0Parts.year
-        ? Math.floor((winEndParts.year - d0Parts.year) / interval)
-        : 0;
-    const neededYears = maxEmit + excludedSet.size + 6;
-    if (lastK - startK + 1 > neededYears) {
-      startK = Math.max(startK, lastK - neededYears);
-    }
-  }
-
-  for (let k = startK; iterations < MAX_SAFE_ITERATIONS_PER_SERIES; k += 1) {
-    iterations += 1;
-    const candidate = yearDateForK(k);
-    if (!candidate) break;
-    if (tryEmit(candidate, k - firstValidK) === 'stop') break;
-  }
-  if (iterations >= MAX_SAFE_ITERATIONS_PER_SERIES) truncated = true;
-  return { slots: finalizeSlots(), truncated };
+  const multiRes = runMultiDatePeriodLoop({
+    d0Iso,
+    startK,
+    effectiveEndIso,
+    maxIterations: MAX_SAFE_ITERATIONS_PER_SERIES,
+    maxPrefixSteps: MAX_OCC_PREFIX_COUNT_STEPS,
+    getDatesForPeriod: yearDatesForK,
+    tryEmitDay,
+  });
+  return { slots: finalizeSlots(), truncated: truncated || multiRes.truncated };
 }
 
-/**
- * Déplie en lot les occurrences virtuelles de séries récurrentes sur `[windowStartIso .. windowEndIso]`.
- * Exclut les fiches supprimées/archivées/invalides, respecte `excludedOriginDates`, les `3` limites
- * `RecurrenceEndRule` et le plafond anti-saturation `B1`.
- */
+/** Déplie en lot les occurrences virtuelles de séries récurrentes sur `[windowStartIso .. windowEndIso]`. */
 export function expandRecurrenceWindow(
   input: ComputeRecurrenceExpandInput
 ): ComputeRecurrenceExpandOutput {
@@ -449,7 +485,8 @@ export function expandRecurrenceWindow(
       windowStartIso,
       windowEndIso,
       maxEmit,
-      isUnbounded
+      isUnbounded,
+      input.businessDaysConfig
     );
     for (const slot of expanded.slots) {
       occurrences.push(slot);
@@ -472,15 +509,13 @@ export function expandRecurrenceWindow(
   return { occurrences, truncatedSeriesIds };
 }
 
-/**
- * Calcule la prochaine occurrence valide strictement postérieure à `afterOriginDate`.
- * Retourne `null` si la série est inéligible ou si une limite `RecurrenceEndRule` est atteinte.
- */
+/** Calcule la prochaine occurrence valide strictement postérieure à `afterOriginDate`. */
 export function computeNextOccurrenceAfter(
   record: CanonicalRecord,
   afterOriginDate: string,
   currentOccIdx?: number,
-  carnetPrimaryDateField?: RecurrenceAnchorKey
+  carnetPrimaryDateField?: RecurrenceAnchorKey,
+  options?: Pick<NextActiveOccurrenceOptions, 'businessDaysConfig' | 'suppressedDates'>
 ): VirtualOccurrenceSlot | null {
   const rule = extractRecurrenceRule(record);
   if (!rule) return null;
@@ -518,7 +553,32 @@ export function computeNextOccurrenceAfter(
     nextDayIso,
     horizonEndIso,
     1,
-    false
+    false,
+    options?.businessDaysConfig,
+    options?.suppressedDates
   );
   return result.slots[0] ?? null;
+}
+
+/**
+ * Helper pur renvoyant la prochaine date `IsoDateOnly` strictement postérieure à `afterIso`
+ * en sautant les dates dans `options.suppressedDates` (exceptions existantes) et `excludedOriginDates`,
+ * ou `null` si le maître est inactif ou si la limite de fin (`untilDate` / `maxCount`) est atteinte.
+ */
+export function computeNextActiveOccurrenceIso(
+  record: CanonicalRecord,
+  afterIso: string,
+  options: NextActiveOccurrenceOptions = {}
+): IsoDateOnly | null {
+  const slot = computeNextOccurrenceAfter(
+    record,
+    afterIso,
+    options.currentOccIdx,
+    options.carnetPrimaryDateField,
+    {
+      businessDaysConfig: options.businessDaysConfig,
+      suppressedDates: options.suppressedDates,
+    }
+  );
+  return slot ? slot.originDate : null;
 }
