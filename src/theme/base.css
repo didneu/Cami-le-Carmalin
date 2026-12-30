@@ -3227,10 +3227,106 @@ textarea.cami-field-control {
   color: var(--cami-ink-muted);
 }
 
-.cami-list-row--dragging {
-  opacity: 0.65;
+.cami-list-row--dragging,
+.cami-list-row.is-dnd-dragging {
+  opacity: 0.62;
   border-style: dashed;
   border-color: var(--cami-accent);
+}
+
+body.is-dnd-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grabbing;
+}
+
+.cami-list-row.is-dnd-drop-before {
+  box-shadow: inset 0 3px 0 0 var(--cami-accent);
+}
+
+.cami-list-row.is-dnd-drop-after {
+  box-shadow: inset 0 -3px 0 0 var(--cami-accent);
+}
+
+.cami-list-row.is-dnd-drop-inside {
+  background-color: var(--cami-surface-active);
+  border-color: var(--cami-accent);
+  border-width: 2px;
+  border-left-width: 4px;
+}
+
+.cami-list-row.is-dnd-drop-forbidden {
+  background-color: var(--cami-surface-alt);
+  border-color: var(--cami-danger);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.cami-hierarchy-root-dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  margin-bottom: var(--cami-space-2);
+  padding: var(--cami-space-2) var(--cami-space-3);
+  border: 2px dashed var(--cami-border-strong);
+  border-radius: var(--cami-radius-md);
+  background-color: var(--cami-surface-alt);
+  color: var(--cami-ink-muted);
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-ui));
+  font-weight: 600;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.cami-hierarchy-root-dropzone[hidden] {
+  display: none;
+}
+
+.cami-hierarchy-root-dropzone.is-dnd-root-visible {
+  border-color: var(--cami-accent);
+  color: var(--cami-ink);
+}
+
+.cami-hierarchy-root-dropzone.is-dnd-root-target {
+  background-color: var(--cami-surface-active);
+  border-color: var(--cami-accent);
+  border-style: solid;
+  color: var(--cami-accent);
+}
+
+#dnd-hierarchy-floating-badge {
+  position: fixed;
+  z-index: var(--cami-z-toast);
+  pointer-events: none;
+  padding: 5px 10px;
+  border-radius: var(--cami-radius-full);
+  background-color: var(--cami-accent-solid);
+  color: var(--cami-accent-on-solid);
+  font-family: var(--cami-font-sans);
+  font-size: var(--cami-font-xs);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: var(--cami-shadow-md);
+}
+
+#dnd-hierarchy-floating-badge[hidden] {
+  display: none;
+}
+
+#dnd-hierarchy-floating-badge.is-inside {
+  background-color: var(--cami-accent-solid);
+  color: var(--cami-accent-on-solid);
+}
+
+#dnd-hierarchy-floating-badge.is-root {
+  background-color: var(--cami-success-solid);
+  color: var(--cami-success-on-solid);
+}
+
+#dnd-hierarchy-floating-badge.is-forbidden {
+  background-color: var(--cami-danger-solid);
+  color: var(--cami-danger-on-solid);
 }
 
 .cami-list-row--virtual-occurrence {

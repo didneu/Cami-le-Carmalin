@@ -63,8 +63,6 @@ export interface RenderRowsParams {
   readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
   readonly nowMs?: number;
   readonly signal: AbortSignal;
-  readonly getDraggingId: () => string | null;
-  readonly setDraggingId: (id: string | null) => void;
   readonly trackBadge: (ctrl: BadgeController, parent: HTMLElement) => void;
   readonly trackButton: (ctrl: ButtonController, parent: HTMLElement) => void;
   readonly onReorder: (movingId: string, targetIndex: number) => void;
@@ -95,53 +93,13 @@ function isFreeDateField(field: FieldDefinition, visibleFieldIds: readonly strin
   return visibleFieldIds.includes(field.fieldId);
 }
 
-function attachReorderHandlers(
+function attachKeyboardReorderAndDraggable(
   li: HTMLElement,
   rec: CanonicalRecord,
   params: RenderRowsParams
 ): void {
-  const { records, signal, getDraggingId, setDraggingId, onReorder } = params;
+  const { records, signal, onReorder } = params;
   li.setAttribute('draggable', 'true');
-
-  li.addEventListener(
-    'dragstart',
-    () => {
-      setDraggingId(rec.id);
-      li.classList.add('cami-list-row--dragging');
-    },
-    { signal }
-  );
-
-  li.addEventListener(
-    'dragover',
-    (ev: Event) => {
-      ev.preventDefault();
-    },
-    { signal }
-  );
-
-  li.addEventListener(
-    'drop',
-    (ev: Event) => {
-      ev.preventDefault();
-      const moving = getDraggingId();
-      setDraggingId(null);
-      if (!moving || moving === rec.id) return;
-      const siblings = getDirectSiblings(records, moving);
-      const targetIdx = siblings.findIndex((s) => s.id === rec.id);
-      if (targetIdx !== -1) onReorder(moving, targetIdx);
-    },
-    { signal }
-  );
-
-  li.addEventListener(
-    'dragend',
-    () => {
-      setDraggingId(null);
-      li.classList.remove('cami-list-row--dragging');
-    },
-    { signal }
-  );
 
   li.addEventListener(
     'keydown',
@@ -195,6 +153,9 @@ export function renderListRows(params: RenderRowsParams): void {
 
     const li = mkEl(doc, 'li', 'cami-list-row');
     li.setAttribute('data-record-id', rec.id);
+    li.setAttribute('data-list-record-id', rec.id);
+    li.setAttribute('data-parent-id', rec.parentId ?? '');
+    li.setAttribute('data-primary-date', primaryInfo.rawIso ?? '');
     li.setAttribute('data-depth', String(row.depth));
     li.setAttribute('data-status-code', rec.statusCode);
     li.setAttribute('data-row-tone', primaryInfo.tone);
@@ -228,7 +189,7 @@ export function renderListRows(params: RenderRowsParams): void {
     );
 
     if (!params.readOnly && !params.includeTrashed) {
-      attachReorderHandlers(li, rec, params);
+      attachKeyboardReorderAndDraggable(li, rec, params);
     }
 
     const mainCell = mkEl(doc, 'div', 'cami-list-row-main');

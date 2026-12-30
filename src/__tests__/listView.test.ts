@@ -11,6 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { FieldDefinition } from '../contracts/extensibility.ts';
+import type { ListRecordHierarchyMove } from '../contracts/plugins.ts';
 import { MockEvent, installDomHarness } from './helpers/domTestHarness.ts';
 import {
   buildVisibleWbsRows,
@@ -1065,6 +1066,121 @@ test('listView — #8 infobulle dynamique title et dragstart bloqué sur la case
     assert.equal(cbSelected.getAttribute('aria-label'), 'Désélectionner Facture EDF');
 
     ctrl.unmount();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('listView — Prompt 3 DnD : root dropzone, attributs data-*, zones before/inside/after/root, checkboxes et nettoyage badge', () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    const parent = makeRecord({
+      id: 'dnd-p',
+      title: 'Parent',
+      rankKey: 'a0',
+      startLocal: '2026-06-10',
+    });
+    const child = makeRecord({
+      id: 'dnd-c',
+      title: 'Enfant',
+      rankKey: 'a0',
+      parentId: 'dnd-p',
+      startLocal: '2026-06-11',
+    });
+    const other = makeRecord({
+      id: 'dnd-o',
+      title: 'Autre',
+      rankKey: 'a2',
+      startLocal: '2026-06-15',
+    });
+
+    const moves: ListRecordHierarchyMove[] = [];
+    const ctrl = createListViewController({
+      carnetId: '01950000-0000-7000-8000-000000000001',
+      space: makeSpace(),
+      container: host,
+      readOnly: false,
+      dndNestingEnabled: true,
+      enabledModules: ['wbs', 'statuts'],
+      records: [parent, child, other],
+      expandedIds: new Set(['dnd-p']),
+      doc,
+      onMoveRecord: (m) => moves.push(m),
+    });
+
+    const rootDz = host.querySelector('.cami-hierarchy-root-dropzone') as HTMLElement;
+    assert.ok(rootDz, 'La zone de dépôt racine doit être montée');
+    assert.equal(rootDz.hidden, true, 'La zone racine est masquée hors drag');
+
+    const rowP = host.querySelector('[data-list-record-id="dnd-p"]') as HTMLElement;
+    const rowC = host.querySelector('[data-list-record-id="dnd-c"]') as HTMLElement;
+    const rowO = host.querySelector('[data-list-record-id="dnd-o"]') as HTMLElement;
+
+    assert.equal(rowC.getAttribute('data-parent-id'), 'dnd-p');
+    assert.equal(rowC.getAttribute('data-primary-date'), '2026-06-11');
+    assert.equal(rowP.getAttribute('data-parent-id'), '');
+    assert.equal(rowP.getAttribute('data-primary-date'), '2026-06-10');
+
+    // touchmove doit être enregistré avec { passive: false }
+    const tmOpts = (rowP as unknown as { getEventListenerOptions: (t: string) => unknown[] }).getEventListenerOptions('touchmove');
+    assert.ok(tmOpts.some((o) => (o as AddEventListenerOptions)?.passive === false));
+
+    // Mock bounding rect sur rowO (height 100, top 100..200)
+    (rowO as unknown as { getBoundingClientRect: () => Record<string, number> }).getBoundingClientRect = () => ({
+      left: 0, right: 300, top: 100, bottom: 200, width: 300, height: 100,
+    });
+
+    // Zones before / inside / after
+    const samples: Array<{ y: number; expected: string; badge: string }> = [
+      { y: 110, expected: 'before', badge: 'Déplacer avant' },
+      { y: 150, expected: 'inside', badge: 'Imbriquer dans' },
+      { y: 190, expected: 'after', badge: 'Déplacer après' },
+    ];
+    for (const s of samples) {
+      rowP.dispatchEvent(new MockEvent('dragstart', { cancelable: true }) as unknown as Event);
+      rowO.dispatchEvent(new MockEvent('dragover', { clientX: 50, clientY: s.y, cancelable: true }) as unknown as Event);
+      const badgeEl = doc.getElementById('dnd-hierarchy-floating-badge');
+      assert.ok(badgeEl, 'Le badge flottant doit être affiché pendant le survol');
+      assert.equal(badgeEl.textContent, s.badge);
+      rowO.dispatchEvent(new MockEvent('drop', { clientX: 50, clientY: s.y, cancelable: true }) as unknown as Event);
+    }
+    assert.deepEqual(
+      moves.map((m) => m.position),
+      ['before', 'inside', 'after']
+    );
+
+    // Zone racine 'root' pour un sous-élément
+    rowC.dispatchEvent(new MockEvent('dragstart', { cancelable: true }) as unknown as Event);
+    assert.equal(rootDz.hidden, false, 'La zone racine s’affiche lors du drag d’un sous-élément');
+    rootDz.dispatchEvent(new MockEvent('dragover', { clientX: 20, clientY: 10, cancelable: true }) as unknown as Event);
+    assert.equal(doc.getElementById('dnd-hierarchy-floating-badge')?.textContent, 'Remonter à la racine');
+    assert.equal(rootDz.classList.contains('is-dnd-root-target'), true);
+    rootDz.dispatchEvent(new MockEvent('drop', { clientX: 20, clientY: 10, cancelable: true }) as unknown as Event);
+    assert.equal(moves[3]?.position, 'root');
+    assert.equal(moves[3]?.nextParentId, null);
+
+    // Non-interception sur [data-list-toggle-done="true"] et [data-list-select="true"]
+    const countBefore = moves.length;
+    const doneCb = rowP.querySelector('[data-list-toggle-done="true"]') as HTMLElement;
+    const selCb = rowP.querySelector('[data-list-select="true"]') as HTMLElement;
+    const evDone = new MockEvent('dragstart', { bubbles: true, cancelable: true });
+    doneCb.dispatchEvent(evDone as unknown as Event);
+    const evSel = new MockEvent('dragstart', { bubbles: true, cancelable: true });
+    selCb.dispatchEvent(evSel as unknown as Event);
+    assert.equal(evSel.defaultPrevented, true);
+    rowO.dispatchEvent(new MockEvent('drop', { clientX: 50, clientY: 150, cancelable: true }) as unknown as Event);
+    assert.equal(moves.length, countBefore, 'Aucune mutation DnD depuis les cases à cocher');
+
+    // Nettoyage du badge flottant lors d'un unmount() en plein drag
+    rowP.dispatchEvent(new MockEvent('dragstart', { cancelable: true }) as unknown as Event);
+    rowO.dispatchEvent(new MockEvent('dragover', { clientX: 50, clientY: 150, cancelable: true }) as unknown as Event);
+    assert.ok(doc.getElementById('dnd-hierarchy-floating-badge'));
+    ctrl.unmount();
+    assert.equal(doc.getElementById('dnd-hierarchy-floating-badge'), null, 'Badge flottant retiré au unmount()');
   } finally {
     harness.cleanup();
   }

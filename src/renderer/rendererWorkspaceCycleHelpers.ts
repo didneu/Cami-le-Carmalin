@@ -12,9 +12,13 @@ import type {
   UUIDv7,
 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
-import type { ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
+import type {
+  ListRecordHierarchyMove,
+  ProjectedListOccurrenceMeta,
+} from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
+import { generateUuidV7 } from '../compute/uuidv7.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
 import type { UserContext } from '../kernel/userContext.ts';
@@ -25,6 +29,7 @@ import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import type { CarnetViewHostController, CarnetViewLiveData } from './carnetViewHost.ts';
 import { normalizePrimaryDateField } from '../compute/primaryDateMath.ts';
+import { buildHierarchyMoveRecordPatches } from './hierarchyMoveHelpers.ts';
 import {
   executeOccurrenceAction,
   handleToggleRecordDone,
@@ -37,6 +42,7 @@ import {
   readNonEmptyStr,
 } from './rendererHelpers.ts';
 
+export { buildHierarchyMoveRecordPatches } from './hierarchyMoveHelpers.ts';
 export {
   loadWorkspaceCountsAndKeys,
   queryAndProjectPluginView,
@@ -161,12 +167,14 @@ export interface BuildListViewDataParams {
   readonly syncSnapshot: (space: CanonicalSpace) => void;
   readonly onActivateRecord?: (recordId: string | null) => void;
   readonly onToggleExpand?: (recordId: UUIDv7, expandedIds: ReadonlySet<string>) => void;
+  readonly onExpandParent?: (parentId: UUIDv7) => void;
   readonly onToggleDetails?: (recordId: string, expanded: boolean) => void;
   readonly onSelectionChange?: (selectedIds: ReadonlySet<string>) => void;
   readonly applyFiltersFromPanel: (next: ViewFiltersState) => void;
   readonly runInternalDispatch: <T>(fn: () => Promise<T>) => Promise<T>;
   readonly pushBlockedResult: (res: CommandExecutionResult) => void;
   readonly pushUndoToast: (titleKey: string) => void;
+  readonly pushInfo?: (titleKey: string) => void;
   readonly onRequestRefresh: () => Promise<void>;
 }
 
@@ -239,6 +247,7 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
     expandedIds: p.expandedIds,
     expandedDetailIds: p.expandedDetailIds ?? new Set<string>(),
     dndNestingEnabled: p.dndNestingEnabled,
+    adoptTargetDateOnDrop: true,
     useExternalActionBar: true,
     projectedOccurrences: projectedOccurrencesSafe,
     carnetPrimaryDateField: normalizePrimaryDateField(p.activeSpace.payload?.primaryDateField),
@@ -326,6 +335,65 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
       })).then((out) => {
         if (!out.ok) p.pushBlockedResult(out);
         else void p.onRequestRefresh();
+      });
+    },
+    onMoveRecord: (move: ListRecordHierarchyMove) => {
+      if (move.blockedReason === 'locked_noop') {
+        p.pushInfo?.('listView.dnd_nesting_locked');
+        return;
+      }
+      if (move.blockedReason === 'forbidden') {
+        p.pushInfo?.('listView.dnd_move_forbidden');
+        return;
+      }
+      const meta = projectedOccurrencesSafe[move.movedRecordId];
+      if (meta?.isVirtualOccurrence) {
+        p.pushInfo?.('listView.dnd_move_forbidden');
+        return;
+      }
+      const nowMs = p.nowFn();
+      const actorUserId = p.userContext.getActiveUser()?.userId ?? null;
+      const carnetPrimaryDateField = normalizePrimaryDateField(p.activeSpace.payload?.primaryDateField);
+      const built = buildHierarchyMoveRecordPatches({
+        records: p.items,
+        move,
+        nowMs,
+        actorUserId,
+        carnetPrimaryDateField,
+      });
+      if (built.blockedReason) {
+        p.pushInfo?.(
+          built.blockedReason === 'locked_noop'
+            ? 'listView.dnd_nesting_locked'
+            : 'listView.dnd_move_forbidden'
+        );
+        return;
+      }
+      if (built.patches.length === 0) return;
+      const commands = built.patches.map((entry) => ({
+        kind: 'record.update' as const,
+        targetCarnetId: p.activeSpace.id,
+        actorUserId,
+        recordId: entry.recordId,
+        patch: entry.patch,
+        skipReopenAncestors: true,
+      }));
+      void p.runInternalDispatch(() => p.commandBus.dispatchBatch({
+        batchId: generateUuidV7(nowMs),
+        carnetId: p.activeSpace.id,
+        labelKey: 'listView.dnd_moved_toast',
+        actorUserId,
+        commands,
+      })).then((out) => {
+        if (!out.ok) {
+          p.pushBlockedResult(out);
+          return;
+        }
+        if (move.nextParentId !== null) {
+          p.onExpandParent?.(move.nextParentId);
+        }
+        p.pushUndoToast('listView.dnd_moved_toast');
+        void p.onRequestRefresh();
       });
     },
     onRestoreRecord: (recordId: UUIDv7) => {

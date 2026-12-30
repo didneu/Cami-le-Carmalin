@@ -998,3 +998,146 @@ test('Scénario F — P0.1 récurrences 6 gabarits, P0.2 *UtcMs, P0.5 M1 categor
     teardownEnv(env, renderer, true);
   }
 });
+
+// ---------------------------------------------------------------------------
+// SCÉNARIO G — Drag & Drop hiérarchique Vue Liste, adoption date & 1 Undo atomique
+// ---------------------------------------------------------------------------
+test('Scénario G — DnD Vue Liste : inside (+9 j descendants & dépli B), root, et 1 Undo atomique', async () => {
+  const env = await setupRealEnv();
+  let renderer: UniversalRendererController | null = null;
+
+  try {
+    const doc = env.harness.document as unknown as Document;
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    env.userContext.upsertUser({
+      ...env.userContext.getActiveUser()!,
+      dismissedTemplateNotices: ['01-carnet-echeances'],
+    });
+    const carnet = makeCarnetSpaceFromBlueprint(ownerId, 'Carnet DnD WBS');
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    const recA = makeElementRecord(carnet.id, 'Élément A', 5010, {
+      rankKey: 'a0',
+      startLocal: '2026-06-01',
+      startUtcMs: Date.UTC(2026, 5, 1),
+      endLocal: '2026-06-02',
+      endUtcMs: Date.UTC(2026, 5, 2),
+    });
+    const recA1 = makeElementRecord(carnet.id, 'Sous-élément A1', 5020, {
+      parentId: recA.id,
+      rankKey: 'a0',
+      startLocal: '2026-06-03',
+      startUtcMs: Date.UTC(2026, 5, 3),
+    });
+    const recB = makeElementRecord(carnet.id, 'Parent B', 5030, {
+      rankKey: 'a2',
+      startLocal: '2026-06-10',
+      startUtcMs: Date.UTC(2026, 5, 10),
+    });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: recA });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: recA1 });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: recB });
+
+    renderer = createRendererForEnv(env);
+    await renderer.mount(env.root);
+    await waitUntil(() => env.root.querySelector(`[data-list-record-id="${recA.id}"]`) !== null);
+    await waitUntil(() => env.root.querySelector(`[data-list-record-id="${recB.id}"]`) !== null);
+
+    // Activer le verrou d'imbrication via le bouton réel d'en-tête
+    const nestingBtn = env.root.querySelector('[data-action-id="dnd_nesting"]') as unknown as {
+      click: () => void;
+    } | null;
+    assert.ok(nestingBtn !== null, 'Le bouton dnd_nesting doit être présent dans l’en-tête');
+    nestingBtn.click();
+    await waitUntil(
+      () => env.root.querySelector('.cami-list-rows')?.getAttribute('data-dnd-nesting') === 'true'
+    );
+
+    const rowA = env.root.querySelector(`[data-list-record-id="${recA.id}"]`) as unknown as HTMLElement;
+    const rowB = env.root.querySelector(`[data-list-record-id="${recB.id}"]`) as unknown as HTMLElement;
+    assert.equal(rowA.getAttribute('data-primary-date'), '2026-06-01');
+    assert.equal(rowB.getAttribute('data-primary-date'), '2026-06-10');
+
+    rowB.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        right: 400,
+        top: 100,
+        bottom: 200,
+        width: 400,
+        height: 100,
+        x: 0,
+        y: 100,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    // 1. Déplacer A en 'inside' de B (clientY=150 -> centre)
+    rowA.dispatchEvent(new MockEvent('dragstart', { cancelable: true }) as unknown as Event);
+    rowB.dispatchEvent(new MockEvent('dragover', { clientX: 50, clientY: 150, cancelable: true }) as unknown as Event);
+    rowB.dispatchEvent(new MockEvent('drop', { clientX: 50, clientY: 150, cancelable: true }) as unknown as Event);
+
+    await waitUntil(() => {
+      const aNode = env.root.querySelector(`[data-list-record-id="${recA.id}"]`);
+      return aNode?.getAttribute('data-parent-id') === recB.id;
+    });
+
+    const aAfterMove1 = (await env.queryBus.getRecord(recA.id))!;
+    const a1AfterMove1 = (await env.queryBus.getRecord(recA1.id))!;
+    assert.equal(aAfterMove1.parentId, recB.id);
+    assert.equal(aAfterMove1.startLocal, '2026-06-10', 'A doit adopter la date cible de B');
+    assert.equal(aAfterMove1.endLocal, '2026-06-11', 'L’écart end_local de A doit être préservé');
+    assert.equal(a1AfterMove1.startLocal, '2026-06-12', 'A1 doit être décalé de +9 jours');
+
+    const aRowAfter = env.root.querySelector(`[data-list-record-id="${recA.id}"]`);
+    assert.equal(aRowAfter?.getAttribute('data-depth'), '1', 'B doit être déplié automatiquement');
+
+    // Déplier A pour rendre A1 visible puis remonter A1 à la racine via .cami-hierarchy-root-dropzone
+    const expandABtn = env.root.querySelector(
+      `[data-list-record-id="${recA.id}"] [data-list-expand="true"]`
+    ) as unknown as { click: () => void };
+    assert.ok(expandABtn !== null);
+    expandABtn.click();
+    await waitUntil(() => env.root.querySelector(`[data-list-record-id="${recA1.id}"]`) !== null);
+
+    const rowA1 = env.root.querySelector(`[data-list-record-id="${recA1.id}"]`) as HTMLElement;
+    const rootDz = env.root.querySelector('.cami-hierarchy-root-dropzone') as HTMLElement;
+    assert.ok(rootDz !== null);
+
+    // 2. Déplacer A1 vers 'root'
+    rowA1.dispatchEvent(new MockEvent('dragstart', { cancelable: true }) as unknown as Event);
+    assert.equal(rootDz.hidden, false, 'La zone racine doit s’afficher lors du drag d’un sous-élément');
+    rootDz.dispatchEvent(new MockEvent('dragover', { clientX: 50, clientY: 20, cancelable: true }) as unknown as Event);
+    rootDz.dispatchEvent(new MockEvent('drop', { clientX: 50, clientY: 20, cancelable: true }) as unknown as Event);
+
+    await waitUntil(() => {
+      const a1Node = env.root.querySelector(`[data-list-record-id="${recA1.id}"]`);
+      return a1Node !== null && a1Node.getAttribute('data-parent-id') === '';
+    });
+
+    const a1AfterRoot = (await env.queryBus.getRecord(recA1.id))!;
+    assert.equal(a1AfterRoot.parentId, null);
+    assert.equal(a1AfterRoot.startLocal, '2026-06-12', 'La date de A1 doit être conservée lors du passage racine');
+
+    // 3. Undo #1 -> restaure A1 sous A (date 2026-06-12)
+    const undo1 = await env.commandBus.undo(carnet.id);
+    assert.equal(undo1.ok, true);
+    const a1AfterUndo1 = (await env.queryBus.getRecord(recA1.id))!;
+    assert.equal(a1AfterUndo1.parentId, recA.id);
+    assert.equal(a1AfterUndo1.startLocal, '2026-06-12');
+
+    // 4. Undo #2 (1 seul Undo atomique pour tout le move A inside B) -> restaure A, A1, rankKey et dates
+    const undo2 = await env.commandBus.undo(carnet.id);
+    assert.equal(undo2.ok, true);
+    const aRestored = (await env.queryBus.getRecord(recA.id))!;
+    const a1Restored = (await env.queryBus.getRecord(recA1.id))!;
+    assert.equal(aRestored.parentId, null);
+    assert.equal(aRestored.rankKey, 'a0');
+    assert.equal(aRestored.startLocal, '2026-06-01');
+    assert.equal(aRestored.endLocal, '2026-06-02');
+    assert.equal(a1Restored.parentId, recA.id);
+    assert.equal(a1Restored.startLocal, '2026-06-03');
+    assert.equal(doc.getElementById('dnd-hierarchy-floating-badge'), null);
+  } finally {
+    teardownEnv(env, renderer, true);
+  }
+});

@@ -258,6 +258,14 @@ export function createUniversalRenderer(
     runInternalDispatch,
     pushBlockedResult,
     pushUndoToast,
+    pushInfo: (titleKey: string) => {
+      notifications?.push({
+        id: `info-${nowFn()}`,
+        level: 'info',
+        titleKey,
+        persistent: false,
+      });
+    },
     onFirstRunCreate: handleFirstRunCreate,
     onCreateCarnet: () => { void bridge?.createQuickCarnet(); },
     onOpenCarnetSettings: (carnetId) => { void bridge?.openCarnetModal(carnetId); },
@@ -383,7 +391,10 @@ export function createUniversalRenderer(
           void requestRefresh();
         }
       },
-      onRequestRefresh: requestRefresh, runInternalDispatch, pushBlockedResult, pushUndoToast,
+      onRequestRefresh: requestRefresh,
+      runInternalDispatch,
+      pushBlockedResult,
+      pushUndoToast,
     });
     shellEl = chrome.shellEl;
     mainViewportEl = chrome.mainViewportEl;

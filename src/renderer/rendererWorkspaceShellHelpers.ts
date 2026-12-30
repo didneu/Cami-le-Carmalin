@@ -84,6 +84,7 @@ export interface WorkspaceCycleDeps {
   readonly runInternalDispatch: <T>(fn: () => Promise<T>) => Promise<T>;
   readonly pushBlockedResult: (res: CommandExecutionResult) => void;
   readonly pushUndoToast: (titleKey: string) => void;
+  readonly pushInfo?: (titleKey: string) => void;
   readonly onFirstRunCreate: (draft?: FirstRunProfileDraft) => Promise<void>;
   readonly onCreateCarnet?: () => void;
   readonly onOpenCarnetSettings?: (carnetId: UUIDv7) => void;

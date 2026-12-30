@@ -467,11 +467,15 @@ export class MockElement extends MockNode {
   }
 
   closest(selector: string): MockElement | null {
+    const parts = selector.includes(',')
+      ? selector.split(',').map((s) => s.trim()).filter(Boolean)
+      : [selector];
     let curr: MockNode | null = this;
     let steps = 0;
     while (curr && steps < 500) {
-      if (curr.nodeType === 1 && matchSingle(curr as MockElement, selector)) {
-        return curr as MockElement;
+      if (curr.nodeType === 1) {
+        const el = curr as MockElement;
+        if (parts.some((p) => matchSingle(el, p))) return el;
       }
       curr = curr.parentNode;
       steps += 1;

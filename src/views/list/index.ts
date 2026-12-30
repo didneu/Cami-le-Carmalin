@@ -10,6 +10,7 @@
 import type { RecurrenceIdempotencyKey, SystemStatusCode, UUIDv7 } from '../../contracts/core.ts';
 import type { FieldDefinition } from '../../contracts/extensibility.ts';
 import type {
+  ListRecordHierarchyMove,
   ProjectedListOccurrenceMeta,
   ViewActionBarState,
   ViewMountContext,
@@ -36,6 +37,10 @@ import {
 } from './listViewWbsHelpers.ts';
 import { resolveListPrimaryDateField } from './listViewPrimaryDateHelpers.ts';
 import { renderListEmptyState } from './listViewEmptyState.ts';
+import {
+  ROOT_DROPZONE_CLASS,
+  createListViewDragAndDropController,
+} from './listViewDragAndDrop.ts';
 import { renderListRows } from './listViewRowRenderer.ts';
 
 /** Entrée enrichie acceptée par `createListViewController` et `listViewPlugin.mount`. */
@@ -65,6 +70,7 @@ export interface ListViewMountContext extends ViewMountContext<HTMLElement> {
   readonly doc?: Document;
   readonly i18nService?: I18nContract;
   readonly onReorderRecord?: (recordId: UUIDv7, nextRankKey: string) => void;
+  readonly onMoveRecord?: (move: ListRecordHierarchyMove) => void;
   readonly onQuickCreate?: (title: string, statusCode: SystemStatusCode) => void;
   readonly onToggleExpand?: (recordId: UUIDv7, expandedIds: ReadonlySet<string>) => void;
   readonly onActivateRecord?: (recordId: string | null) => void;
@@ -108,7 +114,6 @@ export function createListViewController(initialCtx: ListViewMountContext): List
   let expandedDetailIds = new Set<string>(initialCtx.expandedDetailIds ?? []);
   let selectedIds = new Set<string>(initialCtx.selectedIds ?? []);
   let activeRecordId: string | null = initialCtx.activeRecordId ?? null;
-  let draggingId: string | null = null;
   let unmounted = false;
 
   let renderAbort: AbortController | null = null;
@@ -121,8 +126,19 @@ export function createListViewController(initialCtx: ListViewMountContext): List
   root.setAttribute('aria-label', i18nSvc.t('view.list'));
 
   const actionBarHost = mkEl(doc, 'div', 'cami-list-action-bar-host');
+  const rootDropzone = mkEl(
+    doc,
+    'div',
+    `${ROOT_DROPZONE_CLASS} cami-no-print`,
+    i18nSvc.t('listView.dnd_move_root')
+  );
+  rootDropzone.setAttribute('data-list-root-dropzone', 'true');
+  rootDropzone.setAttribute('role', 'region');
+  rootDropzone.setAttribute('aria-label', i18nSvc.t('listView.dnd_move_root'));
+  rootDropzone.hidden = true;
   const bodyHost = mkEl(doc, 'div', 'cami-list-body');
   root.appendChild(actionBarHost);
+  root.appendChild(rootDropzone);
   root.appendChild(bodyHost);
 
   const cleanupControls = (): void => {
@@ -149,6 +165,26 @@ export function createListViewController(initialCtx: ListViewMountContext): List
     if (!nextRankKey) return;
     ctx.onReorderRecord?.(movingId, nextRankKey);
   };
+
+  const dndCtrl = createListViewDragAndDropController({
+    doc,
+    container: root,
+    i18nSvc,
+    getContext: () => ({
+      records,
+      readOnly: ctx.readOnly,
+      includeTrashed: Boolean(ctx.includeTrashed),
+      dndNestingEnabled: ctx.dndNestingEnabled,
+      adoptTargetDateOnDrop: ctx.adoptTargetDateOnDrop ?? true,
+      rootDropzoneEl: rootDropzone,
+      onMoveRecord: ctx.onMoveRecord,
+      onLegacyReorder: (movedId, targetId) => {
+        const siblings = getDirectSiblings(records, movedId);
+        const targetIdx = siblings.findIndex((s) => s.id === targetId);
+        if (targetIdx !== -1) emitReorder(movedId, targetIdx);
+      },
+    }),
+  });
 
   const handleQuickCreate = (rawTitle: string, statusCode: SystemStatusCode): boolean => {
     if (ctx.readOnly || ctx.includeTrashed) return false;
@@ -449,10 +485,6 @@ export function createListViewController(initialCtx: ListViewMountContext): List
       carnetPrimaryDateField: resolveListPrimaryDateField(ctx.carnetPrimaryDateField, ctx.space),
       nowMs: ctx.nowMs,
       signal,
-      getDraggingId: () => draggingId,
-      setDraggingId: (id) => {
-        draggingId = id;
-      },
       trackBadge,
       trackButton,
       onReorder: emitReorder,
@@ -486,6 +518,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
       onRestoreRecord: ctx.onRestoreRecord,
       onPurgeRecord: ctx.onPurgeRecord,
     });
+    dndCtrl.syncState();
   };
 
   ctx.container.appendChild(root);
@@ -525,6 +558,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
     unmount(): void {
       if (unmounted) return;
       unmounted = true;
+      dndCtrl.dispose();
       renderAbort?.abort();
       renderAbort = null;
       cleanupControls();

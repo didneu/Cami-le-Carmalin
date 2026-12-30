@@ -189,6 +189,9 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
         for (const id of nextExpanded) expandedWbsIds.add(id);
         syncLiveViewState();
       },
+      onExpandParent: (parentId) => {
+        expandedWbsIds.add(parentId);
+      },
       onToggleDetails: (recordId, expanded) => {
         if (expanded) expandedDetailIds.add(recordId);
         else expandedDetailIds.delete(recordId);
@@ -210,6 +213,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       runInternalDispatch: d.runInternalDispatch,
       pushBlockedResult: d.pushBlockedResult,
       pushUndoToast: d.pushUndoToast,
+      pushInfo: d.pushInfo,
       onRequestRefresh: d.onRequestRefresh,
     });
   }
