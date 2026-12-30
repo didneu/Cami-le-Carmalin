@@ -861,6 +861,7 @@
   "listView.back_to_carnet": "Retour au Carnet",
   "listView.hidden_count": "{{count}} élément(s) masqué(s) par défaut.",
   "listView.select_row_aria": "Sélectionner {{title}}",
+  "listView.deselect_row_aria": "Désélectionner {{title}}",
   "listView.primary_date_aria": "Date principale : {{date}}",
   "listView.primary_date_empty_aria": "Date principale non renseignée",
   "listView.overdue_aria": "En retard",

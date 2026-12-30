@@ -1023,3 +1023,49 @@ test('listView — Prompt 2 : drag bloqué sur case Terminé, enabled:false sans
     harness.cleanup();
   }
 });
+
+test('listView — #8 infobulle dynamique title et dragstart bloqué sur la case de sélection', () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    const rec = makeRecord({ id: 'sel-tip-1', title: 'Facture EDF', rankKey: 'a0' });
+    const reordered: string[] = [];
+    const ctrl = createListViewController({
+      carnetId: '01950000-0000-7000-8000-000000000001',
+      space: makeSpace(),
+      container: host,
+      readOnly: false,
+      enabledModules: ['wbs', 'statuts'],
+      records: [rec],
+      doc,
+      onReorderRecord: (id) => reordered.push(id),
+    });
+
+    const getSelect = () =>
+      host.querySelector('[data-record-id="sel-tip-1"] [data-list-select="true"]') as HTMLInputElement;
+
+    const cbInitial = getSelect();
+    assert.equal(cbInitial.getAttribute('title'), 'Sélectionner Facture EDF');
+    assert.equal(cbInitial.getAttribute('aria-label'), 'Sélectionner Facture EDF');
+    assert.equal(cbInitial.draggable, false);
+    assert.equal(cbInitial.getAttribute('draggable'), 'false');
+
+    const dragEv = new MockEvent('dragstart', { bubbles: true, cancelable: true });
+    cbInitial.dispatchEvent(dragEv as unknown as Event);
+    assert.equal(dragEv.defaultPrevented, true);
+    assert.deepEqual(reordered, []);
+
+    cbInitial.checked = true;
+    cbInitial.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const cbSelected = getSelect();
+    assert.equal(cbSelected.getAttribute('title'), 'Désélectionner Facture EDF');
+    assert.equal(cbSelected.getAttribute('aria-label'), 'Désélectionner Facture EDF');
+
+    ctrl.unmount();
+  } finally {
+    harness.cleanup();
+  }
+});

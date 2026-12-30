@@ -147,10 +147,16 @@ test('ModalStack — Retour Android 5C (pushState / popstate) sans modifier URL 
   const harness = installDomHarness();
   try {
     const pushUrls: Array<string | undefined> = [];
+    const replaceUrls: Array<string | undefined> = [];
     const origPushState = harness.window.history.pushState.bind(harness.window.history);
+    const origReplaceState = harness.window.history.replaceState.bind(harness.window.history);
     harness.window.history.pushState = (state: unknown, title: string, url?: string) => {
       pushUrls.push(url);
       origPushState(state, title, url);
+    };
+    harness.window.history.replaceState = (state: unknown, title: string, url?: string) => {
+      replaceUrls.push(url);
+      origReplaceState(state, title, url);
     };
 
     const stack = createNavigationOverlayStack({
@@ -178,7 +184,8 @@ test('ModalStack — Retour Android 5C (pushState / popstate) sans modifier URL 
 
     modal1.open();
     modal2.open();
-    assert.deepEqual(pushUrls, [undefined, undefined], 'pushState ne doit jamais altérer l URL');
+    assert.deepEqual(pushUrls, [undefined], 'Sentinelle unique : 1 seul pushState sans altérer l URL');
+    assert.deepEqual(replaceUrls, [undefined], 'La 2e superposition remplace la sentinelle sans altérer l URL');
     assert.deepEqual(harness.window.history.state, { camiOverlayId: 'm5c-2' });
 
     // Retour Android simulé (popstate via history.back()) -> ferme uniquement m5c-2 sans boucle
@@ -607,6 +614,192 @@ test('ModalStack — P0.2 (asyncHistory) : transition tiroir -> modale et annula
     assert.ok(modal.element.querySelector('.cami-badge--scope'), 'scopeBadge doit être remonté à la réouverture');
 
     await modal.close('programmatic');
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('Modal & ConfirmDialog — #6 drag-select débordant sur backdrop et Escape IME/defaultPrevented ignorés', async () => {
+  const harness = installDomHarness();
+  try {
+    const stack = createNavigationOverlayStack({
+      win: harness.window as unknown as Window,
+      doc: harness.document as unknown as Document,
+    });
+
+    const content = harness.document.createElement('div') as unknown as HTMLElement;
+    const input = harness.document.createElement('input') as unknown as HTMLInputElement;
+    content.appendChild(input);
+
+    const modal = createModal({
+      id: 'drag-guard-modal',
+      title: 'Modale dirty',
+      isFormModal: true,
+      content,
+      stack,
+      doc: harness.document as unknown as Document,
+    });
+
+    // Capture les écouteurs réels mousedown/pointerdown enregistrés sur backdrop (MockNode ne propage pas bubbles)
+    const backdropEl = modal.element as unknown as {
+      _listeners: Map<string, Set<(ev: MockEvent) => void>>;
+      click(): void;
+    };
+    const emitOnBackdrop = (type: string, target: unknown): void => {
+      const ev = new MockEvent(type, { bubbles: true, cancelable: true });
+      ev.target = target;
+      ev.currentTarget = backdropEl;
+      for (const cb of [...(backdropEl._listeners.get(type) ?? [])]) cb(ev);
+    };
+
+    modal.open();
+    modal.setDirty(true);
+
+    // 1. mousedown démarré dans <input> puis click relâché sur backdrop -> reste ouverte, 0 ConfirmDialog
+    emitOnBackdrop('mousedown', input);
+    modal.element.click();
+    await flushMicrotasks();
+    assert.equal(modal.isOpen(), true);
+    assert.equal(harness.document.querySelectorAll('[data-confirm-dialog="true"]').length, 0);
+
+    // 2. Escape avec isComposing: true ou defaultPrevented: true -> ignoré
+    const imeEv = new MockEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true });
+    harness.document.dispatchEvent(imeEv);
+    await flushMicrotasks();
+    assert.equal(imeEv.defaultPrevented, false);
+    assert.equal(harness.document.querySelectorAll('[data-confirm-dialog="true"]').length, 0);
+
+    const preventedEv = new MockEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    preventedEv.preventDefault();
+    harness.document.dispatchEvent(preventedEv);
+    await flushMicrotasks();
+    assert.equal(harness.document.querySelectorAll('[data-confirm-dialog="true"]').length, 0);
+
+    // 3. Vrai mousedown + click directement sur backdrop -> ouvre ConfirmDialog
+    emitOnBackdrop('mousedown', backdropEl);
+    modal.element.click();
+    await flushMicrotasks();
+    const confirmDlg = harness.document.querySelector('[data-confirm-dialog="true"]') as HTMLElement | null;
+    assert.ok(confirmDlg, 'Un vrai clic backdrop doit ouvrir ConfirmDialog');
+
+    // Drag-select interne sur ConfirmDialog ne le ferme pas non plus
+    const confirmInternal = confirmDlg as unknown as { _listeners: Map<string, Set<(ev: MockEvent) => void>> };
+    const confirmMsg = confirmDlg.querySelector('.cami-confirm-message');
+    const evConfirmDown = new MockEvent('mousedown', { bubbles: true, cancelable: true });
+    evConfirmDown.target = confirmMsg;
+    evConfirmDown.currentTarget = confirmDlg;
+    for (const cb of [...(confirmInternal._listeners.get('mousedown') ?? [])]) cb(evConfirmDown);
+    confirmDlg.click();
+    await flushMicrotasks();
+    assert.ok(harness.document.querySelector('[data-confirm-dialog="true"]'));
+
+    // Annuler ConfirmDialog puis fermer proprement
+    (confirmDlg.querySelector('[data-confirm-action="cancel"]') as unknown as HTMLElement).click();
+    await flushMicrotasks();
+    await flushMicrotasks();
+    assert.equal(modal.isOpen(), true);
+    await modal.close('programmatic');
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('ModalStack — #7 verrou anti-retour vers PREV_URL (replaceState externe, pop->push asynchrone, annulation puis Enregistrer)', async () => {
+  const PREV_URL = 'https://example.org/prev';
+  const APP_URL = 'https://example.org/app';
+  const harness = installDomHarness({ url: PREV_URL, asyncHistory: true });
+  try {
+    const visitedUrls: string[] = [];
+    const origBack = harness.window.history.back.bind(harness.window.history);
+    const backStackState = () => (harness.window.history as unknown as { _stack: Array<{ url: string }>; _idx: number });
+    const currentUrl = (): string => {
+      const h = backStackState();
+      return h._stack[h._idx]?.url ?? '';
+    };
+    harness.window.history.pushState(null, '', APP_URL);
+    harness.window.addEventListener('popstate', () => { visitedUrls.push(currentUrl()); });
+    harness.window.history.back = () => origBack();
+
+    const stack = createNavigationOverlayStack({
+      win: harness.window as unknown as Window,
+      doc: harness.document as unknown as Document,
+    });
+
+    // (a) Ouverture éditeur -> replaceState(null, '') externe -> close('programmatic') : JAMAIS de retour vers PREV_URL
+    const editorA = createModal({
+      id: 'editor-a',
+      title: 'Éditeur A',
+      isFormModal: true,
+      content: harness.document.createElement('div') as unknown as HTMLElement,
+      stack,
+      doc: harness.document as unknown as Document,
+    });
+    editorA.open();
+    harness.window.history.replaceState(null, '', APP_URL);
+    await editorA.close('programmatic');
+    await flushMicrotasks();
+    await flushMicrotasks();
+    assert.equal(currentUrl(), APP_URL, '(a) Ne doit jamais reculer vers PREV_URL après replaceState(null)');
+    assert.equal(visitedUrls.includes(PREV_URL), false);
+
+    // (b) pop(A) suivi d'un push(B) asynchrone pendant history.back() en vol puis close('programmatic') de B
+    const modalA = createModal({
+      id: 'race-a',
+      title: 'Modale A',
+      content: harness.document.createElement('div') as unknown as HTMLElement,
+      stack,
+      doc: harness.document as unknown as Document,
+    });
+    const modalB = createModal({
+      id: 'race-b',
+      title: 'Modale B',
+      isFormModal: true,
+      content: harness.document.createElement('div') as unknown as HTMLElement,
+      stack,
+      doc: harness.document as unknown as Document,
+    });
+    modalA.open();
+    await modalA.close('programmatic');
+    // Force la vidange de deferredSentinelBack (lance history.back() asynchrone) puis ouvre B avant l'arrivée du popstate
+    await Promise.resolve();
+    modalB.open();
+    modalB.setDirty(true);
+    await flushMicrotasks();
+    await flushMicrotasks();
+    assert.equal(modalB.isOpen(), true);
+    assert.equal(harness.document.querySelectorAll('[data-confirm-dialog="true"]').length, 0, 'Zéro popstate parasite');
+    assert.deepEqual(harness.window.history.state, { camiOverlayId: 'race-b' });
+
+    await modalB.close('programmatic');
+    await flushMicrotasks();
+    await flushMicrotasks();
+    assert.equal(currentUrl(), APP_URL, '(b) Retour final exactement sur APP_URL');
+    assert.equal(visitedUrls.includes(PREV_URL), false);
+
+    // (c) ConfirmDialog annulé puis Enregistrer (close('programmatic')) sur modale éditée -> reste sur APP_URL
+    const editorC = createModal({
+      id: 'editor-c',
+      title: 'Éditeur C',
+      isFormModal: true,
+      content: harness.document.createElement('div') as unknown as HTMLElement,
+      stack,
+      doc: harness.document as unknown as Document,
+    });
+    editorC.open();
+    editorC.setDirty(true);
+    const pAttempt = editorC.close('close_button');
+    await flushMicrotasks();
+    (harness.document.querySelector('[data-confirm-action="cancel"]') as unknown as HTMLElement).click();
+    assert.equal(await pAttempt, false);
+    assert.equal(editorC.isOpen(), true);
+    await editorC.close('programmatic');
+    await flushMicrotasks();
+    await flushMicrotasks();
+    assert.equal(currentUrl(), APP_URL, '(c) Doit rester exactement sur APP_URL');
+    assert.equal(visitedUrls.includes(PREV_URL), false);
+
     stack.dispose();
   } finally {
     harness.cleanup();

@@ -66,6 +66,8 @@ export function createModal(props: ModalProps): ModalController {
   let manualDirty = false;
   let pendingClosePromise: Promise<boolean> | null = null;
   let scopeBadgeCtrl: BadgeController | null = null;
+  let pointerDownSeen = false;
+  let pointerDownOnBackdrop = false;
 
   const backdrop = activeDoc.createElement('div') as HTMLDivElement;
   backdrop.className = 'cami-modal-backdrop';
@@ -164,8 +166,16 @@ export function createModal(props: ModalProps): ModalController {
     void close('close_button');
   };
 
+  const onBackdropPointerDown = (event: Event): void => {
+    pointerDownSeen = true;
+    pointerDownOnBackdrop = event.target === backdrop;
+  };
+
   const onBackdropClick = (event: Event): void => {
-    if (closeOnBackdrop && event.target === backdrop) {
+    const startedInside = pointerDownSeen && !pointerDownOnBackdrop;
+    pointerDownSeen = false;
+    pointerDownOnBackdrop = false;
+    if (closeOnBackdrop && event.target === backdrop && !startedInside) {
       void close('backdrop');
     }
   };
@@ -173,7 +183,11 @@ export function createModal(props: ModalProps): ModalController {
   function finalizeClose(reason: OverlayCloseReason): void {
     if (!isOpenState) return;
     isOpenState = false;
+    pointerDownSeen = false;
+    pointerDownOnBackdrop = false;
     closeBtn.removeEventListener('click', onCloseBtnClick);
+    backdrop.removeEventListener('pointerdown', onBackdropPointerDown);
+    backdrop.removeEventListener('mousedown', onBackdropPointerDown);
     backdrop.removeEventListener('click', onBackdropClick);
     if (scopeBadgeCtrl) {
       scopeBadgeCtrl.unmount();
@@ -221,7 +235,11 @@ export function createModal(props: ModalProps): ModalController {
     if (scopeBadgeCtrl && !scopeBadgeCtrl.element.parentNode) {
       headerMeta.insertBefore(scopeBadgeCtrl.element, headerMeta.firstChild ?? null);
     }
+    pointerDownSeen = false;
+    pointerDownOnBackdrop = false;
     closeBtn.addEventListener('click', onCloseBtnClick);
+    backdrop.addEventListener('pointerdown', onBackdropPointerDown);
+    backdrop.addEventListener('mousedown', onBackdropPointerDown);
     backdrop.addEventListener('click', onBackdropClick);
     activeDoc.body.appendChild(backdrop);
 

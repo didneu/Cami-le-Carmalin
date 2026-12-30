@@ -45,6 +45,8 @@ export function openConfirmDialog(options: ConfirmDialogOptions): Promise<boolea
   return new Promise<boolean>((resolve) => {
     let settled = false;
     let step: 1 | 2 = 1;
+    let pointerDownSeen = false;
+    let pointerDownOnBackdrop = false;
     const mountedButtons: ButtonController[] = [];
 
     const backdrop = activeDoc.createElement('div') as HTMLDivElement;
@@ -117,7 +119,11 @@ export function openConfirmDialog(options: ConfirmDialogOptions): Promise<boolea
     }
 
     function cleanup(reason: OverlayCloseReason): void {
+      pointerDownSeen = false;
+      pointerDownOnBackdrop = false;
       closeBtn.removeEventListener('click', onCloseClick);
+      backdrop.removeEventListener('pointerdown', onBackdropPointerDown);
+      backdrop.removeEventListener('mousedown', onBackdropPointerDown);
       backdrop.removeEventListener('click', onBackdropClick);
       clearFooterButtons();
       if (backdrop.parentNode) {
@@ -137,8 +143,16 @@ export function openConfirmDialog(options: ConfirmDialogOptions): Promise<boolea
       settle(false, 'close_button');
     };
 
+    const onBackdropPointerDown = (event: Event): void => {
+      pointerDownSeen = true;
+      pointerDownOnBackdrop = event.target === backdrop;
+    };
+
     const onBackdropClick = (event: Event): void => {
-      if (closeOnBackdrop && event.target === backdrop) {
+      const startedInside = pointerDownSeen && !pointerDownOnBackdrop;
+      pointerDownSeen = false;
+      pointerDownOnBackdrop = false;
+      if (closeOnBackdrop && event.target === backdrop && !startedInside) {
         settle(false, 'backdrop');
       }
     };
@@ -200,6 +214,8 @@ export function openConfirmDialog(options: ConfirmDialogOptions): Promise<boolea
 
     renderFooter();
     closeBtn.addEventListener('click', onCloseClick);
+    backdrop.addEventListener('pointerdown', onBackdropPointerDown);
+    backdrop.addEventListener('mousedown', onBackdropPointerDown);
     backdrop.addEventListener('click', onBackdropClick);
 
     activeDoc.body.appendChild(backdrop);

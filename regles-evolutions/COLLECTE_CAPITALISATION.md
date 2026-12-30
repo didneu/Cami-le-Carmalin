@@ -4,7 +4,7 @@
 > **Portée :** Recueil cumulatif et évolutif de tous les constats, audits, diagnostics, propositions validées, corrections, modifications et ajouts issus des sessions de travail successives de *Cami le Carmalin*.  
 > **Modèles sources :** `Hydrogen`, `Helium` & `Neon` (diagnostics, cadrages, propositions et exécutions validées par l'utilisateur) — **Destination :** nouveau chat vierge `Neon` (Mode Max) pour **Étape 6 — Capitalisation généraliste** ([`GABARITS_AUDITS.md §1`](./GABARITS_AUDITS.md)).  
 > **Version applicative :** `v2.0.0.0` (inchangée, aucune incrémentation de `APP_VERSION`).  
-> **Statut des règles :** ce document est une collecte factuelle autonome cumulative *(lots A–G, I & J : `0` fichier de règles modifié ; lot H : mise à jour ciblée de `REGLES_CONCEPTION_DEV.md` et `REGLES_UI_UX.md` après accord explicite de l'utilisateur selon `REGLES_PROJET.md §2.0`)*.
+> **Statut des règles :** ce document est une collecte factuelle autonome cumulative *(lots A–G, I, J & K : `0` fichier de règles modifié ; lot H : mise à jour ciblée de `REGLES_CONCEPTION_DEV.md` et `REGLES_UI_UX.md` après accord explicite de l'utilisateur selon `REGLES_PROJET.md §2.0`)*.
 
 ---
 
@@ -19,7 +19,8 @@
 - **Lot G** *(sections G.1 à G.7)* — **Diagnostic approfondi d'affichage des occurrences virtuelles, cadrage récurrences multi-dates & projection (passé + à venir + annuel), et création des 4 prompts dédiés (`CORRECTIF_RECURRENCES-PROMPTS_ACTIFS.md`)**
 - **Lot H** *(sections H.1 à H.7)* — **Correctifs Multi-postes (Carnet bloqué en lecture seule sur un autre ordinateur), Connexions Locales / Android (SAF) inactives & Mise à jour validée des règles et de la documentation**
 - **Lot I** *(sections I.1 à I.7)* — **Diagnostic causes racines #3 (absence de mode « sans récurrence » par défaut), #4 (case « Terminé » sans effet), #5 (occurrences virtuelles sur éléments inactifs) & rédaction de `PROMPTS_ACTIFS.md` (2 prompts `[Helium]` + 1 audit N+1 `[Neon]`)**
-- **Lot J** *(sections J.1 à J.7 en fin de document)* — **Diagnostic causes racines #6 (confirmation de sortie intempestive), #7 (retour à l'URL précédente après Enregistrer), #8 (infobulle manquante sur la case de sélection), ajout des Prompts 4 `[Helium]` + 5 N+1 `[Neon]` dans `PROMPTS_ACTIFS.md` & mise à jour de `PLANNING_PROMPTS_FREETIER.md`**
+- **Lot J** *(sections J.1 à J.7)* — **Diagnostic causes racines #6 (confirmation de sortie intempestive), #7 (retour à l'URL précédente après Enregistrer), #8 (infobulle manquante sur la case de sélection), ajout des Prompts 4 `[Helium]` + 5 N+1 `[Neon]` dans `PROMPTS_ACTIFS.md` & mise à jour de `PLANNING_PROMPTS_FREETIER.md`**
+- **Lot K** *(sections K.1 à K.7 en fin de document)* — **Diagnostic complet Point #6 (Drag & Drop éléments imbriqués + boutons Ligne 2/Modale 1), écart de 8 icônes Clay 3D vs V1, bascule totale Ligne 2 par clic `#brand-logo` sans chevron, allègement démarrage `Option L1` (`491 Ko` ➔ `< 400 Ko`) & remplacement de `PROMPTS_ACTIFS.md` + `PLANNING_PROMPTS_FREETIER.md` (4 prompts `[Helium]`, zéro audit)**
 - **Prompt clé en main (`§8`)** — *Prompt généraliste auto-adaptatif d'analyse des causes profondes, failles de barrières et capitalisation durable couvrant dynamiquement tous les lots présents dans `COLLECTE_CAPITALISATION.md`*
 
 ---
@@ -1101,4 +1102,104 @@ DÉROULEMENT
 2. **Garde d'origine pointeur sur tout backdrop fermable (`REGLES_UI_UX.md §3.1`) :** la fermeture d'une modale ou d'un dialogue par clic sur l'arrière-plan (`backdrop`) n'est autorisée que si l'appui initial (`pointerdown`/`mousedown`) a également eu lieu sur le `backdrop` — tout glisser-relâcher démarré à l'intérieur du dialogue (sélection texte, barre de défilement) doit être ignoré, tout comme la touche `Escape` en cours de composition IME (`event.isComposing`) ou déjà consommée (`event.defaultPrevented`).
 3. **Parité d'accessibilité visuelle et de protection drag sur les contrôles interactifs d'une ligne (`REGLES_UI_UX.md §2.6 / §4`) :** tout contrôle interactif sans libellé visible (case à cocher de ligne, bouton icône) doit exposer un attribut `title` synchronisé avec son `aria-label` (reflétant l'état courant) et, lorsqu'il réside dans un conteneur `draggable="true"`, bloquer `dragstart` avec `draggable="false"`.
 4. **Tests de courses asynchrones d'historique et de gestes souris réels (`METHODOLOGIE_EVOLUTION.md §2.8` / `GABARITS_AUDITS.md`) :** pour tout composant pilotant `window.history` ou des modales `dirty`, inclure obligatoirement un test avec historique préalable `[PREV_URL, APP_URL]` vérifiant l'absence de retour à `PREV_URL` sous course asynchrone / `replaceState` externe, ainsi qu'un test de glisser-relâcher depuis un champ interne vers le backdrop.
+
+---
+
+## Lot K — Diagnostic complet Point #6 (Drag & Drop éléments imbriqués + boutons Ligne 2/Modale 1), écart de 8 icônes Clay 3D vs V1, bascule totale Ligne 2 par `#brand-logo` sans chevron & allègement démarrage `Option L1`
+
+> **Date :** `30/12/2026`  
+> **Modèle source :** **`Neon`** (audit comparatif V1 vs V2 en lecture seule, cadrage interactif par options et arbitrages avec l'utilisateur, diagnostic d'allègement du bundle boot `491,16 kB`, puis rédaction et remplacement de `/regles-evolutions/PROMPTS_ACTIFS.md` et `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md`).  
+> **Statut d'exécution :** **diagnostic, arbitrages, prompts copiables et planning rédigés uniquement — `0` fichier de code applicatif, `0` test et `0` fichier de règles modifiés** (exécution prévue dans `4` nouveaux chats vierges : `Prompts 1–4 [Helium]`, zéro audit `N+1` pour l'instant).  
+> **Version applicative :** `v2.0.0.0` (inchangée, aucune incrémentation de `APP_VERSION`).
+
+### K.1 Contexte, échanges chronologiques & décisions utilisateur validées
+
+1. **Demande initiale (#6 — Dysfonctionnement des fonctions de drag and drop) :** vérifier pourquoi le glisser-déposer des éléments et des boutons du menu ne fonctionne pas exactement comme dans la V1, et proposer (dans des blocs copiables avec conseil de modèle IA) les prompts pour rétablir une parité exacte V1, attendre accord, puis remplacer `PROMPTS_ACTIFS.md` et vider/mettre à jour `PLANNING_PROMPTS_FREETIER.md`.
+2. **Rappel méthodologique de l'utilisateur (Tour 2) :** l'utilisateur a signalé que le devoir d'avertissement, de suggestions, d'options et d'interrogations (`REGLES_PROJET.md §2.1 & §2.3`) n'avait pas été appliqué au Tour 1 (prompts proposés directement sans arbitrages préalables). Le modèle a reconnu l'écart et repris la phase complète d'arbitrages/options avant toute rédaction.
+3. **Décisions explicites validées par l'utilisateur (Tours 3–5) :**
+   - **Audits :** aucun audit `N+1` pour l'instant (ni anciens audits en attente ni audit en fin de cette série ; ils seront faits plus tard).
+   - **Drag & Drop des éléments (Vue Liste WBS, fidèle V1) :**
+     - Inclut obligatoirement le **glisser-déposer vers et depuis les éléments imbriqués** (racine ➔ `inside`, `before`/`after` sous-élément ➔ même parent, sous-élément ➔ autre parent, sous-élément ➔ racine via `.cami-hierarchy-root-dropzone` ou racine, garde anti-cycle `forbidden`, dépliage auto du parent cible, réouverture ancêtres fermés si déplacé actif).
+     - **Bascule d'autorisation par bouton de menu (`dnd_nesting`, icône V1 `11B`)** obligatoire comme en V1 (`locked_noop` quand désactivé, réordonnancement même fratrie conservé).
+     - **Adoption de la date cible en Vue Liste** (avec décalage automatique `deltaDays` des sous-éléments datés ; conservation sur zone racine ou cible sans date) pilotée par option par vue (`adoptTargetDateOnDrop`, `true` en Vue Liste, prête pour `false` dans de futures vues mono-jour comme la Vue Journée).
+     - **Comportement mixte V1 Souris + Tactile :** sélection/copie texte préservée sur le titre à la souris (drag dès `>= 9 px` vertical ou sortie du cadre), appui long tactile `260 ms` (annulé si `> 12 px`, `touchmove { passive: false }`), zéro poignée visible, autoscroll `rAF`, badge flottant `#dnd-hierarchy-floating-badge`, suppression clic post-drag, cases *Terminé*/*Sélection* jamais interceptées, `1 Undo` atomique.
+   - **En-tête Ligne 1 & Ligne 2, icônes V1 & Drag & Drop des boutons :**
+     - **Ligne 1** (barre fixe du haut) **jamais modifiable par l'utilisateur** (réservée au développeur).
+     - **Retrait définitif du petit chevron `▴`/`▾` (`.cami-toolbar-toggle`)** de la Ligne 2.
+     - **Clic sur l'icône tout à fait à gauche de la Ligne 1 (`#brand-logo`)** : fait **disparaître ou apparaître totalement** la Ligne 2 de l'écran (`.cami-header-toolbar` retirée du DOM, pas seulement son contenu, et recalcul de `--cami-header-total-height`).
+     - **Rétablissement des 8 icônes Clay 3D V1 divergentes** sur les boutons de la barre d'outils (`25B`, `17B`, `57B`, `8B`, `9B`, `10B`, `11B`, `29B`).
+     - **Drag & Drop des boutons uniquement sur tous les boutons de la Ligne 2 et dans la liste de Modale 1** (+ bouton *« Réinitialiser l'ordre par défaut »*), chargé en **`Option 5A`** (`import()` paresseux au premier `pointerdown`/`dragstart`, `0 Ko` au démarrage).
+   - **Allègement de la taille au démarrage (`491,16 kB` ➔ `< 400 kB`) : `Option L1` validée** (chargement paresseux `import()` de 5 modules hors premier écran + scission/chargement différé des icônes Clay 3D étendues hors noyau d'en-tête).
+
+### K.2 Inventaire des fichiers modifiés et inspectés (Lot K — mesures sur disque au `30/12/2026`)
+
+#### Fichiers modifiés (2 documents opérationnels uniquement)
+| Fichier | Lignes | Octets | Nature de la modification |
+| :--- | ---: | ---: | :--- |
+| `regles-evolutions/PROMPTS_ACTIFS.md` | 256 | 34 583 | Remplacement complet par les `4` prompts `[Helium]` validés (`Option L1` allègement boot + Tri `rank_key`/calculs purs WBS + DnD complet Vue Liste `1 Undo` + Icônes V1, clic `#brand-logo` sans chevron, DnD paresseux `Option 5A` Ligne 2/Modale 1 & recette Chromium) |
+| `regles-evolutions/PLANNING_PROMPTS_FREETIER.md` | 22 | 2 983 | Vidage et remplacement par le calendrier prudent Free Tier de la série (`1` jour · `4×Helium` · `0×Neon` · zéro audit) |
+
+#### Principaux fichiers inspectés en lecture seule (0 modification)
+| Fichier | Taille / Portée | Rôle dans le diagnostic |
+| :--- | ---: | :--- |
+| `src/renderer/rendererHelpers.ts` | l. 363 | `createBlankCanonicalRecord` initialise tous les nouveaux éléments avec `rankKey: 'n'` uniforme |
+| `src/views/list/{index,listViewRowRenderer,listViewWbsHelpers}.ts` | 19,98 / 18,62 / 12,77 Ko | `computeReorderRankKey` avale `RangeError` de `generateRankKeyBetween('n','n')` (`return null`) ; zéro `inside`/`root`, zéro `parentId`, zéro tactile `260 ms`, zéro badge/autoscroll |
+| `src/data-engine/{recordsQueryEngine,recordsQueryRamHelpers}.ts` | 19,36 / 8,45 Ko | Tris par date (`start_local`, `due_local`, `end_local`) terminés par `r.id ASC` sans tie-breaker `r.rank_key ASC` |
+| `src/ui-kit/{headerOptionM1,headerOptionM1Helpers,modalsGlobalAndDevice}.ts` | 19,76 / 13,00 / 17,44 Ko | Zéro DnD boutons ; `orderToolbarActions` verrouille `essential`/`pinned` devant les autres ; `#brand-logo` non cliquable ; `.cami-toolbar-toggle` laisse `.cami-header-toolbar` dans le DOM ; `DEFAULT_MENU_DEFS` limité à `8` entrées (incluant `menu_main`/`carnet_selector` de Ligne 1) vs `16` en Ligne 2 |
+| `src/renderer/headerToolbarBuilder.ts` | 8,05 Ko (259 l.) | **8 icônes Clay 3D sur 16 divergentes de la V1** (`1B`→`25B`, `2B`→`17B`, `3B`→`57B`, `40B`→`8B`, `42B`→`9B`, `41B`→`10B`, `12B`→`11B`, `14B`→`29B`) ; `defaultToolbarActions` (`headerOptionM1Helpers.ts`) également affecté (`1B`/`2B`/`3B`) |
+| `src/renderer/{rendererChromeMount,shellModalsBridge,rendererWorkspaceCycle,rendererWorkspaceCycleHelpers}.ts` | 21,20 / 20,99 / 19,82 / 14,71 Ko | `dnd_nesting` purement cosmétique (`data-dnd-nesting="true"` inutilisé) ; aucun `onReorderToolbarActions` ; imports statiques alourdissant le boot |
+| `src/appEntry.ts` & `src/theme/{icons,clay3dSymbols}.ts` & `src/__tests__/iconsAndSymbols.test.ts` | 7,6 / 32,6 / 9,4 Ko | Diagnostic exact des `491,16 kB` du bundle `index-*.js` (5 blocs UI/Node + `32,6 Ko` de sprite Clay 3D chargés statiquement au démarrage) |
+| `reference_historique_v1/index.html` & `src/ui/views/{listAndDailyViews,headerController}.ts` & `src/domain/hierarchyAndSelection.ts` | Lecture seule | Référence exacte V1 : seuils `28%/72%`, tactile `260 ms`/`12 px`, mixte sélection texte `>= 9 px`, zone racine, adoption date + décalage descendants, réouverture ancêtres, et mapping exact des `16` icônes Clay 3D de l'en-tête |
+
+### K.3 Causes racines exactes identifiées (4 familles distinctes)
+
+1. **Échec silencieux 100 % du temps sur le réordonnancement V2 :**
+   - `createBlankCanonicalRecord` (`rendererHelpers.ts:363`) attribue `rankKey: 'n'` à chaque élément créé.
+   - `computeReorderRankKey` appelle `generateRankKeyBetween('n', 'n')` qui lève `RangeError`, aussitôt attrapée et masquée par `return null` ➔ aucun appel `onReorderRecord` n'est émis, sans erreur console ni message.
+   - Même avec des `rankKey` valides, `recordsQueryEngine.ts` (SQL) et `recordsQueryRamHelpers.ts` (RAM) triaient les éléments de même date par `r.id ASC` en omettant `r.rank_key ASC`, annulant visuellement tout réordonnancement entre éléments d'une même date.
+2. **Parité V1 incomplète et bascule cosmétique (`dnd_nesting`) :**
+   - Le bouton `dnd_nesting` (ajouté au Lot B) posait un attribut DOM `data-dnd-nesting="true"` qui n'était **lu par aucune logique métier**.
+   - Les fonctionnalités V1 d'imbrication (`before`/`inside`/`after`/`root`), de dépôt racine `.cami-hierarchy-root-dropzone`, d'anti-cycle, d'adoption de date cible + décalage des descendants, de réouverture des ancêtres fermés, de mixte sélection texte souris (`>= 9 px`) et d'appui long tactile `260 ms` n'avaient jamais été portées.
+3. **Divergences d'en-tête, absence de DnD menu et 8 icônes Clay 3D erronées :**
+   - Lors du Lot B (ajout des 16 boutons V1 dans `headerToolbarBuilder.ts`), **8 icônes sur 16** ont été choisies par approximation au lieu de lire `data-clay-icon` dans `reference_historique_v1/index.html` (ex. `tools` a reçu le cadenas Coffre-fort `3B`, `display_filters` le nuage `2B`, `print` la hauteur de cadres `14B`, `new_element` le calendrier `1B`, `dnd_nesting` l'arbre `12B` au lieu de `11B`, et `show_completed`/`show_recurrences`/`select_all` ont reçu les icônes d'actions de masse `40B`/`42B`/`41B` au lieu de `8B`/`9B`/`10B`).
+   - `orderToolbarActions` regroupait de force `essential`/`pinned` devant les autres, empêchant tout réordonnancement libre ; `modalsGlobalAndDevice.ts` ne listait que `8` actions obsolètes (incluant `menu_main` et `carnet_selector` de Ligne 1) au lieu des `16` boutons de Ligne 2, sans aucun DnD ni bouton de réinitialisation.
+4. **Saturation silencieuse du bundle de démarrage (`491,16 kB` sur `500 kB`) :**
+   - 5 modules hors premier écran (`viewFiltersAndZoomPanel` + `viewFiltersSections`, `shareChannelsPanel`, `firstRunScreen` + `carnetsHubScreen`, `shellBackupHelpers`, `createNodeFallbackWorkerPort` dans `appEntry.ts`) et l'intégralité des `73` symboles de `clay3dSymbols.ts` (`32,6 Ko`) étaient importés statiquement dans `index-*.js`, laissant moins de `9 Ko` de marge avant échec de `architectureGuardDist.test.ts`.
+
+### K.4 Architecture cible & découpage validé (`PROMPTS_ACTIFS.md`)
+
+- **Prompt 1 `[Helium]` — Allègement démarrage (`Option L1`) :** `import()` paresseux des 5 blocs hors premier écran + extraction `viewFiltersStateHelpers.ts` et `appEntryNodeFallback.ts` + scission `clay3dSymbols.ts` en noyau boot `clay3dCoreSymbols.ts` (`19` icônes initiales + `4` symboles système) et extension différée `clay3dExtendedSymbols.ts` (`ensureExtendedIconsMounted`, compatible `iconsAndSymbols.test.ts`), cible `< 410 kB` (`~365–395 kB`).
+- **Prompt 2 `[Helium]` — Tri `rank_key`, contrats & calculs purs WBS :** `ListRecordHierarchyMove` + `adoptTargetDateOnDrop` dans `contracts/plugins.ts`, tie-breaker `rank_key ASC` aligné SQL + RAM, nouveau `src/views/list/listViewDndPlan.ts` (rééquilibrage auto des clés `'n'`, zones `28%/72%`, imbrication complète vers/depuis sous-éléments + `'root'`, anti-cycle, verrou `dndNestingEnabled`, adoption date cible + `deltaDays` descendants, garde sélection texte souris `>= 9 px`).
+- **Prompt 3 `[Helium]` — DnD interactif Vue Liste & `1 Undo` atomique :** nouveau `src/views/list/listViewDragAndDrop.ts` (mixte souris + tactile `260 ms`/`12 px`, `touchmove { passive: false }`, `.cami-hierarchy-root-dropzone`, badge `#dnd-hierarchy-floating-badge`, autoscroll `rAF`, anti-clic fantôme, zéro poignée), câblage `CommandBus` en `1` commande atomique réversible (parent, rangs, date adoptée, décalage descendants, dépliage auto parent, réouverture ancêtres fermés).
+- **Prompt 4 `[Helium]` — En-tête (icônes V1, clic `#brand-logo` sans chevron), DnD paresseux `Option 5A` Ligne 2 + Modale 1 & Recette Chromium :** rétablissement des `8` icônes Clay 3D V1, retrait `.cami-toolbar-toggle`, `#brand-logo` dans `.cami-header-brand-btn` retirant/montant totalement `.cami-header-toolbar`, Ligne 1 figée, `orderToolbarActions` libre, nouveau `src/ui-kit/menuDragAndDrop.ts` chargé via `import()` paresseux au premier `pointerdown`/`dragstart` (`0 Ko` boot), catalogue complet `16` boutons + DnD vertical + *« Réinitialiser l'ordre par défaut »* en Modale 1, batterie complète et recette Chromium `1280×800` + `390×844`.
+
+### K.5 Vérifications effectuées (Lot K)
+
+- Session purement de diagnostic, cadrage et génération de prompts (`0` fichier applicatif, `0` test, `0` fichier de règles modifié ; `APP_VERSION` = `v2.0.0.0` inchangée).
+- Contrôles en lecture seule exécutés : inspection 1-à-1 des `16` icônes V1 (`reference_historique_v1/index.html`) vs V2 (`headerToolbarBuilder.ts` + `headerOptionM1Helpers.ts` + `clay3dSymbols.ts`), vérification `iconsAndSymbols.test.ts` pour la scission `Option L1`, et contrôle de l'écriture complète de `PROMPTS_ACTIFS.md` (`256` l., `34 583` o) et `PLANNING_PROMPTS_FREETIER.md` (`22` l., `2 983` o).
+
+### K.6 Points de vigilance & écarts de processus relevés (Lot K)
+
+1. **Oubli initial du protocole d'avertissement, options & interrogations (Tour 1, corrigé au Tour 2) :** face à une demande formulée avec *« Propose-moi les prompts… Attends mon accord »*, l'assistant avait sauté le diagnostic critique préalable (`REGLES_PROJET.md §2.1 & §2.3`) et omis plusieurs points critiques (drag & drop vers/depuis éléments imbriqués, bouton bascule `dnd_nesting`, saturation du boot à `491 Ko`, icônes V1 divergentes) avant d'être recadré par l'utilisateur.
+2. **Dérive silencieuse de parité d'icônes lors du portage V1 ➔ V2 :** l'attribution « de mémoire » d'identifiants numériques opaques (`1B`..`73B`) sans vérification 1-à-1 dans `reference_historique_v1/index.html` a introduit `8/16` icônes fausses en barre d'outils (certaines en contradiction sémantique directe : cadenas Coffre-fort `3B` sur *Outils*, nuage stockage `2B` sur *Filtres*).
+3. **Attrape-tout silencieux masquant un bug total (`catch { return null }`) :** le `try { generateRankKeyBetween(...) } catch { return null }` dans `listViewWbsHelpers.ts` a rendu le réordonnancement 100 % inopérant sur les éléments créés avec `rankKey: 'n'` sans aucune trace en console ni échec de test unitaire (les tests utilisaient des `rankKey` pré-distinctes `'a'`, `'b'`, `'c'` !).
+4. **Contrôle UI purement cosmétique (`dnd_nesting`) :** un bouton d'en-tête (`data-dnd-nesting="true"`) a pu être livré et testé en vérifiant uniquement son attribut DOM sans aucun test de comportement prouvant que son basculement modifie effectivement le résultat métier.
+5. **Seuil préventif d'alerte boot manquant avant le plafond dur `500 kB` :** `dist/assets/index-*.js` a glissé progressivement de `471 kB` (Lot B) à `491,16 kB` sans déclencher d'alerte préventive (analogue au seuil `22 Ko` / `26 Ko` des fichiers `.ts`), ne laissant que `8,8 Ko` de marge avant blocage brutal.
+6. **Écart de découpage d'écriture `<= 25 Ko` sur `PROMPTS_ACTIFS.md` :** l'écriture de `PROMPTS_ACTIFS.md` (`34 583` octets) a été faite en un seul appel `write_to_file` au lieu de deux paquets `<= 25 Ko` (`Overwrite` + `Append`), sans troncature constatée mais à rappeler comme discipline stricte.
+
+### K.7 Pistes structurées pour l'Étape 6 — Capitalisation généraliste (`Neon`, Lot K)
+
+*(Compléments sans doublon aux sections §7, §B.7, §C.6, §D.4, §E.7, §F.7, §G.7, §H.7, §I.7 et §J.7.)*
+
+#### A. Détecteurs mécaniques prioritaires (avec auto-tests synthétiques dans `architectureGuard*.test.ts`)
+1. **Seuil préventif d'alerte sur le bundle boot (`dist/assets/index-*.js`) :** ajouter dans `architectureGuardDist.test.ts` une alerte préventive explicite (ex. `> 440 kB` / `88 %` du plafond dur `500 kB`, analogue au seuil préventif `22 Ko / 26 Ko` sur les modules `.ts`) afin de déclencher un plan de découpage paresseux *avant* d'atteindre `491 kB`.
+2. **Détecteur de clés de tri divergentes entre moteurs SQL et RAM (`rank_key` / tie-breakers) :** imposer un test de parité déterministe exécutant les mêmes jeux de données (y compris égalités de dates et clés identiques `'n'`) sur le moteur SQLite et le moteur RAM et vérifiant une séquence d'IDs strictement identique.
+3. **Détecteur de référentiel centralisé des identifiants d'icônes (constantes nommées vs littéraux `'1B'`..`'73B'`) :** privilégier un dictionnaire typé nommé (`ICON_ID.NEW_ELEMENT = '25B'`, `ICON_ID.FILTERS = '17B'`, etc.) au lieu de chaînes opaques dispersées (`'1B'`, `'2B'`, `'3B'`) pour rendre toute inversion visuelle immédiatement détectable en revue de code.
+
+#### B. Règles normatives généralistes candidates (`Test des 3 OUI`, `1–3` phrases max)
+1. **Interdiction d'avaler silencieusement une collision de clé de tri (`REGLES_CONCEPTION_DEV.md`) :** tout algorithme de calcul d'ordre (clés fractionnaires/lexicographiques) doit gérer nativement les clés égales ou saturées par rééquilibrage automatique de la fratrie — jamais par un `catch { return null }` silencieux — et tout test de réordonnancement doit inclure des fixtures créées via la fabrique réelle de production (avec sa valeur initiale par défaut, ex. `rankKey: 'n'`).
+2. **Test d'effet métier obligatoire pour toute bascule/option d'interface (`METHODOLOGIE_EVOLUTION.md §2.8` / `GABARITS_AUDITS.md`) :** un bouton bascule ou réglage d'interface (mode, verrou, filtre, préférences) ne peut être considéré livré sur la seule présence d'un attribut `aria-pressed` ou `data-*` ; un test de couture doit prouver le changement effectif de comportement métier dans ses deux états (`activé` vs `désactivé`).
+3. **Vérification 1-à-1 des actifs/icônes et des cas limites avant toute promesse de parité V1 (`METHODOLOGIE_EVOLUTION.md §2.2 / §2.8`) :** lorsqu'une évolution porte ou rétablit une fonctionnalité issue de la V1 (icônes, raccourcis, imbrication, persistance), vérifier systématiquement chaque identifiant d'actif et chaque sous-cas structurel (éléments imbriqués, actions verrouillées, dates/descendants) directement dans la référence V1 en lecture seule, et présenter les arbitrages/options avant toute rédaction de prompts.
+4. **Séparation stricte des modules hors premier écran (`REGLES_CONCEPTION_DEV.md` / `ARCHITECTURE_TECHNIQUE.md`) :** tout écran secondaire, panneau de filtres/partage, moteur d'interaction déclenché à la demande (glisser-déposer de menus, dictée vocale, sauvegarde ZIP, repli Node) et jeu d'icônes secondaires non visibles au premier rendu doivent être isolés derrière un `import()` dynamique afin de préserver durablement une marge confortable (`>= 15 %`) sous le budget bundle de démarrage.
+
 
