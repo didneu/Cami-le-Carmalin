@@ -4,7 +4,7 @@
 > **Portée :** Recueil cumulatif et évolutif de tous les constats, audits, diagnostics, propositions validées, corrections, modifications et ajouts issus des sessions de travail successives de *Cami le Carmalin*.  
 > **Modèles sources :** `Hydrogen`, `Helium` & `Neon` (diagnostics, cadrages, propositions et exécutions validées par l'utilisateur) — **Destination :** nouveau chat vierge `Neon` (Mode Max) pour **Étape 6 — Capitalisation généraliste** ([`GABARITS_AUDITS.md §1`](./GABARITS_AUDITS.md)).  
 > **Version applicative :** `v2.0.0.0` (inchangée, aucune incrémentation de `APP_VERSION`).  
-> **Statut des règles :** ce document est une collecte factuelle autonome cumulative *(lots A–G & I : `0` fichier de règles modifié ; lot H : mise à jour ciblée de `REGLES_CONCEPTION_DEV.md` et `REGLES_UI_UX.md` après accord explicite de l'utilisateur selon `REGLES_PROJET.md §2.0`)*.
+> **Statut des règles :** ce document est une collecte factuelle autonome cumulative *(lots A–G, I & J : `0` fichier de règles modifié ; lot H : mise à jour ciblée de `REGLES_CONCEPTION_DEV.md` et `REGLES_UI_UX.md` après accord explicite de l'utilisateur selon `REGLES_PROJET.md §2.0`)*.
 
 ---
 
@@ -18,7 +18,8 @@
 - **Lot F** *(sections F.1 à F.7)* — **Hub « Mes Carnets » & sélecteur `5A`, Fusion intelligente (`smart_merge`) & synchro Drive, grille de recette `RECETTE_UTILISATEUR.md` & préparation du prompt `4.1e`**
 - **Lot G** *(sections G.1 à G.7)* — **Diagnostic approfondi d'affichage des occurrences virtuelles, cadrage récurrences multi-dates & projection (passé + à venir + annuel), et création des 4 prompts dédiés (`CORRECTIF_RECURRENCES-PROMPTS_ACTIFS.md`)**
 - **Lot H** *(sections H.1 à H.7)* — **Correctifs Multi-postes (Carnet bloqué en lecture seule sur un autre ordinateur), Connexions Locales / Android (SAF) inactives & Mise à jour validée des règles et de la documentation**
-- **Lot I** *(sections I.1 à I.7 en fin de document)* — **Diagnostic causes racines #3 (absence de mode « sans récurrence » par défaut), #4 (case « Terminé » sans effet), #5 (occurrences virtuelles sur éléments inactifs) & rédaction de `PROMPTS_ACTIFS.md` (2 prompts `[Helium]` + 1 audit N+1 `[Neon]`)**
+- **Lot I** *(sections I.1 à I.7)* — **Diagnostic causes racines #3 (absence de mode « sans récurrence » par défaut), #4 (case « Terminé » sans effet), #5 (occurrences virtuelles sur éléments inactifs) & rédaction de `PROMPTS_ACTIFS.md` (2 prompts `[Helium]` + 1 audit N+1 `[Neon]`)**
+- **Lot J** *(sections J.1 à J.7 en fin de document)* — **Diagnostic causes racines #6 (confirmation de sortie intempestive), #7 (retour à l'URL précédente après Enregistrer), #8 (infobulle manquante sur la case de sélection), ajout des Prompts 4 `[Helium]` + 5 N+1 `[Neon]` dans `PROMPTS_ACTIFS.md` & mise à jour de `PLANNING_PROMPTS_FREETIER.md`**
 - **Prompt clé en main (`§8`)** — *Prompt généraliste auto-adaptatif d'analyse des causes profondes, failles de barrières et capitalisation durable couvrant dynamiquement tous les lots présents dans `COLLECTE_CAPITALISATION.md`*
 
 ---
@@ -1002,3 +1003,102 @@ DÉROULEMENT
 3. **Unicité du prédicat d'activité pour toute projection ou génération dérivée (`REGLES_CONCEPTION_DEV.md`) :** tout moteur, projection, compteur ou action automatique opérant sur des éléments « vivants » (occurrences virtuelles, rappels, agrégats) doit filtrer via un prédicat canonique unique excluant tous les états terminaux/inactifs (`termine`, `archivable`, `supprime`, `deletedAt`, `trashedAtMs`, `archivedAtMs`).
 4. **Tests parcours complet « création formulaire ➔ action liste » (`METHODOLOGIE_EVOLUTION.md §2.8` / `GABARITS_AUDITS.md`) :** pour tout bug d'interaction liste (case à cocher, bouton ligne), exiger au moins un test de couture partant d'un élément **créé via le flux réel d'édition** (montage des briques optionnelles inclus) et vérifiant l'état post-rafraîchissement avec les filtres par défaut actifs (`hideCompletedByDefault`, `showRecurrences: false`) ainsi qu'un vrai clic souris en navigateur lorsque le contrôle est imbriqué dans un conteneur `draggable="true"`.
 5. **Contrôle avant écrasement de `PROMPTS_ACTIFS.md` (`METHODOLOGIE_EVOLUTION.md §2.8`) :** vérifier systématiquement l'en-tête et la clôture dans `ETAT_REPRISE.md` (ou archiver/créer une paire préfixée) avant de remplacer `PROMPTS_ACTIFS.md` — même si le code des prompts précédents semble déjà présent.
+
+---
+
+## Lot J — Diagnostic causes racines (#6 confirmation de sortie intempestive, #7 retour à l'URL précédente au Save, #8 infobulle sélection) & ajout Prompts 4–5 + Planning Free Tier
+
+> **Date :** `30/12/2026`  
+> **Modèle source :** **`Neon`** (diagnostic forensique en lecture seule des 3 problèmes, proposition des prompts copiables et de l'architecture cible, puis inscription validée dans `/regles-evolutions/PROMPTS_ACTIFS.md` et `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md`).  
+> **Statut d'exécution :** **diagnostic, prompts et planning rédigés uniquement — `0` fichier de code, `0` test et `0` fichier de règles modifiés** (exécution prévue dans de nouveaux chats vierges : `Prompt 4 [Helium]`, `Prompt 5 (N+1) [Neon]`).  
+> **Version applicative :** `v2.0.0.0` (inchangée, aucune incrémentation de `APP_VERSION`).
+
+### J.1 Contexte, demandes chronologiques & décisions utilisateur validées
+
+1. **Demande 1 (lecture seule + porte d'arrêt *« Attends mon accord avant de continuer »*) :** proposer en bloc copiable le ou les prompts nécessaires (avec recommandation de modèle IA) pour corriger 3 anomalies dans de nouveaux chats vierges :
+   - **#6 — Apparition intempestive de la confirmation de sortie :** pendant la modification d'un élément, la fenêtre demandant si l'on veut quitter l'édition s'ouvre parfois toute seule, sans avoir appuyé sur Échap ni cliqué à l'extérieur.
+   - **#7 — Retour à la page précédente après l'enregistrement :** parfois, en cliquant sur le bouton d'enregistrement pour fermer la fenêtre d'édition, le navigateur revient tout seul à l'URL précédente, même si l'élément semble bien avoir été sauvegardé (à vérifier).
+   - **#8 — Infobulle manquante sur la case de sélection :** la case à cocher permettant de sélectionner un élément ne possède pas d'infobulle au survol.
+2. **Demande 2 (`« Tu as mon accord ? Je préfère garder les prompts 5 et 3 séparés. »`) :**
+   - Validation des prompts proposés (`Prompt 4 [Helium]` couvrant `#6`, `#7` et `#8` + `Prompt 5 (N+1) [Neon]` dédié à `#6–#8`).
+   - Décision explicite de **conserver `Prompt 3 (N+1)` (`#3–#5`) et `Prompt 5 (N+1)` (`#6–#8`) séparés** dans `/regles-evolutions/PROMPTS_ACTIFS.md` et `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md`.
+
+### J.2 Inventaire des fichiers modifiés et inspectés (Lot J — mesures sur disque au `30/12/2026`)
+
+#### Fichiers modifiés (2 documents opérationnels uniquement)
+| Fichier | Lignes | Octets | Nature de la modification |
+| :--- | ---: | ---: | :--- |
+| `regles-evolutions/PROMPTS_ACTIFS.md` | 241 | 29 563 | Mise à jour de l'en-tête (Série A `#3–#5` + Série B `#6–#8`) et ajout en fin de fichier (format Obsidian) du `Prompt 4 [Helium]` (`#6`, `#7`, `#8`) et du `Prompt 5 (N+1) [Neon]` sans modifier les Prompts 1 à 3 |
+| `regles-evolutions/PLANNING_PROMPTS_FREETIER.md` | 20 | 2 218 | Remplacement de l'ancien planning obsolète (*Date principale du Carnet*, déjà clôturé le `29/12/2026`) par le suivi courant : Prompts 1–2 cochés `[x]`, `3` prompts restants sur `1` jour (`Prompt 3 (N+1) [Neon]`, `Prompt 4 [Helium]`, `Prompt 5 (N+1) [Neon]`) |
+
+#### Principaux fichiers inspectés en lecture seule (0 modification)
+| Fichier | Lignes | Octets | Rôle dans le diagnostic |
+| :--- | ---: | ---: | :--- |
+| `src/ui-kit/modalStack.ts` | 394 | 14 492 | Seul appelant de `history.back()` / `history.go(-count)` dans tout `src/` ; pile historique multi-entrées sans vérification de `win.history.state` ni `event.state` sur `popstate`, `Escape` non gardé contre `isComposing`/`defaultPrevented` |
+| `src/ui-kit/modal.ts` | 261 | 7 790 | `onBackdropClick` (l. 167–171) testant uniquement `event.target === backdrop` sans vérifier l'origine `pointerdown`/`mousedown` |
+| `src/ui-kit/confirmDialog.ts` | 218 | 7 417 | Même vulnérabilité `onBackdropClick` (l. 140–144) sans garde `pointerdown`/`mousedown` |
+| `src/ui-kit/elementEditorModal.ts` | 563 | 20 005 | `handleSave` (l. 414–433) : vérifié conforme (`await options.onSave(payload)` puis `savedFlag = true` puis `await modalCtrl?.close('programmatic')`) |
+| `src/renderer/carnetEditorAndNotice.ts` | 566 | 20 881 | `saveCarnetEditorDraft` (l. 225–307) : vérifié que SQLite (`commandBus.dispatch`) et `onRequestRefresh()` terminent avant le retour à `handleSave` |
+| `src/renderer/carnetViewHost.ts` | 524 | 19 384 | `openEditorModal` (l. 489–502) : fermeture `activeEditorModal.close('programmatic')` suivie d'un `await import('./carnetEditorAndNotice.ts')` — vecteur concret de la course `history.back()` en vol vs `pushState` |
+| `src/views/list/listViewRowRenderer.ts` | 624 | **21 855** | Case `[data-list-select="true"]` (l. 569–589) : pose `aria-label` mais omet `title`, le libellé dynamique *Désélectionner*, et `draggable="false"`/`dragstart` (seuil préventif `22 Ko` quasi atteint) |
+| `src/i18n/fr.json` | 1 106 | 73 239 | Clé `listView.select_row_aria` présente (l. 863), absence de `listView.deselect_row_aria` |
+| `src/__tests__/modalAndConfirm.test.ts` | 615 | 24 363 | Contrats tests `history.state` (`{ camiOverlayId }`), `pushUrls`, clics synthétiques `modal1.element.click()` sans `mousedown` préalable |
+| `src/__tests__/helpers/domTestHarness.ts` | 748 | 24 264 | `MockHistory` (l. 579–610) simulant `history.go` par simple `queueMicrotask` (ne reproduisant pas les courses IPC macrotask / `await import` réelles de Chromium) |
+
+### J.3 Causes racines exactes identifiées & vérification du point #7
+
+1. **#6 — Apparition intempestive de la confirmation de sortie (*« Modifications non enregistrées »*) — 2 causes combinées :**
+   - **Cause 6.1 (DOM navigateur — sélection texte débordante sur `backdrop`) :** `modal.ts:167–171` (`onBackdropClick`) ferme dès que `event.target === backdrop`. Or, dans tout navigateur, lorsque l'utilisateur presse le bouton souris (`mousedown`/`pointerdown`) **dans** un champ `<input>`/`<textarea>` pour sélectionner du texte et relâche la souris même `1 px` à l'extérieur de `.cami-modal` (sur `.cami-modal-backdrop`), le navigateur synthétise un événement `click` sur l'ancêtre commun **`backdrop`** avec `event.target === backdrop`. Sur un formulaire déjà modifié (`isDirty() === true`), `close('backdrop')` ouvre aussitôt `ConfirmDialog` sans clic extérieur ni touche Échap. Même défaut dans `confirmDialog.ts:140–144`.
+   - **Cause 6.2 (Asynchronisme `popstate` + `Escape` IME dans `modalStack.ts`) :** `onPopState` ne vérifie ni `event.state` ni la cohérence de la sentinelle et appelle aveuglément `topRec.entry.onRequestClose('history_back')` sur tout `popstate` non absorbé par `pendingProgrammaticBacks`. Par ailleurs, `onKeyDown` intercepte `Escape` sans vérifier `event.defaultPrevented || event.isComposing`.
+2. **#7 — Retour à l'URL précédente après clic sur « Enregistrer » (et vérification sauvegarde) :**
+   - **Persistance confirmée :** l'élément **est bien sauvegardé en SQLite** avant la fermeture — `handleSave()` attend intégralement `saveCarnetEditorDraft` (`commandBus.dispatch` + `onRequestRefresh()`) avant d'appeler `modalCtrl.close('programmatic')`.
+   - **Cause racine unique confirmée par `grep` exhaustif :** `src/ui-kit/modalStack.ts` est le **seul** fichier de toute la base de code appelant `history.back()` ou `history.go()`. Il empile `N` entrées `pushState` et recule aveuglément sur `pop()` **sans jamais vérifier si `window.history.state` porte encore `{ camiOverlayId }`**.
+   - **Mécanismes réels de désynchronisation :**
+     - *Course IPC `history.back()` en vol vs `pushState` :* lorsqu'un overlay précédent (tiroir, filtres, popover, modale précédente dans `carnetViewHost.ts:492–495`) se ferme (`pop()` ➔ microtask `history.back()`, `pendingProgrammaticBacks = 1`) puis qu'un éditeur s'ouvre après un `await` (`import()` ou handler async) avant la fin de l'IPC navigateur, le `history.back()` en vol ramène sur l'URL racine de l'app (`history.state === null`) et son `popstate` est avalé silencieusement par `pendingProgrammaticBacks -= 1` — laissant l'éditeur ouvert avec `hasHistoryState = true` alors que le navigateur est déjà revenu sur l'URL racine. Au clic **Enregistrer**, `pop(..., 'programmatic')` appelle `win.history.back()` et **renvoie le navigateur vers l'URL précédente** !
+     - *Altération externe de `history.state`* (ex. `googleDriveBrowserOAuth.ts:195` appelant `history.replaceState(null, ...)` ou no-op `history.back()` à l'index 0 laissant un `pendingProgrammaticBacks` fantôme) produisant exactement le même dépassement vers l'URL précédente.
+3. **#8 — Infobulle manquante sur la case de sélection :**
+   - Dans `src/views/list/listViewRowRenderer.ts:569–589`, la case `[data-list-select="true"]` définit `aria-label` (`listView.select_row_aria`) mais omet `title` (contrairement à `doneCheckbox` aux lignes 416–421 qui définit à la fois `aria-label` et `title` dynamiquement selon l'état coché/décoché, plus `draggable="false"` et blocage `dragstart` sur `<li>` draggable).
+
+### J.4 Architecture cible & découpage des prompts validés
+
+- **Architecture proposée pour `modalStack.ts` (Sentinelle Historique Unique `5C`) :**
+  - Maintenir **au maximum `1` seule entrée sentinelle** (`{ camiOverlayId: top.id }`) dans `window.history` au-dessus de l'app quel que soit le nombre d'overlays empilés (`replaceState` sur empilement/dépilement tant que `records.length > 0`, **zéro `history.back()`** quand une sous-modale/`ConfirmDialog` se ferme au-dessus d'une autre modale).
+  - **Verrou absolu anti-retour page précédente :** n'appeler `win.history.back()` à `records.length === 0` **que si** `hasSentinelHistoryEntry === true && readCamiOverlayId(win.history.state) !== null && (typeof win.history.length !== 'number' || win.history.length > 1)`.
+  - Si un `push()` survient pendant `pendingSentinelBack === true`, différer le `pushState` jusqu'à réception du `popstate` du `history.back()` en vol (éliminant toute course IPC).
+  - Sur `onPopState(event)`, ignorer si `readCamiOverlayId(event?.state ?? win?.history?.state) !== null`.
+- **Garde anti-sélection débordante (`modal.ts` & `confirmDialog.ts`) :** écouter `pointerdown` + `mousedown` sur `backdrop` pour ignorer `click` si l'appui a commencé à l'intérieur du dialogue (`pointerDownSeen && !pointerDownOnBackdrop`), tout en préservant les clics synthétiques `backdrop.click()` des tests unitaires.
+- **Découpage validé (Prompts 3 et 5 conservés séparés) :**
+  - **`Prompt 4` (`[Helium]`)** : regroupe `#6`, `#7` et `#8` (`4` TS + `1` JSON `fr.json`, `~4–5 Ko` nets) + tests unitaires ciblés + batterie complète + recette Chromium réelle (avec page précédente dans l'historique).
+  - **`Prompt 5 (N+1)` (`[Neon]`)** : audit court de clôture dédié au `Prompt 4` (`#6–#8`), batterie complète, recette Chromium et clôture de `ETAT_REPRISE.md`.
+
+### J.5 Vérifications effectuées (Lot J)
+
+- Modification purement documentaire (`.md` opérationnels uniquement : `PROMPTS_ACTIFS.md` et `PLANNING_PROMPTS_FREETIER.md`) : aucun fichier applicatif, aucun test et aucun fichier de règles modifiés ; `APP_VERSION` = `v2.0.0.0` inchangée.
+- Vérifications préalables en lecture seule : `grep` exhaustif sur tous les appels `history.*` et `location.*` de `src/`, mesure exacte `wc -c` de chaque module ciblé (`listViewRowRenderer.ts` = `21 855` o signalé en vigilance `<= 22 Ko` dans le Prompt 4), vérification de compatibilité avec les assertions existantes de `modalAndConfirm.test.ts` et `listView.test.ts`.
+
+### J.6 Points de vigilance & écarts de processus relevés (Lot J)
+
+1. **Dérive silencieuse de `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md` :** avant ce lot, `PLANNING_PROMPTS_FREETIER.md` affichait encore l'ancienne série *Date principale du Carnet* (`Prompts 1–7`, déjà clôturée le `29/12/2026`) alors que `PROMPTS_ACTIFS.md` avait déjà été remplacé au Lot I par la série `#3–#5` sans mise à jour synchronisée du planning.
+2. **Illusion de couverture des tests unitaires sur les interactions navigateur réelles :**
+   - `modalAndConfirm.test.ts` teste le backdrop via `modal1.element.click()` synthétique (sans séquence réelle `pointerdown`/`mousedown` ➔ `mouseup` ➔ `click`), masquant totalement le bug classique de drag-select qui déborde sur le backdrop.
+   - `domTestHarness.ts` simule `history.go(-1)` via un simple `queueMicrotask` alors que Chromium exécute `history.back()` en IPC asynchrone (macrotask) pouvant s'entrelacer avec `await import(...)` et `pushState`.
+3. **Correction partielle asymétrique en Vue Liste (dette du Lot I / Prompt 2) :** la protection `draggable="false"` / blocage `dragstart` et l'infobulle dynamique `title` + `aria-label` avaient été appliquées sur la case « Terminé » (`doneCheckbox`) mais oubliées sur la case voisine de sélection (`[data-list-select="true"]`) dans le même `<li>` draggable.
+4. **Proximité immédiate du seuil préventif `22 Ko` :** `src/views/list/listViewRowRenderer.ts` est à **`21 855` octets** (à `673` octets du seuil `22 KiB` = `22 528` o) ; le Prompt 4 prévoit déjà une scission préventive de `renderListEmptyState` si le seuil est franchi.
+5. **Taille cumulée de `PROMPTS_ACTIFS.md` :** atteint `29 563` octets (`> 25 Ko`) avec la conservation des 5 prompts (`1–5`) ; lors de sa prochaine réécriture complète, respecter impérativement l'écriture par paquets `<= 25 Ko` (`REGLES_PROJET.md §1.2`).
+
+### J.7 Pistes structurées pour l'Étape 6 — Capitalisation généraliste (`Neon`, Lot J)
+
+*(Compléments sans doublon aux sections §7, §B.7, §C.6, §D.4, §E.7, §F.7, §G.7, §H.7 et §I.7.)*
+
+#### A. Détecteurs mécaniques prioritaires (avec auto-tests synthétiques dans `architectureGuard*.test.ts`)
+1. **Détecteur d'appels `history.back()` / `history.go(` non gardés :** vérifier qu'aucun module hors pile de navigation n'appelle `history.back()` / `history.go()`, et que l'appel unique dans la pile de navigation est gardé par une vérification explicite de `history.state` (marqueur applicatif) afin d'interdire structurellement toute sortie involontaire vers l'URL précédente.
+2. **Détecteur de cohérence `aria-label` ➔ `title` sur les contrôles icônes / cases d'action sans `<label>` visible :** signaler dans `src/views/` et `src/ui-kit/` tout `<input type="checkbox">` ou `<button>` sans texte visible qui définit `aria-label` sans définir également `title` (empêche la récurrence des infobulles oubliées au survol).
+3. **Détecteur de gestionnaire `click` sur backdrop sans garde `pointerdown`/`mousedown` :** repérer tout écouteur `backdrop.addEventListener('click', ...)` comparant `target === backdrop` sans écoute préalable de `pointerdown`/`mousedown` sur le même backdrop.
+4. **Détecteur de dérive `PROMPTS_ACTIFS.md` vs `PLANNING_PROMPTS_FREETIER.md` :** vérifier que les numéros de `Prompt X` présents dans `PROMPTS_ACTIFS.md` figurent bien dans `PLANNING_PROMPTS_FREETIER.md` (évite un planning figé sur une série clôturée antérieure).
+
+#### B. Règles normatives généralistes candidates (`Test des 3 OUI`, `1–3` phrases max)
+1. **Sentinelle historique unique & verrou `history.state` (`REGLES_UI_UX.md §3.1` / `REGLES_CONCEPTION_DEV.md`) :** l'interception du bouton Retour (`5C`) par `window.history` ne doit empiler au plus qu'**une seule** entrée sentinelle au-dessus de l'URL de l'application (mise à jour par `replaceState` entre overlays superposés), et **ne jamais** invoquer `history.back()` sans vérifier que `window.history.state` porte encore le marqueur sentinelle actif (garantissant zéro retour vers l'URL précédente lors d'une fermeture ou d'une course asynchrone).
+2. **Garde d'origine pointeur sur tout backdrop fermable (`REGLES_UI_UX.md §3.1`) :** la fermeture d'une modale ou d'un dialogue par clic sur l'arrière-plan (`backdrop`) n'est autorisée que si l'appui initial (`pointerdown`/`mousedown`) a également eu lieu sur le `backdrop` — tout glisser-relâcher démarré à l'intérieur du dialogue (sélection texte, barre de défilement) doit être ignoré, tout comme la touche `Escape` en cours de composition IME (`event.isComposing`) ou déjà consommée (`event.defaultPrevented`).
+3. **Parité d'accessibilité visuelle et de protection drag sur les contrôles interactifs d'une ligne (`REGLES_UI_UX.md §2.6 / §4`) :** tout contrôle interactif sans libellé visible (case à cocher de ligne, bouton icône) doit exposer un attribut `title` synchronisé avec son `aria-label` (reflétant l'état courant) et, lorsqu'il réside dans un conteneur `draggable="true"`, bloquer `dragstart` avec `draggable="false"`.
+4. **Tests de courses asynchrones d'historique et de gestes souris réels (`METHODOLOGIE_EVOLUTION.md §2.8` / `GABARITS_AUDITS.md`) :** pour tout composant pilotant `window.history` ou des modales `dirty`, inclure obligatoirement un test avec historique préalable `[PREV_URL, APP_URL]` vérifiant l'absence de retour à `PREV_URL` sous course asynchrone / `replaceState` externe, ainsi qu'un test de glisser-relâcher depuis un champ interne vers le backdrop.
+
