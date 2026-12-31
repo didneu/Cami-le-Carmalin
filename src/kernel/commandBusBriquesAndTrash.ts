@@ -17,8 +17,9 @@ import type { CanonicalLink, CanonicalRecord, CanonicalSpace, SyncEntityTable } 
 import { assertPurgeableBriqueTarget, parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
 import {
   type CommandBusDataPort, type CommandFail, type CommandStepHelperContext, type StepOutcome,
-  SPACE_UNDO_REMOVE_KEYS_FIELD, clone, dedupeIds, doneIrreversible, fail, isClosedStatus,
-  isEntitlementReadOnly, isObj, profileUid, setLru, tombstoneOp, upsertOp,
+  SPACE_UNDO_REMOVE_KEYS_FIELD, clone, dedupeIds, doneIrreversible, fail,
+  hasActiveDescendantsOutside, isClosedStatus, isEntitlementReadOnly, isObj,
+  profileUid, setLru, tombstoneOp, upsertOp,
 } from './commandBusHelpers.ts';
 
 const RESTORABLE_STATUS_CODES: ReadonlySet<SystemStatusCode> = new Set([
@@ -86,6 +87,16 @@ export async function execTrashOrRestoreStep(
 ): Promise<StepOutcome> {
   const roots = cmd.recordIds.length > 0 ? await ctx.loadRecords(cmd.recordIds) : [];
   if (roots.length === 0) return fail('VALIDATION_ERROR');
+  if (cmd.kind === 'record.trash' && cmd.cascadeActiveChildren !== true) {
+    const rootIdSet = new Set<UUIDv7>(roots.map((r) => r.id));
+    if (await hasActiveDescendantsOutside(ctx, roots, rootIdSet)) {
+      return fail(
+        'VALIDATION_ERROR',
+        'notify.wbs_parent_blocked_why',
+        'notify.wbs_parent_blocked_how'
+      );
+    }
+  }
   const targets = cmd.kind === 'record.trash' && cmd.cascadeActiveChildren
     ? await ctx.collectSubtree(roots, true)
     : roots;

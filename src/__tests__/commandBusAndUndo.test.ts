@@ -1020,8 +1020,8 @@ test('Sous-tranche 4.1a.8 (I.6 & I.8) — corbeille preTrashStatus/orphelin, ré
     assert.equal((await env.client.getRecord(cId)).record?.updatedAtMs, beforePreserved);
 
     // 3. Réouverture auto d'ancêtres ('termine' & 'archivable') en 1 Undo + opt-out skipReopenAncestors
-    await env.bus.dispatch({ kind: 'record.update', recordId: pId, patch: { statusCode: 'termine' } });
     await env.bus.dispatch({ kind: 'record.update', recordId: cId, patch: { statusCode: 'termine' } });
+    await env.bus.dispatch({ kind: 'record.update', recordId: pId, patch: { statusCode: 'termine' } });
     await env.bus.dispatch({
       kind: 'record.update',
       recordId: cId,
@@ -1430,6 +1430,7 @@ test('Audit 4.1a — P0.2 (Zéro Trace spaces.payload + Pass-Through) & P1.3/2A 
       assert.equal(newRec.deletedAt, null);
       assert.equal(newRec.title, 'Exception Détachée');
       assert.deepEqual(newRec.facets.recurrences, {
+        enabled: false,
         parentSeriesId: seriesId,
         originDate: '2026-07-08',
         occIdx: 1,

@@ -30,10 +30,11 @@ import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import type { CarnetViewHostController, CarnetViewLiveData } from './carnetViewHost.ts';
 import { normalizePrimaryDateField } from '../compute/primaryDateMath.ts';
 import { buildHierarchyMoveRecordPatches } from './hierarchyMoveHelpers.ts';
+import { handleToggleRecordDone } from './listCompletionHelpers.ts';
 import {
-  executeOccurrenceAction,
-  handleToggleRecordDone,
-} from './listCompletionHelpers.ts';
+  handleVirtualOccurrenceDrop,
+  tryReabsorbExceptionOnDrop,
+} from './recurrenceExceptionDndHelpers.ts';
 import {
   createBlankCanonicalRecord,
   extractCarnetCatalogs,
@@ -287,17 +288,12 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
     onToggleDone: (recordId: string, done: boolean) => {
       void handleToggleRecordDone(toggleDoneCtx, recordId, done);
     },
-    onCompleteOccurrence: (seriesRecordId: UUIDv7, occurrenceKey: RecurrenceIdempotencyKey) => {
-      void executeOccurrenceAction(toggleDoneCtx, 'complete', seriesRecordId, occurrenceKey);
-    },
-    onDetachOccurrence: (seriesRecordId: UUIDv7, occurrenceKey: RecurrenceIdempotencyKey) => {
-      void executeOccurrenceAction(toggleDoneCtx, 'detach', seriesRecordId, occurrenceKey);
-    },
     onOpenRecord: (recordId: UUIDv7, explicitOccKey?: RecurrenceIdempotencyKey | null) => {
       const occMeta = projectedOccurrencesSafe[recordId];
-      const occurrenceKey = explicitOccKey ?? occMeta?.occurrenceKey ?? null;
+      const isVirtual = Boolean(occMeta?.isVirtualOccurrence);
+      const occurrenceKey = isVirtual ? null : (explicitOccKey ?? occMeta?.occurrenceKey ?? null);
       const openWithRecord = (target: CanonicalRecord): void => {
-        p.getActionBar()?.activateRecord(recordId, target.title);
+        p.getActionBar()?.activateRecord(target.id, target.title);
         p.syncSnapshot(p.activeSpace);
         p.viewHost.openEditorModal({
           doc: p.doc,
@@ -315,10 +311,17 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
         });
       };
 
-      if (occMeta?.isVirtualOccurrence && p.queryBus) {
-        void p.queryBus.getRecord(occMeta.seriesRecordId).then((seriesRec) => {
-          if (seriesRec && !p.isDisposed()) openWithRecord(seriesRec);
-        });
+      if (isVirtual && occMeta) {
+        const localMaster = p.items.find((r) => r.id === occMeta.seriesRecordId);
+        if (localMaster) {
+          openWithRecord(localMaster);
+          return;
+        }
+        if (p.queryBus) {
+          void p.queryBus.getRecord(occMeta.seriesRecordId).then((seriesRec) => {
+            if (seriesRec && !p.isDisposed()) openWithRecord(seriesRec);
+          });
+        }
         return;
       }
       const target = p.items.find((r) => r.id === recordId);
@@ -326,11 +329,11 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
     },
     onReorderRecord: (recordId: UUIDv7, nextRankKey: string) => {
       const meta = projectedOccurrencesSafe[recordId];
-      const realId = meta?.isVirtualOccurrence ? meta.seriesRecordId : recordId;
+      if (meta?.isVirtualOccurrence) return;
       void p.runInternalDispatch(() => p.commandBus.dispatch({
         kind: 'record.update',
         targetCarnetId: p.activeSpace.id,
-        recordId: realId,
+        recordId,
         patch: { rankKey: nextRankKey, updatedAtMs: p.nowFn() },
       })).then((out) => {
         if (!out.ok) p.pushBlockedResult(out);
@@ -346,55 +349,82 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
         p.pushInfo?.('listView.dnd_move_forbidden');
         return;
       }
-      const meta = projectedOccurrencesSafe[move.movedRecordId];
-      if (meta?.isVirtualOccurrence) {
-        p.pushInfo?.('listView.dnd_move_forbidden');
-        return;
-      }
       const nowMs = p.nowFn();
       const actorUserId = p.userContext.getActiveUser()?.userId ?? null;
-      const carnetPrimaryDateField = normalizePrimaryDateField(p.activeSpace.payload?.primaryDateField);
-      const built = buildHierarchyMoveRecordPatches({
-        records: p.items,
-        move,
-        nowMs,
+      const dndExcCtx = {
+        activeSpace: p.activeSpace,
+        items: p.items,
+        projectedOccurrences: projectedOccurrencesSafe,
+        commandBus: p.commandBus,
+        queryBus: p.queryBus,
         actorUserId,
-        carnetPrimaryDateField,
-      });
-      if (built.blockedReason) {
-        p.pushInfo?.(
-          built.blockedReason === 'locked_noop'
-            ? 'listView.dnd_nesting_locked'
-            : 'listView.dnd_move_forbidden'
-        );
+        nowMs,
+        isDisposed: p.isDisposed,
+        runInternalDispatch: p.runInternalDispatch,
+        pushBlockedResult: p.pushBlockedResult,
+        pushUndoToast: p.pushUndoToast,
+        pushInfo: p.pushInfo,
+        onRequestRefresh: p.onRequestRefresh,
+      };
+      const meta = projectedOccurrencesSafe[move.movedRecordId];
+      if (meta?.isVirtualOccurrence) {
+        void handleVirtualOccurrenceDrop(dndExcCtx, move, meta);
         return;
       }
-      if (built.patches.length === 0) return;
-      const commands = built.patches.map((entry) => ({
-        kind: 'record.update' as const,
-        targetCarnetId: p.activeSpace.id,
-        actorUserId,
-        recordId: entry.recordId,
-        patch: entry.patch,
-        skipReopenAncestors: true,
-      }));
-      void p.runInternalDispatch(() => p.commandBus.dispatchBatch({
-        batchId: generateUuidV7(nowMs),
-        carnetId: p.activeSpace.id,
-        labelKey: 'listView.dnd_moved_toast',
-        actorUserId,
-        commands,
-      })).then((out) => {
-        if (!out.ok) {
-          p.pushBlockedResult(out);
+
+      const movedRec = p.items.find((r) => r.id === move.movedRecordId) ?? null;
+      const runStandardMove = (): void => {
+        const carnetPrimaryDateField = normalizePrimaryDateField(p.activeSpace.payload?.primaryDateField);
+        const built = buildHierarchyMoveRecordPatches({
+          records: p.items,
+          move,
+          nowMs,
+          actorUserId,
+          carnetPrimaryDateField,
+        });
+        if (built.blockedReason) {
+          p.pushInfo?.(
+            built.blockedReason === 'locked_noop'
+              ? 'listView.dnd_nesting_locked'
+              : 'listView.dnd_move_forbidden'
+          );
           return;
         }
-        if (move.nextParentId !== null) {
-          p.onExpandParent?.(move.nextParentId);
-        }
-        p.pushUndoToast('listView.dnd_moved_toast');
-        void p.onRequestRefresh();
-      });
+        if (built.patches.length === 0) return;
+        const commands = built.patches.map((entry) => ({
+          kind: 'record.update' as const,
+          targetCarnetId: p.activeSpace.id,
+          actorUserId,
+          recordId: entry.recordId,
+          patch: entry.patch,
+          skipReopenAncestors: true,
+        }));
+        void p.runInternalDispatch(() => p.commandBus.dispatchBatch({
+          batchId: generateUuidV7(nowMs),
+          carnetId: p.activeSpace.id,
+          labelKey: 'listView.dnd_moved_toast',
+          actorUserId,
+          commands,
+        })).then((out) => {
+          if (!out.ok) {
+            p.pushBlockedResult(out);
+            return;
+          }
+          if (move.nextParentId !== null) {
+            p.onExpandParent?.(move.nextParentId);
+          }
+          p.pushUndoToast('listView.dnd_moved_toast');
+          void p.onRequestRefresh();
+        });
+      };
+
+      if (movedRec?.recurrenceOriginKey) {
+        void tryReabsorbExceptionOnDrop(dndExcCtx, move, movedRec).then((reabsorbed) => {
+          if (!reabsorbed && !p.isDisposed()) runStandardMove();
+        });
+        return;
+      }
+      runStandardMove();
     },
     onRestoreRecord: (recordId: UUIDv7) => {
       void p.runInternalDispatch(() => p.commandBus.dispatch({

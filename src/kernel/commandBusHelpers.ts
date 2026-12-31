@@ -62,6 +62,7 @@ export type StepOutcome = StepSuccess | CommandFail;
 
 export interface TxAcc {
   saveRecord(before: CanonicalRecord | null, next: CanonicalRecord, opts?: { readonly preserveUpdatedAtMs?: boolean }): Promise<UUIDv7>;
+  deleteRecord(before: CanonicalRecord): Promise<UUIDv7>;
   saveSpace(
     before: CanonicalSpace | null,
     next: CanonicalSpace,
@@ -102,10 +103,54 @@ export const dedupeIds = (ids: readonly UUIDv7[]): UUIDv7[] => Array.from(new Se
 export const isClosedStatus = (status: SystemStatusCode): boolean =>
   status === 'termine' || status === 'archivable' || status === 'supprime';
 
-export const fail = (code: CommandErrorCode): CommandFail => {
-  const [whyKey, howToUnblockKey] = ERR_KEYS[code] ?? ['notify.blocked_default_why', 'notify.blocked_default_how'];
-  return { ok: false, code, whyKey, howToUnblockKey };
+export const fail = (
+  code: CommandErrorCode,
+  whyKeyOverride?: string,
+  howToUnblockKeyOverride?: string
+): CommandFail => {
+  const [defaultWhy, defaultHow] = ERR_KEYS[code] ?? ['notify.blocked_default_why', 'notify.blocked_default_how'];
+  return {
+    ok: false,
+    code,
+    whyKey: whyKeyOverride ?? defaultWhy,
+    howToUnblockKey: howToUnblockKeyOverride ?? defaultHow,
+  };
 };
+
+/**
+ * Vérifie s'il existe au moins un descendant WBS non clos/non supprimé/non archivé
+ * hors de `excludedIds` sous l'un des éléments racines fournis.
+ */
+export async function hasActiveDescendantsOutside(
+  ctx: CommandStepHelperContext,
+  roots: readonly CanonicalRecord[],
+  excludedIds: ReadonlySet<UUIDv7>
+): Promise<boolean> {
+  if (roots.length === 0) return false;
+  const all: CanonicalRecord[] = [];
+  for (const cid of new Set(roots.map((r) => r.ownerCarnetId))) {
+    all.push(...(await ctx.queryAllRecords(cid, false)));
+  }
+  const visited = new Set<UUIDv7>(roots.map((r) => r.id));
+  const queue: UUIDv7[] = roots.map((r) => r.id);
+  while (queue.length > 0) {
+    const pid = queue.shift()!;
+    for (const candidate of all) {
+      if (candidate.parentId !== pid || visited.has(candidate.id)) continue;
+      visited.add(candidate.id);
+      queue.push(candidate.id);
+      const isActiveNode =
+        candidate.deletedAt === null &&
+        candidate.trashedAtMs === null &&
+        candidate.archivedAtMs === null &&
+        !isClosedStatus(candidate.statusCode);
+      if (isActiveNode && !excludedIds.has(candidate.id)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 export const upsertOp = (entityTable: SyncEntityTable, entityId: UUIDv7, entity: object): UndoableOperation => ({
   entityTable, entityId, opKind: 'upsert_fields',

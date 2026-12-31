@@ -525,22 +525,27 @@ test('Flux 4 — Récurrences (hideRecurrencesByDefault <-> showRecurrences, pro
         && row.classList.contains('cami-list-row--virtual-occurrence');
     });
 
-    // Clic sur l'occurrence virtuelle -> dépliage inline expose « Terminer l'occurrence » et « Détacher l'occurrence »
-    (env.root.querySelector(`[data-occurrence-key="${recurringDueOnly.id}|2026-05-22|1"] [data-list-title="true"]`) as HTMLElement).click();
-    await waitUntil('boutons occurrence visibles dans détails inline', () => {
+    // Occurrence virtuelle : zéro case Terminé, zéro case sélection multiple, bouton « Modifier l'élément maître »
+    const virtualRow = env.root.querySelector(`[data-occurrence-key="${recurringDueOnly.id}|2026-05-22|1"]`)!;
+    assert.equal(virtualRow.querySelector('[data-list-toggle-done="true"]'), null, '0 case Terminé sur virtuelle');
+    assert.equal(virtualRow.querySelector('[data-list-select="true"]'), null, '0 case sélection sur virtuelle');
+
+    (virtualRow.querySelector('[data-list-title="true"]') as HTMLElement).click();
+    await waitUntil('bouton Modifier l élément maître visible dans détails inline', () => {
       return (
-        env.root.querySelector('[data-action="complete-occurrence"]') !== null &&
-        env.root.querySelector('[data-action="detach-occurrence"]') !== null
+        env.root.querySelector('[data-action="edit-master-record"]') !== null &&
+        env.root.querySelector('[data-action="complete-occurrence"]') === null &&
+        env.root.querySelector('[data-action="detach-occurrence"]') === null
       );
     });
 
-    // Clic « Modifier » dans la barre d'action active -> éditeur ouvert avec résumé FR dans l'en-tête Récurrences
-    (env.root.querySelector('[data-action-id="edit"]') as HTMLElement).click();
-    await waitUntil('éditeur ouvert avec brique récurrences + résumé FR', () => {
+    // Clic « Modifier l'élément maître » -> éditeur ouvert sur le maître avec résumé FR dans l'en-tête Récurrences
+    (env.root.querySelector('[data-action="edit-master-record"]') as HTMLElement).click();
+    await waitUntil('éditeur ouvert sur le maître avec brique récurrences + résumé FR', () => {
       const headerSummary = env.harness.document.querySelector(
         '.cami-editor-modal [data-editor-section="recurrences"] .cami-editor-accordion-summary'
       )?.textContent ?? '';
-      return env.harness.document.querySelector('.cami-editor-modal [data-action="complete-occurrence"]') !== null
+      return env.harness.document.querySelector('.cami-editor-modal [data-editor-section="recurrences"]') !== null
         && headerSummary.includes('Hebdomadaire');
     });
     assert.equal(
@@ -551,20 +556,22 @@ test('Flux 4 — Récurrences (hideRecurrencesByDefault <-> showRecurrences, pro
     (env.harness.document.querySelector('.cami-editor-modal .btn-modal-close') as unknown as HTMLElement).click();
     await waitUntil('éditeur fermé', () => env.harness.document.querySelector('.cami-editor-modal') === null);
 
-    // Cliquer « Terminer l'occurrence » -> l'occurrence 2026-05-22 est matérialisée terminée et retirée des virtuelles
-    (env.root.querySelector('[data-action="complete-occurrence"]') as HTMLElement).click();
-    await waitUntil('occurrence 2026-05-22 retirée des virtuelles et 2026-05-29 présente', () => {
-      const doneVirtual = env.root.querySelector(
-        `[data-virtual-occurrence="true"][data-occurrence-key="${recurringDueOnly.id}|2026-05-22|1"]`
-      );
+    // Cocher Terminé sur le maître -> historique créé (termine) + maître avancé à 2026-05-22 (toujours actif en 1re ligne)
+    const masterDoneCb = env.root.querySelector(
+      `[data-record-id="${recurringDueOnly.id}"] [data-list-toggle-done="true"]`
+    ) as HTMLInputElement;
+    masterDoneCb.checked = true;
+    masterDoneCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    await waitUntil('maître avancé à 2026-05-22 et prochaine virtuelle à 2026-05-29', () => {
+      const masterRow = env.root.querySelector(`[data-record-id="${recurringDueOnly.id}"]`);
       const nextVirtual = env.root.querySelector(
-        `[data-virtual-occurrence="true"][data-occurrence-key="${recurringDueOnly.id}|2026-05-29|2"]`
+        `[data-virtual-occurrence="true"][data-occurrence-key="${recurringDueOnly.id}|2026-05-29|1"]`
       );
-      return doneVirtual === null && nextVirtual !== null;
+      return masterRow?.getAttribute('data-primary-date') === '2026-05-22' && nextVirtual !== null;
     });
-    // La série parente reste active (non clôturée)
     const seriesAfter = (await env.client.getRecord(recurringDueOnly.id)).record;
     assert.equal(seriesAfter?.statusCode, 'active');
+    assert.equal(seriesAfter?.dueLocal, '2026-05-22');
   } finally {
     teardown(env, renderer);
   }
@@ -964,14 +971,16 @@ test('Flux 7 — Projection récurrences (passé + à venir, annuelle today+1j, 
     toInp.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
     (env.harness.document.querySelector('.cami-filters-panel .btn-modal-close') as unknown as HTMLElement).click();
 
-    await waitUntil('filtre dateRange explicite appliqué', () => {
+    await waitUntil('filtre dateRange explicite appliqué (maître hors plage => 0 virtuelle)', () => {
       return (
-        env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-02-15|1"]`) === null &&
-        env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-04-15|3"]`) !== null &&
-        env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-06-15|5"]`) !== null
+        env.root.querySelector(`[data-record-id="${pastMonthly.id}"]`) === null &&
+        env.root.querySelectorAll(`[data-series-record-id="${pastMonthly.id}"]`).length === 0 &&
+        env.root.querySelector(`[data-record-id="${anchoredStart.id}"]`) !== null &&
+        env.root.querySelector(`[data-occurrence-key="${anchoredStart.id}|2026-06-06|1"]`) !== null
       );
     });
-    assert.equal(env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-07-15|6"]`), null);
+    assert.equal(env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-04-15|3"]`), null);
+    assert.equal(env.root.querySelector(`[data-occurrence-key="${yearlyFuture.id}|2027-05-16|1"]`), null);
   } finally {
     teardown(env, renderer);
   }
@@ -1102,17 +1111,17 @@ test('Flux 8 — Clic direct [data-action-id="show_recurrences"] (aria-pressed, 
       'La clé matérialisée doit utiliser l’ancre endLocal (2026-05-09)'
     );
 
-    // 2e clic direct -> aria-pressed="false", classe retirée, occurrences virtuelles remasquées (sauf l'occurrence active promue d'endAnchored)
+    // 2e clic direct -> aria-pressed="false", 0 occurrence virtuelle affichée, maître endAnchored avancé visible à 2026-06-09
     (env.root.querySelector('.cami-header [data-action-id="show_recurrences"]') as HTMLElement).click();
-    await waitUntil('occurrences virtuelles remasquées au 2e clic', () => {
+    await waitUntil('occurrences virtuelles remasquées au 2e clic et maître avancé visible', () => {
       const btn = env.root.querySelector('.cami-header [data-action-id="show_recurrences"]');
       const virtuals = Array.from(env.root.querySelectorAll('[data-virtual-occurrence="true"]'));
+      const masterRow = env.root.querySelector(`[data-record-id="${endAnchored.id}"]`);
       return (
         btn?.getAttribute('aria-pressed') === 'false' &&
         !btn.classList.contains('cami-toolbar-action--active') &&
-        env.root.querySelector(`[data-record-id="${endAnchored.id}"]`) === null &&
-        virtuals.length === 1 &&
-        virtuals[0]?.getAttribute('data-occurrence-key') === `${endAnchored.id}|2026-06-09|1`
+        virtuals.length === 0 &&
+        masterRow?.getAttribute('data-primary-date') === '2026-06-09'
       );
     });
   } finally {
@@ -1442,12 +1451,12 @@ test('Flux 11 — Tri par défaut primary_date (start/due/end/custom:*), ordre 2
   }
 });
 
-test('Flux 12 — Case Terminé ponctuel/récurrent occ 0, promotion, zéro virtuelle inactive & enabled:false', async () => {
+test('Flux 12 — Modèle v1 strict : complétion maître récurrent (historique + avance + 1 Undo), zéro virtuelle inactive & enabled:false', async () => {
   const env = await setupEnv();
   let renderer: UniversalRendererController | null = null;
   try {
     const ownerId = env.userContext.getActiveUser()?.userId ?? null;
-    const carnet = makeCarnet(ownerId, 'Carnet Prompt 2', { hideCompletedByDefault: true, hideRecurrencesByDefault: true, primaryDateField: 'due' });
+    const carnet = makeCarnet(ownerId, 'Carnet Prompt 3 V1', { hideCompletedByDefault: true, hideRecurrencesByDefault: true, primaryDateField: 'due' });
     await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
     const ponctuel = makeRec(carnet.id, { title: 'Ponctuel Daté', rankKey: 'a0', timeMode: 'date_only', dueLocal: '2026-05-18' });
     const series = makeRec(carnet.id, { title: 'Série Active', rankKey: 'a1', timeMode: 'date_only', dueLocal: '2026-05-15', facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1 } } } });
@@ -1471,10 +1480,12 @@ test('Flux 12 — Case Terminé ponctuel/récurrent occ 0, promotion, zéro virt
     toggleCb(`[data-record-id="${ponctuel.id}"] [data-list-toggle-done="true"]`, false);
     await waitUntil('ponctuel rouvert', () => env.root.querySelector(`[data-record-id="${ponctuel.id}"]`)?.getAttribute('data-status-code') === 'active');
     toggleCb(`[data-record-id="${series.id}"] [data-list-toggle-done="true"]`, true);
-    await waitUntil('occ 0 matérialisée et occ 1 promue', () => env.root.querySelector(`[data-occurrence-key="${series.id}|2026-05-22|1"]`) !== null && env.root.querySelector(`[data-occurrence-key="${series.id}|2026-05-15|0"]`)?.classList.contains('cami-list-row--completed') === true && env.root.querySelector(`[data-record-id="${series.id}"]`) === null);
-    const mat0Id = env.root.querySelector(`[data-occurrence-key="${series.id}|2026-05-15|0"]`)!.getAttribute('data-record-id')!;
-    toggleCb(`[data-record-id="${mat0Id}"] [data-list-toggle-done="true"]`, false);
-    await waitUntil('occ 0 rouverte sans doublon', () => env.root.querySelector(`[data-record-id="${mat0Id}"]`)?.getAttribute('data-status-code') === 'active' && env.root.querySelector(`[data-record-id="${series.id}"]`) === null);
+    await waitUntil('historique créé et maître avancé à 2026-05-22', () => env.root.querySelector(`[data-record-id="${series.id}"]`)?.getAttribute('data-primary-date') === '2026-05-22' && env.root.querySelector(`[data-occurrence-key="${series.id}|2026-05-15|0"]`)?.classList.contains('cami-list-row--completed') === true);
+    const histId = env.root.querySelector(`[data-occurrence-key="${series.id}|2026-05-15|0"]`)!.getAttribute('data-record-id')!;
+    assert.equal(((await env.client.getRecord(histId)).record!.facets.recurrences as Record<string, unknown>)?.enabled, true);
+    assert.equal(env.root.querySelectorAll(`[data-virtual-occurrence="true"][data-series-record-id="${histId}"]`).length, 0);
+    assert.equal((await env.commandBus.undo(carnet.id)).ok, true);
+    await waitUntil('Undo restaure le maître à 2026-05-15 sans historique', () => env.root.querySelector(`[data-record-id="${series.id}"]`)?.getAttribute('data-primary-date') === '2026-05-15' && env.root.querySelector(`[data-occurrence-key="${series.id}|2026-05-15|0"]`) === null);
     for (const statusCode of ['termine', 'archivable', 'supprime'] as const) await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: makeRec(carnet.id, { title: `Inact ${statusCode}`, rankKey: 'b0', timeMode: 'date_only', dueLocal: '2026-05-15', statusCode, facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1 } } } }) });
     await setToggles(['showRecurrences', 'showCompleted', 'showArchivable']);
     await flush(60);

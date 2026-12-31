@@ -39,7 +39,7 @@ const VALID_REOPEN_STATUSES: ReadonlySet<string> = new Set([
   'reporte',
 ]);
 
-export type WbsCompleteChoice = 'branch' | 'parent_only' | 'cancel';
+export type WbsCompleteChoice = 'branch' | 'cancel';
 
 export interface ToggleDoneContext {
   readonly doc: Document;
@@ -165,16 +165,6 @@ export function openWbsCompleteChoiceModal(params: {
     branchBtn.mount(footer);
     buttons.push(branchBtn);
 
-    const parentBtn = createButton({
-      label: i18nSvc.t('workspace.wbs_complete_parent_only'),
-      variant: 'neutral',
-      doc,
-      onClick: () => closeWith('parent_only'),
-    });
-    parentBtn.element.setAttribute('data-wbs-complete-choice', 'parent_only');
-    parentBtn.mount(footer);
-    buttons.push(parentBtn);
-
     const cancelBtn = createButton({
       label: i18nSvc.t('action.cancel'),
       variant: 'ghost',
@@ -246,14 +236,14 @@ export async function handleToggleRecordDone(
   targetDone: boolean
 ): Promise<boolean> {
   const occMeta = ctx.projectedOccurrences[recordId];
-  if (targetDone && occMeta?.isVirtualOccurrence) {
-    return executeOccurrenceAction(ctx, 'complete', occMeta.seriesRecordId, occMeta.occurrenceKey);
+  // Modèle v1 strict : les occurrences virtuelles ne sont pas cochables directement.
+  if (occMeta?.isVirtualOccurrence) {
+    return false;
   }
 
-  const realId = occMeta?.isVirtualOccurrence ? occMeta.seriesRecordId : recordId;
   const record =
     ctx.items.find((r) => r.id === recordId) ??
-    (ctx.queryBus ? await ctx.queryBus.getRecord(realId) : null);
+    (ctx.queryBus ? await ctx.queryBus.getRecord(recordId) : null);
   if (!record || ctx.isDisposed()) return false;
 
   if (
@@ -313,24 +303,25 @@ export async function handleToggleRecordDone(
   if (ctx.isDisposed()) return false;
   const activeDescendants = collectActiveWbsDescendants(allItems, record.id);
 
-  let choice: WbsCompleteChoice = 'parent_only';
+  let closeBranch = false;
   if (activeDescendants.length > 0) {
-    choice = await openWbsCompleteChoiceModal({
+    const choice = await openWbsCompleteChoiceModal({
       doc: ctx.doc,
       stack: ctx.stack,
       i18nSvc: ctx.i18nSvc,
       parentTitle: record.title,
       activeChildrenCount: activeDescendants.length,
     });
-    if (choice === 'cancel' || ctx.isDisposed()) {
+    if (choice !== 'branch' || ctx.isDisposed()) {
       await ctx.onRequestRefresh();
       return false;
     }
+    closeBranch = true;
   }
 
   const res = await ctx.runInternalDispatch(() => {
-    if (choice === 'branch' && activeDescendants.length > 0) {
-      const targets = [record, ...activeDescendants];
+    if (closeBranch && activeDescendants.length > 0) {
+      const targets = [...activeDescendants.slice().reverse(), record];
       return ctx.commandBus.dispatchBatch({
         batchId: generateUuidV7(ts),
         carnetId: ctx.activeSpace.id,
@@ -381,26 +372,24 @@ export async function handleActionBarToggleDone(
   if (targetIds.length === 1) {
     const id = targetIds[0];
     const occMeta = ctx.projectedOccurrences[id];
+    const targetRealId = occMeta?.isVirtualOccurrence ? occMeta.seriesRecordId : id;
     const existing =
-      ctx.items.find((r) => r.id === id) ??
-      (ctx.queryBus
-        ? await ctx.queryBus.getRecord(occMeta?.isVirtualOccurrence ? occMeta.seriesRecordId : id)
-        : null);
+      ctx.items.find((r) => r.id === targetRealId) ??
+      (ctx.queryBus ? await ctx.queryBus.getRecord(targetRealId) : null);
     if (!existing || ctx.isDisposed()) return false;
-    const nextDone = occMeta?.isVirtualOccurrence ? true : existing.statusCode !== 'termine';
-    return handleToggleRecordDone(ctx, id, nextDone);
+    return handleToggleRecordDone(ctx, targetRealId, existing.statusCode !== 'termine');
   }
 
   const resolvedRecords: CanonicalRecord[] = [];
   const seenIds = new Set<string>();
   for (const id of targetIds) {
     const meta = ctx.projectedOccurrences[id];
-    const realId = meta?.isVirtualOccurrence ? meta.seriesRecordId : id;
-    if (seenIds.has(realId)) continue;
-    seenIds.add(realId);
+    if (meta?.isVirtualOccurrence) continue;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
     const rec =
       ctx.items.find((r) => r.id === id) ??
-      (ctx.queryBus ? await ctx.queryBus.getRecord(realId) : null);
+      (ctx.queryBus ? await ctx.queryBus.getRecord(id) : null);
     if (rec) resolvedRecords.push(rec);
   }
   if (resolvedRecords.length === 0 || ctx.isDisposed()) return false;

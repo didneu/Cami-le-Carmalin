@@ -237,17 +237,30 @@ export function createListViewDragAndDropController(
     }
 
     const rect = readRowRect(row);
+    const effectiveNesting = activeDrag.isVirtual ? false : nesting;
     const position: ListRecordHierarchyDropPosition = rect && Number.isFinite(clientY)
-      ? computeHierarchyHoverZone(clientY, rect, nesting)
+      ? computeHierarchyHoverZone(clientY, rect, effectiveNesting)
       : 'after';
-    const move = computeHierarchyMovePlan({
+    let move = computeHierarchyMovePlan({
       records: ctx.records,
       movedRecordId: activeDrag.movedRecordId,
       targetRecordId: targetId,
       position,
-      dndNestingEnabled: nesting,
+      dndNestingEnabled: effectiveNesting,
       adoptTargetDateOnDrop: adoptDate,
     });
+    const rowDateRaw = row.getAttribute('data-primary-date')?.trim().slice(0, 10) ?? '';
+    const rowDate = /^\d{4}-\d{2}-\d{2}$/.test(rowDateRaw) ? rowDateRaw : null;
+    if (activeDrag.isVirtual) {
+      const targetDate = rowDate ?? move.adoptedPrimaryDate;
+      if (move.blockedReason === 'locked_noop' && position !== 'inside') {
+        move = { ...move, blockedReason: undefined, adoptedPrimaryDate: targetDate };
+      } else if (!move.blockedReason && targetDate && move.adoptedPrimaryDate !== targetDate) {
+        move = { ...move, adoptedPrimaryDate: targetDate };
+      }
+    } else if (adoptDate && !move.blockedReason && rowDate && move.adoptedPrimaryDate !== rowDate) {
+      move = { ...move, adoptedPrimaryDate: rowDate };
+    }
     visuals.markRowHover(row, move);
     hoverState = { targetRecordId: targetId, move };
     visuals.updateBadge(move, clientX, clientY);

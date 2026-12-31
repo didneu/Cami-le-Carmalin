@@ -175,8 +175,10 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
           if (recordId === null) {
             bar.deactivateRecord();
           } else {
-            const target = cache.items.find((r) => r.id === recordId);
-            bar.activateRecord(recordId, target?.title);
+            const occMeta = cache.projectedOccurrences[recordId];
+            const barId = occMeta?.isVirtualOccurrence ? occMeta.seriesRecordId : recordId;
+            const target = cache.items.find((r) => r.id === barId) ?? cache.items.find((r) => r.id === recordId);
+            bar.activateRecord(barId, target?.title);
           }
         } finally {
           syncingLiveView = false;
@@ -200,9 +202,13 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       onSelectionChange: (nextSelected) => {
         const bar = d.getActionBar();
         if (!bar) return;
+        const filtered = new Set<string>();
+        for (const id of nextSelected) {
+          if (!cache.projectedOccurrences[id]?.isVirtualOccurrence) filtered.add(id);
+        }
         syncingLiveView = true;
         try {
-          bar.setSelectedIds(nextSelected);
+          bar.setSelectedIds(filtered);
         } finally {
           syncingLiveView = false;
         }
@@ -546,7 +552,9 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     },
     selectAllVisible(): void {
       const bar = d.getActionBar();
-      const items = liveViewCache?.items ?? [];
+      const items = (liveViewCache?.items ?? []).filter(
+        (r) => !liveViewCache?.projectedOccurrences[r.id]?.isVirtualOccurrence
+      );
       if (!bar || items.length === 0) return;
       const cur = bar.getState().selectedIds;
       const allSel = cur.size >= items.length;

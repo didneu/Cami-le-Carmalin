@@ -489,6 +489,7 @@ export function createListViewController(initialCtx: ListViewMountContext): List
       trackButton,
       onReorder: emitReorder,
       onToggleSelect: (recordId, checked) => {
+        if (ctx.projectedOccurrences?.[recordId]?.isVirtualOccurrence) return;
         const next = new Set(selectedIds);
         if (checked) next.add(recordId);
         else next.delete(recordId);

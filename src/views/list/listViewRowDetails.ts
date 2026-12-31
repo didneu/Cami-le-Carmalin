@@ -50,8 +50,7 @@ export interface RenderRowDetailsParams {
   readonly nowMs: number;
   readonly signal: AbortSignal;
   readonly trackButton: (ctrl: ButtonController, parent: HTMLElement) => void;
-  readonly onCompleteOccurrence?: (seriesRecordId: UUIDv7, occKey: RecurrenceIdempotencyKey) => void;
-  readonly onDetachOccurrence?: (seriesRecordId: UUIDv7, occKey: RecurrenceIdempotencyKey) => void;
+  readonly onOpenRecord?: (recordId: UUIDv7, occKey?: RecurrenceIdempotencyKey | null) => void;
 }
 
 function isPlainObj(value: unknown): value is Record<string, unknown> {
@@ -296,7 +295,7 @@ export function buildListRowDetailsElement(params: RenderRowDetailsParams): HTML
           ? i18nSvc.t('list.details_occurrence_detached', { date: originDate })
           : i18nSvc.t('list.details_occurrence_date', { date: originDate })
       );
-    } else if (recState.isRecurring && recParts.length === 0) {
+    } else if ((recState.isRecurring || recState.isException) && recParts.length === 0) {
       recParts.push(
         i18nSvc.t(
           recState.isException ? 'badge.recurrence_exception' : 'badge.recurrence_standard'
@@ -364,39 +363,22 @@ export function buildListRowDetailsElement(params: RenderRowDetailsParams): HTML
   if (
     !params.readOnly &&
     !params.includeTrashed &&
-    occMeta &&
-    !occMeta.isDetachedOccurrence &&
-    (params.onCompleteOccurrence || params.onDetachOccurrence)
+    occMeta?.isVirtualOccurrence &&
+    params.onOpenRecord
   ) {
     const actionsBar = mkEl(doc, 'div', 'cami-list-row-details-actions cami-no-print');
-    if (params.onCompleteOccurrence) {
-      const completeBtn = createButton({
-        label: i18nSvc.t('brique.recurrences.complete_occ_btn'),
-        variant: 'primary',
-        labelMode: 'text_only',
-        doc,
-        onClick: () => {
-          params.onCompleteOccurrence?.(occMeta.seriesRecordId, occMeta.occurrenceKey);
-        },
-      });
-      completeBtn.element.setAttribute('data-action', 'complete-occurrence');
-      completeBtn.element.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
-      params.trackButton(completeBtn, actionsBar);
-    }
-    if (params.onDetachOccurrence) {
-      const detachBtn = createButton({
-        label: i18nSvc.t('brique.recurrences.detach_occ_btn'),
-        variant: 'neutral',
-        labelMode: 'text_only',
-        doc,
-        onClick: () => {
-          params.onDetachOccurrence?.(occMeta.seriesRecordId, occMeta.occurrenceKey);
-        },
-      });
-      detachBtn.element.setAttribute('data-action', 'detach-occurrence');
-      detachBtn.element.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
-      params.trackButton(detachBtn, actionsBar);
-    }
+    const editMasterBtn = createButton({
+      label: i18nSvc.t('brique.recurrences.edit_master_btn'),
+      variant: 'primary',
+      labelMode: 'text_only',
+      doc,
+      onClick: () => {
+        params.onOpenRecord?.(occMeta.seriesRecordId, null);
+      },
+    });
+    editMasterBtn.element.setAttribute('data-action', 'edit-master-record');
+    editMasterBtn.element.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
+    params.trackButton(editMasterBtn, actionsBar);
     panel.appendChild(actionsBar);
   }
 

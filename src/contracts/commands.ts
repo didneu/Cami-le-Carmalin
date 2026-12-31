@@ -136,6 +136,8 @@ export type AppCommand =
       readonly seriesRecordId: UUIDv7;
       readonly idempotencyKey: RecurrenceIdempotencyKey;
       readonly overridePatch: Partial<CanonicalRecord>;
+      /** Réabsorption v1 (`J1 -> J2 -> J1`) : supprime l'exception redondante en 1 Undo atomique. */
+      readonly reabsorbRecordId?: UUIDv7;
     })
   | (AppCommandBase & {
       readonly kind: 'space.upsert';

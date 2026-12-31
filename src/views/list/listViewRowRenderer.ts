@@ -139,6 +139,7 @@ export function renderListRows(params: RenderRowsParams): void {
   for (const row of visibleRows) {
     const rec = row.record;
     const occMeta = params.projectedOccurrences?.[rec.id] ?? null;
+    const isVirtual = Boolean(occMeta?.isVirtualOccurrence);
     const isCompleted = rec.statusCode === 'termine';
     const isActive = params.activeRecordId === rec.id;
     const isDetailsExpanded = expandedDetailIds.has(rec.id);
@@ -147,7 +148,7 @@ export function renderListRows(params: RenderRowsParams): void {
       record: rec,
       primaryDateField,
       nowMs,
-      isVirtual: Boolean(occMeta?.isVirtualOccurrence),
+      isVirtual,
       i18nSvc,
     });
 
@@ -217,7 +218,7 @@ export function renderListRows(params: RenderRowsParams): void {
       mainCell.appendChild(chevron);
     }
 
-    if (!params.readOnly && !params.includeTrashed) {
+    if (!params.readOnly && !params.includeTrashed && !isVirtual) {
       const doneSlot = mkEl(doc, 'span', 'cami-list-done-slot cami-no-print');
       doneSlot.addEventListener('click', (ev: Event) => ev.stopPropagation(), { signal });
       doneSlot.addEventListener(
@@ -280,7 +281,11 @@ export function renderListRows(params: RenderRowsParams): void {
       'dblclick',
       (ev: Event) => {
         ev.stopPropagation();
-        params.onOpenRecord?.(rec.id, occMeta?.occurrenceKey ?? null);
+        if (isVirtual && occMeta) {
+          params.onOpenRecord?.(occMeta.seriesRecordId, null);
+        } else {
+          params.onOpenRecord?.(rec.id, occMeta?.occurrenceKey ?? null);
+        }
       },
       { signal }
     );
@@ -300,7 +305,7 @@ export function renderListRows(params: RenderRowsParams): void {
 
     if (showRecurrences) {
       const recState = resolveRecordRecurrenceState(rec);
-      if (recState.isRecurring || occMeta) {
+      if (recState.isRecurring || recState.isException || occMeta) {
         const isException = recState.isException || Boolean(occMeta?.isDetachedOccurrence);
         const stateLabel = i18nSvc.t(
           isException ? 'badge.recurrence_exception' : 'badge.recurrence_standard'
@@ -404,7 +409,7 @@ export function renderListRows(params: RenderRowsParams): void {
       metaCell.appendChild(trashActions);
     }
 
-    if (!params.readOnly) {
+    if (!params.readOnly && !isVirtual) {
       const isSelected = selectedIds.has(rec.id);
       const getSelectAria = (checked: boolean): string =>
         i18nSvc.t(checked ? 'listView.deselect_row_aria' : 'listView.select_row_aria', {
@@ -465,8 +470,7 @@ export function renderListRows(params: RenderRowsParams): void {
           nowMs,
           signal,
           trackButton: params.trackButton,
-          onCompleteOccurrence: params.onCompleteOccurrence,
-          onDetachOccurrence: params.onDetachOccurrence,
+          onOpenRecord: params.onOpenRecord,
         })
       );
     }

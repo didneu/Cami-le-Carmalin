@@ -102,7 +102,7 @@ export function executeActionBarCommand(deps: ActionBarDispatchDeps): void {
     const rawId = targetIds[0];
     const occMeta = deps.projectedOccurrences?.[rawId];
     const recId = occMeta?.isVirtualOccurrence ? occMeta.seriesRecordId : rawId;
-    const occurrenceKey = occMeta?.occurrenceKey ?? null;
+    const occurrenceKey = occMeta?.isVirtualOccurrence ? null : (occMeta?.occurrenceKey ?? null);
     void Promise.all([
       deps.queryBus.getRecord(recId),
       deps.queryBus.queryRecords({
@@ -140,7 +140,7 @@ export function executeActionBarCommand(deps: ActionBarDispatchDeps): void {
         parentCandidates: items.map((r) => ({ id: r.id, title: r.title })),
         descendantIds,
         onSaved: (nextTitle) => {
-          deps.actionBar?.activateRecord(rawId, nextTitle);
+          deps.actionBar?.activateRecord(recId, nextTitle);
         },
         onDelete: deps.readOnly
           ? undefined

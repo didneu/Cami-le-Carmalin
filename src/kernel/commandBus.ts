@@ -20,8 +20,8 @@ import {
   type CommandBusDataPort, type CommandFail, type CommandStepHelperContext, type StepOutcome,
   type StepSuccess, type TxAcc, SPACE_UNDO_REMOVE_KEYS_FIELD, clone, dedupeHlcs, dedupeIds,
   doneIrreversible, execPropagateWbsStep, execTransferCarnetStep,
-  extractAccessRule, fail, isClosedStatus, isEntitlementReadOnly, mergeFacets,
-  reopenClosedAncestors, setLru, tombstoneOp, upsertOp,
+  extractAccessRule, fail, hasActiveDescendantsOutside, isClosedStatus, isEntitlementReadOnly,
+  mergeFacets, reopenClosedAncestors, setLru, tombstoneOp, upsertOp,
 } from './commandBusHelpers.ts';
 import { execRecurrenceStep } from './commandBusRecurrenceHelpers.ts';
 import {
@@ -145,11 +145,21 @@ export class CommandBus implements CommandBusContract {
         const aiErr = await this.checkAiLevel2(c);
         if (aiErr) return aiErr;
       }
+      const closingIdsInBatch = new Set<UUIDv7>();
+      for (const c of cmds) {
+        if (
+          c.kind === 'record.update' &&
+          (isClosedStatus(c.patch.statusCode as CanonicalRecord['statusCode']) ||
+            (c.patch.archivedAtMs !== undefined && c.patch.archivedAtMs !== null))
+        ) {
+          closingIdsInBatch.add(c.recordId);
+        }
+      }
       const applied: StepSuccess[] = [];
       for (const c of cmds) {
         let out: StepOutcome;
         try {
-          out = await this.executeStep(c);
+          out = await this.executeStep(c, closingIdsInBatch);
         } catch {
           out = fail('VALIDATION_ERROR');
         }
@@ -273,6 +283,11 @@ export class CommandBus implements CommandBusContract {
           b ? upsertOp('records', b.id, b) : tombstoneOp('records', s.recordId)
         );
       },
+      deleteRecord: async (b) => {
+        await this.opts.dataPort.deleteTombstone('records', b.id);
+        const hlc = (await this.opts.dataPort.getRecord(b.id, true)).record?.hlcUpdated ?? '';
+        return push(b.id, hlc, tombstoneOp('records', b.id), upsertOp('records', b.id, b));
+      },
       saveSpace: async (b, n, opts) => {
         const clean: CanonicalSpace = { ...clone(n), hlcUpdated: '' };
         const s = opts?.removePayloadKeys?.length
@@ -352,7 +367,10 @@ export class CommandBus implements CommandBusContract {
     return out;
   }
 
-  private async executeStep(cmd: AppCommand): Promise<StepOutcome> {
+  private async executeStep(
+    cmd: AppCommand,
+    closingIdsInBatch?: ReadonlySet<UUIDv7>
+  ): Promise<StepOutcome> {
     const aiErr = await this.checkAiLevel2(cmd);
     if (aiErr) return aiErr;
     const dp = this.opts.dataPort;
@@ -378,6 +396,18 @@ export class CommandBus implements CommandBusContract {
           ...clone(b), ...clone(cmd.patch), id: b.id, createdAtMs: b.createdAtMs, createdBy: b.createdBy,
           facets: cmd.patch.facets ? mergeFacets(b.facets, cmd.patch.facets) : clone(b.facets),
         };
+        const transitionsToClosed = isClosedStatus(next.statusCode) && !isClosedStatus(b.statusCode);
+        const transitionsToArchived = next.archivedAtMs !== null && b.archivedAtMs === null;
+        if (transitionsToClosed || transitionsToArchived) {
+          const allowed = new Set<UUIDv7>([b.id, ...(closingIdsInBatch ?? [])]);
+          if (await hasActiveDescendantsOutside(this.stepCtx, [b], allowed)) {
+            return fail(
+              'VALIDATION_ERROR',
+              'notify.wbs_parent_blocked_why',
+              'notify.wbs_parent_blocked_how'
+            );
+          }
+        }
         const undoBefore = clone(b);
         if (cmd.patch.facets) {
           for (const [fk, nextObj] of Object.entries(next.facets)) {

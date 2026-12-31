@@ -307,18 +307,21 @@ export function resolveRecordRecurrenceState(record: CanonicalRecord): {
 } {
   const facets = isRecordObject(record.facets) ? record.facets : {};
   const recFacet = isRecordObject(facets.recurrences) ? facets.recurrences : null;
-  if (recFacet && (recFacet.enabled === false || recFacet.isRecurring === false)) {
-    return { isRecurring: false, isException: false };
-  }
   const isException =
     Boolean(recFacet && recFacet.isException === true) ||
     Boolean(recFacet && recFacet.detached === true);
+  if (isException) {
+    return { isRecurring: false, isException: true };
+  }
+  if (recFacet && (recFacet.enabled === false || recFacet.isRecurring === false)) {
+    return { isRecurring: false, isException: false };
+  }
   const hasOriginKey =
     typeof record.recurrenceOriginKey === 'string' && record.recurrenceOriginKey.trim().length > 0;
   const hasRule = Boolean(recFacet && isRecordObject(recFacet.rule));
   return {
-    isRecurring: hasOriginKey || hasRule || isException,
-    isException,
+    isRecurring: hasOriginKey || hasRule,
+    isException: false,
   };
 }
 
