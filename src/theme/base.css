@@ -2619,6 +2619,31 @@ textarea.cami-field-control {
   margin-bottom: 0;
 }
 
+.cami-editor-draft-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  margin-bottom: 0;
+  border-color: var(--cami-info);
+  border-left-color: var(--cami-info);
+  background-color: var(--cami-surface-active);
+  color: var(--cami-ink);
+}
+
+.cami-editor-draft-banner-text {
+  font-size: calc(0.9rem * var(--cami-scale-ui));
+  font-weight: 500;
+}
+
+.cami-editor-draft-banner-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
 .cami-editor-callout-info {
   border-color: var(--cami-info);
   border-left-color: var(--cami-info);
@@ -3364,6 +3389,15 @@ textarea.cami-field-control {
 .cami-list-row--completed .cami-list-title-btn {
   text-decoration: line-through;
   color: var(--cami-ink-muted);
+}
+
+.cami-list-row[data-search-match="direct"] {
+  box-shadow: inset 0 0 0 1px var(--cami-accent);
+}
+
+.cami-list-row[data-search-match="ancestor"] {
+  opacity: 0.8;
+  border-style: dashed;
 }
 
 .cami-list-row--dragging,

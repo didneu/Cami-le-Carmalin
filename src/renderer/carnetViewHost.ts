@@ -534,6 +534,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
       }
       return tb.readEntityDevicePreferences();
     },
+    dataPort: options.dataPort,
   };
 
   return {
@@ -568,8 +569,22 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
         activeEditorModal = null;
       }
       const { openCarnetEditorModal } = await import('./carnetEditorAndNotice.ts');
+      const { isEditorDraftVaultScoped, loadElementEditorDraft } = await import('./carnetEditorDraftHelpers.ts');
       if (hostDisposed || mySeq !== editorSeq) return null;
-      const ctrl = openCarnetEditorModal(editorDeps, params, (closed) => {
+      let restorableDraft = params.restorableDraft ?? null;
+      if (!params.readOnly && restorableDraft === null) {
+        restorableDraft = await loadElementEditorDraft(
+          options.dataPort,
+          {
+            carnetId: params.space.id,
+            recordId: params.mode === 'edit' ? (params.record?.id ?? null) : null,
+            isVaultScoped: isEditorDraftVaultScoped(params.space, params.record),
+          },
+          options.nowFn()
+        );
+        if (hostDisposed || mySeq !== editorSeq) return null;
+      }
+      const ctrl = openCarnetEditorModal(editorDeps, { ...params, restorableDraft }, (closed) => {
         if (activeEditorModal === closed) activeEditorModal = null;
       });
       activeEditorModal = ctrl;

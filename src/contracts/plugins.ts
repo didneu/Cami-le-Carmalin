@@ -194,6 +194,8 @@ export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly adoptTargetDateOnDrop?: boolean;
   readonly useExternalActionBar?: boolean;
   readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
+  readonly searchDirectMatchIds?: ReadonlySet<string>;
+  readonly searchAncestorIds?: ReadonlySet<string>;
   readonly customFields?: readonly FieldDefinition[];
   readonly statusLabels?: Readonly<Record<string, string>>;
   readonly priorityLabels?: Readonly<Record<string, string>>;

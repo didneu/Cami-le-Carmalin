@@ -33,6 +33,7 @@ export interface EssentialFieldsContext {
   readonly onTimeModeChange: () => void;
   readonly onCapacityChange: () => void;
   readonly onDatesChange?: () => void;
+  readonly onMutate?: () => void;
 }
 
 export interface EssentialFieldRefs {
@@ -112,6 +113,7 @@ export function renderEssentialEditable(ctx: EssentialFieldsContext): EssentialF
     onValue: (val) => {
       draft.title = val;
       titleField.setError(null);
+      ctx.onMutate?.();
     },
   });
   mountBoundField(doc, grid, cleanups, {
@@ -122,7 +124,10 @@ export function renderEssentialEditable(ctx: EssentialFieldsContext): EssentialF
     placeholder: i18n.t('editor.field_description_placeholder'),
     testField: 'description',
     className: 'cami-editor-span-full cami-editor-field-compact',
-    onValue: (val) => writeCoreFacetString(draft, 'description', val),
+    onValue: (val) => {
+      writeCoreFacetString(draft, 'description', val);
+      ctx.onMutate?.();
+    },
   });
   mountBoundField(doc, grid, cleanups, {
     label: i18n.t('editor.field_status'),
@@ -135,6 +140,7 @@ export function renderEssentialEditable(ctx: EssentialFieldsContext): EssentialF
       const parsed = decodeCompositeOption(val);
       draft.statusCode = parsed.code as SystemStatusCode;
       draft.customStatusId = parsed.customId;
+      ctx.onMutate?.();
     },
   });
   if (hasPriorites) {
@@ -152,6 +158,7 @@ export function renderEssentialEditable(ctx: EssentialFieldsContext): EssentialF
         const parsed = decodeCompositeOption(val);
         draft.priorityCode = parsed.code ? (parsed.code as PriorityCode) : null;
         draft.customPriorityId = parsed.customId;
+        ctx.onMutate?.();
       },
     });
   }
@@ -184,6 +191,7 @@ export function renderEssentialEditable(ctx: EssentialFieldsContext): EssentialF
       }
       ctx.onTimeModeChange();
       ctx.onCapacityChange();
+      ctx.onMutate?.();
     },
   });
   mountBoundField(doc, grid, cleanups, {
@@ -196,6 +204,7 @@ export function renderEssentialEditable(ctx: EssentialFieldsContext): EssentialF
     onValue: (val) => {
       draft.dueLocal = val.trim() || null;
       ctx.onCapacityChange();
+      ctx.onMutate?.();
     },
   });
   startCtrl = mountBoundField(doc, grid, cleanups, {
@@ -209,6 +218,7 @@ export function renderEssentialEditable(ctx: EssentialFieldsContext): EssentialF
       draft.startLocal = val.trim() || null;
       endField?.setError(null);
       ctx.onCapacityChange();
+      ctx.onMutate?.();
     },
   });
   endField = mountBoundField(doc, grid, cleanups, {
@@ -222,6 +232,7 @@ export function renderEssentialEditable(ctx: EssentialFieldsContext): EssentialF
       draft.endLocal = val.trim() || null;
       endField?.setError(null);
       ctx.onDatesChange?.();
+      ctx.onMutate?.();
     },
   });
   if (hasDurees) {
@@ -235,6 +246,7 @@ export function renderEssentialEditable(ctx: EssentialFieldsContext): EssentialF
       onValue: (val) => {
         draft.plannedMinutes = parseOptionalMinutes(val);
         plannedField?.setError(null);
+        ctx.onMutate?.();
       },
     });
     actualField = mountBoundField(doc, durRow, cleanups, {
@@ -246,6 +258,7 @@ export function renderEssentialEditable(ctx: EssentialFieldsContext): EssentialF
       onValue: (val) => {
         draft.actualMinutes = parseOptionalMinutes(val);
         actualField?.setError(null);
+        ctx.onMutate?.();
       },
     });
     grid.appendChild(durRow);

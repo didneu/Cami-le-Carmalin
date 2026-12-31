@@ -16,6 +16,11 @@ import {
 } from '../../compute/primaryDateMath.ts';
 import { generateRankKeyBetween } from '../../compute/rankKey.ts';
 
+export {
+  expandSearchAncestorBranches,
+  type ExpandedSearchBranchesResult,
+} from '../../compute/searchAncestorBranches.ts';
+
 /** Profondeur maximale bornée afin de prévenir tout dépassement de pile. */
 export const MAX_WBS_DEPTH = 32;
 

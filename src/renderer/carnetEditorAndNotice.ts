@@ -40,11 +40,17 @@ import {
 import type { ModalController } from '../ui-kit/modal.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
+  createElementEditorDraftSaver,
+  doesDraftDifferFromRecord,
+  isEditorDraftVaultScoped,
+} from './carnetEditorDraftHelpers.ts';
+import {
   buildDraftPreviewRecord,
   checkEditorNearDuplicates,
   mountEditorInteractiveEntities,
   type EditorEntityPrefs,
 } from './carnetEditorToolsHelpers.ts';
+import type { ShellModalsDataPort } from './shellModalsBridge.ts';
 import {
   createBlankCanonicalRecord,
   draftToFacets,
@@ -65,6 +71,7 @@ export interface CarnetEditorOpenParams {
   readonly space: CanonicalSpace;
   readonly activeTableId: UUIDv7 | null;
   readonly record?: CanonicalRecord;
+  readonly restorableDraft?: ElementEditorDraft | null;
   readonly occurrenceKey?: RecurrenceIdempotencyKey | null;
   readonly readOnly: boolean;
   readonly customFields?: readonly FieldDefinition[];
@@ -114,6 +121,7 @@ export interface EditorAndNoticeDeps {
   readonly runInternalDispatch: <T>(fn: () => Promise<T>) => Promise<T>;
   readonly onShareRecords?: (records: readonly CanonicalRecord[], space: CanonicalSpace) => void;
   readonly readEntityPreferences?: () => Promise<EditorEntityPrefs>;
+  readonly dataPort?: Pick<ShellModalsDataPort, 'getDeviceKv' | 'setDeviceKv'>;
 }
 
 function resolveDefaultTimeMode(space: CanonicalSpace): TimeMode {
@@ -352,10 +360,44 @@ export function openCarnetEditorModal(
   const carnetPrimaryDateField = normalizePrimaryDateField(
     params.space.payload?.primaryDateField
   );
+  const draftSaver = !params.readOnly && deps.dataPort
+    ? createElementEditorDraftSaver({
+      dataPort: deps.dataPort,
+      scope: {
+        carnetId: params.space.id,
+        recordId: params.mode === 'edit' ? (params.record?.id ?? null) : null,
+        isVaultScoped: isEditorDraftVaultScoped(params.space, params.record),
+      },
+      nowFn: deps.nowFn,
+    })
+    : null;
+  const restorableDraft =
+    !params.readOnly &&
+    params.restorableDraft &&
+    doesDraftDifferFromRecord(params.restorableDraft, initialDraft)
+      ? params.restorableDraft
+      : null;
+  let draftSavedOrDiscarded = false;
+  let draftDirtySeen = false;
+  const onPageFlush = (): void => {
+    if (draftSaver && !draftSavedOrDiscarded) void draftSaver.flush();
+  };
+  const winRef = params.doc.defaultView;
+  if (draftSaver && winRef) {
+    winRef.addEventListener('pagehide', onPageFlush);
+    params.doc.addEventListener('visibilitychange', onPageFlush);
+  }
+  const detachFlushListeners = (): void => {
+    if (draftSaver && winRef) {
+      winRef.removeEventListener('pagehide', onPageFlush);
+      params.doc.removeEventListener('visibilitychange', onPageFlush);
+    }
+  };
 
   const ctrl = createElementEditorModal({
     mode: params.mode,
     record: initialDraft,
+    restorableDraft,
     carnetToneId: readNonEmptyStr(params.space.payload?.toneId, '1') as CarnetToneId,
     carnetName: params.space.name,
     enabledModules,
@@ -509,8 +551,35 @@ export function openCarnetEditorModal(
         }
       };
     },
-    onSave: (draft) => saveCarnetEditorDraft(deps, params, draft),
-    onClose: () => onClosed(ctrl),
+    onDraftChange: draftSaver
+      ? (draft) => {
+        draftDirtySeen = true;
+        draftSaver.schedule(draft);
+      }
+      : undefined,
+    onDiscardDraft: draftSaver
+      ? async () => {
+        draftSavedOrDiscarded = true;
+        await draftSaver.clear();
+      }
+      : undefined,
+    onSave: async (draft) => {
+      await saveCarnetEditorDraft(deps, params, draft);
+      draftSavedOrDiscarded = true;
+      await draftSaver?.clear();
+    },
+    onClose: (reason) => {
+      detachFlushListeners();
+      if (draftSaver && !draftSavedOrDiscarded) {
+        if (reason !== 'programmatic' && draftDirtySeen) {
+          void draftSaver.clear();
+        } else {
+          void draftSaver.flush();
+        }
+      }
+      draftSaver?.dispose();
+      onClosed(ctrl);
+    },
   });
   ctrl.open();
   return ctrl;

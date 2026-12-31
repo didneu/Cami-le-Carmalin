@@ -154,6 +154,8 @@ export interface BuildListViewDataParams {
   readonly expandedDetailIds?: ReadonlySet<string>;
   readonly dndNestingEnabled?: boolean;
   readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
+  readonly searchDirectMatchIds?: ReadonlySet<string>;
+  readonly searchAncestorIds?: ReadonlySet<string>;
   readonly filters: ViewFiltersState;
   readonly viewHost: CarnetViewHostController;
   readonly commandBus: CommandBus;
@@ -251,6 +253,8 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
     adoptTargetDateOnDrop: true,
     useExternalActionBar: true,
     projectedOccurrences: projectedOccurrencesSafe,
+    searchDirectMatchIds: p.searchDirectMatchIds,
+    searchAncestorIds: p.searchAncestorIds,
     carnetPrimaryDateField: normalizePrimaryDateField(p.activeSpace.payload?.primaryDateField),
     supportsVoiceInput,
     customFields: catalogs.customFields,

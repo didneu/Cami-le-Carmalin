@@ -13,6 +13,10 @@ import { readRecurrenceSummaryInput } from '../i18n/recurrenceSummary.ts';
 import { createButton, type ButtonController } from './button.ts';
 import { mkEl, resolveDoc } from './domUtils.ts';
 import {
+  createElementEditorDraftBanner,
+  type ElementEditorDraftBannerHandle,
+} from './elementEditorDraftBanner.ts';
+import {
   renderEssentialEditable,
   renderEssentialReadOnly,
   type EssentialFieldRefs,
@@ -82,6 +86,9 @@ export interface ElementEditorModalOptions {
     draft: ElementEditorDraft,
     readOnly: boolean
   ) => void | (() => void) | Promise<void | (() => void)>;
+  readonly restorableDraft?: ElementEditorDraft | null;
+  readonly onDraftChange?: (draft: ElementEditorDraft) => void;
+  readonly onDiscardDraft?: () => void | Promise<void>;
   readonly onClose?: (reason: OverlayCloseReason) => void;
   readonly doc?: Document;
   readonly stack?: NavigationOverlayStack;
@@ -104,7 +111,7 @@ export function createElementEditorModal(
   const activeDoc = resolveDoc(options.doc, 'createElementEditorModal');
   const readOnly = Boolean(options.readOnly);
   const idPrefix = `cami-editor-${++editorSeq}`;
-  const draft = cloneEditorDraft(options.record);
+  let draft = cloneEditorDraft(options.record);
   const initialSnapshot = JSON.stringify(draft);
   const hasPriorites = hasEditorModule(options.enabledModules, 'priorites');
   const hasDurees = hasEditorModule(options.enabledModules, 'durees');
@@ -119,6 +126,7 @@ export function createElementEditorModal(
   let nearDupCleanup: (() => void) | null = null;
   let nearDupSeq = 0;
   let entitiesCleanup: (() => void) | null = null;
+  let draftBanner: ElementEditorDraftBannerHandle | null = null;
   const dateListeners = new Set<() => void>();
   let sectionsHandle: ReturnType<typeof buildEditorSections> | null = null;
   const subscribeDatesChange = (listener: () => void): (() => void) => {
@@ -131,6 +139,11 @@ export function createElementEditorModal(
     sectionsHandle?.syncRecurrenceSummary();
     for (const listener of Array.from(dateListeners)) {
       listener();
+    }
+  };
+  const notifyDraftChange = (): void => {
+    if (!readOnly && !savedFlag && !disposed) {
+      options.onDraftChange?.(cloneEditorDraft(draft));
     }
   };
 
@@ -176,6 +189,7 @@ export function createElementEditorModal(
         className: 'cami-editor-field-compact',
         onValue: (val) => {
           draft.startTz = val.trim() || null;
+          notifyDraftChange();
         },
       });
       mountBoundField(activeDoc, tzRow, tzCleanups, {
@@ -187,6 +201,7 @@ export function createElementEditorModal(
         className: 'cami-editor-field-compact',
         onValue: (val) => {
           draft.endTz = val.trim() || null;
+          notifyDraftChange();
         },
       });
     }
@@ -207,140 +222,194 @@ export function createElementEditorModal(
     capacityEl.removeAttribute('hidden');
   };
 
-  const fieldsCtx = {
-    doc: activeDoc,
-    grid,
-    draft,
-    readOnly,
-    hasPriorites,
-    hasDurees,
-    statusOptions: options.statusOptions,
-    priorityOptions: options.priorityOptions,
-    cleanups,
-    onTimeModeChange: () => {
-      renderTzRow();
-      notifyDatesChange();
-    },
-    onCapacityChange: () => {
-      updateCapacity();
-      notifyDatesChange();
-    },
-    onDatesChange: notifyDatesChange,
-  };
   let refs: EssentialFieldRefs = {
     titleField: null,
     endField: null,
     plannedField: null,
     actualField: null,
   };
-  if (readOnly) {
-    renderEssentialReadOnly(fieldsCtx);
-  } else {
-    refs = renderEssentialEditable(fieldsCtx);
-  }
-
-  renderTzRow();
-  updateCapacity();
-  essential.appendChild(grid);
-  essential.appendChild(capacityEl);
-
+  let sections!: ReturnType<typeof buildEditorSections>;
   let nearDupSlot: HTMLElement | null = null;
-  if (options.mode === 'create' && !readOnly && options.onCheckNearDuplicates) {
-    nearDupSlot = mkEl(activeDoc, 'div', 'cami-editor-brique-host');
-    nearDupSlot.setAttribute('data-editor-callout', 'near-duplicates');
-    essential.appendChild(nearDupSlot);
-
-    const runNearDupCheck = (): void => {
-      if (disposed || !nearDupSlot || !options.onCheckNearDuplicates) return;
-      const seq = ++nearDupSeq;
-      if (nearDupCleanup) {
-        nearDupCleanup();
-        nearDupCleanup = null;
-      }
-      const res = options.onCheckNearDuplicates(cloneEditorDraft(draft), nearDupSlot);
-      if (typeof res === 'function') {
-        if (disposed || seq !== nearDupSeq) res();
-        else nearDupCleanup = res;
-      } else if (res && typeof (res as Promise<void | (() => void)>).then === 'function') {
-        void (res as Promise<void | (() => void)>).then((cleanup) => {
-          if (typeof cleanup !== 'function') return;
-          if (disposed || seq !== nearDupSeq) cleanup();
-          else nearDupCleanup = cleanup;
-        }).catch(() => {
-          /* ignore async near-duplicate check error */
-        });
-      }
-    };
-
-    const scheduleNearDupCheck = (): void => {
-      if (disposed) return;
-      if (nearDupTimer !== null) clearTimeout(nearDupTimer);
-      nearDupTimer = setTimeout(() => {
-        nearDupTimer = null;
-        runNearDupCheck();
-      }, 120);
-    };
-
-    grid.addEventListener('input', scheduleNearDupCheck);
-    grid.addEventListener('change', scheduleNearDupCheck);
-    cleanups.push(() => {
-      grid.removeEventListener('input', scheduleNearDupCheck);
-      grid.removeEventListener('change', scheduleNearDupCheck);
-    });
-    if (draft.title.trim().length > 0) runNearDupCheck();
-  }
-
-  mainCol.appendChild(essential);
-
   let entitiesSlot: HTMLElement | null = null;
-  if (options.onMountInteractiveEntities) {
-    entitiesSlot = mkEl(activeDoc, 'div', 'cami-editor-brique-host');
-    entitiesSlot.setAttribute('data-editor-entities-host', 'true');
-    mainCol.appendChild(entitiesSlot);
 
-    const mountRes = options.onMountInteractiveEntities(
-      entitiesSlot,
-      cloneEditorDraft(draft),
-      readOnly
-    );
-    if (typeof mountRes === 'function') {
-      entitiesCleanup = mountRes;
-    } else if (mountRes && typeof (mountRes as Promise<void | (() => void)>).then === 'function') {
-      void (mountRes as Promise<void | (() => void)>).then((cleanup) => {
-        if (typeof cleanup !== 'function') return;
-        if (disposed) cleanup();
-        else entitiesCleanup = cleanup;
-      }).catch(() => {
-        /* ignore async interactive entities mount error */
-      });
+  const disposeBody = (): void => {
+    nearDupSeq += 1;
+    if (nearDupTimer !== null) {
+      clearTimeout(nearDupTimer);
+      nearDupTimer = null;
     }
+    if (nearDupCleanup) {
+      nearDupCleanup();
+      nearDupCleanup = null;
+    }
+    nearDupSlot?.replaceChildren();
+    nearDupSlot = null;
+    if (entitiesCleanup) {
+      entitiesCleanup();
+      entitiesCleanup = null;
+    }
+    entitiesSlot?.replaceChildren();
+    entitiesSlot = null;
+    clearTzRow();
+    sectionsHandle?.dispose();
+    sectionsHandle = null;
+    while (cleanups.length > 0) cleanups.pop()?.();
+    grid.replaceChildren();
+    essential.replaceChildren();
+    mainCol.replaceChildren();
+    layout.replaceChildren();
+  };
+
+  const mountFormBody = (): void => {
+    const fieldsCtx = {
+      doc: activeDoc,
+      grid,
+      draft,
+      readOnly,
+      hasPriorites,
+      hasDurees,
+      statusOptions: options.statusOptions,
+      priorityOptions: options.priorityOptions,
+      cleanups,
+      onTimeModeChange: () => {
+        renderTzRow();
+        notifyDatesChange();
+      },
+      onCapacityChange: () => {
+        updateCapacity();
+        notifyDatesChange();
+      },
+      onDatesChange: notifyDatesChange,
+      onMutate: () => {
+        saveErrorEl.setAttribute('hidden', '');
+        notifyDraftChange();
+      },
+    };
+    refs = { titleField: null, endField: null, plannedField: null, actualField: null };
+    if (readOnly) renderEssentialReadOnly(fieldsCtx);
+    else refs = renderEssentialEditable(fieldsCtx);
+
+    renderTzRow();
+    updateCapacity();
+    essential.appendChild(grid);
+    essential.appendChild(capacityEl);
+
+    if (options.mode === 'create' && !readOnly && options.onCheckNearDuplicates) {
+      nearDupSlot = mkEl(activeDoc, 'div', 'cami-editor-brique-host');
+      nearDupSlot.setAttribute('data-editor-callout', 'near-duplicates');
+      essential.appendChild(nearDupSlot);
+      const runNearDupCheck = (): void => {
+        if (disposed || !nearDupSlot || !options.onCheckNearDuplicates) return;
+        const seq = ++nearDupSeq;
+        if (nearDupCleanup) {
+          nearDupCleanup();
+          nearDupCleanup = null;
+        }
+        const res = options.onCheckNearDuplicates(cloneEditorDraft(draft), nearDupSlot);
+        if (typeof res === 'function') {
+          if (disposed || seq !== nearDupSeq) res();
+          else nearDupCleanup = res;
+        } else if (res && typeof (res as Promise<void | (() => void)>).then === 'function') {
+          void (res as Promise<void | (() => void)>).then((cleanup) => {
+            if (typeof cleanup !== 'function') return;
+            if (disposed || seq !== nearDupSeq) cleanup();
+            else nearDupCleanup = cleanup;
+          }).catch(() => undefined);
+        }
+      };
+      const scheduleNearDupCheck = (): void => {
+        if (disposed) return;
+        if (nearDupTimer !== null) clearTimeout(nearDupTimer);
+        nearDupTimer = setTimeout(() => {
+          nearDupTimer = null;
+          runNearDupCheck();
+        }, 120);
+      };
+      grid.addEventListener('input', scheduleNearDupCheck);
+      grid.addEventListener('change', scheduleNearDupCheck);
+      cleanups.push(() => {
+        grid.removeEventListener('input', scheduleNearDupCheck);
+        grid.removeEventListener('change', scheduleNearDupCheck);
+      });
+      if (draft.title.trim().length > 0) runNearDupCheck();
+    }
+
+    mainCol.appendChild(essential);
+
+    if (options.onMountInteractiveEntities) {
+      entitiesSlot = mkEl(activeDoc, 'div', 'cami-editor-brique-host');
+      entitiesSlot.setAttribute('data-editor-entities-host', 'true');
+      mainCol.appendChild(entitiesSlot);
+      const mountRes = options.onMountInteractiveEntities(
+        entitiesSlot,
+        cloneEditorDraft(draft),
+        readOnly
+      );
+      if (typeof mountRes === 'function') {
+        entitiesCleanup = mountRes;
+      } else if (mountRes && typeof (mountRes as Promise<void | (() => void)>).then === 'function') {
+        void (mountRes as Promise<void | (() => void)>).then((cleanup) => {
+          if (typeof cleanup !== 'function') return;
+          if (disposed) cleanup();
+          else entitiesCleanup = cleanup;
+        }).catch(() => undefined);
+      }
+    }
+
+    mainCol.appendChild(saveErrorEl);
+    sections = buildEditorSections({
+      doc: activeDoc,
+      idPrefix,
+      draft,
+      readOnly,
+      enabledModules: options.enabledModules,
+      carnetPrimaryDateField: options.carnetPrimaryDateField,
+      parentCandidates: options.parentCandidates ?? [],
+      descendantIds: new Set(options.descendantIds ?? []),
+      categoryOptions: options.categoryOptions ?? [],
+      customFields: options.customFields ?? [],
+      fieldRegistry: options.fieldRegistry,
+      links: options.links ?? [],
+      onMountBriqueSection: options.onMountBriqueSection,
+      subscribeDatesChange,
+      onDatesChange: notifyDatesChange,
+      onOpenLinkedRecord: options.onOpenLinkedRecord,
+      onPatch: (patch) => {
+        Object.assign(draft, patch);
+        notifyDraftChange();
+      },
+      onMutate: () => {
+        saveErrorEl.setAttribute('hidden', '');
+        notifyDraftChange();
+      },
+    });
+    sectionsHandle = sections;
+    layout.appendChild(mainCol);
+    layout.appendChild(sections.element);
+  };
+
+  if (!readOnly && options.restorableDraft) {
+    const restorable = options.restorableDraft;
+    draftBanner = createElementEditorDraftBanner({
+      doc: activeDoc,
+      onRestore: () => {
+        draftBanner?.dispose();
+        draftBanner = null;
+        disposeBody();
+        draft = cloneEditorDraft(restorable);
+        mountFormBody();
+        notifyDraftChange();
+      },
+      onDiscard: () => {
+        draftBanner?.dispose();
+        draftBanner = null;
+        void options.onDiscardDraft?.();
+      },
+    });
+    formRoot.appendChild(draftBanner.element);
   }
 
-  mainCol.appendChild(saveErrorEl);
-
-  const sections = buildEditorSections({
-    doc: activeDoc,
-    idPrefix,
-    draft,
-    readOnly,
-    enabledModules: options.enabledModules,
-    carnetPrimaryDateField: options.carnetPrimaryDateField,
-    parentCandidates: options.parentCandidates ?? [],
-    descendantIds: new Set(options.descendantIds ?? []),
-    categoryOptions: options.categoryOptions ?? [],
-    customFields: options.customFields ?? [],
-    fieldRegistry: options.fieldRegistry,
-    links: options.links ?? [],
-    onMountBriqueSection: options.onMountBriqueSection,
-    subscribeDatesChange,
-    onDatesChange: notifyDatesChange,
-    onOpenLinkedRecord: options.onOpenLinkedRecord,
-    onPatch: (patch) => Object.assign(draft, patch),
-    onMutate: () => saveErrorEl.setAttribute('hidden', ''),
-  });
-  sectionsHandle = sections;
-  layout.appendChild(mainCol);
-  layout.appendChild(sections.element);
+  mountFormBody();
   formRoot.appendChild(layout);
 
   if (options.mode === 'edit' && (draft.createdAtMs !== undefined || draft.updatedAtMs !== undefined)) {
@@ -487,26 +556,11 @@ export function createElementEditorModal(
   const cleanupAll = (): void => {
     if (disposed) return;
     disposed = true;
-    nearDupSeq += 1;
-    if (nearDupTimer !== null) {
-      clearTimeout(nearDupTimer);
-      nearDupTimer = null;
-    }
-    if (nearDupCleanup) {
-      nearDupCleanup();
-      nearDupCleanup = null;
-    }
-    nearDupSlot?.replaceChildren();
-    if (entitiesCleanup) {
-      entitiesCleanup();
-      entitiesCleanup = null;
-    }
-    entitiesSlot?.replaceChildren();
-    clearTzRow();
+    draftBanner?.dispose();
+    draftBanner = null;
+    disposeBody();
     dateListeners.clear();
-    sections.dispose();
     while (mountedButtons.length > 0) mountedButtons.pop()?.unmount();
-    while (cleanups.length > 0) cleanups.pop()?.();
   };
 
   const titleKey = readOnly

@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import blueprintCarnet1Raw from '../templates/01-carnet-echeances.json' with { type: 'json' };
-import type { JsonObject } from '../contracts/core.ts';
+import type { JsonObject, JsonValue } from '../contracts/core.ts';
 import type { CarnetBlueprint } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import type { DataWorkerRequest } from '../contracts/workers.ts';
@@ -1141,3 +1141,164 @@ test('Scénario G — DnD Vue Liste : inside (+9 j descendants & dépli B), root
     teardownEnv(env, renderer, true);
   }
 });
+
+test('Couture Prompt 5 — recherche WBS auto-dépliante (restauration à l’effacement) & brouillons éditeur (standard + coffre RAM)', async () => {
+  const env = await setupRealEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const doc = env.harness.document as unknown as Document;
+    const ownerId = env.userContext.getActiveUser()?.userId ?? null;
+    env.userContext.upsertUser({
+      ...env.userContext.getActiveUser()!,
+      dismissedTemplateNotices: ['01-carnet-echeances'],
+    });
+    const carnet = makeCarnetSpaceFromBlueprint(ownerId, 'Carnet Recherche & Brouillons');
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    const gp = makeElementRecord(carnet.id, 'Programme Alpha', 6010, { rankKey: 'a0' });
+    const parent = makeElementRecord(carnet.id, 'Lot Beta', 6020, { parentId: gp.id, rankKey: 'a1' });
+    const leaf = makeElementRecord(carnet.id, 'Zirconium introuvable ailleurs', 6030, {
+      parentId: parent.id,
+      rankKey: 'a2',
+    });
+    const sibling = makeElementRecord(carnet.id, 'Branche non concernée', 6040, { rankKey: 'b0' });
+    for (const rec of [gp, parent, leaf, sibling]) {
+      const r = await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: rec });
+      assert.equal(r.ok, true);
+    }
+
+    renderer = createRendererForEnv(env);
+    await renderer.mount(env.root);
+    await waitUntil(() => env.root.querySelector(`[data-list-record-id="${gp.id}"]`) !== null);
+    // Par défaut : grand-parent et parent repliés, sous-élément niveau 2 masqué
+    assert.equal(env.root.querySelector(`[data-list-record-id="${leaf.id}"]`), null);
+
+    // 1. Recherche ciblant uniquement le sous-élément de niveau 2
+    const searchInput = env.root.querySelector('[data-workspace-search="true"]') as unknown as HTMLInputElement;
+    assert.ok(searchInput);
+    searchInput.value = 'Zirconium';
+    searchInput.dispatchEvent(new MockEvent('input') as unknown as Event);
+
+    await waitUntil(() => env.root.querySelector(`[data-list-record-id="${leaf.id}"]`) !== null);
+    assert.equal(
+      env.root.querySelector(`[data-list-record-id="${gp.id}"]`)?.getAttribute('data-search-match'),
+      'ancestor'
+    );
+    assert.equal(
+      env.root.querySelector(`[data-list-record-id="${parent.id}"]`)?.getAttribute('data-search-match'),
+      'ancestor'
+    );
+    assert.equal(
+      env.root.querySelector(`[data-list-record-id="${leaf.id}"]`)?.getAttribute('data-search-match'),
+      'direct'
+    );
+    assert.equal(env.root.querySelector(`[data-list-record-id="${sibling.id}"]`), null);
+
+    // 2. Effacement de la recherche -> restauration exacte du pliage initial
+    searchInput.value = '';
+    searchInput.dispatchEvent(new MockEvent('input') as unknown as Event);
+    await waitUntil(() => env.root.querySelector(`[data-list-record-id="${sibling.id}"]`) !== null);
+    assert.equal(env.root.querySelector(`[data-list-record-id="${leaf.id}"]`), null);
+    assert.equal(
+      env.root.querySelector(`[data-list-record-id="${gp.id}"]`)?.getAttribute('data-search-match'),
+      null
+    );
+
+    // 3. Brouillon automatique réel sur Carnet standard (local_device_kv)
+    const {
+      buildElementEditorDraftKey,
+      loadElementEditorDraft,
+      purgeVaultEditorDrafts,
+      saveElementEditorDraftNow,
+    } = await import('../renderer/carnetEditorDraftHelpers.ts');
+    const draftKey = buildElementEditorDraftKey(carnet.id, gp.id);
+    const openRowTitle = (id: string): void => {
+      const titleEl = env.root.querySelector(`[data-list-record-id="${id}"] [data-list-title="true"]`) as unknown as HTMLElement;
+      assert.ok(titleEl, `Titre introuvable pour ${id}`);
+      titleEl.dispatchEvent(new MockEvent('dblclick', { bubbles: true }) as unknown as Event);
+    };
+
+    openRowTitle(gp.id);
+    await waitUntil(() => doc.querySelector('[data-editor-field="title"]') !== null);
+    const titleInp1 = doc.querySelector('[data-editor-field="title"]') as unknown as HTMLInputElement;
+    titleInp1.value = 'Programme Alpha BROUILLON';
+    titleInp1.dispatchEvent(new MockEvent('input') as unknown as Event);
+    // Ouvrir un autre élément ferme programmatiquement l'éditeur #1 et flush le brouillon
+    openRowTitle(sibling.id);
+    await flush(30);
+    await waitUntil(() => {
+      const inp = doc.querySelector('[data-editor-field="title"]') as unknown as HTMLInputElement | null;
+      return inp !== null && inp.value === 'Branche non concernée';
+    });
+    const storedStd = await env.client.getDeviceKv(draftKey);
+    assert.ok(storedStd, 'Le brouillon standard doit être persisté dans local_device_kv');
+
+    // Réouverture de gp -> bandeau affiché -> Restaurer -> Enregistrer -> brouillon purgé
+    openRowTitle(gp.id);
+    await waitUntil(() => doc.querySelector('[data-editor-draft-banner="true"]') !== null);
+    (doc.querySelector('[data-editor-draft-action="restore"]') as unknown as HTMLButtonElement).click();
+    assert.equal(
+      (doc.querySelector('[data-editor-field="title"]') as unknown as HTMLInputElement).value,
+      'Programme Alpha BROUILLON'
+    );
+    (doc.querySelector('[data-editor-action="save"]') as unknown as HTMLButtonElement).click();
+    await waitUntil(() => doc.querySelector('[data-editor-field="title"]') === null);
+    const purgedStd = await env.client.getDeviceKv(draftKey);
+    assert.equal(purgedStd, null, 'Le brouillon doit être purgé après enregistrement réussi');
+
+    // 4. Carnet chiffré (vaultScope != null) : zéro lecture/écriture local_device_kv (RAM uniquement)
+    purgeVaultEditorDrafts();
+    const vaultCarnet: CanonicalSpace = {
+      ...carnet,
+      id: generateUuidV7(9000),
+      name: 'Coffre Secret',
+      payload: { ...carnet.payload, vaultScope: 'vault-secret-1' },
+    };
+    const vaultRec = makeElementRecord(vaultCarnet.id, 'Note secrète', 9010, {
+      vaultScope: 'vault-secret-1',
+    });
+    const vaultKey = buildElementEditorDraftKey(vaultCarnet.id, vaultRec.id);
+    let kvCalls = 0;
+    const spyPort = {
+      getDeviceKv: async <T extends JsonValue = JsonValue>(k: string) => {
+        kvCalls += 1;
+        return env.client.getDeviceKv<T>(k);
+      },
+      setDeviceKv: async (k: string, v: JsonValue) => {
+        kvCalls += 1;
+        await env.client.setDeviceKv(k, v);
+      },
+    };
+    await saveElementEditorDraftNow(
+      spyPort,
+      { carnetId: vaultCarnet.id, recordId: vaultRec.id, isVaultScoped: true },
+      {
+        title: 'Note secrète modifiée',
+        statusCode: 'active',
+        priorityCode: 'normale',
+        timeMode: 'none',
+        startLocal: null,
+        endLocal: null,
+        startTz: null,
+        endTz: null,
+        dueLocal: null,
+        reminders: [],
+        parentId: null,
+        facets: {},
+      }
+    );
+    assert.equal(kvCalls, 0, 'Zéro appel local_device_kv en coffre chiffré');
+    const diskRow = await env.client.getDeviceKv(vaultKey);
+    assert.equal(diskRow, undefined, 'Zéro ligne sur disque/SQLite pour un Carnet chiffré');
+    const ramLoaded = await loadElementEditorDraft(
+      spyPort,
+      { carnetId: vaultCarnet.id, recordId: vaultRec.id, isVaultScoped: true }
+    );
+    assert.equal(ramLoaded?.title, 'Note secrète modifiée');
+    assert.equal(kvCalls, 0, 'Zéro lecture local_device_kv en coffre chiffré');
+    purgeVaultEditorDrafts(vaultCarnet.id);
+  } finally {
+    teardownEnv(env, renderer, true);
+  }
+});
+

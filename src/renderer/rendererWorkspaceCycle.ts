@@ -54,6 +54,8 @@ interface LivePluginViewCache {
   readonly hiddenArchivableCount: number;
   readonly hiddenRecurrencesCount: number;
   readonly projectedOccurrences: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
+  readonly searchDirectMatchIds?: ReadonlySet<string>;
+  readonly searchAncestorIds?: ReadonlySet<string>;
   readonly filters: ViewFiltersState;
 }
 
@@ -64,6 +66,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
   let activeRecordsBody: RenderedRecordsBodyHandle | null = null;
   const expandedDetailIds = new Set<string>();
   const expandedWbsIds = new Set<string>();
+  let preSearchExpandedWbsIds: Set<string> | null = null;
   let dndNestingEnabled = false;
   let lastTrashCount = 0;
   let lastScopeKey = '';
@@ -155,6 +158,8 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       expandedDetailIds: new Set<string>(expandedDetailIds),
       dndNestingEnabled,
       projectedOccurrences: cache.projectedOccurrences,
+      searchDirectMatchIds: cache.searchDirectMatchIds,
+      searchAncestorIds: cache.searchAncestorIds,
       filters: cache.filters,
       viewHost,
       commandBus: d.commandBus,
@@ -249,6 +254,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     teardownContent();
     const mySeq = entryLoadSeq;
     expandedDetailIds.clear();
+    preSearchExpandedWbsIds = null;
     latestProjectedOccurrences = {};
     lastScopeKey = '';
     d.setCurrentReadOnly(false);
@@ -287,6 +293,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     teardownContent();
     const mySeq = entryLoadSeq;
     expandedDetailIds.clear();
+    preSearchExpandedWbsIds = null;
     latestProjectedOccurrences = {};
     lastScopeKey = '';
     d.setCurrentReadOnly(false);
@@ -376,6 +383,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     if (scopeKey !== lastScopeKey) {
       lastScopeKey = scopeKey;
       expandedDetailIds.clear();
+      preSearchExpandedWbsIds = null;
       d.getActionBar()?.deactivateRecord();
     }
 
@@ -435,6 +443,19 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       });
       if (!loaded) return;
       latestProjectedOccurrences = loaded.projectedOccurrences;
+      const isSearchActive = d.getSearchQuery().trim().length > 0 && !includeTrashed;
+      if (isSearchActive) {
+        if (preSearchExpandedWbsIds === null) {
+          preSearchExpandedWbsIds = new Set<string>(expandedWbsIds);
+        }
+        if (loaded.searchAncestorIds) {
+          for (const ancId of loaded.searchAncestorIds) expandedWbsIds.add(ancId);
+        }
+      } else if (preSearchExpandedWbsIds !== null) {
+        expandedWbsIds.clear();
+        for (const id of preSearchExpandedWbsIds) expandedWbsIds.add(id);
+        preSearchExpandedWbsIds = null;
+      }
 
       d.setTotalCount(loaded.visibleCount);
       pushHdr(loaded.trashCount, loaded.headerTotalCount);
@@ -467,6 +488,8 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
         hiddenArchivableCount: loaded.hiddenArchivableCount,
         hiddenRecurrencesCount: loaded.hiddenRecurrencesCount,
         projectedOccurrences: loaded.projectedOccurrences,
+        searchDirectMatchIds: loaded.searchDirectMatchIds,
+        searchAncestorIds: loaded.searchAncestorIds,
         filters,
       };
       liveViewCache = nextCache;

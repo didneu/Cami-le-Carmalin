@@ -888,4 +888,102 @@ test('ElementEditorModal — P1.2 : sauvegarde récurrence sur ancre custom seul
   }
 });
 
+test('Brouillon automatique — bandeau restaurer/ignorer, onDraftChange et silence en lecture seule', async () => {
+  const harness = installDomHarness();
+  const doc = harness.document as unknown as Document;
+  const stack = createNavigationOverlayStack({ doc });
+  try {
+    const changes: string[] = [];
+    let discardedCount = 0;
+    const editor = createElementEditorModal({
+      mode: 'edit',
+      record: baseDraft({ title: 'Titre initial', facets: { core: { description: 'Desc orig' } } }),
+      restorableDraft: baseDraft({
+        title: 'Titre brouillon',
+        facets: { core: { description: 'Desc brouillon' } },
+      }),
+      carnetToneId: '1',
+      enabledModules: [],
+      statusOptions: STATUS_OPTIONS,
+      priorityOptions: PRIORITY_OPTIONS,
+      onDraftChange: (d) => changes.push(d.title),
+      onDiscardDraft: () => {
+        discardedCount += 1;
+      },
+      onSave: () => undefined,
+      doc,
+      stack,
+    });
+    editor.open();
+    const root = editor.modal.element;
+    const banner = root.querySelector('[data-editor-draft-banner="true"]');
+    assert.ok(banner, 'Le bandeau brouillon doit être affiché');
 
+    // Restauration
+    (root.querySelector('[data-editor-draft-action="restore"]') as HTMLButtonElement).click();
+    assert.equal(root.querySelector('[data-editor-draft-banner="true"]'), null);
+    const titleInput = root.querySelector('[data-editor-field="title"]') as HTMLInputElement;
+    assert.equal(titleInput.value, 'Titre brouillon');
+    assert.equal(editor.getDraft().facets.core && (editor.getDraft().facets.core as Record<string, unknown>).description, 'Desc brouillon');
+    assert.ok(changes.includes('Titre brouillon'), 'onDraftChange doit notifier après restauration');
+
+    // Saisie utilisateur
+    titleInput.value = 'Titre brouillon 2';
+    titleInput.dispatchEvent(new MockEvent('input') as unknown as Event);
+    assert.ok(changes.includes('Titre brouillon 2'), 'onDraftChange doit notifier à la saisie');
+    await editor.close('programmatic');
+
+    // Ignorer le brouillon
+    const editorDiscard = createElementEditorModal({
+      mode: 'edit',
+      record: baseDraft({ title: 'Orig' }),
+      restorableDraft: baseDraft({ title: 'Brouillon à ignorer' }),
+      carnetToneId: '1',
+      enabledModules: [],
+      statusOptions: STATUS_OPTIONS,
+      priorityOptions: PRIORITY_OPTIONS,
+      onDiscardDraft: () => {
+        discardedCount += 1;
+      },
+      onSave: () => undefined,
+      doc,
+      stack,
+    });
+    editorDiscard.open();
+    (editorDiscard.modal.element.querySelector('[data-editor-draft-action="discard"]') as HTMLButtonElement).click();
+    await flushMicrotasks();
+    assert.equal(discardedCount, 1);
+    assert.equal(editorDiscard.modal.element.querySelector('[data-editor-draft-banner="true"]'), null);
+    assert.equal(
+      (editorDiscard.modal.element.querySelector('[data-editor-field="title"]') as HTMLInputElement).value,
+      'Orig'
+    );
+    await editorDiscard.close('programmatic');
+
+    // Lecture seule : ni bandeau ni callback onDraftChange
+    let roChanged = false;
+    const editorRo = createElementEditorModal({
+      mode: 'edit',
+      readOnly: true,
+      record: baseDraft({ title: 'RO' }),
+      restorableDraft: baseDraft({ title: 'Brouillon ignoré en RO' }),
+      carnetToneId: '1',
+      enabledModules: [],
+      statusOptions: STATUS_OPTIONS,
+      priorityOptions: PRIORITY_OPTIONS,
+      onDraftChange: () => {
+        roChanged = true;
+      },
+      onSave: () => undefined,
+      doc,
+      stack,
+    });
+    editorRo.open();
+    assert.equal(editorRo.modal.element.querySelector('[data-editor-draft-banner="true"]'), null);
+    assert.equal(roChanged, false);
+    await editorRo.close('programmatic');
+  } finally {
+    stack.dispose();
+    harness.cleanup();
+  }
+});

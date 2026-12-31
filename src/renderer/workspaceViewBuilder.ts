@@ -14,6 +14,7 @@ import type { ActionBarItem } from '../ui-kit/actionBar.ts';
 import { createButton, type ButtonController } from '../ui-kit/button.ts';
 import { mkEl } from '../ui-kit/domUtils.ts';
 import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
+import { expandSearchAncestorBranches } from '../compute/searchAncestorBranches.ts';
 import {
   isRecurrencesModuleEnabled,
   projectListRecordsWithRecurrences,
@@ -287,6 +288,7 @@ export interface WorkspaceCountsSnapshot {
   readonly hiddenCompletedCount: number;
   readonly hiddenArchivableCount: number;
   readonly materializedOriginKeys: ReadonlySet<string>;
+  readonly allRecords?: readonly CanonicalRecord[];
 }
 
 /** Charge les compteurs (Corbeille, masqués par défaut indépendants) et les clés matérialisées. */
@@ -298,6 +300,7 @@ export async function loadWorkspaceCountsAndKeys(params: {
   readonly explicitStatusFilter: readonly SystemStatusCode[];
   readonly filters: ViewFiltersState;
   readonly pageTotalCount: number;
+  readonly needAllRecords?: boolean;
 }): Promise<WorkspaceCountsSnapshot> {
   const { queryBus, activeSpace, activeTableId, includeTrashed, explicitStatusFilter, filters } = params;
   const kind = activeTableId ? `tbl_${activeTableId}` : undefined;
@@ -333,6 +336,7 @@ export async function loadWorkspaceCountsAndKeys(params: {
     explicitStatusFilter.length === 0;
   const enabledModules = extractEnabledModules(activeSpace);
   const needAllScan =
+    Boolean(params.needAllRecords) ||
     hideCompleted ||
     hideArchivable ||
     isRecurrencesModuleEnabled(enabledModules) ||
@@ -380,12 +384,15 @@ export async function loadWorkspaceCountsAndKeys(params: {
     hiddenCompletedCount,
     hiddenArchivableCount,
     materializedOriginKeys,
+    allRecords: allRes ? allRes.page.items : undefined,
   };
 }
 
 export interface ProjectedWorkspaceQueryResult {
   readonly records: readonly CanonicalRecord[];
   readonly projectedOccurrences: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
+  readonly searchDirectMatchIds?: ReadonlySet<string>;
+  readonly searchAncestorIds?: ReadonlySet<string>;
   readonly visibleCount: number;
   readonly totalInCarnet: number;
   readonly headerTotalCount: number;
@@ -458,6 +465,7 @@ export async function queryAndProjectPluginView(params: {
   });
   if (isStale()) return null;
 
+  const isSearchActive = searchQuery.trim().length > 0;
   const counts = await loadWorkspaceCountsAndKeys({
     queryBus,
     activeSpace,
@@ -466,6 +474,7 @@ export async function queryAndProjectPluginView(params: {
     explicitStatusFilter: explicitStatus,
     filters,
     pageTotalCount: res.page.totalCount,
+    needAllRecords: isSearchActive && !includeTrashed,
   });
   if (isStale()) return null;
 
@@ -479,6 +488,12 @@ export async function queryAndProjectPluginView(params: {
     space: activeSpace,
   });
   if (isStale()) return null;
+
+  const expandedSearch =
+    isSearchActive && !includeTrashed && counts.allRecords
+      ? expandSearchAncestorBranches(projected.records, counts.allRecords)
+      : null;
+  const finalRecords = expandedSearch ? expandedSearch.recordsWithAncestors : projected.records;
   const visibleCount = deferDateRange
     ? projected.records.length
     : Math.max(0, res.page.totalCount + (projected.records.length - res.page.items.length));
@@ -492,8 +507,10 @@ export async function queryAndProjectPluginView(params: {
   const headerTotalCount = includeTrashed ? counts.activeCarnetCount : visibleCount;
 
   return {
-    records: projected.records,
+    records: finalRecords,
     projectedOccurrences: projected.projectedOccurrences,
+    searchDirectMatchIds: expandedSearch?.directMatchIds,
+    searchAncestorIds: expandedSearch?.ancestorIds,
     visibleCount,
     totalInCarnet,
     headerTotalCount,

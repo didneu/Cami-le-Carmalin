@@ -16,6 +16,7 @@ import { MockEvent, installDomHarness } from './helpers/domTestHarness.ts';
 import {
   buildVisibleWbsRows,
   computeReorderRankKey,
+  expandSearchAncestorBranches,
   resolveAccessibleHiddenRecurrencesCount,
   resolveListEmptyStateKind,
 } from '../views/list/listViewWbsHelpers.ts';
@@ -1204,3 +1205,64 @@ test('listView — Prompt 3 DnD : root dropzone, attributs data-*, zones before/
     harness.cleanup();
   }
 });
+
+test('Recherche WBS — expandSearchAncestorBranches isole la branche, gère les cycles et marque direct/ancestor', () => {
+  const gp = makeRecord({ id: 'wbs-gp', title: 'Grand-parent', parentId: null, rankKey: 'a0' });
+  const parent = makeRecord({ id: 'wbs-p', title: 'Parent', parentId: 'wbs-gp', rankKey: 'a1' });
+  const leaf = makeRecord({ id: 'wbs-l', title: 'Cible niveau 2', parentId: 'wbs-p', rankKey: 'a2' });
+  const sibling = makeRecord({ id: 'wbs-sib', title: 'Branche sœur', parentId: null, rankKey: 'b0' });
+  const all = [gp, parent, leaf, sibling];
+
+  const expanded = expandSearchAncestorBranches([leaf], all);
+  assert.deepEqual(
+    expanded.recordsWithAncestors.map((r) => r.id),
+    ['wbs-gp', 'wbs-p', 'wbs-l'],
+    'Les ancêtres doivent être inclus et la branche sœur exclue'
+  );
+  assert.deepEqual(Array.from(expanded.directMatchIds), ['wbs-l']);
+  assert.deepEqual(Array.from(expanded.ancestorIds).sort(), ['wbs-gp', 'wbs-p']);
+
+  // Garde anti-cycle sur données corrompues
+  const cycA = makeRecord({ id: 'cyc-a', title: 'Cycle A', parentId: 'cyc-b', rankKey: 'c0' });
+  const cycB = makeRecord({ id: 'cyc-b', title: 'Cycle B', parentId: 'cyc-a', rankKey: 'c1' });
+  const cycOut = expandSearchAncestorBranches([cycA], [cycA, cycB]);
+  assert.deepEqual(Array.from(cycOut.directMatchIds), ['cyc-a']);
+  assert.deepEqual(Array.from(cycOut.ancestorIds), ['cyc-b']);
+
+  // Correspondance directe qui est aussi parent d'une autre correspondance directe
+  const both = expandSearchAncestorBranches([parent, leaf], all);
+  assert.equal(both.directMatchIds.has('wbs-p'), true);
+  assert.equal(both.ancestorIds.has('wbs-p'), false);
+  assert.equal(both.ancestorIds.has('wbs-gp'), true);
+
+  // Vérification DOM data-search-match="direct" / "ancestor"
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const host = harness.document.createElement('div');
+    harness.document.body.appendChild(host);
+    const ctrl = createListViewController({
+      carnetId: 'carnet-1',
+      space: makeSpace(),
+      container: host as unknown as HTMLElement,
+      readOnly: false,
+      enabledModules: [],
+      records: expanded.recordsWithAncestors,
+      expandedIds: expanded.ancestorIds,
+      searchDirectMatchIds: expanded.directMatchIds,
+      searchAncestorIds: expanded.ancestorIds,
+      doc,
+    });
+    const gpRow = host.querySelector('[data-record-id="wbs-gp"]');
+    const pRow = host.querySelector('[data-record-id="wbs-p"]');
+    const lRow = host.querySelector('[data-record-id="wbs-l"]');
+    assert.equal(gpRow?.getAttribute('data-search-match'), 'ancestor');
+    assert.equal(pRow?.getAttribute('data-search-match'), 'ancestor');
+    assert.equal(lRow?.getAttribute('data-search-match'), 'direct');
+    assert.equal(host.querySelector('[data-record-id="wbs-sib"]'), null);
+    ctrl.unmount();
+  } finally {
+    harness.cleanup();
+  }
+});
+

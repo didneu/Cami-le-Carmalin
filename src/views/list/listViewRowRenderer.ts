@@ -60,6 +60,8 @@ export interface RenderRowsParams {
   readonly statusLabels?: Readonly<Record<string, string>>;
   readonly priorityLabels?: Readonly<Record<string, string>>;
   readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
+  readonly searchDirectMatchIds?: ReadonlySet<string>;
+  readonly searchAncestorIds?: ReadonlySet<string>;
   readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
   readonly nowMs?: number;
   readonly signal: AbortSignal;
@@ -117,6 +119,23 @@ function attachKeyboardReorderAndDraggable(
   );
 }
 
+function hasSelectedTextInElement(doc: Document, container: HTMLElement): boolean {
+  try {
+    const sel = doc.defaultView?.getSelection?.();
+    if (!sel || sel.isCollapsed) return false;
+    if (sel.toString().trim().length === 0) return false;
+    const anchor = sel.anchorNode;
+    const focus = sel.focusNode;
+    if (!anchor && !focus) return false;
+    return Boolean(
+      (anchor && container.contains(anchor)) ||
+      (focus && container.contains(focus))
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Rend la liste arborescente WBS dans `params.host`. */
 export function renderListRows(params: RenderRowsParams): void {
   const { doc, i18nSvc, host, records, expandedIds, expandedDetailIds, selectedIds, signal } = params;
@@ -169,6 +188,11 @@ export function renderListRows(params: RenderRowsParams): void {
       li.setAttribute('aria-current', 'true');
     }
     if (row.isOrphanParent) li.setAttribute('data-orphan-parent', 'true');
+    if (params.searchDirectMatchIds?.has(rec.id)) {
+      li.setAttribute('data-search-match', 'direct');
+    } else if (params.searchAncestorIds?.has(rec.id)) {
+      li.setAttribute('data-search-match', 'ancestor');
+    }
     if (occMeta) {
       const ser =
         occMeta.occurrenceKey.serialized ??
@@ -184,6 +208,7 @@ export function renderListRows(params: RenderRowsParams): void {
     li.addEventListener(
       'click',
       () => {
+        if (hasSelectedTextInElement(doc, li)) return;
         params.onToggleRowActivation(rec.id);
       },
       { signal }
@@ -273,6 +298,7 @@ export function renderListRows(params: RenderRowsParams): void {
       'click',
       (ev: Event) => {
         ev.stopPropagation();
+        if (hasSelectedTextInElement(doc, titleBtn)) return;
         params.onToggleRowActivation(rec.id);
       },
       { signal }

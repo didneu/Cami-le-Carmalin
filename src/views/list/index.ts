@@ -60,6 +60,8 @@ export interface ListViewMountContext extends ViewMountContext<HTMLElement> {
   readonly hiddenRecurrencesCount?: number;
   readonly useExternalActionBar?: boolean;
   readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
+  readonly searchDirectMatchIds?: ReadonlySet<string>;
+  readonly searchAncestorIds?: ReadonlySet<string>;
   readonly supportsVoiceInput?: boolean;
   readonly visibleFieldIds?: readonly string[];
   readonly customFields?: readonly FieldDefinition[];
@@ -482,6 +484,8 @@ export function createListViewController(initialCtx: ListViewMountContext): List
       statusLabels: ctx.statusLabels,
       priorityLabels: ctx.priorityLabels,
       projectedOccurrences: ctx.projectedOccurrences,
+      searchDirectMatchIds: ctx.searchDirectMatchIds,
+      searchAncestorIds: ctx.searchAncestorIds,
       carnetPrimaryDateField: resolveListPrimaryDateField(ctx.carnetPrimaryDateField, ctx.space),
       nowMs: ctx.nowMs,
       signal,
