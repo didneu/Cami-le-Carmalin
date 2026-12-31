@@ -1,10 +1,10 @@
 # Collecte cumulative de capitalisation généraliste — Corrections, évolutions, diagnostics et propositions
 
-> **Date de dernière mise à jour :** `30/12/2026`  
+> **Date de dernière mise à jour :** `31/12/2026`  
 > **Portée :** Recueil cumulatif et évolutif de tous les constats, audits, diagnostics, propositions validées, corrections, modifications et ajouts issus des sessions de travail successives de *Cami le Carmalin*.  
 > **Modèles sources :** `Hydrogen`, `Helium` & `Neon` (diagnostics, cadrages, propositions et exécutions validées par l'utilisateur) — **Destination :** nouveau chat vierge `Neon` (Mode Max) pour **Étape 6 — Capitalisation généraliste** ([`GABARITS_AUDITS.md §1`](./GABARITS_AUDITS.md)).  
 > **Version applicative :** `v2.0.0.0` (inchangée, aucune incrémentation de `APP_VERSION`).  
-> **Statut des règles :** ce document est une collecte factuelle autonome cumulative *(lots A–G, I, J, K & L : `0` fichier de règles modifié ; lot H : mise à jour ciblée de `REGLES_CONCEPTION_DEV.md` et `REGLES_UI_UX.md` après accord explicite de l'utilisateur selon `REGLES_PROJET.md §2.0`)*.
+> **Statut des règles :** ce document est une collecte factuelle autonome cumulative *(lots A–G, I, J, K & L : `0` fichier de règles modifié ; lot H : mise à jour ciblée de `REGLES_CONCEPTION_DEV.md` et `REGLES_UI_UX.md` après accord explicite de l'utilisateur ; lot M : mise à jour ciblée de `INSTRUCTIONS_SYSTEME_AI_STUDIO.md` et `REGLES_PROJET.md` après accord explicite de l'utilisateur — `Option R2`, `MEMO_EXECUTION_COURTE.md` strictement intact — selon `REGLES_PROJET.md §2.0`)*.
 
 ---
 
@@ -21,7 +21,8 @@
 - **Lot I** *(sections I.1 à I.7)* — **Diagnostic causes racines #3 (absence de mode « sans récurrence » par défaut), #4 (case « Terminé » sans effet), #5 (occurrences virtuelles sur éléments inactifs) & rédaction de `PROMPTS_ACTIFS.md` (2 prompts `[Helium]` + 1 audit N+1 `[Neon]`)**
 - **Lot J** *(sections J.1 à J.7)* — **Diagnostic causes racines #6 (confirmation de sortie intempestive), #7 (retour à l'URL précédente après Enregistrer), #8 (infobulle manquante sur la case de sélection), ajout des Prompts 4 `[Helium]` + 5 N+1 `[Neon]` dans `PROMPTS_ACTIFS.md` & mise à jour de `PLANNING_PROMPTS_FREETIER.md`**
 - **Lot K** *(sections K.1 à K.7)* — **Diagnostic complet Point #6 (Drag & Drop éléments imbriqués + boutons Ligne 2/Modale 1), écart de 8 icônes Clay 3D vs V1, bascule totale Ligne 2 par clic `#brand-logo` sans chevron, allègement démarrage `Option L1` (`491 Ko` ➔ `< 400 Ko`) & remplacement de `PROMPTS_ACTIFS.md` + `PLANNING_PROMPTS_FREETIER.md` (4 prompts `[Helium]`, zéro audit)**
-- **Lot L** *(sections L.1 à L.7 en fin de document)* — **Connexion Google Drive en preview AI Studio sans Firebase (`.env.local`), diagnostic *taratata* (maître invisible / 1ʳᵉ ligne occurrence), barre de progression minimaliste fixe en bas (tous cas), audit comparatif V1/V2 (`SUIVI_ECARTS_V1_V2.md`), arbitrages parité V1 (récurrences/exceptions DnD, maître inactif zéro calcul, WBS strict sans « parent seul », titre `<span role="button">`, recherche ancêtres & brouillons) & génération de `PROMPTS_ACTIFS.md` + `PLANNING_PROMPTS_FREETIER.md` (5 prompts + 1 audit N+1)**
+- **Lot L** *(sections L.1 à L.7)* — **Connexion Google Drive en preview AI Studio sans Firebase (`.env.local`), diagnostic *taratata* (maître invisible / 1ʳᵉ ligne occurrence), barre de progression minimaliste fixe en bas (tous cas), audit comparatif V1/V2 (`SUIVI_ECARTS_V1_V2.md`), arbitrages parité V1 (récurrences/exceptions DnD, maître inactif zéro calcul, WBS strict sans « parent seul », titre `<span role="button">`, recherche ancêtres & brouillons) & génération de `PROMPTS_ACTIFS.md` + `PLANNING_PROMPTS_FREETIER.md` (5 prompts + 1 audit N+1)**
+- **Lot M** *(sections M.1 à M.7 en fin de document)* — **Correctifs récurrences virtuelles (`Option 1B`), repliage au 2ᵉ clic sur occurrence virtuelle (`Option 2A`), bouton icône crayon seule « Modifier l'élément maître » (`Option 3A`), verrouillage gouvernance Profil 2 & devoir d'alerte (`Option R2`), plus diagnostics ouverts (réactivation d'élément récurrent terminé, accès aux données de diagnostic, causes profondes des écarts V1/V2)**
 - **Prompt clé en main (`§8`)** — *Prompt généraliste auto-adaptatif d'analyse des causes profondes, failles de barrières et capitalisation durable couvrant dynamiquement tous les lots présents dans `COLLECTE_CAPITALISATION.md`*
 
 ---
@@ -1316,5 +1317,127 @@ DÉROULEMENT
 4. **Verrouillage noyau des invariants hiérarchiques (`REGLES_CONCEPTION_DEV.md`) :** un invariant structurel parent/enfant (interdiction de clore, supprimer ou archiver un parent seul ayant des enfants actifs) doit être appliqué **à la fois** dans l'interface (absence d'option illégale) et dans le bus de commandes du noyau (rejet garanti même en appel direct ou groupé).
 5. **Contrôle systématique `test:guard` sur tout nouveau document `/regles-evolutions/*.md` (`REGLES_PROJET.md §4`) :** exécuter `npm run test:guard` après la création de tout nouveau fichier Markdown dans `/regles-evolutions/` afin de vérifier immédiatement la présence de la `## Table des matières` enrichie et l'intégrité des liens relatifs.
 
+---
 
+## Lot M — Correctifs récurrences virtuelles (`1B`), repliage au 2ᵉ clic (`2A`), icône crayon seule (`3A`), gouvernance Profil 2 (`R2`) & diagnostics ouverts (réactivation, accès données, écarts V1/V2)
 
+### Table des matières (Lot M)
+
+- **M.1 Contexte, demandes utilisateur & arbitrages validés** — *4 options exécutées (`1B`, `2A`, `3A`, `R2`) + 3 diagnostics/questions ouverts en fin de chat*
+- **M.2 Inventaire des fichiers modifiés (code, tests, règles & documentation)** — *Périmètre exact et respect des plafonds (`ARCHITECTURE_MAP.md`, `ETAT_REPRISE.md`, `dist/`)*
+- **M.3 Causes racines diagnostiquées (corrigées et ouvertes)** — *Projection virtuelle, état actif d'affichage, bouton maître, écarts de gouvernance, bug de réactivation et écarts structurels V1/V2*
+- **M.4 Solutions appliquées & règles mises à jour** — *Détail précis des 4 chantiers exécutés (`1B`, `2A`, `3A`, `R2`) et des options proposées sur les sujets ouverts*
+- **M.5 Vérifications exécutées & preuves factuelles** — *Lint, version, build prod `< 500 Ko`, `483/483` tests, E2E Chromium desktop + mobile*
+- **M.6 Points de vigilance, écarts de processus observés & pistes d'amélioration** — *Faux pas de gouvernance pendant le chat, garde-fou build/test séquentiel, dette préexistante résorbée*
+- **M.7 Pistes structurées pour l'Étape 6 — Capitalisation généraliste (`Neon`, Lot M)** — *Détecteurs mécaniques et règles candidates `Test des 3 OUI`*
+
+### M.1 Contexte, demandes utilisateur & arbitrages validés
+
+- **Session source :** chat interactif de diagnostic, cadrage, gouvernance et exécution (`31/12/2026`, `v2.0.0.0` inchangée).
+- **Phase A — 4 décisions explicitement arbitrées et exécutées après feu vert utilisateur :**
+  1. **Option `1B` (Occurrences virtuelles manquantes sur certains éléments récurrents) :** rendre éligibles tous les statuts ouverts (`active`, `nouveau`, `en_attente`, `bloque`, `reporte`), préserver les occurrences intra-journalières `occIdx >= 1` sur `D_0` (`occurrencesPerDay > 1`), corriger le décompte `count` en `daily + businessDaysOnly` pour que les jours non ouvrés sautés ne consomment plus le quota, et projeter les occurrences virtuelles dans une plage `dateRange` explicite même lorsque la date du maître précède `fromIso`.
+  2. **Option `2A` (Fiche d'une occurrence virtuelle impossible à replier au 2ᵉ clic sur le titre) :** suivre distinctement l'identifiant d'affichage actif (`activeDisplayRecordId`) dans le cycle workspace afin que l'occurrence virtuelle cliquée porte seule `data-active-element="true"` (tout en gardant la barre d'actions liée au maître `M`), permettant un repliage et une désactivation propres au 2ᵉ clic.
+  3. **Option `3A` (Bouton « Modifier l'élément maître » surdimensionné dans la fiche d'une occurrence virtuelle) :** remplacer le gros bouton libellé par un bouton Clay 3D icône seule `36×36` (icône crayon `5B`, aucun texte visible, `title` et `aria-label` explicites = `« Modifier l'élément maître »`).
+  4. **Option `R2` (Fiabilisation de l'observance stricte des règles de cadrage et du devoir d'alerte) :** renforcer `INSTRUCTIONS_SYSTEME_AI_STUDIO.md` et `REGLES_PROJET.md` (Profil 2 par défaut pour toute demande libre, devoir d'alerte + 2–3 options numérotées argumentées + frontière stricte *Proposition ➔ Code* + bandeau de contrôle 1 ligne `[Profil 2 | Devoir d'alerte vérifié | Options numérotées | En attente de feu vert]`), en laissant **`MEMO_EXECUTION_COURTE.md` strictement intact** conformément au refus explicite de l'utilisateur d'y placer des règles.
+- **Phase B — 4 demandes de fin de session (collecte exécutée + 3 sujets ouverts en attente d'accord) :**
+  1. Enrichissement de `COLLECTE_CAPITALISATION.md` avec le présent **Lot M** (sans rien exécuter et **sans jamais modifier la section 8**).
+  2. Diagnostic & propositions d'options pour un nouveau bug : un élément récurrent terminé puis restauré/réactivé conserve ses définitions de récurrence mais n'affiche plus ses occurrences virtuelles.
+  3. Propositions d'options pour donner à l'IA un accès sûr et efficace aux données applicatives lors d'un diagnostic.
+  4. Analyse factuelle des causes profondes des écarts comportementaux et d'interface entre la V1 et la V2.
+
+### M.2 Inventaire des fichiers modifiés (code, tests, règles & documentation)
+
+- **Code applicatif (`src/`, 5 fichiers) :**
+  - `src/compute/recurrenceEngine.ts` — statuts ouverts éligibles, conservation des occurrences `D_0` (`occIdx >= 1`), quota `daily + businessDaysOnly + count`, harmonisation de la projection.
+  - `src/renderer/listRecurrenceProjection.ts` — cohérence des statuts ouverts éligibles et projection des occurrences virtuelles sous filtre `dateRange` même quand la date du maître `< fromIso`.
+  - `src/kernel/commandBusRecurrenceHelpers.ts` — alignement de l'éligibilité et des helpers de récurrence avec `Option 1B`.
+  - `src/renderer/rendererWorkspaceCycle.ts` — suivi de `activeDisplayRecordId` (`Option 2A`) pour distinguer la ligne visuellement active (occurrence virtuelle ou maître) de la cible de la barre d'actions (`activeElementId`).
+  - `src/views/list/listViewRowDetails.ts` — bouton compact `36×36` icône crayon `5B` sans libellé visible (`variant: 'icon-only'`, `labelMode: 'icon_only'`, infobulle `« Modifier l'élément maître »`, `Option 3A`).
+- **Tests (`src/__tests__/`, 4 fichiers) :**
+  - `src/__tests__/recurrenceEngine.test.ts` — nouveaux tests unitaires couvrant `en_attente`/`nouveau`/`bloque`/`reporte`, `occurrencesPerDay > 1` sur `D_0`, `daily + businessDaysOnly + count` et `dateRange`.
+  - `src/__tests__/recurrenceLifecycleAndWbsGuard.test.ts` — couverture du cycle complet récurrences & statuts ouverts.
+  - `src/__tests__/listCountersDoneRecurrencesFlow.test.ts` — alignement de l'assertion `dateRange` (anciennement Prompt 3) sur `Option 1B`.
+  - `src/__tests__/recurrenceV2SummariesAndAnchor.test.ts` — alignement de l'assertion `dateRange` sur `Option 1B`.
+- **Règles (2 fichiers modifiés après accord explicite `Option R2`) :**
+  - `regles-evolutions/INSTRUCTIONS_SYSTEME_AI_STUDIO.md` — Profil 2 par défaut sur demandes libres, obligation de devoir d'alerte + options numérotées + bandeau de contrôle 1 ligne.
+  - `regles-evolutions/REGLES_PROJET.md` — consolidation correspondante de la gouvernance *Proposition ➔ Code* (`MEMO_EXECUTION_COURTE.md` non modifié).
+- **Documentation opérationnelle & collecte (3 fichiers) :**
+  - `ARCHITECTURE_MAP.md` — mise à jour et compactage sous le plafond dur `16 Ko`.
+  - `regles-evolutions/ETAT_REPRISE.md` — clôture propre (`STATUT: INACTIF`, `< 2 Ko`).
+  - `regles-evolutions/COLLECTE_CAPITALISATION.md` — ajout du présent **Lot M** (section 8 strictement inchangée).
+
+### M.3 Causes racines diagnostiquées (corrigées et ouvertes)
+
+#### A. Causes racines corrigées en Phase A (`1B`, `2A`, `3A`, `R2`)
+1. **Occurrences virtuelles manquantes (`1B` — 4 facteurs cumulés) :**
+   - `isSeriesEligible` / `isSeriesActiveForProjection` filtraient trop restrictivement sur `statusCode === 'active'`, excluant les éléments pourtant ouverts (`nouveau`, `en_attente`, `bloque`, `reporte`).
+   - Sur `D_0`, le filtrage ignorait parfois les occurrences intra-journalières suivantes (`occIdx >= 1`) lorsque `occurrencesPerDay > 1`.
+   - En récurrence quotidienne `businessDaysOnly` avec limite `count`, les week-ends/jours fériés sautés incrémentaient à tort le compteur d'occurrences, réduisant prématurément le nombre d'occurrences générées.
+   - Sous un filtre explicite `dateRange`, si la date du maître précédait `fromIso`, aucune occurrence virtuelle dans `[fromIso, toIso]` n'était projetée.
+2. **Non-repliage d'une occurrence virtuelle au 2ᵉ clic (`2A`) :**
+   - Au 1ᵉʳ clic sur une occurrence virtuelle `V`, l'état d'expansion stockait l'identifiant d'affichage `V`, mais `activeElementId` était redirigé sur l'identifiant du maître `M`. Au 2ᵉ clic, la logique de bascule comparait `V` contre `activeElementId === M`, concluait que l'élément n'était pas actif, et re-dépliait la fiche au lieu de la replier.
+3. **Bouton géant « Modifier l'élément maître » (`3A`) :**
+   - `listViewRowDetails.ts` rendait un bouton d'action textuel complet au lieu d'un bouton icône seule Clay 3D `5B` avec infobulle.
+4. **Non-observance initiale des règles de cadrage (`R2`) :**
+   - Sur une demande libre non issue d'un prompt validé, le modèle a suivi des réflexes d'exécution rapide sans verrouiller le Profil 2 dès le 1ᵉʳ tour, omettant de présenter des options numérotées structurées et d'appliquer explicitement le devoir d'alerte.
+   - Dans un second temps, le modèle a proposé à tort d'inscrire des règles normatives dans `MEMO_EXECUTION_COURTE.md`, qui n'est qu'un mémo d'exécution de prompts validés et ne doit jamais contenir de règles.
+
+#### B. Causes racines diagnostiquées en Phase B (sujets ouverts en attente d'accord)
+1. **Bug de l'élément récurrent terminé puis restauré/réactivé qui n'affiche plus ses occurrences virtuelles :**
+   - **Cause principale (`recurrenceOriginKey` non nul conservé) :** en V2 (`src/kernel/commandBusRecurrenceHelpers.ts:229-276`, `execMasterCompleteV1`), la clôture d'un maître récurrent crée une copie historique terminée (`historyRec`) qui conserve intactes `facets.recurrences`, mais reçoit **`recurrenceOriginKey = "<seriesId>|<anchorDate>|0"`**, tandis que le maître d'origine (`series.id`) avance sur la date suivante (`recurrenceOriginKey: null`).
+   - Lorsque l'utilisateur réactive/restaure ensuite cet élément terminé via la case « Terminé » (`src/renderer/listCompletionHelpers.ts:274-290`), la corbeille (`src/kernel/commandBusBriquesAndTrash.ts:118-126`) ou l'éditeur (`src/renderer/carnetEditorAndNotice.ts:258-280`), **`recurrenceOriginKey` n'est jamais remis à `null`**.
+   - Or `src/renderer/listRecurrenceProjection.ts` (`lignes 318, 333, 390`) exige `!rec.recurrenceOriginKey` pour projeter une série active (`isActiveSeries`). L'élément réactivé est donc traité comme une copie/exception matérialisée et ne génère **aucune occurrence virtuelle**.
+   - **Cause secondaire (`archivedAtMs` non réinitialisé) :** si l'élément avait été archivé (`archivedAtMs !== null`), la réactivation de `statusCode` ne remet pas `archivedAtMs` à `null`, ce qui bloque également `isSeriesActiveForProjection`.
+   - **Risque métier critique (devoir d'alerte) :** si le maître avancé (`series.id`) existe toujours et est toujours actif dans le Carnet, effacer naïvement `recurrenceOriginKey` sur la copie historique réactivée créerait **deux séries récurrentes parallèles** (doublons d'occurrences virtuelles). En V1 (`reference_historique_v1/src/domain/recurrenceEngine.ts:331-360`), la copie terminée perdait sa récurrence (`resetElementRecurrenceToNone`), évitant ce doublon au prix de la perte des définitions sur l'historique.
+2. **Absence d'accès direct de l'IA aux données réelles de la preview :**
+   - La preview de l'utilisateur stocke sa base SQLite dans l'OPFS local de son propre navigateur ; le Chromium sans tête du conteneur (`playwright-cli`) démarre dans un profil isolé vide sans accès à l'OPFS ni à la session OAuth du navigateur utilisateur. `src/data-engine/diagnosticReport.ts` n'exporte aujourd'hui que des compteurs agrégés sans structure d'enregistrements.
+3. **Causes profondes des nombreux écarts V1 / V2 malgré la demande de reprise quasi à l'identique :**
+   - (a) Réécriture à partir de spécifications V2 en prose plutôt que par vérification systématique préalable du code V1 dans `/reference_historique_v1/` ;
+   - (b) Inversion initiale du modèle métier récurrences lors du portage, figée ensuite par des tests écrits sur le comportement V2 (ex. `Flux 12`) ;
+   - (c) Découpage horizontal par couches DAG exécuté sur de multiples chats vierges (modèles hétérogènes sans mémoire continue), laissant des coutures UI/moteur inachevées (`formDraftsStore.ts`, `menuPrefs`, `<button>` vs `<span role="button">`) ;
+   - (d) Biais spontané des LLM à « optimiser / réinterpréter » ou à justifier le code V2 existant au lieu de le confronter à la V1 ;
+   - (e) Absence initiale d'une grille de parité V1 contraignante distinguant ce qui devait changer pour la modularité (6 compartiments, SQLite-Wasm, HLC/CRDT, `CommandBus`, barre d'actions unique) de ce qui devait rester strictement identique côté comportement utilisateur.
+
+### M.4 Solutions appliquées & règles mises à jour
+
+- **Exécuté et validé en Phase A :**
+  - `Option 1B` : éligibilité des 5 statuts ouverts, préservation `D_0` multi-occurrences, quota `count` respectant `businessDaysOnly`, projection virtuelle dans `dateRange`.
+  - `Option 2A` : séparation propre `activeElementId` (cible métier/barre d'actions) vs `activeDisplayRecordId` (ligne visuellement active & repliable au 2ᵉ clic).
+  - `Option 3A` : bouton compact `36×36` icône crayon `5B` uniquement + infobulle `« Modifier l'élément maître »`.
+  - `Option R2` : renforcement de `INSTRUCTIONS_SYSTEME_AI_STUDIO.md` et `REGLES_PROJET.md` (Profil 2 par défaut, devoir d'alerte, 2–3 options numérotées, bandeau de contrôle 1 ligne, intangibilité stricte de `MEMO_EXECUTION_COURTE.md`).
+- **Proposé en Phase B (en attente d'arbitrage utilisateur — zéro code modifié) :**
+  - **Réactivation récurrente :** `Option 2A` (réactivation intelligente anti-doublon : purge `archivedAtMs`, répromotion automatique si maître absent/clos, sinon modale de choix 3 issues si le maître est encore actif), `Option 2B` (effacement systématique de `recurrenceOriginKey` + `archivedAtMs` avec risque assumé de double série si le maître existe), `Option 2C` (parité stricte V1 : copie historique sans récurrence vs maître clos conservant sa récurrence).
+  - **Accès données diagnostic :** `Option 3A` (bouton intégré d'export JSON structurel 100 % anonymisé — zéro texte privé, 100 % métadonnées techniques), `Option 3B` (export `.zip` d'un Carnet de test dédié joint au chat, zéro code), `Option 3C` (copie presse-papiers JSON anonymisé en mode développeur).
+
+### M.5 Vérifications exécutées & preuves factuelles
+
+- **Phase A (clôturée, tout au vert) :**
+  - `lint_applet` (`npm run lint`) : **PASS (`0` erreur)**.
+  - `npm run check-version` : **PASS (`v2.0.0.0` intacte)**.
+  - `npm run build` : **PASS (`dist/assets/index-CyYCP5h-.js` = `463,57 Ko < 500 Ko`, gzip `139,39 Ko`)**.
+  - `npm run test:guard` : **PASS (`15/15`, 0 cycle DAG, 0 compaction, plafonds `ARCHITECTURE_MAP.md < 16 Ko` et `ETAT_REPRISE.md < 3 Ko` respectés)**.
+  - Suites complètes : `test:domain` (`90/90`), `test:kernel` (`36/36`), `test:storage` (`96/96`), `test:ui` (`246/246`), `test:guard` (`15/15`) = **`483/483` PASS, `0` échec**.
+  - E2E Chromium réel (`1280×800` desktop + `390×844` mobile, `playwright-cli close-all` vérifié) : élément `en_attente` générant 85 occurrences virtuelles (`1B`), 1ᵉʳ clic déplie et surligne uniquement l'occurrence virtuelle (`masterActive: null`) avec icône crayon `5B` `36×36` sans libellé (`btnText: ""`, `title`/`aria-label: "Modifier l'élément maître"`, `3A`), 2ᵉ clic replie et efface la surbrillance sur desktop et mobile (`2A`), `0` erreur console, `0` débordement horizontal.
+- **Phase B :** contrôle `npm run test:guard` après enrichissement de `COLLECTE_CAPITALISATION.md` (zéro modification de `src/` ni des fichiers de règles).
+
+### M.6 Points de vigilance, écarts de processus observés & pistes d'amélioration
+
+1. **Écart de processus #1 (Tour 1) — Non-application spontanée du Profil 2 et des options numérotées :** l'IA a analysé la demande sans présenter clairement 2–3 options numérotées ni expliciter le devoir d'alerte, déclenchant le rappel utilisateur puis la mise à jour `Option R2`.
+2. **Écart de processus #2 (Tour 4) — Proposition erronée de modifier `MEMO_EXECUTION_COURTE.md` :** confusion entre un mémo opérationnel d'exécution de prompts validés et les fichiers de règles normatifs ; corrigé immédiatement après refus utilisateur (seuls `INSTRUCTIONS_SYSTEME_AI_STUDIO.md` et `REGLES_PROJET.md` ont été renforcés).
+3. **Interférence `compile_applet` / `test:guard` exécutés en parallèle :** `compile_applet` peut produire un bundle temporaire non minifié (`778 Ko`) qui fait échouer le contrôle `< 500 Ko` de `test:guard` s'ils tournent simultanément ; toujours lancer `npm run build` puis `npm run test:guard` séquentiellement.
+4. **Incohérence de cycle de vie entre « conserver `facets.recurrences` sur l'historique terminé » et « bloquer la projection sur `recurrenceOriginKey !== null` » :** dès qu'un choix métier (Lot L) modifie les données conservées à la clôture, il faut auditer **tous les chemins inverses** (réactivation via case à cocher, restauration depuis la corbeille, changement de statut dans l'éditeur, désarchivage).
+5. **Opacité des données utilisateur en preview locale :** sans export structurel anonymisé, chaque bug lié aux données réelles oblige à diagnostiquer par hypothèses sur le code au lieu d'observer directement les champs exacts en base.
+
+### M.7 Pistes structurées pour l'Étape 6 — Capitalisation généraliste (`Neon`, Lot M)
+
+*(Compléments sans doublon aux sections §7 et §B.7–§L.7.)*
+
+#### A. Détecteurs mécaniques prioritaires (avec auto-tests synthétiques dans `architectureGuard*.test.ts`)
+1. **Test contractuel de symétrie des transitions d'état (« aller-retour ») :** pour tout champ marqueur de cycle de vie posé lors d'une clôture/suppression/archivage (`recurrenceOriginKey`, `archivedAtMs`, `trashedAtMs`, `statusBeforeComplete`), exiger un test unitaire couvrant les 3 chemins inverses (case à cocher, restauration corbeille, édition de statut) afin d'interdire tout état « zombie » (élément redevenu actif mais muet en projection).
+2. **Détecteur de parité d'identifiant d'affichage vs identifiant métier dans les bascules de sélection/repliage :** vérifier par test UI systématique que tout élément virtuel ou projeté déplié au 1ᵉʳ clic se replie symétriquement au 2ᵉ clic sur le même déclencheur (desktop et mobile).
+3. **Vérification séquentielle de la taille du bundle prod (`dist/`) :** rappeler dans la garde/script que la mesure `< 500 Ko` doit toujours suivre un `npm run build` minifié isolé (jamais en parallèle d'un build de compilation non minifié).
+
+#### B. Règles normatives généralistes candidates (`Test des 3 OUI`, `1–3` phrases max)
+1. **Symétrie obligatoire des transitions de cycle de vie (`REGLES_CONCEPTION_DEV.md`) :** toute opération qui altère des marqueurs techniques lors d'une clôture, d'un archivage ou d'une mise à la corbeille (`recurrenceOriginKey`, `archivedAtMs`, `trashedAtMs`) doit définir explicitement le comportement de tous ses chemins inverses (réactivation rapide, restauration corbeille, changement de statut dans l'éditeur) et en vérifier l'absence de doublon métier.
+2. **Séparation stricte entre règle normative et mémo opérationnel (`REGLES_PROJET.md`) :** les mémo-guides courts d'exécution (`MEMO_EXECUTION_COURTE.md`) ne portent jamais de règles normatives ; toute évolution de gouvernance s'inscrit uniquement dans les fichiers de règles dédiés après accord explicite de l'utilisateur.
+3. **Observabilité anonymisée par conception pour les applications locales (`REGLES_CONCEPTION_DEV.md`) :** dans une application 100 % locale sans serveur central, prévoir un export diagnostique structurel anonymisé (métadonnées techniques intactes, zéro contenu privé) afin de permettre l'analyse exacte des anomalies liées aux données réelles sans compromettre la confidentialité.
