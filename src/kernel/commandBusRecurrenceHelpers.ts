@@ -85,12 +85,16 @@ function applyOccurrencePrimaryDate(
 function readSpaceBusinessDaysConfig(space: CanonicalSpace | null): BusinessDaysConfigV2 | undefined {
   const raw = space?.payload?.businessDaysConfig;
   if (!isObj(raw)) return undefined;
+  const nonWorkingDays = Array.isArray(raw.nonWorkingDays)
+    ? Array.from(new Set(raw.nonWorkingDays.filter((d): d is number => typeof d === 'number' && Number.isInteger(d) && d >= 1 && d <= 7))).sort((a, b) => a - b)
+    : undefined;
   const holidays = Array.isArray(raw.holidays)
-    ? raw.holidays.filter((d): d is IsoDateOnly => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))
+    ? Array.from(new Set(raw.holidays.filter((d): d is IsoDateOnly => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))).sort()
     : undefined;
   return {
     ...(typeof raw.enabled === 'boolean' ? { enabled: raw.enabled } : {}),
-    ...(holidays ? { holidays } : {}),
+    ...(nonWorkingDays !== undefined ? { nonWorkingDays } : {}),
+    ...(holidays !== undefined ? { holidays } : {}),
   };
 }
 

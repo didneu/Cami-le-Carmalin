@@ -48,6 +48,12 @@ export interface CustomPriorityOption {
   readonly toneId: CarnetToneId;
 }
 
+export interface CarnetBusinessDaysConfig {
+  readonly enabled?: boolean;
+  readonly nonWorkingDays: readonly number[];
+  readonly holidays: readonly string[];
+}
+
 export interface CarnetCapacityConfig {
   readonly workingDays: readonly number[];
   readonly nonWorkingDates?: readonly string[];
@@ -93,6 +99,7 @@ export interface CarnetSettingsData {
   readonly customStatuses?: readonly CustomStatusOption[];
   readonly customPriorities?: readonly CustomPriorityOption[];
   readonly capacityConfig?: CarnetCapacityConfig;
+  readonly businessDaysConfig?: CarnetBusinessDaysConfig;
   readonly defaultReminder?: CarnetDefaultReminderConfig;
   readonly customFields?: readonly FieldDefinition[];
   readonly readOnly?: boolean;

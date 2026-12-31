@@ -11,7 +11,7 @@
 import type { IsoDateOnly, JsonObject, RecurrenceIdempotencyKey, UUIDv7 } from '../contracts/core.ts';
 import type { ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
-import type { RecurrenceAnchorKey, RecurrenceRuleSpec } from '../contracts/workerQueries.ts';
+import type { BusinessDaysConfigV2, RecurrenceAnchorKey, RecurrenceRuleSpec } from '../contracts/workerQueries.ts';
 import { addCalendarMonths } from '../compute/dateTimeMath.ts';
 import {
   normalizePrimaryDateField,
@@ -53,6 +53,27 @@ function pad2(n: number): string {
 
 function isPlainObj(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readSpaceBusinessDaysConfig(
+  space?: Pick<CanonicalSpace, 'payload'> | null
+): BusinessDaysConfigV2 | undefined {
+  const raw = space?.payload?.businessDaysConfig;
+  if (!isPlainObj(raw)) return undefined;
+  const nonWorkingDays = Array.isArray(raw.nonWorkingDays)
+    ? Array.from(new Set(raw.nonWorkingDays.filter((d): d is number => typeof d === 'number' && Number.isInteger(d) && d >= 1 && d <= 7))).sort((a, b) => a - b)
+    : undefined;
+  const holidays = Array.isArray(raw.holidays)
+    ? Array.from(new Set(raw.holidays.filter((d): d is IsoDateOnly => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))).sort()
+    : undefined;
+  if (typeof raw.enabled !== 'boolean' && nonWorkingDays === undefined && holidays === undefined) {
+    return undefined;
+  }
+  return {
+    ...(typeof raw.enabled === 'boolean' ? { enabled: raw.enabled } : {}),
+    ...(nonWorkingDays !== undefined ? { nonWorkingDays } : {}),
+    ...(holidays !== undefined ? { holidays } : {}),
+  };
 }
 
 /** Date civile locale `YYYY-MM-DD` depuis un timestamp `ms` (sans jamais utiliser UTC). */
@@ -262,6 +283,7 @@ export async function projectListRecordsWithRecurrences(
         params.carnetPrimaryDateField ?? params.space?.payload?.primaryDateField
       )
     : undefined;
+  const businessDaysConfig = readSpaceBusinessDaysConfig(params.space);
   if (includeTrashed || !isRecurrencesModuleEnabled(enabledModules)) {
     return { records: items, projectedOccurrences: {}, hiddenRecurrencesCount: 0 };
   }
@@ -349,7 +371,13 @@ export async function projectListRecordsWithRecurrences(
     }
     let cursor = pivotIso;
     for (let i = 0; i < MIN_FUTURE_OCCURRENCES; i += 1) {
-      const nextSlot = computeNextOccurrenceAfter(rec, cursor, undefined, effectiveCarnetPrimary);
+      const nextSlot = computeNextOccurrenceAfter(
+        rec,
+        cursor,
+        undefined,
+        effectiveCarnetPrimary,
+        businessDaysConfig ? { businessDaysConfig } : undefined
+      );
       if (!nextSlot) break;
       cursor = nextSlot.originDate;
     }
@@ -385,6 +413,7 @@ export async function projectListRecordsWithRecurrences(
       ...(effectiveCarnetPrimary !== undefined
         ? { carnetPrimaryDateField: effectiveCarnetPrimary }
         : {}),
+      ...(businessDaysConfig !== undefined ? { businessDaysConfig } : {}),
     });
 
     const virtualSlots = expanded.occurrences.filter(

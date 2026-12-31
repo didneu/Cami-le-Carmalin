@@ -20,7 +20,7 @@ import type { UserContext } from '../kernel/userContext.ts';
 import { clampDataScalePct, clampUiScalePct, DEFAULT_ZOOM_PREFS, getActiveZoomPrefs } from '../theme/themeController.ts';
 import type { GlobalAppPreferences } from '../ui-kit/modalsGlobalAndDevice.ts';
 import type {
-  CarnetCapacityConfig, CarnetDefaultReminderConfig, CarnetSettingsData,
+  CarnetBusinessDaysConfig, CarnetCapacityConfig, CarnetDefaultReminderConfig, CarnetSettingsData,
   CustomPriorityOption, CustomStatusOption,
 } from '../ui-kit/modalsCarnetAndShared.ts';
 import { createCarnetFromBlueprint, loadTemplateBlueprint } from './templateRegistry.ts';
@@ -184,6 +184,22 @@ export function reconcileDeviceZoomPrefs(settings: LocalDeviceSettings, doc?: Do
   };
 }
 
+function readBusinessDaysConfig(p: Record<string, unknown>): CarnetBusinessDaysConfig | undefined {
+  const raw = isPlainObj(p.businessDaysConfig) ? p.businessDaysConfig : null;
+  if (!raw) return undefined;
+  const nonWorkingDays = Array.isArray(raw.nonWorkingDays)
+    ? Array.from(new Set(raw.nonWorkingDays.filter((d): d is number => typeof d === 'number' && Number.isInteger(d) && d >= 1 && d <= 7))).sort((a, b) => a - b)
+    : [6, 7];
+  const holidays = Array.isArray(raw.holidays)
+    ? Array.from(new Set(raw.holidays.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.trim())).map((d) => d.trim()))).sort()
+    : [];
+  return {
+    ...(typeof raw.enabled === 'boolean' ? { enabled: raw.enabled } : {}),
+    nonWorkingDays,
+    holidays,
+  };
+}
+
 function readCapacityConfig(p: Record<string, unknown>): CarnetCapacityConfig | undefined {
   const configs = isPlainObj(p.briqueConfigs) ? p.briqueConfigs : null;
   const raw = configs && isPlainObj(configs['planification-capacite']) ? configs['planification-capacite'] : null;
@@ -205,6 +221,7 @@ export function spaceToCarnetSettings(space: CanonicalSpace, readOnly: boolean):
   const rawView = readStr(p.defaultViewId, 'list');
   const rawRem = isPlainObj(p.defaultReminder) ? p.defaultReminder : null;
   const capacityConfig = readCapacityConfig(p);
+  const businessDaysConfig = readBusinessDaysConfig(p);
   const rawSt: unknown[] = Array.isArray(p.customStatuses)
     ? p.customStatuses
     : Array.isArray(facets?.statuts) ? facets.statuts : [];
@@ -239,7 +256,8 @@ export function spaceToCarnetSettings(space: CanonicalSpace, readOnly: boolean):
     printMarginsMm: readNum(p.printMarginsMm, 12), defaultSpreadsheetFormat: p.defaultSpreadsheetFormat === 'csv' ? 'csv' : 'xlsx',
     currencySymbol: readStr(p.currencySymbol, '€'), currencyPosition: p.currencyPosition === 'before' ? 'before' : 'after',
     enabledModuleIds: Array.from(new Set(rawMods.map((k) => parseBriqueModuleKey(k).briqueId || k))),
-    customStatuses, customPriorities, ...(capacityConfig ? { capacityConfig } : {}), ...(defaultReminder ? { defaultReminder } : {}),
+    customStatuses, customPriorities, ...(capacityConfig ? { capacityConfig } : {}),
+    ...(businessDaysConfig ? { businessDaysConfig } : {}), ...(defaultReminder ? { defaultReminder } : {}),
     customFields: Array.isArray(p.customFields) ? (p.customFields as unknown as FieldDefinition[]) : [], readOnly,
   };
 }
@@ -266,6 +284,16 @@ export function buildUpdatedCarnetPayload(existingSpace: CanonicalSpace, next: C
     customStatuses: (next.customStatuses ?? []) as unknown as JsonValue[],
     customPriorities: (next.customPriorities ?? []) as unknown as JsonValue[],
     briqueConfigs: { ...(prevConfigs as JsonObject), ...(next.capacityConfig ? { 'planification-capacite': next.capacityConfig as unknown as JsonObject } : {}) },
+    ...(next.businessDaysConfig !== undefined
+      ? {
+          businessDaysConfig: {
+            ...(isPlainObj(basePayload.businessDaysConfig) ? (basePayload.businessDaysConfig as JsonObject) : {}),
+            ...(typeof next.businessDaysConfig.enabled === 'boolean' ? { enabled: next.businessDaysConfig.enabled } : {}),
+            nonWorkingDays: Array.from(new Set(next.businessDaysConfig.nonWorkingDays)).sort((a, b) => a - b),
+            holidays: Array.from(new Set(next.businessDaysConfig.holidays.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))).sort(),
+          } as JsonObject,
+        }
+      : {}),
     ...(next.defaultReminder !== undefined ? { defaultReminder: next.defaultReminder as unknown as JsonObject } : {}),
     ...(next.customFields !== undefined ? { customFields: next.customFields as unknown as JsonValue[] } : {}),
   };

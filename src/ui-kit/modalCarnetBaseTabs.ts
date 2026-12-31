@@ -18,6 +18,7 @@ import type { ButtonController } from './button.ts';
 import { clampInt, mkEl } from './domUtils.ts';
 import { createField, type FieldController } from './field.ts';
 import { ALL_FIELD_TYPES } from './fieldRegistry.ts';
+import { createCarnetBusinessDaysSection } from './modalCarnetBusinessDaysSection.ts';
 import {
   addKitButton,
   LOCKED_PRIORITIES,
@@ -353,6 +354,9 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
   remSec.appendChild(remRow);
   p2.appendChild(remSec);
 
+  const bizSec = createCarnetBusinessDaysSection({ doc, t, getDraft, updateDraft });
+  p2.appendChild(bizSec.element);
+
   const cfSec = mkEl(doc, 'section', 'cami-config-block');
   cfSec.setAttribute('data-carnet-custom-fields', 'true');
   cfSec.appendChild(mkEl(doc, 'h4', 'cami-config-block-title', t.t('modal3.custom_fields_title')));
@@ -475,6 +479,7 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
       for (const b of cfBtns.splice(0)) b.unmount();
       for (const b of btns.splice(0)) b.unmount();
       for (const f of fields.splice(0)) f.unmount();
+      bizSec.dispose();
     },
   };
 }

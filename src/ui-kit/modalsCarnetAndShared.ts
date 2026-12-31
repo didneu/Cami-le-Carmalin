@@ -20,6 +20,7 @@ import {
   buildTabInterface,
   mountKitField,
   resolveAvailablePrimaryDateField,
+  type CarnetBusinessDaysConfig,
   type CarnetCapacityConfig,
   type CarnetDefaultReminderConfig,
   type CarnetSettingsData,
@@ -38,6 +39,7 @@ import {
 
 export { openSharedCatalogsModal };
 export type {
+  CarnetBusinessDaysConfig,
   CarnetCapacityConfig,
   CarnetDefaultReminderConfig,
   CarnetSettingsData,

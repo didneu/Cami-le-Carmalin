@@ -2393,6 +2393,55 @@ textarea.cami-field-control {
   gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
 }
 
+.cami-brique-recurrence-yearly,
+.cami-brique-recurrence-multi-weeks {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  min-width: 0;
+}
+
+.cami-brique-recurrence-months-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+  gap: calc(var(--cami-space-1) * var(--cami-scale-ui));
+}
+
+.cami-brique-recurrence-month-btn,
+.cami-brique-recurrence-week-btn {
+  min-width: 0;
+  padding-inline: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  justify-content: center;
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+}
+
+.cami-brique-recurrence-month-btn[aria-pressed="true"],
+.cami-brique-recurrence-week-btn[aria-pressed="true"] {
+  background-color: var(--cami-accent);
+  border-color: var(--cami-accent);
+  color: var(--cami-on-accent);
+}
+
+.cami-brique-recurrence-week-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+  min-width: 0;
+}
+
+.cami-brique-recurrence-week-btn {
+  flex: 0 0 78px;
+}
+
+.cami-brique-recurrence-week-days {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 200px;
+  gap: calc(var(--cami-space-1) * var(--cami-scale-ui));
+  min-width: 0;
+}
+
 .cami-brique-recurrence-end-row {
   display: flex;
   flex-wrap: wrap;
@@ -3930,6 +3979,21 @@ body.is-dnd-dragging .cami-list-title-btn {
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--cami-space-2) * var(--cami-scale-ui));
+}
+
+.cami-config-holidays-list {
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.cami-config-holiday-value {
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+  font-variant-numeric: tabular-nums;
+  color: var(--cami-ink);
+}
+
+.cami-config-holiday-form {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 /* --------------------------------------------------------------------------

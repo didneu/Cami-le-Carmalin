@@ -5,10 +5,9 @@
  *   `src/briques/recurrences/index.ts` pour garder chaque module `< 20 Ko`).
  */
 
-import type { CommandBusContract } from '../../contracts/commands.ts';
-import type { RecurrenceIdempotencyKey, UUIDv7 } from '../../contracts/core.ts';
+import type { IsoDateOnly, RecurrenceDurationUnit } from '../../contracts/core.ts';
 import type { CanonicalSpace } from '../../contracts/store.ts';
-import type { RecurrenceAnchorKey } from '../../contracts/workerQueries.ts';
+import type { BusinessDaysConfigV2, RecurrenceAnchorKey, RecurrenceFrequency } from '../../contracts/workerQueries.ts';
 import type { I18nContract } from '../../contracts/workers.ts';
 import {
   parseCustomAnchorFieldKey,
@@ -25,9 +24,10 @@ import {
   MAX_RECURRENCE_COUNT,
   MAX_RECURRENCE_INTERVAL,
   ORDINALS,
-  triggerCompleteRecurrence,
-  triggerDetachRecurrence,
+  isPlainObj,
   type RecurrenceEditorRule,
+  type RecurrenceEndMode,
+  type RecurrenceMonthlyMode,
 } from './recurrenceHelpers.ts';
 
 export type RecurrenceAnchor = RecurrenceAnchorKey;
@@ -290,6 +290,7 @@ export function buildRecurrenceFormControls(
     [
       ['month_day', i18nSvc.t('brique.recurrences.monthly_day')],
       ['nth_weekday', i18nSvc.t('brique.recurrences.monthly_nth')],
+      ['multi_weeks', i18nSvc.t('brique.recurrences.monthly_multi_weeks')],
     ],
     draftRule.monthlyMode, i18nSvc.t('brique.recurrences.monthly_mode_label')
   );
@@ -362,60 +363,162 @@ export function buildRecurrenceFormControls(
   };
 }
 
-/** Monte les boutons transactionnels Terminer / Détacher une occurrence avec garde anti-double clic. */
-export function mountOccurrenceActionButtons(params: {
-  readonly doc: Document;
-  readonly actionsEl: HTMLElement;
-  readonly bus: CommandBusContract;
-  readonly carnetId: UUIDv7;
-  readonly recordId: UUIDv7;
-  readonly occurrenceKey: RecurrenceIdempotencyKey;
-  readonly i18nSvc: I18nContract;
-  readonly signal: AbortSignal;
-  readonly listen: (el: EventTarget, type: string, fn: (ev: Event) => void) => void;
-  readonly showErrors: (errs: readonly string[]) => void;
-}): void {
-  const { doc, actionsEl, bus, carnetId, recordId, occurrenceKey, i18nSvc, signal, listen, showErrors } = params;
-  let occInFlight = false;
-  const completeBtn = mkEl(doc, 'button', 'cami-btn cami-btn--success', i18nSvc.t('brique.recurrences.complete_occ_btn')) as HTMLButtonElement;
-  completeBtn.setAttribute('type', 'button');
-  completeBtn.setAttribute('data-action', 'complete-occurrence');
-  const detachBtn = mkEl(doc, 'button', 'cami-btn', i18nSvc.t('brique.recurrences.detach_occ_btn')) as HTMLButtonElement;
-  detachBtn.setAttribute('type', 'button');
-  detachBtn.setAttribute('data-action', 'detach-occurrence');
-
-  const runAction = (action: () => Promise<{ readonly ok: boolean }>): void => {
-    if (occInFlight || signal.aborted) return;
-    occInFlight = true;
-    completeBtn.setAttribute('disabled', '');
-    detachBtn.setAttribute('disabled', '');
-    void (async () => {
-      try {
-        const res = await action();
-        if (signal.aborted) return;
-        showErrors(res.ok ? [] : [i18nSvc.t('brique.recurrences.error_action')]);
-      } catch {
-        if (!signal.aborted) showErrors([i18nSvc.t('brique.recurrences.error_action')]);
-      } finally {
-        occInFlight = false;
-        if (!signal.aborted) {
-          completeBtn.removeAttribute('disabled');
-          detachBtn.removeAttribute('disabled');
-        }
-      }
-    })();
+/** Lit défensivement `space.payload.businessDaysConfig` pour l'aperçu en direct. */
+export function readSpaceBizConfigForSummary(space: CanonicalSpace): BusinessDaysConfigV2 | undefined {
+  const raw = space.payload?.businessDaysConfig;
+  if (!isPlainObj(raw)) return undefined;
+  const holidays = Array.isArray(raw.holidays)
+    ? raw.holidays.filter((d): d is IsoDateOnly => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))
+    : undefined;
+  const nonWorkingDays = Array.isArray(raw.nonWorkingDays)
+    ? raw.nonWorkingDays.filter((d): d is number => typeof d === 'number' && Number.isInteger(d) && d >= 1 && d <= 7)
+    : undefined;
+  return {
+    ...(typeof raw.enabled === 'boolean' ? { enabled: raw.enabled } : {}),
+    ...(nonWorkingDays ? { nonWorkingDays } : {}),
+    ...(holidays ? { holidays } : {}),
   };
+}
 
-  listen(completeBtn, 'click', () => {
-    runAction(() => triggerCompleteRecurrence(bus, {
-      seriesRecordId: recordId, idempotencyKey: occurrenceKey, completedAtMs: Date.now(), targetCarnetId: carnetId,
-    }));
+export function syncBaseDayButtons(ui: RecurrenceFormControls, byWeekdays: readonly number[]): void {
+  for (const btn of ui.dayBtns) {
+    const wd = Number(btn.getAttribute('data-weekday'));
+    btn.setAttribute('aria-pressed', byWeekdays.includes(wd) ? 'true' : 'false');
+  }
+}
+
+export function syncBaseFormVisibility(
+  ui: RecurrenceFormControls,
+  draft: RecurrenceEditorRule,
+  active: boolean
+): void {
+  const isMonthly = active && draft.frequency === 'monthly';
+  setElHidden(ui.intWrap, !active);
+  setElHidden(ui.weekdaysRow, !active || draft.frequency !== 'weekly');
+  setElHidden(ui.monthlyRow, !isMonthly);
+  setElHidden(ui.monthDayInput, !isMonthly || draft.monthlyMode !== 'month_day');
+  setElHidden(ui.nthOrdSel, !isMonthly || draft.monthlyMode !== 'nth_weekday');
+  setElHidden(ui.nthWdSel, !isMonthly || draft.monthlyMode !== 'nth_weekday');
+  setElHidden(ui.bizRow, !active);
+  setElHidden(ui.endRow, !active);
+  setElHidden(ui.untilInput, !active || draft.endMode !== 'until_date');
+  setElHidden(ui.countInput, !active || draft.endMode !== 'max_count');
+  setElHidden(ui.durAmountInput, !active || draft.endMode !== 'duration');
+  setElHidden(ui.durUnitSel, !active || draft.endMode !== 'duration');
+}
+
+export function syncBaseFormInputs(
+  ui: RecurrenceFormControls,
+  draft: RecurrenceEditorRule,
+  enabled: boolean
+): void {
+  ui.freqSel.value = enabled ? draft.frequency : 'none';
+  ui.intInput.value = String(draft.interval);
+  ui.bizCheck.checked = draft.businessDaysOnly;
+  ui.monthlyModeSel.value = draft.monthlyMode;
+  ui.monthDayInput.value = String(draft.byMonthDay);
+  ui.nthOrdSel.value = String(draft.nthOrdinal);
+  ui.nthWdSel.value = String(draft.nthWeekday);
+  ui.endModeSel.value = draft.endMode;
+  ui.untilInput.value = draft.untilDate;
+  ui.countInput.value = String(draft.maxCount);
+  ui.durAmountInput.value = String(draft.durationAmount);
+  ui.durUnitSel.value = draft.durationUnit;
+  syncBaseDayButtons(ui, draft.byWeekdays);
+}
+
+export function bindBaseFormListeners(params: {
+  readonly ui: RecurrenceFormControls;
+  readonly listen: (el: EventTarget, type: string, fn: (ev: Event) => void) => void;
+  readonly getDraft: () => RecurrenceEditorRule;
+  readonly setDraft: (next: RecurrenceEditorRule) => void;
+  readonly setEnabled: (enabled: boolean) => void;
+  readonly markTouchedWeekdays: () => void;
+  readonly markTouchedMonthDay: () => void;
+  readonly showErrors: (errs: readonly string[]) => void;
+  readonly onSyncVisibility: () => void;
+  readonly onSyncLive: () => void;
+  readonly onMutated: () => void;
+}): void {
+  const { ui, listen, getDraft, setDraft, setEnabled, markTouchedWeekdays, markTouchedMonthDay, showErrors, onSyncVisibility, onSyncLive, onMutated } = params;
+  for (const btn of ui.dayBtns) {
+    const wd = Number(btn.getAttribute('data-weekday'));
+    listen(btn, 'click', () => {
+      setEnabled(true);
+      markTouchedWeekdays();
+      const cur = getDraft();
+      const next = cur.byWeekdays.includes(wd)
+        ? cur.byWeekdays.filter((d) => d !== wd)
+        : [...cur.byWeekdays, wd].sort((a, b) => a - b);
+      setDraft({ ...cur, byWeekdays: next });
+      btn.setAttribute('aria-pressed', next.includes(wd) ? 'true' : 'false');
+      onSyncLive();
+    });
+  }
+  listen(ui.freqSel, 'change', () => {
+    if (ui.freqSel.value === 'none') {
+      setEnabled(false);
+      showErrors([]);
+      onSyncVisibility();
+      onSyncLive();
+      return;
+    }
+    setDraft({ ...getDraft(), frequency: ui.freqSel.value as RecurrenceFrequency });
+    setEnabled(true);
+    onSyncVisibility();
+    onSyncLive();
   });
-  listen(detachBtn, 'click', () => {
-    runAction(() => triggerDetachRecurrence(bus, {
-      seriesRecordId: recordId, idempotencyKey: occurrenceKey, overridePatch: {}, targetCarnetId: carnetId,
-    }));
+  for (const ev of ['input', 'change']) {
+    listen(ui.intInput, ev, () => {
+      setDraft({ ...getDraft(), interval: Number(ui.intInput.value) });
+      onMutated();
+    });
+    listen(ui.monthDayInput, ev, () => {
+      markTouchedMonthDay();
+      setDraft({ ...getDraft(), byMonthDay: Number(ui.monthDayInput.value) });
+      onMutated();
+    });
+    listen(ui.untilInput, ev, () => {
+      setDraft({ ...getDraft(), untilDate: ui.untilInput.value });
+      onMutated();
+    });
+    listen(ui.countInput, ev, () => {
+      setDraft({ ...getDraft(), maxCount: Number(ui.countInput.value) });
+      onMutated();
+    });
+    listen(ui.durAmountInput, ev, () => {
+      setDraft({ ...getDraft(), durationAmount: Number(ui.durAmountInput.value) });
+      onMutated();
+    });
+  }
+  listen(ui.monthlyModeSel, 'change', () => {
+    const val = ui.monthlyModeSel.value;
+    const mode: RecurrenceMonthlyMode = val === 'nth_weekday' || val === 'multi_weeks' ? val : 'month_day';
+    setDraft({ ...getDraft(), monthlyMode: mode });
+    setEnabled(true);
+    onSyncVisibility();
+    onSyncLive();
   });
-  actionsEl.appendChild(completeBtn);
-  actionsEl.appendChild(detachBtn);
+  listen(ui.nthOrdSel, 'change', () => {
+    setDraft({ ...getDraft(), nthOrdinal: Number(ui.nthOrdSel.value) });
+    onMutated();
+  });
+  listen(ui.nthWdSel, 'change', () => {
+    setDraft({ ...getDraft(), nthWeekday: Number(ui.nthWdSel.value) });
+    onMutated();
+  });
+  listen(ui.bizCheck, 'change', () => {
+    setDraft({ ...getDraft(), businessDaysOnly: ui.bizCheck.checked });
+    onMutated();
+  });
+  listen(ui.endModeSel, 'change', () => {
+    setDraft({ ...getDraft(), endMode: ui.endModeSel.value as RecurrenceEndMode });
+    setEnabled(true);
+    onSyncVisibility();
+    onSyncLive();
+  });
+  listen(ui.durUnitSel, 'change', () => {
+    setDraft({ ...getDraft(), durationUnit: ui.durUnitSel.value as RecurrenceDurationUnit });
+    onMutated();
+  });
 }

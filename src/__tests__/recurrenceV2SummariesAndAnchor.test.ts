@@ -10,9 +10,10 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { CanonicalRecord } from '../contracts/store.ts';
+import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import { expandRecurrenceWindow } from '../compute/recurrenceEngine.ts';
 import { resolveRecurrenceAnchorIso } from '../compute/recurrenceMath.ts';
+import { recurrencesBriquePlugin } from '../briques/recurrences/index.ts';
 import {
   buildDisabledRecurrenceFacet,
   readRecurrenceEditorRule,
@@ -33,7 +34,15 @@ import {
   projectListRecordsWithRecurrences,
   resolveRecurrenceWindowBounds,
 } from '../renderer/listRecurrenceProjection.ts';
+import {
+  buildUpdatedCarnetPayload,
+  createSpaceShell,
+  spaceToCarnetSettings,
+} from '../renderer/shellCarnetSettingsMapper.ts';
+import { createNavigationOverlayStack } from '../ui-kit/modalStack.ts';
+import { openCarnetSettingsModal, type CarnetSettingsData } from '../ui-kit/modalsCarnetAndShared.ts';
 import { createDefaultViewFiltersState } from '../ui-kit/viewFiltersAndZoomPanel.ts';
+import { installDomHarness, MockEvent } from './helpers/domTestHarness.ts';
 
 function makeRecord(overrides: Partial<CanonicalRecord> & { id: string }): CanonicalRecord {
   return {
@@ -78,11 +87,16 @@ function makeDraftRule(overrides: Partial<RecurrenceEditorRule> = {}): Recurrenc
   return {
     frequency: 'monthly',
     interval: 1,
+    occurrencesPerDay: 1,
     byWeekdays: [1],
     monthlyMode: 'month_day',
     byMonthDay: 15,
     nthOrdinal: 1,
     nthWeekday: 1,
+    byWeeksOfMonth: [],
+    byWeekDaysMap: {},
+    byMonths: [],
+    yearlyMode: 'month_day',
     anchor: 'due',
     businessDaysOnly: false,
     endMode: 'never',
@@ -346,7 +360,7 @@ test('listRecurrenceProjection : horizon 12 mois, showRecurrences=false par déf
   // La date du maître (2026-03-05) n'est pas dupliquée en virtuel
   assert.equal(virtuals.some((r) => r.dueLocal === '2026-03-05'), false);
 
-  // 3. Filtre Du/Au appliqué après projection sur une série démarrée AVANT fromIso
+  // 3. Filtre Du/Au strict (modèle v1 Prompt 3) : si le maître (2026-03-05) est filtré, aucune occurrence virtuelle n'est projetée
   const rangedFilters = createDefaultViewFiltersState({
     showRecurrences: true,
     dateRange: { fromIso: '2026-06-01', toIso: '2026-08-31' },
@@ -361,7 +375,7 @@ test('listRecurrenceProjection : horizon 12 mois, showRecurrences=false par déf
   });
   assert.deepEqual(
     rangedRes.records.map((r) => r.dueLocal),
-    ['2026-06-05', '2026-07-05', '2026-08-05']
+    []
   );
 });
 
@@ -618,4 +632,209 @@ test('recurrenceSummary : résumés français des règles avancées v1 (multi-oc
   assert.match(fullFromRecord, /en janv\., juin/i);
   assert.match(fullFromRecord, /jours ouvrés hors fériés/i);
 });
+
+function flushMicrotasks(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+test('couture éditeur brique recurrences -> facets.recurrences.rule -> réouverture -> expandRecurrenceWindow + cas négatifs & unmount', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const container = harness.document.createElement('div') as unknown as HTMLElement;
+    harness.document.body.appendChild(container as unknown as any);
+    const space: CanonicalSpace = createSpaceShell('carnet-adv-1', 'carnet', 'Carnet Avancé', {
+      primaryDateField: 'start',
+      enabledModules: ['recurrences'],
+      businessDaysConfig: { nonWorkingDays: [6, 7], holidays: ['2026-05-01'] },
+    });
+    const baseRec = makeRecord({ id: 'ser-adv-ui', startLocal: '2026-01-05' });
+
+    let savedFacet: Record<string, unknown> | null = null;
+    recurrencesBriquePlugin.mount({
+      container,
+      doc,
+      i18n,
+      carnetId: space.id,
+      space,
+      enabledModules: ['recurrences'],
+      record: baseRec,
+      occurrenceKey: { seriesId: baseRec.id, originDate: '2026-01-05', occIdx: 1, serialized: 'ser-adv-ui|2026-01-05|1' },
+      readOnly: false,
+      onFacetChange: (chg) => { savedFacet = chg.facet as Record<string, unknown> | null; },
+    });
+
+    // Modèle v1 : aucun bouton obsolète d'occurrence virtuelle
+    assert.equal(container.querySelector('[data-action="complete-occurrence"]'), null);
+    assert.equal(container.querySelector('[data-action="detach-occurrence"]'), null);
+
+    // 1. Multi-occurrences/jour = 3 + fréquence quotidienne + test négatif hors bornes (13)
+    const freqSel = container.querySelector('select[name="frequency"]') as HTMLSelectElement;
+    freqSel.value = 'daily';
+    freqSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const perDayInput = container.querySelector('input[name="occurrencesPerDay"]') as HTMLInputElement;
+    perDayInput.value = '13';
+    perDayInput.dispatchEvent(new MockEvent('input', { bubbles: true }) as unknown as Event);
+    (container.querySelector('.cami-brique-recurrence-actions .cami-btn--primary') as HTMLElement).click();
+    await flushMicrotasks();
+    const errEl = container.querySelector('.cami-brique-recurrence-error') as HTMLElement;
+    assert.equal(errEl.hasAttribute('hidden'), false);
+    assert.equal(savedFacet, null, 'occurrencesPerDay=13 doit bloquer la sauvegarde');
+
+    perDayInput.value = '3';
+    perDayInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.match(container.querySelector('.cami-brique-recurrence-summary')?.textContent ?? '', /3 fois par jour/i);
+    (container.querySelector('.cami-brique-recurrence-actions .cami-btn--primary') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal((savedFacet as { rule?: { occurrencesPerDay?: number } } | null)?.rule?.occurrencesPerDay, 3);
+    const dailyRec = makeRecord({ id: 'ser-adv-daily', startLocal: '2026-01-05', facets: { recurrences: savedFacet as any } });
+    assert.equal(readRecurrenceEditorRule(dailyRec).occurrencesPerDay, 3);
+    const dailyExpanded = expandRecurrenceWindow({
+      seriesRecords: [dailyRec], windowStartIso: '2026-01-05', windowEndIso: '2026-01-06',
+    });
+    // D0 émet sub 1..2 (2 créneaux) + J+1 émet sub 0..2 (3 créneaux) = 5 créneaux virtuels
+    assert.equal(dailyExpanded.occurrences.length, 5);
+
+    // 2. Mensuelle multi-semaines : 1re lundi + 3e vendredi (reset occurrencesPerDay à 1) -> round-trip + moteur
+    perDayInput.value = '1';
+    perDayInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    freqSel.value = 'monthly';
+    freqSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const monthlyModeSel = container.querySelector('select[name="monthlyMode"]') as HTMLSelectElement;
+    monthlyModeSel.value = 'multi_weeks';
+    monthlyModeSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    (container.querySelector('[data-week-of-month="1"]') as HTMLElement).click();
+    (container.querySelector('[data-week-of-month="3"]') as HTMLElement).click();
+    (container.querySelector('[data-week-day="3:1"]') as HTMLElement).click(); // retire lundi en S3
+    (container.querySelector('[data-week-day="3:5"]') as HTMLElement).click(); // ajoute vendredi en S3
+    assert.match(container.querySelector('.cami-brique-recurrence-summary')?.textContent ?? '', /1er lundi et le 3e vendredi/i);
+    (container.querySelector('.cami-brique-recurrence-actions .cami-btn--primary') as HTMLElement).click();
+    await flushMicrotasks();
+    const mwRec = makeRecord({ id: 'ser-adv-mw', startLocal: '2026-01-01', facets: { recurrences: savedFacet as any } });
+    assert.deepEqual(readRecurrenceEditorRule(mwRec).byWeeksOfMonth, [1, 3]);
+    assert.deepEqual(readRecurrenceEditorRule(mwRec).byWeekDaysMap, { '1': [1], '3': [5] });
+    const mwExpanded = expandRecurrenceWindow({
+      seriesRecords: [mwRec], windowStartIso: '2026-01-01', windowEndIso: '2026-01-31',
+    });
+    assert.deepEqual(mwExpanded.occurrences.map((o) => o.originDate), ['2026-01-05', '2026-01-16']);
+
+    // 3. Annuelle multi-mois (janv. + juin, jour 15) + jours ouvrés hors fériés (aperçu live)
+    freqSel.value = 'yearly';
+    freqSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    (container.querySelector('[data-month="1"]') as HTMLElement).click();
+    (container.querySelector('[data-month="6"]') as HTMLElement).click();
+    const yearlyDayInput = container.querySelector('input[name="yearlyMonthDay"]') as HTMLInputElement;
+    yearlyDayInput.value = '15';
+    yearlyDayInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const bizCheck = container.querySelector('input[name="businessDaysOnly"]') as HTMLInputElement;
+    bizCheck.checked = true;
+    bizCheck.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const ySummary = container.querySelector('.cami-brique-recurrence-summary')?.textContent ?? '';
+    assert.match(ySummary, /en janv\., juin/i);
+    assert.match(ySummary, /jours ouvrés hors fériés/i);
+    (container.querySelector('.cami-brique-recurrence-actions .cami-btn--primary') as HTMLElement).click();
+    await flushMicrotasks();
+    const yrRec = makeRecord({ id: 'ser-adv-yr', startLocal: '2026-01-15', facets: { recurrences: savedFacet as any } });
+    assert.deepEqual(readRecurrenceEditorRule(yrRec).byMonths, [1, 6]);
+    const yrExpanded = expandRecurrenceWindow({
+      seriesRecords: [yrRec], windowStartIso: '2026-01-01', windowEndIso: '2026-12-31',
+      businessDaysConfig: { nonWorkingDays: [6, 7], holidays: ['2026-06-15'] },
+    });
+    assert.deepEqual(yrExpanded.occurrences.map((o) => o.originDate), ['2026-01-15', '2026-06-16']);
+
+    // 4. Test négatif validation directe + unmount() sans fuite
+    assert.equal(validateRecurrenceRuleDraft(makeDraftRule({ occurrencesPerDay: 0 }), '2026-01-05', i18n).ok, false);
+    assert.equal(validateRecurrenceRuleDraft(makeDraftRule({ occurrencesPerDay: 13 }), '2026-01-05', i18n).ok, false);
+    recurrencesBriquePlugin.unmount(container);
+    assert.equal(container.childNodes.length, 0);
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('couture Modale 3 Réglages du Carnet -> jours chômés & férié personnalisé -> sauvegarde -> report dans listRecurrenceProjection', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+    const initialSpace = createSpaceShell('carnet-hol-1', 'carnet', 'Carnet Fériés', {
+      primaryDateField: 'start',
+      enabledModules: ['recurrences'],
+    });
+    let savedSettings: CarnetSettingsData | null = null;
+    const modal = openCarnetSettingsModal({
+      carnet: spaceToCarnetSettings(initialSpace, false),
+      doc,
+      stack,
+      i18n,
+      onSave: (next) => { savedSettings = next; },
+    });
+
+    const bizSec = modal.element.querySelector('[data-carnet-business-days="true"]') as HTMLElement;
+    assert.ok(bizSec, 'La section Jours ouvrés & fériés doit être présente dans Modale 3');
+
+    // Rejet date invalide + doublon
+    const dateInput = bizSec.querySelector('input[name="new_holiday_date"]') as HTMLInputElement;
+    const addBtn = bizSec.querySelector('[data-action="add-holiday"]') as HTMLElement;
+    dateInput.value = '2026-02-30';
+    addBtn.click();
+    assert.equal(bizSec.querySelectorAll('[data-holiday-date]').length, 0);
+    assert.ok(bizSec.querySelector('.cami-field-error')?.textContent?.length);
+
+    dateInput.value = '2026-05-01';
+    addBtn.click();
+    dateInput.value = '2026-05-01';
+    addBtn.click();
+    assert.equal(bizSec.querySelectorAll('[data-holiday-date]').length, 1);
+
+    // Ajout puis suppression d'un autre férié + ajout du vendredi (5) comme jour chômé temporaire
+    dateInput.value = '2026-05-08';
+    addBtn.click();
+    assert.equal(bizSec.querySelectorAll('[data-holiday-date]').length, 2);
+    (bizSec.querySelector('[data-remove-holiday="2026-05-08"]') as HTMLElement).click();
+    assert.equal(bizSec.querySelectorAll('[data-holiday-date]').length, 1);
+
+    // Sauvegarde & persistance dans space.payload.businessDaysConfig
+    (modal.element.querySelector('[data-action="save-carnet-settings"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.ok(savedSettings);
+    const updatedPayload = buildUpdatedCarnetPayload(initialSpace, savedSettings!);
+    const updatedSpace = createSpaceShell(initialSpace.id, 'carnet', initialSpace.name, updatedPayload);
+    assert.deepEqual(
+      (updatedSpace.payload.businessDaysConfig as { holidays: string[]; nonWorkingDays: number[] }),
+      { nonWorkingDays: [6, 7], holidays: ['2026-05-01'] }
+    );
+    assert.deepEqual(spaceToCarnetSettings(updatedSpace, false).businessDaysConfig?.holidays, ['2026-05-01']);
+
+    // Couture projection : 2026-05-01 (vendredi férié) + week-end 2-3 mai -> report au lundi 2026-05-04
+    const series = makeRecord({
+      id: 'ser-holiday-proj',
+      startLocal: '2026-04-01',
+      facets: {
+        recurrences: {
+          enabled: true,
+          rule: { frequency: 'monthly', interval: 1, byMonthDay: 1, businessDaysOnly: true },
+        },
+      },
+    });
+    const projected = await projectListRecordsWithRecurrences({
+      items: [series],
+      materializedOriginKeys: new Set(),
+      enabledModules: ['recurrences'],
+      includeTrashed: false,
+      filters: {
+        ...createDefaultViewFiltersState({ showRecurrences: true }),
+        dateRange: { fromIso: '2026-04-01', toIso: '2026-05-31' },
+      },
+      nowMs: new Date(2026, 3, 1, 9, 0, 0).getTime(),
+      space: updatedSpace,
+    });
+    assert.deepEqual(Object.keys(projected.projectedOccurrences), ['ser-holiday-proj|2026-05-04|1']);
+
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
 
