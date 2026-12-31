@@ -278,7 +278,7 @@ export async function handleToggleRecordDone(
         kind: 'record.update',
         targetCarnetId: ctx.activeSpace.id,
         recordId: record.id,
-        patch: { statusCode: prevStatus, updatedAtMs: ts },
+        patch: { statusCode: prevStatus, archivedAtMs: null, updatedAtMs: ts },
       })
     );
     if (!res.ok) {

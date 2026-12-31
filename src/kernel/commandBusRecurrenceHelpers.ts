@@ -2,10 +2,10 @@
  * @file src/kernel/commandBusRecurrenceHelpers.ts
  * @description Exécuteur transactionnel des commandes de récurrences (`record.complete_recurrence`,
  *   `record.detach_recurrence`) — modèle v1 strict :
- *   - Complétion d'un maître actif (`occIdx === 0`) : crée l'historique `termine` (en conservant
- *     sa définition `facets.recurrences` intacte) + avance le maître sur la prochaine échéance active
- *     (`computeNextOccurrenceAfter`, sautant les exceptions) en `1 Undo` atomique ; ou clôture le
- *     maître si la limite est atteinte ; rattrape proprement le cas legacy `taratata` (`occ 0` déjà matérialisée).
+ *   - Complétion d'un maître actif (`occIdx === 0`) : crée l'historique `termine` (sans règle
+ *     `facets.recurrences` — Option 2C / parité V1 `resetElementRecurrenceToNone`) + avance le maître
+ *     sur la prochaine échéance active (`computeNextOccurrenceAfter`, sautant les exceptions) en `1 Undo`
+ *     atomique ; ou clôture le maître (en conservant `facets.recurrences`) si la limite est atteinte ; rattrape proprement le cas legacy `taratata` (`occ 0` déjà matérialisée).
  *   - Détachement d'exception : crée un élément réel autonome (`facets.recurrences.enabled = false`,
  *     `isException = true`) ou réabsorbe une exception non modifiée (`reabsorbRecordId`) en `1 Undo`.
  */
@@ -220,7 +220,7 @@ async function execMasterCompleteV1(
     return acc.finish(cid, 'action.edit');
   }
 
-  // 1. Enregistrement historique de l'échéance terminée (conserve intacte `facets.recurrences`).
+  // 1. Enregistrement historique de l'échéance terminée (Option 2C / parité V1 : retire `facets.recurrences`).
   // Rattrapage `taratata` : si `occ 0` est déjà matérialisée et close, éviter tout doublon historique.
   const hasAlreadyClosedOcc0 = Boolean(existingOcc0 && isClosedStatus(existingOcc0.statusCode));
   const historyOriginKey = `${series.id}|${anchorDateOnly}|0`;
@@ -228,6 +228,7 @@ async function execMasterCompleteV1(
 
   if (!hasAlreadyClosedOcc0) {
     const historyFacets = clone(series.facets);
+    delete historyFacets.recurrences;
     if (!isClosedStatus(series.statusCode)) {
       const prevCore = isObj(historyFacets.core) ? clone(historyFacets.core) : {};
       historyFacets.core = { ...prevCore, statusBeforeComplete: series.statusCode };

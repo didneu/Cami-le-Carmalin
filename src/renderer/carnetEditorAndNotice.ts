@@ -253,8 +253,11 @@ export async function saveCarnetEditorDraft(
   const startTz = effectiveTimeMode === 'zoned' ? effectiveDraft.startTz : null;
   const endTz = effectiveTimeMode === 'zoned' ? effectiveDraft.endTz : null;
 
+  const openStatuses = new Set(['active', 'nouveau', 'en_attente', 'bloque', 'reporte']);
   const res = await deps.runInternalDispatch(() => {
     if (params.mode === 'edit' && params.record) {
+      const clearArchived =
+        params.record.archivedAtMs !== null && openStatuses.has(draft.statusCode);
       return deps.commandBus.dispatch({
         kind: 'record.update',
         targetCarnetId: params.space.id,
@@ -262,6 +265,7 @@ export async function saveCarnetEditorDraft(
         patch: {
           title: draft.title,
           statusCode: draft.statusCode,
+          ...(clearArchived ? { archivedAtMs: null } : {}),
           priorityCode: draft.priorityCode,
           timeMode: effectiveTimeMode,
           startLocal,

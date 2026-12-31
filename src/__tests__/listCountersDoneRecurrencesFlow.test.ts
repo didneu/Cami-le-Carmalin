@@ -1482,7 +1482,7 @@ test('Flux 12 — Modèle v1 strict : complétion maître récurrent (historique
     toggleCb(`[data-record-id="${series.id}"] [data-list-toggle-done="true"]`, true);
     await waitUntil('historique créé et maître avancé à 2026-05-22', () => env.root.querySelector(`[data-record-id="${series.id}"]`)?.getAttribute('data-primary-date') === '2026-05-22' && env.root.querySelector(`[data-occurrence-key="${series.id}|2026-05-15|0"]`)?.classList.contains('cami-list-row--completed') === true);
     const histId = env.root.querySelector(`[data-occurrence-key="${series.id}|2026-05-15|0"]`)!.getAttribute('data-record-id')!;
-    assert.equal(((await env.client.getRecord(histId)).record!.facets.recurrences as Record<string, unknown>)?.enabled, true);
+    assert.equal((await env.client.getRecord(histId)).record!.facets.recurrences, undefined);
     assert.equal(env.root.querySelectorAll(`[data-virtual-occurrence="true"][data-series-record-id="${histId}"]`).length, 0);
     assert.equal((await env.commandBus.undo(carnet.id)).ok, true);
     await waitUntil('Undo restaure le maître à 2026-05-15 sans historique', () => env.root.querySelector(`[data-record-id="${series.id}"]`)?.getAttribute('data-primary-date') === '2026-05-15' && env.root.querySelector(`[data-occurrence-key="${series.id}|2026-05-15|0"]`) === null);

@@ -695,3 +695,223 @@ test('Options 1B + 2A + 3A : statut ouvert en_attente, repli virtuelle au 2e cli
   }
 });
 
+test('Option 2C — Parité V1 : historique sans règle réactivable en ponctuel + réactivation maître clos/archivé/corbeille', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const carnet = makeCarnet(env.ownerId, 'Carnet Option 2C', {
+      hideCompletedByDefault: true,
+      hideRecurrencesByDefault: false,
+      primaryDateField: 'due',
+    });
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    const master = makeRec(carnet.id, {
+      title: 'Arrosage Hebdo',
+      dueLocal: '2026-05-15',
+      facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1 } } },
+    });
+    const archivedMaster = makeRec(carnet.id, {
+      title: 'Bilan Archivé',
+      dueLocal: '2026-05-15',
+      facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1 } } },
+    });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: master });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: archivedMaster });
+
+    // Clôturer + archiver archivedMaster pour tester la réactivation depuis l'éditeur
+    await env.commandBus.dispatch({
+      kind: 'record.update',
+      targetCarnetId: carnet.id,
+      recordId: archivedMaster.id,
+      patch: { statusCode: 'termine', archivedAtMs: FIXED_NOW_MS, updatedAtMs: FIXED_NOW_MS },
+    });
+
+    renderer = createUniversalRenderer({
+      appVersion: '2.0.0.0',
+      dataPort: env.client,
+      commandBus: env.commandBus,
+      queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus,
+      progressBus: env.progressBus,
+      userContext: env.userContext,
+      entitlementGate: env.entitlementGate,
+      crashGuard: env.crashGuard,
+      doc: env.harness.document as unknown as Document,
+      win: env.harness.window as unknown as Window,
+      now: () => FIXED_NOW_MS,
+    });
+    await renderer.mount(env.root);
+
+    await waitUntil('maître actif et virtuelle affichés', () => {
+      return env.root.querySelector(`[data-occurrence-key="${master.id}|2026-05-22|1"]`) !== null;
+    });
+
+    // 1. Compléter le maître -> historique sans facets.recurrences (Option 2C) mais statusBeforeComplete conservé
+    const masterDoneCb = env.root.querySelector(
+      `[data-record-id="${master.id}"] [data-list-toggle-done="true"]`
+    ) as HTMLInputElement;
+    masterDoneCb.checked = true;
+    masterDoneCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+
+    await waitUntil('maître avancé à 2026-05-22 et virtuelle 2026-05-29', () => {
+      return (
+        env.root.querySelector(`[data-record-id="${master.id}"]`)?.getAttribute('data-primary-date') === '2026-05-22' &&
+        env.root.querySelector(`[data-occurrence-key="${master.id}|2026-05-29|1"]`) !== null
+      );
+    });
+
+    const allAfterComplete = (await env.client.queryRecords({ ownerCarnetId: carnet.id, limit: 100, offset: 0 })).page.items;
+    const historyRec = allAfterComplete.find((r) => r.recurrenceOriginKey === `${master.id}|2026-05-15|0`)!;
+    assert.ok(historyRec, 'Historique occ 0 créé');
+    assert.equal(historyRec.statusCode, 'termine');
+    assert.equal(historyRec.facets.recurrences, undefined, 'Option 2C : historique sans règle de récurrence');
+    assert.equal((historyRec.facets.core as Record<string, unknown>)?.statusBeforeComplete, 'active');
+
+    // Afficher les terminés + archivés pour réactiver historyRec et archivedMaster
+    (env.root.querySelector('.cami-filters-trigger') as HTMLElement).click();
+    await waitUntil('panneau filtres ouvert', () => {
+      return env.harness.document.querySelector('[data-filters-toggle="showCompleted"]') !== null;
+    });
+    for (const k of ['showCompleted', 'showArchivable']) {
+      const el = env.harness.document.querySelector(`[data-filters-toggle="${k}"]`) as unknown as HTMLInputElement;
+      el.checked = true;
+      el.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    }
+    (env.harness.document.querySelector('.cami-filters-panel .btn-modal-close') as unknown as HTMLElement).click();
+
+    await waitUntil('historique visible dans la liste', () => {
+      return env.root.querySelector(`[data-record-id="${historyRec.id}"]`) !== null;
+    });
+
+    // 2. Réactiver l'historique via case Terminé -> élément ponctuel unique, 0 virtuelle, maître intact
+    const histCb = env.root.querySelector(
+      `[data-record-id="${historyRec.id}"] [data-list-toggle-done="true"]`
+    ) as HTMLInputElement;
+    histCb.checked = false;
+    histCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+
+    await waitUntil('historique rouvert en ponctuel', () => {
+      return env.root.querySelector(`[data-record-id="${historyRec.id}"]`)?.getAttribute('data-status-code') === 'active';
+    });
+    const reopenedHist = (await env.client.getRecord(historyRec.id)).record!;
+    assert.equal(reopenedHist.archivedAtMs, null);
+    assert.equal(reopenedHist.facets.recurrences, undefined, 'Test négatif : historique réactivé reste sans règle');
+    assert.equal(
+      env.root.querySelectorAll(`[data-virtual-occurrence="true"][data-series-record-id="${historyRec.id}"]`).length,
+      0,
+      'Test négatif : 0 virtuelle générée pour l’historique réactivé'
+    );
+    assert.equal(
+      env.root.querySelector(`[data-record-id="${master.id}"]`)?.getAttribute('data-primary-date'),
+      '2026-05-22',
+      'Maître actif non altéré'
+    );
+    assert.notEqual(
+      env.root.querySelector(`[data-occurrence-key="${master.id}|2026-05-29|1"]`),
+      null,
+      'Le maître continue ses projections virtuelles sans doublon de série'
+    );
+
+    // 3. Clôturer et archiver le maître, afficher les archivés, puis réactiver via la case Terminé
+    await env.uiActionBus.dispatchUiAction({
+      kind: 'apply_filters',
+      includeArchived: true,
+    });
+    await env.commandBus.dispatch({
+      kind: 'record.update',
+      targetCarnetId: carnet.id,
+      recordId: master.id,
+      patch: { statusCode: 'termine', archivedAtMs: FIXED_NOW_MS, updatedAtMs: FIXED_NOW_MS },
+    });
+    await waitUntil('maître clos et archivé affiché sans virtuelle', () => {
+      return (
+        env.root.querySelector(`[data-record-id="${master.id}"] [data-list-toggle-done="true"]`) !== null &&
+        env.root.querySelectorAll(`[data-virtual-occurrence="true"][data-series-record-id="${master.id}"]`).length === 0
+      );
+    });
+    const masterReopenCb = env.root.querySelector(
+      `[data-record-id="${master.id}"] [data-list-toggle-done="true"]`
+    ) as HTMLInputElement;
+    masterReopenCb.checked = false;
+    masterReopenCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    await waitUntil('maître réactivé par case Terminé avec virtuelles', () => {
+      return env.root.querySelector(`[data-occurrence-key="${master.id}|2026-05-29|1"]`) !== null;
+    });
+    const reactivatedMaster = (await env.client.getRecord(master.id)).record!;
+    assert.equal(reactivatedMaster.archivedAtMs, null);
+    assert.equal(reactivatedMaster.recurrenceOriginKey, null);
+
+    // 4. Réactiver archivedMaster via l'éditeur (statusCode termine -> active) -> archivedAtMs null + virtuelles
+    await env.commandBus.dispatch({
+      kind: 'record.update',
+      targetCarnetId: carnet.id,
+      recordId: archivedMaster.id,
+      patch: { statusCode: 'termine', archivedAtMs: FIXED_NOW_MS, updatedAtMs: FIXED_NOW_MS },
+    });
+    // Afficher archivedMaster directement dans le DOM via queryRecords/refresh si besoin ou éditeur
+    const archivedState = (await env.client.getRecord(archivedMaster.id)).record!;
+    assert.equal(archivedState.archivedAtMs, FIXED_NOW_MS);
+    await env.uiActionBus.dispatchUiAction({
+      kind: 'open_record',
+      recordId: archivedMaster.id,
+      carnetId: carnet.id,
+    });
+    await waitUntil('barre action active pour maître archivé', () => {
+      return env.root.querySelector('.cami-action-bar--fixed [data-action-id="edit"]') !== null;
+    });
+    (env.root.querySelector('.cami-action-bar--fixed [data-action-id="edit"]') as HTMLElement).click();
+    await waitUntil('éditeur ouvert sur maître archivé', () => {
+      return env.harness.document.querySelector('.cami-editor-modal [data-editor-field="statusCode"]') !== null;
+    });
+    const statusSel = env.harness.document.querySelector(
+      '.cami-editor-modal [data-editor-field="statusCode"]'
+    ) as unknown as HTMLSelectElement;
+    statusSel.value = 'active';
+    statusSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    (env.harness.document.querySelector('.cami-editor-modal [data-editor-action="save"]') as unknown as HTMLElement).click();
+    await waitUntil('maître archivé réactivé via éditeur avec virtuelles projetées', () => {
+      return (
+        env.harness.document.querySelector('.cami-editor-modal') === null &&
+        env.root.querySelector(`[data-occurrence-key="${archivedMaster.id}|2026-05-22|1"]`) !== null
+      );
+    });
+    const editorReactivated = (await env.client.getRecord(archivedMaster.id)).record!;
+    assert.equal(editorReactivated.archivedAtMs, null);
+    assert.equal(editorReactivated.recurrenceOriginKey, null);
+
+    // 5. Mettre un maître (avec archivedAtMs posé) en corbeille puis restaurer -> archivedAtMs null + virtuelles
+    await env.commandBus.dispatch({
+      kind: 'record.update',
+      targetCarnetId: carnet.id,
+      recordId: archivedMaster.id,
+      patch: { archivedAtMs: FIXED_NOW_MS, updatedAtMs: FIXED_NOW_MS },
+    });
+    await env.commandBus.dispatch({
+      kind: 'record.trash',
+      targetCarnetId: carnet.id,
+      recordIds: [archivedMaster.id],
+    });
+    const trashed = (await env.client.getRecord(archivedMaster.id)).record!;
+    assert.equal(trashed.statusCode, 'supprime');
+    assert.notEqual(trashed.trashedAtMs, null);
+    await env.commandBus.dispatch({
+      kind: 'record.restore',
+      targetCarnetId: carnet.id,
+      recordIds: [archivedMaster.id],
+    });
+    const restored = (await env.client.getRecord(archivedMaster.id)).record!;
+    assert.equal(restored.statusCode, 'active');
+    assert.equal(restored.trashedAtMs, null);
+    assert.equal(restored.deletedAt, null);
+    assert.equal(restored.archivedAtMs, null);
+    assert.equal(restored.recurrenceOriginKey, null);
+    await waitUntil('virtuelles immédiatement projetées après restauration corbeille', () => {
+      return env.root.querySelector(`[data-occurrence-key="${archivedMaster.id}|2026-05-22|1"]`) !== null;
+    });
+  } finally {
+    teardown(env, renderer);
+  }
+});
+
+

@@ -121,7 +121,9 @@ export async function execTrashOrRestoreStep(
     const nextParentId = await resolveRestoredParentId(ctx, b, restoredIds);
     await acc.saveRecord(b, {
       ...clone(b), statusCode: nextStatus, parentId: nextParentId,
-      trashedAtMs: null, deletedAt: null, facets: buildRestoredFacets(b),
+      trashedAtMs: null, deletedAt: null,
+      ...(isClosedStatus(nextStatus) ? {} : { archivedAtMs: null }),
+      facets: buildRestoredFacets(b),
     });
   }
   return acc.finish(cmd.targetCarnetId ?? roots[0].ownerCarnetId, 'action.restore');
