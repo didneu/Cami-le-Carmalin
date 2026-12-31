@@ -70,6 +70,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
   let dndNestingEnabled = false;
   let lastTrashCount = 0;
   let lastScopeKey = '';
+  let activeDisplayRecordId: string | null = null;
   let latestProjectedOccurrences: Readonly<Record<string, ProjectedListOccurrenceMeta>> = {};
   let liveViewCache: LivePluginViewCache | null = null;
   let syncingLiveView = false;
@@ -91,6 +92,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     activeRecordsBody = null;
     activeWorkspaceShell?.unmount();
     activeWorkspaceShell = null;
+    activeDisplayRecordId = null;
     liveViewCache = null;
     d.getMainViewport()?.replaceChildren();
   }
@@ -135,7 +137,21 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
   function buildCachedViewData(cache: LivePluginViewCache) {
     const viewHost = d.getViewHost()!;
     const barState = d.getActionBar()?.getState();
-    const activeRecordId = barState?.activeRecordId ?? null;
+    const barActiveId = barState?.activeRecordId ?? null;
+    let activeRecordId: string | null = barActiveId;
+    if (barActiveId === null) {
+      activeDisplayRecordId = null;
+    } else if (activeDisplayRecordId !== null) {
+      const occMeta = cache.projectedOccurrences[activeDisplayRecordId];
+      const matchesVirtual =
+        Boolean(occMeta?.isVirtualOccurrence && occMeta.seriesRecordId === barActiveId) &&
+        cache.items.some((r) => r.id === activeDisplayRecordId);
+      if (activeDisplayRecordId === barActiveId || matchesVirtual) {
+        activeRecordId = activeDisplayRecordId;
+      } else {
+        activeDisplayRecordId = barActiveId;
+      }
+    }
     const selectedIds = barState ? new Set<string>(barState.selectedIds) : new Set<string>();
     return buildListViewDataPayload({
       doc: cache.doc,
@@ -177,6 +193,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
         if (!bar) return;
         syncingLiveView = true;
         try {
+          activeDisplayRecordId = recordId;
           if (recordId === null) {
             bar.deactivateRecord();
           } else {
@@ -384,6 +401,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       lastScopeKey = scopeKey;
       expandedDetailIds.clear();
       preSearchExpandedWbsIds = null;
+      activeDisplayRecordId = null;
       d.getActionBar()?.deactivateRecord();
     }
 
@@ -461,9 +479,16 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       pushHdr(loaded.trashCount, loaded.headerTotalCount);
 
       const currentActiveId = d.getActionBar()?.getState().activeRecordId ?? null;
-      if (currentActiveId && !loaded.records.some((r) => r.id === currentActiveId)) {
+      const hasVisibleActive =
+        currentActiveId !== null &&
+        (loaded.records.some((r) => r.id === currentActiveId) ||
+          (activeDisplayRecordId !== null &&
+            loaded.projectedOccurrences[activeDisplayRecordId]?.seriesRecordId === currentActiveId &&
+            loaded.records.some((r) => r.id === activeDisplayRecordId)));
+      if (currentActiveId && !hasVisibleActive) {
         syncingLiveView = true;
         try {
+          activeDisplayRecordId = null;
           d.getActionBar()?.deactivateRecord();
         } finally {
           syncingLiveView = false;

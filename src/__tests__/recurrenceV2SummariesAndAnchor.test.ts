@@ -360,7 +360,7 @@ test('listRecurrenceProjection : horizon 12 mois, showRecurrences=false par déf
   // La date du maître (2026-03-05) n'est pas dupliquée en virtuel
   assert.equal(virtuals.some((r) => r.dueLocal === '2026-03-05'), false);
 
-  // 3. Filtre Du/Au strict (modèle v1 Prompt 3) : si le maître (2026-03-05) est filtré, aucune occurrence virtuelle n'est projetée
+  // 3. Filtre Du/Au explicite (Option 1B) : même si le maître (2026-03-05) est antérieur à fromIso, les virtuelles dans la plage sont projetées
   const rangedFilters = createDefaultViewFiltersState({
     showRecurrences: true,
     dateRange: { fromIso: '2026-06-01', toIso: '2026-08-31' },
@@ -375,7 +375,7 @@ test('listRecurrenceProjection : horizon 12 mois, showRecurrences=false par déf
   });
   assert.deepEqual(
     rangedRes.records.map((r) => r.dueLocal),
-    []
+    ['2026-06-05', '2026-07-05', '2026-08-05']
   );
 });
 

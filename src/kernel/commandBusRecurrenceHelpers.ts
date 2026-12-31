@@ -332,12 +332,12 @@ export async function execRecurrenceStep(
         (r) => r.recurrenceOriginKey === originKey && r.deletedAt === null
       ) ?? null);
 
-  // Modèle v1 strict : complétion directe du maître récurrent actif (`occIdx === 0`).
+  // Modèle v1 strict : complétion directe du maître récurrent ouvert (`occIdx === 0`).
   if (
     cmd.kind === 'record.complete_recurrence' &&
     k.occIdx === 0 &&
     !series.recurrenceOriginKey &&
-    series.statusCode === 'active' &&
+    !isClosedStatus(series.statusCode) &&
     hasEnabledRecurrenceFacetQuick(series)
   ) {
     const masterOut = await execMasterCompleteV1(

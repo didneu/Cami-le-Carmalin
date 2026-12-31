@@ -106,10 +106,12 @@ export function isRecurringRecord(record: CanonicalRecord): boolean {
   return hasRecurrenceRuleFacet(record);
 }
 
-/** Indique si une fiche est active et éligible à la projection d'occurrences virtuelles. */
+/** Indique si une fiche ouverte est éligible à la projection d'occurrences virtuelles. */
 export function isSeriesActiveForProjection(rec: CanonicalRecord): boolean {
   return (
-    rec.statusCode === 'active' &&
+    rec.statusCode !== 'termine' &&
+    rec.statusCode !== 'archivable' &&
+    rec.statusCode !== 'supprime' &&
     rec.deletedAt === null &&
     rec.trashedAtMs === null &&
     rec.archivedAtMs === null
@@ -398,8 +400,10 @@ export async function projectListRecordsWithRecurrences(
       projectedList.push(rec);
     }
 
-    // Zéro calcul et zéro occurrence virtuelle si le maître n'est pas actif ou n'est pas affiché.
-    if (!masterDisplayed || !rule || !anchorIso) continue;
+    // Zéro calcul si la série est inactive/sans règle ; sous plage explicite `dateRange`,
+    // projeter les occurrences virtuelles dans la fenêtre même si le maître est hors plage (Option 1B).
+    if (!rule || !anchorIso) continue;
+    if (!masterDisplayed && !hasExplicitDateRange) continue;
 
     const seriesWindowStartIso = fromIso && fromIso > anchorIso ? fromIso : anchorIso;
     const seriesWindowEndIso = resolveSeriesWindowEndIso(rec, rule, anchorIso);
@@ -417,7 +421,7 @@ export async function projectListRecordsWithRecurrences(
     });
 
     const virtualSlots = expanded.occurrences.filter(
-      (slot) => slot.originDate !== anchorIso && !allMaterialized.has(slot.originKey)
+      (slot) => !(slot.originDate === anchorIso && slot.occIdx === 0) && !allMaterialized.has(slot.originKey)
     );
 
     if (hideVirtuals) {

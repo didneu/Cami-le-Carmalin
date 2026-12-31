@@ -971,15 +971,15 @@ test('Flux 7 — Projection récurrences (passé + à venir, annuelle today+1j, 
     toInp.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
     (env.harness.document.querySelector('.cami-filters-panel .btn-modal-close') as unknown as HTMLElement).click();
 
-    await waitUntil('filtre dateRange explicite appliqué (maître hors plage => 0 virtuelle)', () => {
+    await waitUntil('filtre dateRange explicite appliqué (Option 1B : virtuelles dans la plage projetées)', () => {
       return (
         env.root.querySelector(`[data-record-id="${pastMonthly.id}"]`) === null &&
-        env.root.querySelectorAll(`[data-series-record-id="${pastMonthly.id}"]`).length === 0 &&
+        env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-04-15|3"]`) !== null &&
         env.root.querySelector(`[data-record-id="${anchoredStart.id}"]`) !== null &&
         env.root.querySelector(`[data-occurrence-key="${anchoredStart.id}|2026-06-06|1"]`) !== null
       );
     });
-    assert.equal(env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-04-15|3"]`), null);
+    assert.notEqual(env.root.querySelector(`[data-occurrence-key="${pastMonthly.id}|2026-05-15|4"]`), null);
     assert.equal(env.root.querySelector(`[data-occurrence-key="${yearlyFuture.id}|2027-05-16|1"]`), null);
   } finally {
     teardown(env, renderer);

@@ -367,10 +367,14 @@ export function buildListRowDetailsElement(params: RenderRowDetailsParams): HTML
     params.onOpenRecord
   ) {
     const actionsBar = mkEl(doc, 'div', 'cami-list-row-details-actions cami-no-print');
+    const editMasterLabel = i18nSvc.t('brique.recurrences.edit_master_btn');
     const editMasterBtn = createButton({
-      label: i18nSvc.t('brique.recurrences.edit_master_btn'),
-      variant: 'primary',
-      labelMode: 'text_only',
+      label: editMasterLabel,
+      variant: 'icon-only',
+      iconId: '5B',
+      labelMode: 'icon_only',
+      title: editMasterLabel,
+      ariaLabel: editMasterLabel,
       doc,
       onClick: () => {
         params.onOpenRecord?.(occMeta.seriesRecordId, null);

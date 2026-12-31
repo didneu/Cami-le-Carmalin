@@ -609,3 +609,89 @@ test('Prompt 3 — Cas 6 : Protection WBS stricte des parents (modale sans paren
     teardown(env, null);
   }
 });
+
+test('Options 1B + 2A + 3A : statut ouvert en_attente, repli virtuelle au 2e clic et icône crayon maître sans libellé', async () => {
+  const env = await setupEnv();
+  let renderer: UniversalRendererController | null = null;
+  try {
+    const carnet = makeCarnet(env.ownerId, 'Carnet Virtuelles 1B-2A-3A');
+    await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
+
+    // Maître au statut ouvert `en_attente` : doit projeter ses occurrences virtuelles (Option 1B)
+    const waitingMaster = makeRec(carnet.id, {
+      title: 'Facture Mensuelle',
+      statusCode: 'en_attente',
+      dueLocal: '2026-05-15',
+      facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1, endRule: { kind: 'count', maxOccurrences: 3 } } } },
+    });
+    await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: waitingMaster });
+
+    renderer = createUniversalRenderer({
+      appVersion: '2.0.0.0',
+      dataPort: env.client,
+      commandBus: env.commandBus,
+      queryBus: env.queryBus,
+      uiActionBus: env.uiActionBus,
+      progressBus: env.progressBus,
+      userContext: env.userContext,
+      entitlementGate: env.entitlementGate,
+      crashGuard: env.crashGuard,
+      doc: env.harness.document as unknown as Document,
+      win: env.harness.window as unknown as Window,
+      now: () => FIXED_NOW_MS,
+    });
+    await renderer.mount(env.root);
+
+    const virtKey = `${waitingMaster.id}|2026-05-22|1`;
+    await waitUntil('occurrence virtuelle affichée pour maître en_attente', () => {
+      return env.root.querySelector(`[data-occurrence-key="${virtKey}"]`) !== null;
+    });
+
+    // 1er clic sur le titre de la virtuelle -> déplie la fiche, surligne la virtuelle (pas le maître) et affiche l'icône crayon 5B (3A)
+    const getVirtRow = () => env.root.querySelector(`[data-occurrence-key="${virtKey}"]`) as HTMLElement | null;
+    (getVirtRow()!.querySelector('[data-list-title="true"]') as HTMLElement).click();
+    await waitUntil('virtuelle dépliée et active avec icône crayon 5B', () => {
+      const row = getVirtRow();
+      return Boolean(
+        row &&
+          row.getAttribute('data-active-element') === 'true' &&
+          row.querySelector('[data-list-row-details="true"]') !== null &&
+          row.querySelector('[data-action="edit-master-record"]') !== null
+      );
+    });
+
+    const masterRow = env.root.querySelector(`[data-record-id="${waitingMaster.id}"]`);
+    assert.equal(masterRow?.getAttribute('data-active-element'), null, 'Le maître ne doit pas capter la surbrillance active de la virtuelle');
+
+    // Vérification Option 3A : icône crayon 5B uniquement, zéro texte visible, infobulle title + aria-label
+    const editMasterBtn = getVirtRow()!.querySelector('[data-action="edit-master-record"]') as HTMLElement;
+    assert.equal(editMasterBtn.classList.contains('cami-btn--icon-only'), true, 'Bouton compact icon-only');
+    assert.equal((editMasterBtn.textContent ?? '').trim(), '', 'Aucun libellé visible');
+    assert.equal(editMasterBtn.getAttribute('title'), i18n.t('brique.recurrences.edit_master_btn'));
+    assert.equal(editMasterBtn.getAttribute('aria-label'), i18n.t('brique.recurrences.edit_master_btn'));
+    const pencilUse = editMasterBtn.querySelector('use');
+    assert.equal(pencilUse?.getAttribute('href'), '#cami-ico-5B');
+
+    // Clic sur l'icône crayon -> ouvre l'éditeur du maître
+    editMasterBtn.click();
+    await waitUntil('éditeur maître ouvert via icône crayon', () => {
+      return env.harness.document.querySelector('.cami-editor-modal') !== null;
+    });
+    (env.harness.document.querySelector('.cami-editor-modal .btn-modal-close') as unknown as HTMLElement).click();
+    await waitUntil('éditeur maître fermé', () => env.harness.document.querySelector('.cami-editor-modal') === null);
+
+    // 2e clic sur le titre de la virtuelle -> la fiche se replie et la surbrillance active disparaît (Option 2A)
+    (getVirtRow()!.querySelector('[data-list-title="true"]') as HTMLElement).click();
+    await waitUntil('virtuelle repliée et désactivée au 2e clic', () => {
+      const row = getVirtRow();
+      return Boolean(
+        row &&
+          row.getAttribute('data-active-element') === null &&
+          row.querySelector('[data-list-row-details="true"]') === null
+      );
+    });
+  } finally {
+    teardown(env, renderer);
+  }
+});
+

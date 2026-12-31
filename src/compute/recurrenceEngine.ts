@@ -87,16 +87,22 @@ function resolveEffectiveAnchor(
 }
 
 /**
- * Garde stricte : interdit absolument tout calcul d'occurrence dès qu'un maître
- * n'est plus actif (`statusCode !== 'active'`, supprimé, en corbeille ou archivé),
- * sans exiger que `facets.recurrences.enabled` soit mis à `false`.
+ * Garde stricte : interdit tout calcul d'occurrence dès qu'un maître est clos
+ * (`termine`, `archivable`, `supprime`, supprimé, en corbeille ou archivé),
+ * tout en autorisant les statuts ouverts (`active`, `nouveau`, `en_attente`, `bloque`, `reporte`).
  */
 function isSeriesEligible(
   record: CanonicalRecord,
   anchor?: RecurrenceAnchorKey
 ): ParsedIsoDateParts | null {
   if (!isPlainObject(record)) return null;
-  if (record.statusCode !== 'active') return null;
+  if (
+    record.statusCode === 'termine' ||
+    record.statusCode === 'archivable' ||
+    record.statusCode === 'supprime'
+  ) {
+    return null;
+  }
   if (record.deletedAt !== null && record.deletedAt !== undefined) return null;
   if (record.trashedAtMs !== null && record.trashedAtMs !== undefined) return null;
   if (record.archivedAtMs !== null && record.archivedAtMs !== undefined) return null;
@@ -239,9 +245,14 @@ function expandSingleSeries(
 
   if (rule.frequency === 'daily') {
     const startDelta = diffCalendarDays(d0Iso, windowStartIso);
-    let firstK = startDelta > 0 ? Math.floor(startDelta / interval) : 0;
+    let firstK =
+      skipNonWorkingDaily && maxCount !== null
+        ? 0
+        : startDelta > 0
+          ? Math.floor(startDelta / interval)
+          : 0;
     if (bizOnly && !skipNonWorkingDaily && firstK > 0) firstK -= 1;
-    if (keepLatestOnCap) {
+    if (keepLatestOnCap && !(skipNonWorkingDaily && maxCount !== null)) {
       const endDelta = diffCalendarDays(d0Iso, effectiveEndIso);
       const lastK = endDelta >= 0 ? Math.floor(endDelta / interval) : 0;
       const baseDays = Math.ceil(maxEmit / perDay);
@@ -251,11 +262,18 @@ function expandSingleSeries(
         firstK = Math.max(firstK, lastK - neededSteps);
       }
     }
+    let workingDayIdx = firstK;
     for (let k = firstK; iterations < MAX_SAFE_ITERATIONS_PER_SERIES; k += 1) {
       iterations += 1;
       const candidate = addCalendarDays(d0Iso, k * interval);
       if (!candidate) break;
-      if (tryEmitDay(candidate, k) === 'stop') break;
+      if (skipNonWorkingDaily && isNonWorkingDateIso(candidate, bizPolicy)) {
+        if (candidate > effectiveEndIso) break;
+        continue;
+      }
+      const occIdx = skipNonWorkingDaily ? workingDayIdx : k;
+      if (skipNonWorkingDaily) workingDayIdx += 1;
+      if (tryEmitDay(candidate, occIdx) === 'stop') break;
     }
     if (iterations >= MAX_SAFE_ITERATIONS_PER_SERIES) truncated = true;
     return { slots: finalizeSlots(), truncated };

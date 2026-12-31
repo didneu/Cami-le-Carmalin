@@ -1332,4 +1332,111 @@ test('computeNextActiveOccurrenceIso (suppressedDates, untilDate, maxCount) & no
   assert.equal(extractRecurrenceRule(makeSeriesRecord({ id: 'ser-bad-all', facets: { recurrences: { rule: { frequency: 'yearly', interval: 1, byMonths: [0, 13] } } } }))?.byMonths, undefined);
 });
 
+test('Option 1B — statuts ouverts éligibles, D_0 occurrencesPerDay > 1, daily + businessDaysOnly + count', async () => {
+  const nowMs = Date.UTC(2026, 4, 1, 10, 0, 0); // Vendredi 2026-05-01
+  const showAllFilters = createDefaultViewFiltersState({ showRecurrences: true });
+
+  // 1. Statuts ouverts (nouveau, en_attente, bloque, reporte) projettent leurs virtuelles ; clos bloqués
+  for (const openStatus of ['nouveau', 'en_attente', 'bloque', 'reporte'] as const) {
+    const rec = makeSeriesRecord({
+      id: `ser-open-${openStatus}`,
+      statusCode: openStatus,
+      dueLocal: '2026-05-01',
+      startLocal: null,
+      facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1, anchor: 'due', endRule: { kind: 'count', maxOccurrences: 3 } } } },
+    });
+    const res = await projectListRecordsWithRecurrences({
+      items: [rec],
+      materializedOriginKeys: new Set(),
+      enabledModules: ['recurrences'],
+      includeTrashed: false,
+      filters: showAllFilters,
+      nowMs,
+    });
+    assert.deepEqual(
+      res.records.map((r) => r.dueLocal),
+      ['2026-05-01', '2026-05-08', '2026-05-15'],
+      `Statut ouvert ${openStatus} doit projeter ses occurrences virtuelles`
+    );
+  }
+
+  for (const closedStatus of ['termine', 'archivable', 'supprime'] as const) {
+    const rec = makeSeriesRecord({
+      id: `ser-closed-${closedStatus}`,
+      statusCode: closedStatus,
+      dueLocal: '2026-05-01',
+      startLocal: null,
+      facets: { recurrences: { enabled: true, rule: { frequency: 'weekly', interval: 1, anchor: 'due', endRule: { kind: 'count', maxOccurrences: 3 } } } },
+    });
+    const res = await projectListRecordsWithRecurrences({
+      items: [rec],
+      materializedOriginKeys: new Set(),
+      enabledModules: ['recurrences'],
+      includeTrashed: false,
+      filters: showAllFilters,
+      nowMs,
+    });
+    assert.equal(res.records.length, 1, `Statut clos ${closedStatus} ne doit projeter aucune virtuelle`);
+  }
+
+  // 2. occurrencesPerDay: 3 -> projette les créneaux supplémentaires (occIdx 1 et 2) sur D_0 sans dupliquer occIdx 0
+  const multiDay = makeSeriesRecord({
+    id: 'ser-multi-d0',
+    dueLocal: '2026-05-01',
+    startLocal: null,
+    facets: {
+      recurrences: {
+        enabled: true,
+        rule: { frequency: 'daily', interval: 1, anchor: 'due', occurrencesPerDay: 3, endRule: { kind: 'count', maxOccurrences: 5 } },
+      },
+    },
+  });
+  const multiRes = await projectListRecordsWithRecurrences({
+    items: [multiDay],
+    materializedOriginKeys: new Set(),
+    enabledModules: ['recurrences'],
+    includeTrashed: false,
+    filters: showAllFilters,
+    nowMs,
+  });
+  assert.deepEqual(
+    multiRes.records.map((r) => `${r.dueLocal}:${r.id}`),
+    [
+      '2026-05-01:ser-multi-d0',
+      '2026-05-01:ser-multi-d0|2026-05-01|1',
+      '2026-05-01:ser-multi-d0|2026-05-01|2',
+      '2026-05-02:ser-multi-d0|2026-05-02|0',
+      '2026-05-02:ser-multi-d0|2026-05-02|1',
+    ]
+  );
+
+  // 3. daily + businessDaysOnly + count = 2 à partir d'un vendredi : week-end sauté sans consommer le quota
+  const friBiz = makeSeriesRecord({
+    id: 'ser-fri-biz-count',
+    startLocal: '2026-05-01',
+    dueLocal: null,
+    endLocal: null,
+    facets: {
+      recurrences: {
+        enabled: true,
+        rule: { frequency: 'daily', interval: 1, businessDaysOnly: true, endRule: { kind: 'count', maxOccurrences: 2 } },
+      },
+    },
+  });
+  const friExp = expandRecurrenceWindow({
+    seriesRecords: [friBiz],
+    windowStartIso: '2026-05-01',
+    windowEndIso: '2026-05-10',
+  });
+  assert.deepEqual(
+    friExp.occurrences.map((o) => `${o.originDate}#${o.occIdx}`),
+    ['2026-05-01#0', '2026-05-04#1']
+  );
+  const nextAfterFri = computeNextOccurrenceAfter(friBiz, '2026-05-01', 0);
+  assert.equal(nextAfterFri?.originDate, '2026-05-04');
+  assert.equal(nextAfterFri?.occIdx, 1);
+  assert.equal(computeNextOccurrenceAfter(friBiz, '2026-05-04', 1), null);
+});
+
+
 
