@@ -101,11 +101,11 @@
 | Lot | Périmètre audité (V1 ➔ V2 & 4 Strates) | Statut | Date | Écarts / fuites détectés | Arbitrage & Clôture |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`C-1`** | *Statuts/Cases, WBS imbriqué & Récurrences (`Option 2C` incluse)* | `Arbitré (correctifs différés après C-6)` | `31/12/2026` | **18 constats** (`C1-1`–`C1-18`) : `7` Majeurs, `9` Moyens, `1` Cosmétique, `1` Conforme V2 (`10` Parité V1, `5` Répartition/Zéro Trace, `2` Mixtes, `1` Validation Socle) | **Option 3 retenue** *(plan correctif consolidé après `C-2`–`C-6`, `src/` intact)* + **`C1-11` arbitré** *(pré-sélection auto modifiable + `"M:W"`)* |
-| **`C-2`** | *En-tête, Menu, Thèmes, Clay 3D, Zoom & Préférences* | `Planifié` | — | — | — |
-| **`C-3`** | *Vue Liste (hors WBS/Statuts), Sélection, Tri, Recherche & DnD* | `Planifié` | — | — | — |
-| **`C-4`** | *Éditeur d'élément, Gabarits, Brouillons & Dates civiles / Rappels* | `Planifié` | — | — | — |
-| **`C-5`** | *Briques optionnelles `#1` (`priorites`, `durees`, `categories`, `planification-capacite`) & étanchéité Zéro Trace / hors Carnet `#1`* | `Planifié` | — | — | — |
-| **`C-6`** | *Stockage OPFS/SQLite, DeltaSync, SAF, Google Drive, `.zip`/CSV & PWA* | `Planifié` | — | — | — |
+| **`C-2`** | *Vue Liste, En-tête, Barre d'actions, Cartes/Repliage, Drag & Drop & Raccourcis* | `Planifié (Option 3)` | — | — | — |
+| **`C-3`** | *Éditeur, Brouillons, Dictée, Filtres/Tris/Recherche, Compteurs & Briques `#1` (`priorites`, `durees`, `categories`, `planification-capacite`)* | `Planifié (Option 3)` | — | — | — |
+| **`C-4`** | *Paramétrages, Modales 1–4, Thèmes, Tailles/Polices, Clay 3D, Corbeille, Notifications, Progression & Template `#1`* | `Planifié (Option 3)` | — | — | — |
+| **`C-5`** | *ZIP, Import/Export CSV, Synchro Drive/SAF, Multi-postes, Impression HTML, Entités, Dédoublonnage & Mode d'emploi* | `Planifié (Option 3)` | — | — | — |
+| **`C-6`** | *Audit transversal `COLLECTE_CAPITALISATION.md` (Lots `A`–`M`) & Matrice globale du plan correctif consolidé* | `Planifié (Option 3)` | — | — | — |
 
 ### 4.1. Audit Lot `C-1` — Statuts/Cases, WBS imbriqué & Récurrences (`31/12/2026`, lecture seule)
 
