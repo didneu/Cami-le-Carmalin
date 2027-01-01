@@ -357,7 +357,9 @@ export function createUniversalRenderer(
       onSyncSnapshot: () => cycle.syncSnapshot(lastActiveSpace),
       onActionBarStateChange: () => cycle.syncLiveViewState(),
       onUndo: () => { void handleUndoRedo('undo'); },
+      onBeforeExportBackup: options.onBeforeExportBackup,
       onAfterRestore: async () => {
+        commandBus.invalidateAllUndo();
         homeMode = false;
         await syncBridge?.hydrate();
         await hydrateInitialPreferences(true);

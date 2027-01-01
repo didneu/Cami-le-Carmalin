@@ -1,37 +1,78 @@
 /**
  * @file src/data-engine/backupZipImporter.ts
  * @description Inspecteur & importateur d'archives ouvertes `.zip` (`ARCHITECTURE_TECHNIQUE §12.8`) :
- *   valide `data/manifest.json` + `sha256_data`, délègue parsing/fusion HLC à
- *   `./backupZipMergeHelpers.ts`, supporte `'smart_merge'` / `'full_replace'`,
- *   `restoreDeletedItems`, `derived_fts` hors `vault_scope` et `AbortSignal`.
+ *   valide `data/manifest.json`, `sha256_data`, `data/device_preferences.json` et `medias/` (`SHA-256`),
+ *   délègue parsing/fusion HLC à `backupZipMergeHelpers.ts` et les opérations de restauration à
+ *   `backupZipImportRestoreHelpers.ts` (`C6-3`, `C5-1`, `C5-2`).
  */
 
 import type { ProgressEvent } from '../contracts/commands.ts';
 import type { JsonObject, UUIDv7 } from '../contracts/core.ts';
 import type {
-  CanonicalLink, CanonicalRecord, CanonicalSpace, MediaBlobMeta, ZipCodecContract,
+  CanonicalLink,
+  CanonicalRecord,
+  CanonicalSpace,
+  MediaBlobMeta,
+  ZipCodecContract,
 } from '../contracts/store.ts';
 import { compareHlc, createHlcClock } from '../compute/hlc.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import {
-  BACKUP_DATA_PATHS, BACKUP_FORMAT_VERSION, computeBackupDataSha256,
-  isSpaceVaultProtected, type BackupManifest,
+  BACKUP_DATA_PATHS,
+  BACKUP_FORMAT_VERSION,
+  computeBackupDataSha256,
+  isSpaceVaultProtected,
+  type BackupManifest,
 } from './backupZipExporter.ts';
 import {
-  BackupIntegrityError, mergeActiveRecord, mergeActiveSpace, nextFreshHlcAbove,
-  parseJsonl, parseLink, parseMedia, parseRecord, parseSpace,
+  CLEAR_TABLES_SQL,
+  DEVICE_PREFERENCES_BACKUP_PATH,
+  createOpfsMediaBinaryStore,
+  emitWinningDeleteTombstone,
+  mergeIncomingLinksAndMedia,
+  parseDevicePreferencesBackup,
+  purgeSyncCursorsOnFullReplace,
+  rebuildDerivedFts,
+  resolveResurrectedRecordStatus,
+  restoreDevicePreferencesFromBackup,
+  verifyBackupMediaBinaries,
+  type BackupMediaBinaryStore,
+  type VerifiedBackupMediaEntry,
+} from './backupZipImportRestoreHelpers.ts';
+import {
+  BackupIntegrityError,
+  buildRecordSyncPatch,
+  buildSpaceSyncPatch,
+  isRecordBusinessEqual,
+  isSpaceBusinessEqual,
+  mergeActiveRecord,
+  mergeActiveSpace,
+  nextFreshHlcAbove,
+  parseJsonl,
+  parseLink,
+  parseMedia,
+  parseRecord,
+  parseSpace,
   type BackupIntegrityErrorCode,
 } from './backupZipMergeHelpers.ts';
 import {
-  UPSERT_LINK_SQL, UPSERT_MEDIA_SQL, UPSERT_RECORD_SQL, UPSERT_SPACE_SQL,
-  asStrOrNull, extractFtsBodyText, linkToUpsertParams, mediaToUpsertParams,
-  recordToUpsertParams, rowToCanonicalRecord, rowToCanonicalSpace, spaceToUpsertParams,
+  UPSERT_LINK_SQL,
+  UPSERT_MEDIA_SQL,
+  UPSERT_RECORD_SQL,
+  UPSERT_SPACE_SQL,
+  linkToUpsertParams,
+  mediaToUpsertParams,
+  recordToUpsertParams,
+  rowToCanonicalRecord,
+  rowToCanonicalSpace,
+  spaceToUpsertParams,
 } from './recordMappers.ts';
-import { flattenSpacePayloadForHlc } from './hlcFieldMerger.ts';
 import { getDeviceKv } from './spacesRepository.ts';
 import type { SqlRow, SqlStorageDriver } from './sqlDriver.ts';
 import {
-  appendSyncOp, isPlainJsonObject, mergeUnknownFieldsBag, unpackBagWithUnknown,
+  appendSyncOp,
+  isPlainJsonObject,
+  mergeUnknownFieldsBag,
 } from './syncJournalWriter.ts';
 
 export { BackupIntegrityError, type BackupIntegrityErrorCode };
@@ -56,12 +97,15 @@ export interface BackupInspectionReport {
   readonly counts: BackupInspectionCounts;
   readonly hasHumanCsv: boolean;
   readonly hasDictionaryCsv: boolean;
+  readonly hasDevicePreferences: boolean;
+  readonly mediaBinariesCount: number;
 }
 
 export interface ImportBackupZipOptions {
   readonly mode?: BackupRestoreMode;
   readonly restoreDeletedItems?: boolean;
   readonly onBeforeDestructiveReplace?: () => Promise<void> | void;
+  readonly mediaStore?: BackupMediaBinaryStore;
   readonly deviceId?: UUIDv7;
   readonly actorUserId?: UUIDv7 | null;
   readonly now?: () => number;
@@ -74,6 +118,7 @@ export interface ImportBackupZipResult {
   readonly mode: BackupRestoreMode;
   readonly manifest: BackupManifest;
   readonly rebuiltFtsCount: number;
+  readonly restoredMediaBinariesCount?: number;
   readonly restoredCounts: {
     readonly spaces: number;
     readonly carnets: number;
@@ -95,21 +140,14 @@ interface ParsedBundle {
   readonly records: CanonicalRecord[];
   readonly links: CanonicalLink[];
   readonly mediaBlobs: MediaBlobMeta[];
+  readonly mediaBinaries: VerifiedBackupMediaEntry[];
+  readonly devicePreferences: JsonObject | null;
   readonly hasHumanCsv: boolean;
   readonly hasDictionaryCsv: boolean;
 }
 
 type ProgressEmit = (percent: number, labelKey: string, done?: boolean, cancelled?: boolean) => void;
 const utf8Decoder = new TextDecoder('utf-8');
-const CLEAR_TABLES_SQL = [
-  'DELETE FROM derived_fts;',
-  'DELETE FROM derived_field_values;',
-  'DELETE FROM records;',
-  'DELETE FROM links;',
-  'DELETE FROM spaces;',
-  'DELETE FROM media_blobs;',
-  'DELETE FROM sync_journal;',
-] as const;
 
 async function extractAndVerify(bytes: Uint8Array, zipCodec: ZipCodecContract): Promise<ParsedBundle> {
   const entries = await zipCodec.extractZip(bytes);
@@ -128,7 +166,10 @@ async function extractAndVerify(bytes: Uint8Array, zipCodec: ZipCodecContract): 
     throw new BackupIntegrityError('INVALID_ARCHIVE', 'data/manifest.json mal formé.');
   }
   if (parsed.format_version !== BACKUP_FORMAT_VERSION) {
-    throw new BackupIntegrityError('UNSUPPORTED_FORMAT', `Version non prise en charge : ${String(parsed.format_version)}.`);
+    throw new BackupIntegrityError(
+      'UNSUPPORTED_FORMAT',
+      `Version non prise en charge : ${String(parsed.format_version)}.`
+    );
   }
   if (typeof parsed.sha256_data !== 'string' || !/^[0-9a-f]{64}$/i.test(parsed.sha256_data)) {
     throw new BackupIntegrityError('INVALID_ARCHIVE', 'Empreinte sha256_data invalide.');
@@ -147,18 +188,27 @@ async function extractAndVerify(bytes: Uint8Array, zipCodec: ZipCodecContract): 
   if ((await computeBackupDataSha256(dataFiles)) !== parsed.sha256_data.toLowerCase()) {
     throw new BackupIntegrityError('CHECKSUM_MISMATCH', 'Intégrité compromise : sha256_data invalide.');
   }
+  const spaces = parseJsonl(dataFiles['data/spaces.jsonl'], 'data/spaces.jsonl').map(parseSpace);
+  const records = parseJsonl(dataFiles['data/records.jsonl'], 'data/records.jsonl').map(parseRecord);
+  const links = parseJsonl(dataFiles['data/links.jsonl'], 'data/links.jsonl').map(parseLink);
+  const mediaBlobs = parseJsonl(dataFiles['data/media_blobs.jsonl'], 'data/media_blobs.jsonl').map(parseMedia);
+  const mediaBinaries = await verifyBackupMediaBinaries(byPath, mediaBlobs);
+  const prefsBytes = byPath.get(DEVICE_PREFERENCES_BACKUP_PATH);
+  const devicePreferences = prefsBytes ? parseDevicePreferencesBackup(prefsBytes) : null;
   return {
     manifest: parsed as unknown as BackupManifest,
-    spaces: parseJsonl(dataFiles['data/spaces.jsonl'], 'data/spaces.jsonl').map(parseSpace),
-    records: parseJsonl(dataFiles['data/records.jsonl'], 'data/records.jsonl').map(parseRecord),
-    links: parseJsonl(dataFiles['data/links.jsonl'], 'data/links.jsonl').map(parseLink),
-    mediaBlobs: parseJsonl(dataFiles['data/media_blobs.jsonl'], 'data/media_blobs.jsonl').map(parseMedia),
+    spaces,
+    records,
+    links,
+    mediaBlobs,
+    mediaBinaries,
+    devicePreferences,
     hasHumanCsv: byPath.has('lecture_humaine/elements.csv') || byPath.has('lecture_humaine/carnets.csv'),
     hasDictionaryCsv: byPath.has('lecture_humaine/Dictionnaire_donnees.csv'),
   };
 }
 
-/** Valide `manifest.json` + `sha256_data` et calcule l'aperçu sans modifier SQLite. */
+/** Valide `manifest.json`, `sha256_data` et `medias/` (`SHA-256`) puis calcule l'aperçu sans muter SQLite. */
 export async function inspectBackupZip(
   bytes: Uint8Array,
   zipCodec: ZipCodecContract
@@ -166,10 +216,14 @@ export async function inspectBackupZip(
   const b = await extractAndVerify(bytes, zipCodec);
   const vaultCarnetIds = new Set<string>();
   for (const r of b.records) {
-    if (r.vaultScope !== null && r.ownerCarnetId) vaultCarnetIds.add(r.ownerCarnetId);
+    if (r.vaultScope !== null && r.ownerCarnetId) {
+      vaultCarnetIds.add(r.ownerCarnetId);
+    }
   }
   for (const s of b.spaces) {
-    if (isSpaceVaultProtected(s, vaultCarnetIds)) vaultCarnetIds.add(s.id);
+    if (isSpaceVaultProtected(s, vaultCarnetIds)) {
+      vaultCarnetIds.add(s.id);
+    }
   }
   const activeCarnets = b.spaces.filter(
     (s) => s.deletedAt === null && (s.kind === 'carnet' || s.kind === 'meta_carnet')
@@ -179,6 +233,8 @@ export async function inspectBackupZip(
     manifest: b.manifest,
     hasHumanCsv: b.hasHumanCsv,
     hasDictionaryCsv: b.hasDictionaryCsv,
+    hasDevicePreferences: b.devicePreferences !== null,
+    mediaBinariesCount: b.mediaBinaries.length,
     counts: {
       spaces: b.spaces.length,
       carnets: activeCarnets.length,
@@ -200,122 +256,10 @@ const writeRecord = (d: SqlStorageDriver, r: CanonicalRecord): void => d.exec(UP
 const writeLink = (d: SqlStorageDriver, l: CanonicalLink): void => d.exec(UPSERT_LINK_SQL, linkToUpsertParams(l));
 const writeMedia = (d: SqlStorageDriver, m: MediaBlobMeta): void => d.exec(UPSERT_MEDIA_SQL, mediaToUpsertParams(m));
 
-function buildSpaceSyncPatch(s: CanonicalSpace): JsonObject {
-  return {
-    kind: s.kind,
-    name: s.name,
-    templateId: s.templateId,
-    deletedAt: s.deletedAt,
-    ...flattenSpacePayloadForHlc(s.payload),
-    ...(s.unknownFields && Object.keys(s.unknownFields).length > 0 ? { unknownFields: s.unknownFields } : {}),
-  };
-}
-
-function buildRecordSyncPatch(r: CanonicalRecord): JsonObject {
-  const patch: JsonObject = {
-    ownerCarnetId: r.ownerCarnetId,
-    parentId: r.parentId,
-    kind: r.kind,
-    rankKey: r.rankKey,
-    statusCode: r.statusCode,
-    priorityCode: r.priorityCode,
-    archivedAtMs: r.archivedAtMs,
-    archivePackId: r.archivePackId,
-    sealedHash: r.sealedHash,
-    recurrenceOriginKey: r.recurrenceOriginKey,
-    trashedAtMs: r.trashedAtMs,
-    deletedAt: r.deletedAt,
-    vaultScope: r.vaultScope,
-    updatedBy: r.updatedBy,
-    updatedAtMs: r.updatedAtMs,
-  };
-  if (r.vaultScope === null) {
-    patch.title = r.title;
-    patch.timeMode = r.timeMode;
-    patch.startLocal = r.startLocal;
-    patch.endLocal = r.endLocal;
-    patch.startTz = r.startTz;
-    patch.endTz = r.endTz;
-    patch.startUtcMs = r.startUtcMs;
-    patch.endUtcMs = r.endUtcMs;
-    patch.dueLocal = r.dueLocal;
-    patch.dueUtcMs = r.dueUtcMs;
-    patch.reminders = r.reminders as unknown as JsonObject;
-    patch.facets = r.facets as unknown as JsonObject;
-  } else if (r.encryptedPayload) {
-    patch.encryptedPayload = r.encryptedPayload as unknown as JsonObject;
-  }
-  if (r.unknownFields && Object.keys(r.unknownFields).length > 0) {
-    patch.unknownFields = r.unknownFields;
-  }
-  return patch;
-}
-
-function isSpaceBusinessEqual(a: CanonicalSpace, b: CanonicalSpace): boolean {
-  return (
-    a.name === b.name &&
-    a.templateId === b.templateId &&
-    a.deletedAt === b.deletedAt &&
-    JSON.stringify(a.payload) === JSON.stringify(b.payload) &&
-    JSON.stringify(a.unknownFields ?? null) === JSON.stringify(b.unknownFields ?? null)
-  );
-}
-
-function isRecordBusinessEqual(a: CanonicalRecord, b: CanonicalRecord): boolean {
-  return (
-    a.ownerCarnetId === b.ownerCarnetId &&
-    a.parentId === b.parentId &&
-    a.kind === b.kind &&
-    a.rankKey === b.rankKey &&
-    a.title === b.title &&
-    a.timeMode === b.timeMode &&
-    a.startLocal === b.startLocal &&
-    a.endLocal === b.endLocal &&
-    a.startTz === b.startTz &&
-    a.endTz === b.endTz &&
-    a.startUtcMs === b.startUtcMs &&
-    a.endUtcMs === b.endUtcMs &&
-    a.dueLocal === b.dueLocal &&
-    a.dueUtcMs === b.dueUtcMs &&
-    a.statusCode === b.statusCode &&
-    a.priorityCode === b.priorityCode &&
-    a.vaultScope === b.vaultScope &&
-    a.archivedAtMs === b.archivedAtMs &&
-    a.archivePackId === b.archivePackId &&
-    a.sealedHash === b.sealedHash &&
-    a.recurrenceOriginKey === b.recurrenceOriginKey &&
-    a.trashedAtMs === b.trashedAtMs &&
-    a.deletedAt === b.deletedAt &&
-    JSON.stringify(a.reminders) === JSON.stringify(b.reminders) &&
-    JSON.stringify(a.facets) === JSON.stringify(b.facets) &&
-    JSON.stringify(a.encryptedPayload) === JSON.stringify(b.encryptedPayload) &&
-    JSON.stringify(a.unknownFields ?? null) === JSON.stringify(b.unknownFields ?? null)
-  );
-}
-
-function rebuildDerivedFts(driver: SqlStorageDriver): number {
-  driver.exec('DELETE FROM derived_fts;');
-  const rows = driver.query<SqlRow>(
-    'SELECT id, owner_carnet_id, kind, title, facets_json FROM records WHERE vault_scope IS NULL AND deleted_at IS NULL;'
-  );
-  for (const r of rows) {
-    const { bag } = unpackBagWithUnknown(r.facets_json, true);
-    driver.exec(
-      'INSERT INTO derived_fts (record_id, owner_carnet_id, kind, title, body_text) VALUES (?, ?, ?, ?, ?);',
-      [
-        String(r.id),
-        asStrOrNull(r.owner_carnet_id) ?? '',
-        String(r.kind),
-        String(r.title),
-        extractFtsBodyText(bag as Record<string, JsonObject>),
-      ]
-    );
-  }
-  return rows.length;
-}
-
 function checkAbort(signal: AbortSignal | undefined, emit: ProgressEmit): void {
-  if (!signal?.aborted) return;
+  if (!signal?.aborted) {
+    return;
+  }
   emit(100, 'progress.backup_import_cancelled', true, true);
   const err = new Error('Restauration de la sauvegarde annulée.');
   err.name = 'AbortError';
@@ -335,8 +279,15 @@ export async function importCanonicalBackupZip(
   const opId = options.operationId ?? 'backup_import_zip';
   const emit: ProgressEmit = (percent, labelKey, done = false, cancelled = false) => {
     options.onProgress?.({
-      operationId: opId, source: 'data_worker', presentation: 'panel', phaseMode: 'determinate',
-      labelKey, percent, cancellable: Boolean(options.signal), done, ...(cancelled ? { cancelled: true } : {}),
+      operationId: opId,
+      source: 'data_worker',
+      presentation: 'panel',
+      phaseMode: 'determinate',
+      labelKey,
+      percent,
+      cancellable: Boolean(options.signal),
+      done,
+      ...(cancelled ? { cancelled: true } : {}),
     });
   };
   emit(0, 'progress.backup_import_start');
@@ -353,9 +304,9 @@ export async function importCanonicalBackupZip(
   }
 
   const storedDevId = getDeviceKv<string>(driver, 'device_id');
-  const deviceId = options.deviceId ?? (
-    typeof storedDevId === 'string' && storedDevId.length > 0 ? storedDevId : generateUuidV7(nowFn())
-  );
+  const deviceId =
+    options.deviceId ??
+    (typeof storedDevId === 'string' && storedDevId.length > 0 ? storedDevId : generateUuidV7(nowFn()));
   const actorUserId = options.actorUserId ?? null;
   const hlcClock = createHlcClock(deviceId, nowFn);
   const counts = {
@@ -381,8 +332,15 @@ export async function importCanonicalBackupZip(
     patch: JsonObject
   ): void => {
     appendSyncOp(driver, {
-      hlc, deviceId, actorUserId, entityTable, entityId, opKind: 'upsert_fields',
-      schemaVersion, nowMs: nowFn(), patch,
+      hlc,
+      deviceId,
+      actorUserId,
+      entityTable,
+      entityId,
+      opKind: 'upsert_fields',
+      schemaVersion,
+      nowMs: nowFn(),
+      patch,
     });
   };
 
@@ -401,22 +359,27 @@ export async function importCanonicalBackupZip(
   emit(50, 'progress.backup_import_apply');
   driver.transaction(() => {
     if (mode === 'full_replace') {
-      for (const sql of CLEAR_TABLES_SQL) driver.exec(sql);
+      for (const sql of CLEAR_TABLES_SQL) {
+        driver.exec(sql);
+      }
+      purgeSyncCursorsOnFullReplace(driver);
       for (const s of bundle.spaces) {
-        driver.exec(UPSERT_SPACE_SQL, spaceToUpsertParams(s));
+        writeSpace(driver, s);
         counts.spaces += 1;
-        if (s.deletedAt === null && (s.kind === 'carnet' || s.kind === 'meta_carnet')) counts.carnets += 1;
+        if (s.deletedAt === null && (s.kind === 'carnet' || s.kind === 'meta_carnet')) {
+          counts.carnets += 1;
+        }
       }
       for (const r of bundle.records) {
-        driver.exec(UPSERT_RECORD_SQL, recordToUpsertParams(r));
+        writeRecord(driver, r);
         counts.records += 1;
       }
       for (const l of bundle.links) {
-        driver.exec(UPSERT_LINK_SQL, linkToUpsertParams(l));
+        writeLink(driver, l);
         counts.links += 1;
       }
       for (const m of bundle.mediaBlobs) {
-        driver.exec(UPSERT_MEDIA_SQL, mediaToUpsertParams(m));
+        writeMedia(driver, m);
         counts.mediaBlobs += 1;
       }
     } else {
@@ -425,15 +388,24 @@ export async function importCanonicalBackupZip(
         const isCarnet = inc.kind === 'carnet' || inc.kind === 'meta_carnet';
         const exRow = driver.queryOne<SqlRow>('SELECT * FROM spaces WHERE id = ?;', [inc.id]);
         const local = exRow ? rowToCanonicalSpace(exRow) : null;
-        const revive = restoreDeleted && ((!local && inc.deletedAt !== null) || (local !== null && local.deletedAt !== null));
+        const revive =
+          restoreDeleted &&
+          ((!local && inc.deletedAt !== null) || (local !== null && local.deletedAt !== null));
         if (revive) {
           const unknownFields = mergeUnknownFieldsBag(local?.unknownFields, inc.unknownFields);
           const revivedDraft: CanonicalSpace = {
-            ...inc, deletedAt: null, hlcUpdated: inc.hlcUpdated, ...(unknownFields ? { unknownFields } : {}),
+            ...inc,
+            deletedAt: null,
+            hlcUpdated: inc.hlcUpdated,
+            ...(unknownFields ? { unknownFields } : {}),
           };
-          const hlc = reviveSync('spaces', inc.id, inc.schemaVersion,
+          const hlc = reviveSync(
+            'spaces',
+            inc.id,
+            inc.schemaVersion,
             [local?.hlcUpdated, local?.deletedAt, inc.hlcUpdated, inc.deletedAt],
-            buildSpaceSyncPatch(revivedDraft));
+            buildSpaceSyncPatch(revivedDraft)
+          );
           writeSpace(driver, { ...revivedDraft, hlcUpdated: hlc });
           counts.spaces += 1;
           if (isCarnet) {
@@ -445,14 +417,18 @@ export async function importCanonicalBackupZip(
           if (inc.deletedAt === null) {
             emitMergeSync('spaces', inc.id, inc.schemaVersion, inc.hlcUpdated, buildSpaceSyncPatch(inc));
             counts.spaces += 1;
-            if (isCarnet) counts.carnets += 1;
+            if (isCarnet) {
+              counts.carnets += 1;
+            }
           } else if (isCarnet) {
             counts.skippedDeletedCarnets += 1;
           }
         } else if (local.deletedAt === null && inc.deletedAt === null) {
           const merged = mergeActiveSpace(local, inc);
           counts.spaces += 1;
-          if (isCarnet) counts.carnets += 1;
+          if (isCarnet) {
+            counts.carnets += 1;
+          }
           if (!isSpaceBusinessEqual(local, merged)) {
             writeSpace(driver, merged);
             emitMergeSync('spaces', merged.id, merged.schemaVersion, merged.hlcUpdated, buildSpaceSyncPatch(merged));
@@ -468,17 +444,19 @@ export async function importCanonicalBackupZip(
         checkAbort(options.signal, emit);
         const exRow = driver.queryOne<SqlRow>('SELECT * FROM records WHERE id = ?;', [inc.id]);
         const local = exRow ? rowToCanonicalRecord(exRow) : null;
-        const localDel = local !== null && (
-          local.deletedAt !== null || local.statusCode === 'supprime' || local.trashedAtMs !== null
-        );
+        const localDel =
+          local !== null &&
+          (local.deletedAt !== null || local.statusCode === 'supprime' || local.trashedAtMs !== null);
         const incDel = inc.deletedAt !== null || inc.statusCode === 'supprime' || inc.trashedAtMs !== null;
         if (localDel || (!local && incDel)) {
           if (!restoreDeleted) {
-            if (!local) writeRecord(driver, inc);
+            if (!local) {
+              writeRecord(driver, inc);
+            }
             counts.skippedDeletedRecords += 1;
             continue;
           }
-          const statusCode = inc.statusCode === 'supprime' ? 'active' : inc.statusCode;
+          const statusCode = resolveResurrectedRecordStatus(inc, local);
           const unknownFields = mergeUnknownFieldsBag(local?.unknownFields, inc.unknownFields);
           const revivedDraft: CanonicalRecord = {
             ...inc,
@@ -488,9 +466,13 @@ export async function importCanonicalBackupZip(
             updatedAtMs: Math.trunc(nowFn()),
             ...(unknownFields ? { unknownFields } : {}),
           };
-          const hlc = reviveSync('records', inc.id, inc.schemaVersion,
+          const hlc = reviveSync(
+            'records',
+            inc.id,
+            inc.schemaVersion,
             [local?.hlcUpdated, local?.deletedAt, inc.hlcUpdated, inc.deletedAt],
-            buildRecordSyncPatch(revivedDraft));
+            buildRecordSyncPatch(revivedDraft)
+          );
           writeRecord(driver, {
             ...revivedDraft,
             hlcUpdated: hlc,
@@ -503,10 +485,12 @@ export async function importCanonicalBackupZip(
           emitMergeSync('records', inc.id, inc.schemaVersion, inc.hlcUpdated, buildRecordSyncPatch(inc));
           counts.records += 1;
         } else if (incDel) {
-          if (restoreDeleted) counts.unchangedRecords += 1;
-          else if (compareHlc(inc.deletedAt ?? inc.hlcUpdated, local.hlcUpdated) > 0) {
+          if (restoreDeleted) {
+            counts.unchangedRecords += 1;
+          } else if (compareHlc(inc.deletedAt ?? inc.hlcUpdated, local.hlcUpdated) > 0) {
             writeRecord(driver, inc);
             driver.exec('DELETE FROM derived_field_values WHERE record_id = ?;', [inc.id]);
+            emitWinningDeleteTombstone(driver, { record: inc, deviceId, actorUserId, nowMs: nowFn() });
             counts.skippedDeletedRecords += 1;
           } else {
             counts.unchangedRecords += 1;
@@ -523,66 +507,33 @@ export async function importCanonicalBackupZip(
         }
       }
 
-      for (const inc of bundle.links) {
-        checkAbort(options.signal, emit);
-        const ex = driver.queryOne<SqlRow>('SELECT hlc_updated, deleted_at, meta_json FROM links WHERE id = ?;', [inc.id]);
-        const revive = restoreDeleted && ((!ex && inc.deletedAt !== null) || (ex !== null && ex.deleted_at !== null));
-        if (revive) {
-          const hlc = reviveSync('links', inc.id, inc.schemaVersion,
-            [ex ? String(ex.hlc_updated) : null, ex ? asStrOrNull(ex.deleted_at) : null, inc.hlcUpdated, inc.deletedAt],
-            { scopeCarnetId: inc.scopeCarnetId, sourceId: inc.sourceId, targetId: inc.targetId,
-              relationType: inc.relationType, meta: inc.meta as JsonObject, deletedAt: null });
-          const exUnknown = ex ? unpackBagWithUnknown(ex.meta_json, false).unknownFields : undefined;
-          const unknownFields = mergeUnknownFieldsBag(exUnknown, inc.unknownFields);
-          writeLink(driver, { ...inc, deletedAt: null, hlcUpdated: hlc, ...(unknownFields ? { unknownFields } : {}) });
-          counts.links += 1;
-        } else if (!ex) {
-          writeLink(driver, inc);
-          if (inc.deletedAt === null) {
-            emitMergeSync('links', inc.id, inc.schemaVersion, inc.hlcUpdated, {
-              scopeCarnetId: inc.scopeCarnetId, sourceId: inc.sourceId, targetId: inc.targetId,
-              relationType: inc.relationType, meta: inc.meta as JsonObject, deletedAt: null,
-            });
-          }
-          counts.links += 1;
-        } else if (ex.deleted_at === null && compareHlc(inc.hlcUpdated, String(ex.hlc_updated)) > 0) {
-          const { unknownFields } = unpackBagWithUnknown(ex.meta_json, false);
-          const mergedLink = { ...inc, unknownFields: mergeUnknownFieldsBag(unknownFields, inc.unknownFields) };
-          writeLink(driver, mergedLink);
-          emitMergeSync('links', inc.id, inc.schemaVersion, inc.hlcUpdated, {
-            scopeCarnetId: inc.scopeCarnetId, sourceId: inc.sourceId, targetId: inc.targetId,
-            relationType: inc.relationType, meta: inc.meta as JsonObject, deletedAt: inc.deletedAt,
-          });
-          counts.links += 1;
-        }
-      }
+      const secondary = mergeIncomingLinksAndMedia(driver, bundle.links, bundle.mediaBlobs, {
+        restoreDeleted,
+        checkAbort: () => checkAbort(options.signal, emit),
+        emitMergeSync,
+        reviveSync,
+      });
+      counts.links += secondary.links;
+      counts.mediaBlobs += secondary.mediaBlobs;
+    }
 
-      for (const inc of bundle.mediaBlobs) {
-        checkAbort(options.signal, emit);
-        const ex = driver.queryOne<{ hlc_updated: string; deleted_at: string | null }>(
-          'SELECT hlc_updated, deleted_at FROM media_blobs WHERE id = ?;', [inc.id]
-        );
-        const revive = restoreDeleted && ((!ex && inc.deletedAt !== null) || (ex !== null && ex.deleted_at !== null));
-        if (revive) {
-          const hlc = reviveSync('media_blobs', inc.id, inc.schemaVersion,
-            [ex?.hlc_updated, ex?.deleted_at, inc.hlcUpdated, inc.deletedAt],
-            { sha256: inc.sha256, storageState: inc.storageState, deletedAt: null });
-          writeMedia(driver, { ...inc, deletedAt: null, hlcUpdated: hlc });
-          counts.mediaBlobs += 1;
-        } else if (!ex || (ex.deleted_at === null && compareHlc(inc.hlcUpdated, ex.hlc_updated) > 0)) {
-          writeMedia(driver, inc);
-          if (inc.deletedAt === null) {
-            emitMergeSync('media_blobs', inc.id, inc.schemaVersion, inc.hlcUpdated, {
-              sha256: inc.sha256, storageState: inc.storageState, deletedAt: null,
-            });
-          }
-          counts.mediaBlobs += 1;
-        }
-      }
+    if (bundle.devicePreferences) {
+      restoreDevicePreferencesFromBackup(driver, bundle.devicePreferences, mode, nowFn());
     }
     rebuiltFtsCount = rebuildDerivedFts(driver);
   });
 
+  let restoredMediaBinariesCount = 0;
+  if (bundle.mediaBinaries.length > 0) {
+    const mediaStore = options.mediaStore ?? createOpfsMediaBinaryStore();
+    if (typeof mediaStore.writeMedia === 'function') {
+      for (const mediaEntry of bundle.mediaBinaries) {
+        await mediaStore.writeMedia(mediaEntry.path, mediaEntry.bytes, mediaEntry.meta);
+        restoredMediaBinariesCount += 1;
+      }
+    }
+  }
+
   emit(100, 'progress.backup_import_done', true);
-  return { mode, manifest: bundle.manifest, restoredCounts: counts, rebuiltFtsCount };
+  return { mode, manifest: bundle.manifest, restoredCounts: counts, rebuiltFtsCount, restoredMediaBinariesCount };
 }

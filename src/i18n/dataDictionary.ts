@@ -84,6 +84,13 @@ export const CORE_DICTIONARY_ENTRIES: readonly DataDictionaryEntry[] = [
   coreEntry('created_at_ms', 'created_at', 'Créé le', "Date et heure de création de l'élément.", 'datetime'),
   coreEntry('updated_at_ms', 'updated_at', 'Modifié le', "Date et heure de dernière modification de l'élément.", 'datetime'),
   coreEntry('notes', 'notes', 'Notes', "Notes détaillées et observations libres de l'élément.", 'long_text'),
+  coreEntry(
+    'recurrence_origin_key',
+    'recurrence_origin_key',
+    'Clé de récurrence',
+    "Clé canonique rattachant l'occurrence matérialisée à sa série récurrente d'origine.",
+    'text'
+  ),
 ];
 
 function makeCompositeKey(carnetId: UUIDv7 | null, tableId: UUIDv7 | null | undefined, fieldId: string): string {
@@ -306,4 +313,87 @@ export function createDataDictionary(i18nService: I18nContract): DataDictionaryR
     resolveLabelMap,
     exportLegendRows,
   };
+}
+
+const BACKUP_CSV_SIMPLE_KEYS: readonly string[] = [
+  'status.active',
+  'status.nouveau',
+  'status.en_attente',
+  'status.bloque',
+  'status.reporte',
+  'status.termine',
+  'status.archivable',
+  'status.supprime',
+  'priority.faible',
+  'priority.normale',
+  'priority.important',
+  'priority.urgent',
+  'priority.critique',
+  'priority.super',
+  'export.csv.transversal',
+  'export.csv.bool_yes',
+  'export.csv.bool_no',
+  'export.csv.deleted_target_suffix',
+  'export.csv.dict_col_file',
+  'export.csv.dict_col_column',
+  'export.csv.dict_col_key',
+  'export.csv.dict_col_desc',
+  'export.csv.space_kind_carnet',
+  'export.csv.space_kind_meta_carnet',
+  'export.csv.space_kind_user_profile',
+  'export.csv.space_kind_user_blueprint',
+  'export.csv.space_kind_user_module',
+  'export.csv.space_kind_shared_catalog',
+  'export.csv.space_kind_app_global_preferences',
+  'export.csv.record_kind_element',
+  'export.csv.record_kind_person_physical',
+  'export.csv.record_kind_person_legal',
+  'export.csv.record_kind_shared_resource',
+  'export.csv.readme_title',
+  'export.csv.readme_created_at',
+  'export.csv.readme_section_content',
+  'export.csv.readme_item_data',
+  'export.csv.readme_item_csv',
+  'export.csv.readme_section_restore',
+  'export.csv.readme_restore_step1',
+  'export.csv.readme_restore_step2',
+  'export.csv.readme_vault_excl_title',
+  'export.csv.readme_vault_excl_line1',
+  'export.csv.readme_vault_excl_line2',
+  'export.csv.readme_vault_incl_title',
+  'export.csv.readme_vault_incl_line1',
+];
+
+const BACKUP_CSV_COL_PAIRS: ReadonlyArray<readonly [string, string, string]> = [
+  ['space.id', 'export.csv.col_space_id_label', 'export.csv.col_space_id_desc'],
+  ['space.name', 'export.csv.col_space_name_label', 'export.csv.col_space_name_desc'],
+  ['space.kind', 'export.csv.col_space_kind_label', 'export.csv.col_space_kind_desc'],
+  ['space.template_id', 'export.csv.col_space_template_label', 'export.csv.col_space_template_desc'],
+  ['record.owner_carnet_id', 'export.csv.col_record_owner_carnet_label', 'export.csv.col_record_owner_carnet_desc'],
+  ['record.kind', 'export.csv.col_record_kind_label', 'export.csv.col_record_kind_desc'],
+  ['record.archived_at_ms', 'export.csv.col_record_archived_at_label', 'export.csv.col_record_archived_at_desc'],
+  ['record.trashed_at_ms', 'export.csv.col_record_trashed_at_label', 'export.csv.col_record_trashed_at_desc'],
+  ['link.id', 'export.csv.col_link_id_label', 'export.csv.col_link_id_desc'],
+  ['link.scope_carnet_id', 'export.csv.col_link_scope_label', 'export.csv.col_link_scope_desc'],
+  ['link.source_id', 'export.csv.col_link_source_label', 'export.csv.col_link_source_desc'],
+  ['link.relation_type', 'export.csv.col_link_type_label', 'export.csv.col_link_type_desc'],
+  ['link.target_id', 'export.csv.col_link_target_label', 'export.csv.col_link_target_desc'],
+];
+
+/**
+ * Construit la carte complète des libellés i18n destinés à la couche CSV humaine et `LISEZ-MOI.txt`
+ * (permet `0` libellé FR en dur dans `src/data-engine/backupZipCsvHelpers.ts`, `C5-12`).
+ */
+export function buildBackupCsvI18nLabels(i18nService: I18nContract): DataDictionaryLabelMap {
+  const out: Record<string, { readonly shortLabel: string; readonly description: string }> = {};
+  for (const key of BACKUP_CSV_SIMPLE_KEYS) {
+    out[key] = { shortLabel: i18nService.t(key), description: '' };
+  }
+  for (const [dictKey, labelKey, descKey] of BACKUP_CSV_COL_PAIRS) {
+    out[dictKey] = {
+      shortLabel: i18nService.t(labelKey),
+      description: i18nService.t(descKey),
+    };
+  }
+  return out;
 }

@@ -251,6 +251,7 @@ export interface MediaBlobMeta {
   readonly schemaVersion: SchemaVersion;
   readonly hlcUpdated: HlcTimestamp;
   readonly deletedAt: HlcTimestamp | null;
+  readonly unknownFields?: UnknownFieldsBag;
 }
 
 /** Projection locale indexée et jetable (`derived_field_values`, jamais synchronisée). */
@@ -530,6 +531,8 @@ export interface BackupZipInspectionSummary {
   readonly counts: BackupZipInspectionCounts;
   readonly hasHumanCsv: boolean;
   readonly hasDictionaryCsv: boolean;
+  readonly hasDevicePreferences?: boolean;
+  readonly mediaBinariesCount?: number;
 }
 
 /** Agrégat de compteurs par statut d'un espace sans troncature de pagination (`C3-1`). */

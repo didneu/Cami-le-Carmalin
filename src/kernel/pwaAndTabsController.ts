@@ -24,7 +24,10 @@ import {
   type OpfsEnvironmentProbe,
   type OpfsTabCoordinator,
 } from '../data-engine/opfsGuards.ts';
-import type { DataDictionaryRegistry } from '../i18n/dataDictionary.ts';
+import {
+  buildBackupCsvI18nLabels,
+  type DataDictionaryRegistry,
+} from '../i18n/dataDictionary.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
 import { syncThemeFromCanonicalStores } from '../theme/themeController.ts';
 import { normalizeAccent, readVisualBootCache, writeVisualBootCache } from '../theme/visualBootCache.ts';
@@ -317,6 +320,7 @@ export function createPwaAndTabsController(options: PwaAndTabsControllerOptions)
   async function refreshDictionaryLabels(): Promise<void> {
     if (disposed) return;
     const mergedLabels: Record<string, { readonly shortLabel: string; readonly description: string }> = {
+      ...buildBackupCsvI18nLabels(i18nSvc),
       ...options.dataDictionary.resolveLabelMap({ carnetId: null }),
     };
     const carnetsRes = options.dataWorkerClient.listSpaces

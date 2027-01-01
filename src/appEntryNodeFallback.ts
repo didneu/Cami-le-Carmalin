@@ -143,6 +143,32 @@ export function createNodeFallbackWorkerPort(appVersion = '2.0.0.0'): WorkerPort
           return ok();
         case 'export_backup_zip':
           return ok({ zipBytes: new Uint8Array(0), fileName: 'cami-backup.zip' });
+        case 'inspect_backup_zip':
+          return ok({
+            report: {
+              valid: true,
+              formatVersion: 2,
+              appVersion: '2.0.0.0',
+              dbSchemaVersion: 2,
+              createdAtIso: new Date().toISOString(),
+              sha256Data: '0'.repeat(64),
+              counts: {
+                spaces: spaces.size,
+                carnets: 0,
+                activeRecords: records.size,
+                deletedRecords: 0,
+                trashedRecords: 0,
+                links: links.size,
+                mediaBlobs: 0,
+                vaultCarnets: 0,
+                vaultRecords: 0,
+              },
+              hasHumanCsv: true,
+              hasDictionaryCsv: true,
+              hasDevicePreferences: true,
+              mediaBinariesCount: 0,
+            },
+          });
         case 'import_backup_zip':
           return ok({ restoredCounts: { carnets: 0, records: 0, links: 0, mediaBlobs: 0 } });
         case 'sync_pull_pending_ops':

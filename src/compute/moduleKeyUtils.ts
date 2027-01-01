@@ -222,6 +222,36 @@ export function isMultiInstanceBrique(briqueId: string): boolean {
 }
 
 /**
+ * Indique si une liste `enabledModules` active la brique demandée
+ * (clé nue `briqueId` ou instance `Option M1` `briqueId:<uuid>`).
+ */
+export function hasEnabledModulePrefix(
+  enabledModules: readonly string[] | undefined,
+  briqueId: string
+): boolean {
+  if (!Array.isArray(enabledModules) || !briqueId) {
+    return false;
+  }
+  const prefix = `${briqueId}:`;
+  return enabledModules.some((entry) => entry === briqueId || entry.startsWith(prefix));
+}
+
+/**
+ * Indique si un espace (`CanonicalSpace`) active la brique demandée via `payload.enabledModules`.
+ */
+export function spaceHasEnabledModulePrefix(
+  space: { readonly payload?: Record<string, unknown> } | null | undefined,
+  briqueId: string
+): boolean {
+  const raw = space?.payload?.enabledModules;
+  if (!Array.isArray(raw)) {
+    return false;
+  }
+  const enabledModules = raw.filter((item): item is string => typeof item === 'string');
+  return hasEnabledModulePrefix(enabledModules, briqueId);
+}
+
+/**
  * Garde Fail-Closed centralisée pour toute purge ciblée `Option B`
  * (réutilisée dans `recordsRepository.ts` ET `commandBusBriquesAndTrash.ts`) :
  * - rejette toute clé vide ou syntaxiquement invalide ;

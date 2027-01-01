@@ -84,6 +84,8 @@ export async function dispatchExtendedDataWorkerRequest(
           counts: inspected.counts,
           hasHumanCsv: inspected.hasHumanCsv,
           hasDictionaryCsv: inspected.hasDictionaryCsv,
+          hasDevicePreferences: inspected.hasDevicePreferences,
+          mediaBinariesCount: inspected.mediaBinariesCount,
         },
       };
     }

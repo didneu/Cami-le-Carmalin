@@ -4824,6 +4824,47 @@ body.is-dnd-dragging .cami-list-title-btn {
   line-height: 1.45;
 }
 
+.cami-backup-preview {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cami-space-1) * var(--cami-scale-ui));
+  padding: calc(var(--cami-space-2) * var(--cami-scale-ui)) calc(var(--cami-space-3) * var(--cami-scale-ui));
+  border-radius: var(--cami-radius-md);
+  background-color: var(--cami-surface-alt);
+  border: 1px solid var(--cami-border-strong);
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-ui));
+  line-height: 1.4;
+}
+
+.cami-backup-preview-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--cami-ink);
+}
+
+.cami-backup-preview-meta {
+  margin: 0;
+  color: var(--cami-ink-muted);
+  font-size: calc(var(--cami-font-xs) * var(--cami-scale-ui));
+}
+
+.cami-backup-preview-vault {
+  margin: 0;
+  color: var(--cami-warning);
+  font-weight: 500;
+}
+
+.cami-backup-error {
+  margin: 0;
+  padding: calc(var(--cami-space-2) * var(--cami-scale-ui)) calc(var(--cami-space-3) * var(--cami-scale-ui));
+  border-radius: var(--cami-radius-md);
+  background-color: var(--cami-surface-alt);
+  border: 1px solid var(--cami-danger);
+  color: var(--cami-danger);
+  font-size: calc(var(--cami-font-sm) * var(--cami-scale-ui));
+  line-height: 1.4;
+}
+
 /* --------------------------------------------------------------------------
  * Dictée vocale rapide « Nouveau » (4.1e, Option 1 + Choix A)
  * -------------------------------------------------------------------------- */

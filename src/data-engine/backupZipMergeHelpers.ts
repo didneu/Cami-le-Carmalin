@@ -62,6 +62,13 @@ const KNOWN_RECORD_KEYS = new Set([
   'deletedAt', 'unknownFields',
 ]);
 
+const KNOWN_MEDIA_KEYS = new Set([
+  'id', 'sha256', 'mediaKind', 'mimeType', 'byteSize', 'durationMs',
+  'width', 'height', 'thumbnailBlobId', 'vaultScope', 'ivB64',
+  'storageState', 'archiveRef', 'schemaVersion', 'hlcUpdated',
+  'deletedAt', 'unknownFields',
+]);
+
 const RECORD_CORE_KEYS = [
   'ownerCarnetId', 'parentId', 'kind', 'rankKey', 'title', 'timeMode',
   'startLocal', 'endLocal', 'startTz', 'endTz', 'startUtcMs', 'endUtcMs',
@@ -184,8 +191,9 @@ export function parseLink(o: JsonObject): CanonicalLink {
   };
 }
 
-/** Parse défensivement une ligne `data/media_blobs.jsonl`. */
+/** Parse défensivement une ligne `data/media_blobs.jsonl` (avec Pass-Through `unknownFields`). */
 export function parseMedia(o: JsonObject): MediaBlobMeta {
+  const unknownFields = extractUnknown(o, KNOWN_MEDIA_KEYS);
   return {
     id: String(o.id),
     sha256: String(o.sha256),
@@ -203,6 +211,7 @@ export function parseMedia(o: JsonObject): MediaBlobMeta {
     schemaVersion: asNumOrNull(o.schemaVersion) ?? 1,
     hlcUpdated: String(o.hlcUpdated),
     deletedAt: asStrOrNull(o.deletedAt),
+    ...(unknownFields ? { unknownFields } : {}),
   };
 }
 
@@ -366,4 +375,103 @@ export function mergeActiveRecord(local: CanonicalRecord, incoming: CanonicalRec
     ...sensitive,
     ...(unknownFields ? { unknownFields } : {}),
   };
+}
+
+/** Construit le patch différentiel d'un espace pour `sync_journal`. */
+export function buildSpaceSyncPatch(s: CanonicalSpace): JsonObject {
+  return {
+    kind: s.kind,
+    name: s.name,
+    templateId: s.templateId,
+    deletedAt: s.deletedAt,
+    ...flattenSpacePayloadForHlc(s.payload),
+    ...(s.unknownFields && Object.keys(s.unknownFields).length > 0
+      ? { unknownFields: s.unknownFields }
+      : {}),
+  };
+}
+
+/** Construit le patch différentiel d'un élément pour `sync_journal` (garde `vaultScope`). */
+export function buildRecordSyncPatch(r: CanonicalRecord): JsonObject {
+  const patch: JsonObject = {
+    ownerCarnetId: r.ownerCarnetId,
+    parentId: r.parentId,
+    kind: r.kind,
+    rankKey: r.rankKey,
+    statusCode: r.statusCode,
+    priorityCode: r.priorityCode,
+    archivedAtMs: r.archivedAtMs,
+    archivePackId: r.archivePackId,
+    sealedHash: r.sealedHash,
+    recurrenceOriginKey: r.recurrenceOriginKey,
+    trashedAtMs: r.trashedAtMs,
+    deletedAt: r.deletedAt,
+    vaultScope: r.vaultScope,
+    updatedBy: r.updatedBy,
+    updatedAtMs: r.updatedAtMs,
+  };
+  if (r.vaultScope === null) {
+    patch.title = r.title;
+    patch.timeMode = r.timeMode;
+    patch.startLocal = r.startLocal;
+    patch.endLocal = r.endLocal;
+    patch.startTz = r.startTz;
+    patch.endTz = r.endTz;
+    patch.startUtcMs = r.startUtcMs;
+    patch.endUtcMs = r.endUtcMs;
+    patch.dueLocal = r.dueLocal;
+    patch.dueUtcMs = r.dueUtcMs;
+    patch.reminders = r.reminders as unknown as JsonObject;
+    patch.facets = r.facets as unknown as JsonObject;
+  } else if (r.encryptedPayload) {
+    patch.encryptedPayload = r.encryptedPayload as unknown as JsonObject;
+  }
+  if (r.unknownFields && Object.keys(r.unknownFields).length > 0) {
+    patch.unknownFields = r.unknownFields;
+  }
+  return patch;
+}
+
+/** Compare l'égalité métier entre deux espaces canoniques. */
+export function isSpaceBusinessEqual(a: CanonicalSpace, b: CanonicalSpace): boolean {
+  return (
+    a.name === b.name &&
+    a.templateId === b.templateId &&
+    a.deletedAt === b.deletedAt &&
+    JSON.stringify(a.payload) === JSON.stringify(b.payload) &&
+    JSON.stringify(a.unknownFields ?? null) === JSON.stringify(b.unknownFields ?? null)
+  );
+}
+
+/** Compare l'égalité métier entre deux éléments canoniques. */
+export function isRecordBusinessEqual(a: CanonicalRecord, b: CanonicalRecord): boolean {
+  return (
+    a.ownerCarnetId === b.ownerCarnetId &&
+    a.parentId === b.parentId &&
+    a.kind === b.kind &&
+    a.rankKey === b.rankKey &&
+    a.title === b.title &&
+    a.timeMode === b.timeMode &&
+    a.startLocal === b.startLocal &&
+    a.endLocal === b.endLocal &&
+    a.startTz === b.startTz &&
+    a.endTz === b.endTz &&
+    a.startUtcMs === b.startUtcMs &&
+    a.endUtcMs === b.endUtcMs &&
+    a.dueLocal === b.dueLocal &&
+    a.dueUtcMs === b.dueUtcMs &&
+    a.statusCode === b.statusCode &&
+    a.priorityCode === b.priorityCode &&
+    a.vaultScope === b.vaultScope &&
+    a.archivedAtMs === b.archivedAtMs &&
+    a.archivePackId === b.archivePackId &&
+    a.sealedHash === b.sealedHash &&
+    a.recurrenceOriginKey === b.recurrenceOriginKey &&
+    a.trashedAtMs === b.trashedAtMs &&
+    a.deletedAt === b.deletedAt &&
+    JSON.stringify(a.reminders) === JSON.stringify(b.reminders) &&
+    JSON.stringify(a.facets) === JSON.stringify(b.facets) &&
+    JSON.stringify(a.encryptedPayload) === JSON.stringify(b.encryptedPayload) &&
+    JSON.stringify(a.unknownFields ?? null) === JSON.stringify(b.unknownFields ?? null)
+  );
 }

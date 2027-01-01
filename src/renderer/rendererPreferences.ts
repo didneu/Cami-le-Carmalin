@@ -66,6 +66,7 @@ export interface UniversalRendererOptions {
   readonly urlApi?: UrlObjectApiLike;
   readonly i18n?: I18nContract;
   readonly now?: () => number;
+  readonly onBeforeExportBackup?: () => Promise<void>;
 }
 
 export interface UniversalRendererState {

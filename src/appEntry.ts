@@ -226,7 +226,9 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
   const unsubCompErr = computeWorkerClient.onWorkerError((e) => { void crashGuard.handleWorkerFailure('compute_worker', e.code); });
   const rendererDataPort: ShellModalsDataPort = {
     getDeviceKv: (k) => dataWorkerClient.getDeviceKv(k), setDeviceKv: (k, v) => dataWorkerClient.setDeviceKv(k, v),
-    exportBackupZip: (p) => dataWorkerClient.exportBackupZip(p), importBackupZip: (p) => dataWorkerClient.importBackupZip(p),
+    exportBackupZip: (p) => dataWorkerClient.exportBackupZip(p),
+    inspectBackupZip: (zipBytes) => dataWorkerClient.inspectBackupZip(zipBytes),
+    importBackupZip: (p) => dataWorkerClient.importBackupZip(p),
     restorePreMigrationBackup: (v) => dataWorkerClient.restorePreMigrationBackup(v),
     pullPendingSyncOps: (p) => dataWorkerClient.pullPendingSyncOps(p),
     markSyncOpsPushed: (ids, bit) => dataWorkerClient.markSyncOpsPushed(ids, bit),
@@ -267,6 +269,7 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
     dataPort: rendererDataPort, commandBus, queryBus, uiActionBus, progressBus, userContext, entitlementGate, crashGuard,
     computeWorkerClient,
     syncOptions: createLazyShellSyncOptions({ dataPort: rendererDataPort, win, doc }),
+    onBeforeExportBackup: () => pwaController?.refreshDictionaryLabels() ?? Promise.resolve(),
     banners: pwaController.banners, appVersion: APP_VERSION, doc, win, isSmallScreen: options?.isSmallScreen,
   });
   const cleanupAll = (): void => {

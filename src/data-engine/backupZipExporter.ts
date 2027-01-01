@@ -18,6 +18,13 @@ import {
   type DecryptedRecordsLookup,
 } from './backupZipCsvHelpers.ts';
 import {
+  DEVICE_PREFERENCES_BACKUP_PATH,
+  buildMediaArchivePath,
+  createOpfsMediaBinaryStore,
+  extractDevicePreferencesForBackup,
+  type BackupMediaBinaryStore,
+} from './backupZipImportRestoreHelpers.ts';
+import {
   DEFAULT_FALLBACK_APP_VERSION,
   extractFtsBodyText,
   rowToCanonicalLink,
@@ -67,13 +74,20 @@ export interface BackupManifest {
   readonly sha256_data: string;
 }
 
+export type BackupMediaBinariesLookup =
+  | ReadonlyMap<string, Uint8Array>
+  | Readonly<Record<string, Uint8Array>>;
+
 export interface ExportBackupZipOptions {
   readonly carnetIds?: readonly UUIDv7[];
   readonly includeHumanCsv?: boolean;
   readonly includeDictionaryCsv?: boolean;
+  readonly includeNotes?: boolean;
   readonly includeVaultCarnetsInHumanCsv?: boolean;
   readonly decryptedRecordsMap?: DecryptedRecordsLookup;
   readonly dictionaryLabels?: DataDictionaryLabelMap;
+  readonly mediaBinaries?: BackupMediaBinariesLookup;
+  readonly mediaStore?: BackupMediaBinaryStore;
   readonly appVersion?: string;
   readonly now?: Date | number;
   readonly operationId?: string;
@@ -157,6 +171,25 @@ function toJsonl(items: readonly unknown[]): Uint8Array {
   return enc.encode(`${items.map((x) => JSON.stringify(x)).join('\n')}\n`);
 }
 
+function lookupMediaBinary(
+  source: BackupMediaBinariesLookup | undefined,
+  keys: readonly string[]
+): Uint8Array | null {
+  if (!source) {
+    return null;
+  }
+  for (const key of keys) {
+    const hit =
+      source instanceof Map
+        ? source.get(key)
+        : (source as Readonly<Record<string, Uint8Array | undefined>>)[key];
+    if (hit instanceof Uint8Array) {
+      return hit;
+    }
+  }
+  return null;
+}
+
 function checkAbort(
   signal: AbortSignal | undefined,
   emit: (p: number, key: string, done?: boolean, cancelled?: boolean) => void
@@ -200,6 +233,7 @@ export async function exportCanonicalBackupZip(
 
   const includeHumanCsv = options.includeHumanCsv ?? true;
   const includeDictionaryCsv = options.includeDictionaryCsv ?? true;
+  const includeNotes = options.includeNotes === true;
   const canIncludeVaultCsv =
     options.includeVaultCarnetsInHumanCsv === true && Boolean(options.decryptedRecordsMap);
   const nowDate = options.now instanceof Date ? options.now : new Date(options.now ?? Date.now());
@@ -314,6 +348,7 @@ export async function exportCanonicalBackupZip(
       decryptedRecordsMap: options.decryptedRecordsMap,
       dictionaryLabels: options.dictionaryLabels,
       includeDictionaryCsv,
+      includeNotes,
     });
     csvEntries = humanBundle.csvEntries;
     excludedVaultCarnetsCount = humanBundle.excludedVaultCarnetsCount;
@@ -321,16 +356,49 @@ export async function exportCanonicalBackupZip(
     includedUnlockedVaultCsv = humanBundle.includedUnlockedVaultCsv;
   }
 
+  const mtimeMs = nowDate.getTime();
+  const devicePrefsBytes = extractDevicePreferencesForBackup(driver);
+  const mediaEntries: ZipInputEntry[] = [];
+  const addedMediaPaths = new Set<string>();
+  const mediaStore = options.mediaStore ?? createOpfsMediaBinaryStore();
+
+  for (const media of mediaBlobs) {
+    if (media.deletedAt !== null) {
+      continue;
+    }
+    const archivePath = buildMediaArchivePath(media);
+    if (addedMediaPaths.has(archivePath)) {
+      continue;
+    }
+    let binBytes = lookupMediaBinary(options.mediaBinaries, [
+      archivePath,
+      media.sha256.toLowerCase(),
+      media.sha256,
+      media.id,
+    ]);
+    if (!binBytes && typeof mediaStore.readMedia === 'function') {
+      binBytes = await mediaStore.readMedia(archivePath, media);
+    }
+    if (binBytes) {
+      addedMediaPaths.add(archivePath);
+      mediaEntries.push({
+        path: archivePath,
+        data: binBytes,
+        mtimeMs,
+      });
+    }
+  }
+
   emit(75, 'progress.backup_export_package_zip');
   checkAbort(options.signal, emit);
 
-  const mtimeMs = nowDate.getTime();
   const readmeText = buildBackupReadme(
     createdAtIso,
     excludedVaultCarnetsCount,
     excludedVaultRecordsCount,
     includeHumanCsv,
-    includedUnlockedVaultCsv
+    includedUnlockedVaultCsv,
+    options.dictionaryLabels
   );
   const finalEntries: ZipInputEntry[] = [
     {
@@ -343,11 +411,17 @@ export async function exportCanonicalBackupZip(
       data: enc.encode(`${JSON.stringify(manifest, null, 2)}\n`),
       mtimeMs,
     },
+    {
+      path: DEVICE_PREFERENCES_BACKUP_PATH,
+      data: devicePrefsBytes,
+      mtimeMs,
+    },
     ...BACKUP_DATA_PATHS.map((path) => ({
       path,
       data: dataFiles[path],
       mtimeMs,
     })),
+    ...mediaEntries,
     ...csvEntries.map((e) => ({
       ...e,
       mtimeMs,

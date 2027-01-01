@@ -371,19 +371,33 @@ export async function dispatchDataWorkerRequest(
       return { requestId: request.requestId, kind: 'sync_dictionary_labels', ok: true };
     case 'export_backup_zip': {
       const res = await exportCanonicalBackupZip(deps.requireDriver(), deps.requireZipCodec(), {
-        carnetIds: request.carnetIds, dictionaryLabels: state.dictionaryLabels,
-        appVersion: request.appVersion ?? state.runtimeAppVersion, includeHumanCsv: request.includeHumanCsv,
+        carnetIds: request.carnetIds,
+        dictionaryLabels: state.dictionaryLabels,
+        appVersion: request.appVersion ?? state.runtimeAppVersion,
+        includeHumanCsv: request.includeHumanCsv,
         includeDictionaryCsv: request.includeDictionaryCsv,
+        includeNotes: request.includeNotes,
         includeVaultCarnetsInHumanCsv: request.includeVaultCarnetsInHumanCsv,
-        now: deps.now(), onProgress: deps.emitProgress,
+        now: deps.now(),
+        onProgress: deps.emitProgress,
       });
       return { requestId: request.requestId, kind: 'export_backup_zip', ok: true, zipBytes: res.zipBytes, fileName: res.fileName };
     }
     case 'import_backup_zip': {
-      const res = await importCanonicalBackupZip(deps.requireDriver(), request.zipBytes, deps.requireZipCodec(), {
-        mode: request.mode, restoreDeletedItems: request.restoreDeletedItems,
-        now: deps.now, onProgress: deps.emitProgress,
+      const driver = deps.requireDriver();
+      const res = await importCanonicalBackupZip(driver, request.zipBytes, deps.requireZipCodec(), {
+        mode: request.mode,
+        restoreDeletedItems: request.restoreDeletedItems,
+        onBeforeDestructiveReplace: async () => {
+          await driver.writePreMigrationSnapshot(driver.getUserVersion() || CURRENT_DB_SCHEMA_VERSION);
+        },
+        now: deps.now,
+        onProgress: deps.emitProgress,
       });
+      if (res.mode === 'full_replace') {
+        state.cachedDeviceId = null;
+        state.hlcClock = null;
+      }
       return {
         requestId: request.requestId, kind: 'import_backup_zip', ok: true,
         restoredCounts: {

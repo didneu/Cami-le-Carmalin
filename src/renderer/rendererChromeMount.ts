@@ -98,6 +98,7 @@ export interface BuildShellChromeParams {
   readonly syncOptions?: Partial<ShellSyncAndProfileBridgeOptions>;
   readonly fieldRegistry: FieldRegistryContract<HTMLElement>;
   readonly stack: NavigationOverlayStack;
+  readonly onBeforeExportBackup?: () => Promise<void>;
   readonly i18nSvc: I18nContract;
   readonly nowFn: () => number;
   readonly isDisposed: () => boolean;
@@ -253,6 +254,8 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     syncBridge,
     notificationStack: notifications,
     getMenuDrawer: () => menuDrawer,
+    getActiveCarnetId: p.getActiveCarnetId,
+    onBeforeExportBackup: p.onBeforeExportBackup,
     appVersion: p.appVersion,
     schemaVersion: p.schemaVersion,
     doc: p.doc,

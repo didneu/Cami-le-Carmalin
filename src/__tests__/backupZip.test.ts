@@ -23,6 +23,8 @@ import {
   importCanonicalBackupZip,
   inspectBackupZip,
 } from '../data-engine/backupZipImporter.ts';
+import { computeBytesSha256 } from '../data-engine/backupZipImportRestoreHelpers.ts';
+import { parseMedia } from '../data-engine/backupZipMergeHelpers.ts';
 import {
   deleteRecordTombstone,
   getLinksForRecord,
@@ -38,6 +40,8 @@ import {
   setDeviceKv,
   upsertSpace,
 } from '../data-engine/spacesRepository.ts';
+import { buildBackupCsvI18nLabels, createDataDictionary } from '../i18n/dataDictionary.ts';
+import { createI18nService } from '../i18n/i18n.ts';
 import { createNodeSqliteTestDriver } from './helpers/nodeSqliteTestDriver.ts';
 
 function createInitializedDb() {
@@ -45,6 +49,14 @@ function createInitializedDb() {
   const init = initializeCanonicalDatabase(driver, { now: () => 1_765_000_000_000 });
   assert.equal(init.quickCheckStatus, 'ok');
   return driver;
+}
+
+function createFrenchDictionaryLabels(): DataDictionaryLabelMap {
+  const i18n = createI18nService();
+  return {
+    ...createDataDictionary(i18n).resolveLabelMap({ carnetId: null }),
+    ...buildBackupCsvI18nLabels(i18n),
+  };
 }
 
 test('Backup ZIP — Export -> Inspection -> Réimport vierge : parité stricte, Unknown-Field Pass-Through, zéro local_device_kv et FTS hors vault', async () => {
@@ -101,6 +113,7 @@ test('Backup ZIP — Export -> Inspection -> Réimport vierge : parité stricte,
 
     const exportProgress: ProgressEvent[] = [];
     const exported = await exportCanonicalBackupZip(srcDb, nativeZipCodec, {
+      dictionaryLabels: createFrenchDictionaryLabels(),
       now: new Date('2026-12-17T10:30:00.000Z'),
       onProgress: (ev) => exportProgress.push(ev),
     });
@@ -212,7 +225,9 @@ test('Backup ZIP — Exclusion stricte des Carnets vault_scope des CSV par défa
     }, { ...ctx(), targetIsVaultScoped: true });
 
     // Export par défaut : vault_scope présent chiffré dans data/records.jsonl, mais ABSENT des CSV humains
-    const defaultExport = await exportCanonicalBackupZip(db, nativeZipCodec);
+    const defaultExport = await exportCanonicalBackupZip(db, nativeZipCodec, {
+      dictionaryLabels: createFrenchDictionaryLabels(),
+    });
     assert.equal(defaultExport.excludedVaultCarnetsCount, 1);
     assert.equal(defaultExport.excludedVaultRecordsCount, 1);
     assert.equal(defaultExport.manifest.counts.vault_carnets, 1);
@@ -263,7 +278,11 @@ test('Backup ZIP — CSV UTF-8 BOM, anti-formule Excel (=SUM(A1)), libellés Dat
     const clock = createHlcClock(devId, () => 1_765_000_300_000);
     const ctx = () => ({ deviceId: devId, hlc: clock.tick(), nowMs: 1_765_000_300_000 });
 
-    const carnet = upsertSpace(db, { kind: 'carnet', name: 'Budget Maison' }, ctx());
+    const carnet = upsertSpace(db, {
+      kind: 'carnet',
+      name: 'Budget Maison',
+      payload: { enabledModules: ['priorites'] },
+    }, ctx());
     upsertRecord(db, {
       ownerCarnetId: carnet.id,
       title: '=SUM(A1)',
@@ -275,6 +294,7 @@ test('Backup ZIP — CSV UTF-8 BOM, anti-formule Excel (=SUM(A1)), libellés Dat
     }, ctx());
 
     const dictionaryLabels: DataDictionaryLabelMap = {
+      ...createFrenchDictionaryLabels(),
       'record.title': { shortLabel: 'Intitulé', description: 'Nom libre de l’élément.' },
       'facets.finances.note': { shortLabel: 'Remarque budget', description: 'Observation financière libre.' },
       'facets.orphelin.inexistant': { shortLabel: 'Champ orphelin', description: 'Ne doit jamais apparaître.' },
@@ -617,6 +637,7 @@ test('Backup ZIP I.1/I.2 — round-trip priorityCode (null, faible, super, perso
       kind: 'carnet',
       name: 'Carnet Priorités',
       payload: {
+        enabledModules: ['priorites'],
         priorites: {
           customPriorities: [{ id: 'prio-vip', label: 'VIP Direction' }],
         },
@@ -646,10 +667,23 @@ test('Backup ZIP I.1/I.2 — round-trip priorityCode (null, faible, super, perso
       facets: { priorites: { customPriorityId: 'prio-vip' } },
     }, ctx());
 
+    const labels: DataDictionaryLabelMap = {
+      ...createFrenchDictionaryLabels(),
+      'facets.core.description': { shortLabel: 'Résumé', description: 'Description principale de la fiche.' },
+    };
+
+    // Par défaut (includeNotes: false) : la colonne Notes est omise des CSV humains
+    const exportedDefault = await exportCanonicalBackupZip(srcDb, nativeZipCodec, { dictionaryLabels: labels });
+    const defaultFiles = new Map(
+      (await nativeZipCodec.extractZip(exportedDefault.zipBytes)).map((e) => [e.path, bytesToUtf8(e.data)])
+    );
+    assert.equal(defaultFiles.get('lecture_humaine/elements.csv')?.includes('Note interne'), false);
+    assert.equal(defaultFiles.get('lecture_humaine/Dictionnaire_donnees.csv')?.includes('facets.core.notes'), false);
+
+    // Avec includeNotes: true : la colonne Notes et son contenu apparaissent dans elements.csv et Dictionnaire
     const exported = await exportCanonicalBackupZip(srcDb, nativeZipCodec, {
-      dictionaryLabels: {
-        'facets.core.description': { shortLabel: 'Résumé', description: 'Description principale de la fiche.' },
-      },
+      includeNotes: true,
+      dictionaryLabels: labels,
     });
     const files = new Map((await nativeZipCodec.extractZip(exported.zipBytes)).map((e) => [e.path, bytesToUtf8(e.data)]));
     const elementsCsv = files.get('lecture_humaine/elements.csv') ?? '';
@@ -845,5 +879,190 @@ test('Backup ZIP négatifs — priorityCode invalide/null normalisé, rollback i
   } finally {
     srcDb.close();
     dstDb.close();
+  }
+});
+
+test('Backup ZIP C5-1 — device_preferences.json (sans fuite OAuth), binaires medias/ vérifiés SHA-256 et parseMedia unknownFields', async () => {
+  const srcDb = createInitializedDb();
+  const dstDb = createInitializedDb();
+  try {
+    const devId = generateUuidV7(1_765_009_000_000);
+    const clock = createHlcClock(devId, () => 1_765_009_000_000);
+    const ctx = () => ({ deviceId: devId, hlc: clock.tick(), nowMs: 1_765_009_000_000 });
+
+    setDeviceKv(srcDb, 'device_settings', {
+      theme: 'dark',
+      density: 'compact',
+      zoomPrefs: { dataScalePct: 115, uiScalePct: 105, pinchEnabled: true },
+      oauthToken: 'SECRET_OAUTH_TOKEN',
+      accessToken: 'ya29.forbidden-token',
+      refresh_token: '1//forbidden-refresh',
+    }, 1_765_009_000_000);
+    setDeviceKv(srcDb, 'google_drive_oauth', { accessToken: 'SECRET_DRIVE_TOKEN' }, 1_765_009_000_000);
+
+    const carnet = upsertSpace(srcDb, { kind: 'carnet', name: 'Carnet Médias' }, ctx());
+    upsertRecord(srcDb, { ownerCarnetId: carnet.id, title: 'Photo plante' }, ctx());
+
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 42, 99]);
+    const mediaSha = await computeBytesSha256(pngBytes);
+    const mediaId = generateUuidV7(1_765_009_000_010);
+    const mediaHlc = clock.tick();
+    srcDb.exec(
+      `INSERT INTO media_blobs (id, sha256, media_kind, mime_type, byte_size, storage_state, schema_version, hlc_updated)
+       VALUES (?, ?, 'image', 'image/png', ?, 'local_only', 1, ?);`,
+      [mediaId, mediaSha, pngBytes.byteLength, mediaHlc]
+    );
+
+    const exported = await exportCanonicalBackupZip(srcDb, nativeZipCodec, {
+      mediaBinaries: new Map([[mediaSha, pngBytes]]),
+      dictionaryLabels: createFrenchDictionaryLabels(),
+    });
+
+    const entries = await nativeZipCodec.extractZip(exported.zipBytes);
+    const byPath = new Map(entries.map((e) => [e.path, e.data]));
+    const prefsText = bytesToUtf8(byPath.get('data/device_preferences.json')!);
+    const prefsParsed = JSON.parse(prefsText) as { comfort_prefs?: Record<string, unknown> };
+    assert.equal(prefsParsed.comfort_prefs?.theme, 'dark');
+    assert.equal(prefsParsed.comfort_prefs?.density, 'compact');
+    assert.equal(prefsText.includes('SECRET_OAUTH_TOKEN'), false, 'Aucun token OAuth ne doit fuiter');
+    assert.equal(prefsText.includes('ya29.forbidden-token'), false);
+    assert.equal(prefsText.includes('forbidden-refresh'), false);
+    assert.equal(prefsText.includes('SECRET_DRIVE_TOKEN'), false);
+
+    const mediaPath = `medias/${mediaSha}.png`;
+    assert.ok(byPath.has(mediaPath), 'Le binaire média doit être inclus sous medias/<sha256>.<ext>');
+
+    const report = await inspectBackupZip(exported.zipBytes, nativeZipCodec);
+    assert.equal(report.hasDevicePreferences, true);
+    assert.equal(report.mediaBinariesCount, 1);
+
+    // Import avec mediaStore injectable + vérification restauration device_settings sans secret
+    const writtenMedias = new Map<string, Uint8Array>();
+    await importCanonicalBackupZip(dstDb, exported.zipBytes, nativeZipCodec, {
+      mode: 'full_replace',
+      mediaStore: {
+        writeMedia: async (archivePath, bytes) => {
+          writtenMedias.set(archivePath, bytes);
+        },
+      },
+    });
+    assert.deepEqual(writtenMedias.get(mediaPath), pngBytes);
+    const restoredPrefs = getDeviceKv(dstDb, 'device_settings') as Record<string, unknown>;
+    assert.equal(restoredPrefs.theme, 'dark');
+    assert.equal(restoredPrefs.density, 'compact');
+    assert.equal(restoredPrefs.oauthToken, undefined);
+    assert.equal(getDeviceKv(dstDb, 'google_drive_oauth'), undefined);
+
+    // Rejet strict sur SHA-256 binaire corrompu (inspect & import, zéro mutation)
+    const tamperedBytes = new Uint8Array(pngBytes);
+    tamperedBytes[tamperedBytes.length - 1] ^= 0xff;
+    const tamperedZip = await nativeZipCodec.createZip(
+      entries.map((e) => (e.path === mediaPath ? { path: e.path, data: tamperedBytes } : { path: e.path, data: e.data }))
+    );
+    await assert.rejects(
+      () => inspectBackupZip(tamperedZip, nativeZipCodec),
+      (err: unknown) => err instanceof BackupIntegrityError && err.code === 'CHECKSUM_MISMATCH'
+    );
+    const writtenOnTamper = new Map<string, Uint8Array>();
+    await assert.rejects(
+      () => importCanonicalBackupZip(dstDb, tamperedZip, nativeZipCodec, {
+        mode: 'smart_merge',
+        mediaStore: { writeMedia: async (p, b) => { writtenOnTamper.set(p, b); } },
+      }),
+      (err: unknown) => err instanceof BackupIntegrityError && err.code === 'CHECKSUM_MISMATCH'
+    );
+    assert.equal(writtenOnTamper.size, 0, 'Aucun binaire ne doit être écrit si le SHA-256 échoue');
+
+    // Pass-Through unknownFields sur parseMedia
+    const parsedMedia = parseMedia({
+      id: mediaId,
+      sha256: mediaSha,
+      mediaKind: 'image',
+      mimeType: 'image/png',
+      byteSize: pngBytes.byteLength,
+      storageState: 'local_only',
+      schemaVersion: 1,
+      hlcUpdated: mediaHlc,
+      futureExifTag: 'CamiLens-v3',
+      nestedExtra: { iso: 200 },
+    });
+    assert.deepEqual(parsedMedia.unknownFields, {
+      futureExifTag: 'CamiLens-v3',
+      nestedExtra: { iso: 200 },
+    });
+  } finally {
+    srcDb.close();
+    dstDb.close();
+  }
+});
+
+test('Backup ZIP C5-12 & C6-1 — Priorité gardée par brique, recurrenceOriginKey exporté, notes off par défaut et zéro libellé FR en dur', async () => {
+  const db = createInitializedDb();
+  try {
+    const devId = generateUuidV7(1_765_010_000_000);
+    const clock = createHlcClock(devId, () => 1_765_010_000_000);
+    const ctx = () => ({ deviceId: devId, hlc: clock.tick(), nowMs: 1_765_010_000_000 });
+
+    // Carnet SANS brique priorites activée
+    const carnet = upsertSpace(db, {
+      kind: 'carnet',
+      name: 'Journal Quotidien',
+      payload: { enabledModules: ['notes'] },
+    }, ctx());
+    upsertRecord(db, {
+      ownerCarnetId: carnet.id,
+      title: 'Relevé compteur',
+      statusCode: 'active',
+      priorityCode: 'urgent',
+      recurrenceOriginKey: 'rec-origin-compteur-01',
+      facets: {
+        core: {
+          notes: 'Note privée par défaut absente',
+        },
+      },
+    }, ctx());
+
+    const englishLabels: DataDictionaryLabelMap = {
+      'record.owner_carnet_id': { shortLabel: 'Notebook', description: 'Parent notebook.' },
+      'record.title': { shortLabel: 'Title', description: 'Record title.' },
+      'record.status_code': { shortLabel: 'Status', description: 'Record status.' },
+      'record.priority_code': { shortLabel: 'Priority', description: 'Priority level.' },
+      'record.recurrence_origin_key': {
+        shortLabel: 'Recurrence key',
+        description: 'Stable recurrence origin key.',
+      },
+      'export.csv.readme_title': { shortLabel: 'CAMI OPEN ARCHIVE (V2)', description: '' },
+      'status.active': { shortLabel: 'Active', description: '' },
+    };
+
+    const exported = await exportCanonicalBackupZip(db, nativeZipCodec, {
+      dictionaryLabels: englishLabels,
+    });
+    const files = new Map((await nativeZipCodec.extractZip(exported.zipBytes)).map((e) => [e.path, bytesToUtf8(e.data)]));
+    const elementsCsv = files.get('lecture_humaine/elements.csv') ?? '';
+    const dictCsv = files.get('lecture_humaine/Dictionnaire_donnees.csv') ?? '';
+    const readme = files.get('LISEZ-MOI.txt') ?? '';
+
+    // 1. Priorité strictement absente quand brique priorites désactivée
+    assert.equal(elementsCsv.includes('Priority'), false);
+    assert.equal(elementsCsv.includes('Priorité'), false);
+    assert.equal(dictCsv.includes('priority_code'), false);
+
+    // 2. recurrenceOriginKey présent dans elements.csv et Dictionnaire_donnees.csv
+    assert.equal(elementsCsv.includes('Recurrence key'), true);
+    assert.equal(elementsCsv.includes('rec-origin-compteur-01'), true);
+    assert.equal(dictCsv.includes('recurrenceOriginKey'), true);
+
+    // 3. Notes absentes par défaut
+    assert.equal(elementsCsv.includes('Note privée par défaut absente'), false);
+    assert.equal(dictCsv.includes('facets.core.notes'), false);
+
+    // 4. Zéro libellé FR en dur lorsque dictionaryLabels est non-FR
+    assert.equal(readme.includes('CAMI OPEN ARCHIVE (V2)'), true);
+    assert.equal(readme.includes('SAUVEGARDE'), false);
+    assert.equal(elementsCsv.includes('Notebook'), true);
+    assert.equal(elementsCsv.includes('Statut'), false);
+  } finally {
+    db.close();
   }
 });
