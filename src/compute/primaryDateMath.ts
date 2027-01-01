@@ -54,8 +54,15 @@ export type PrimaryDateTone =
 /** Options de résolution du ton sémantique de Date principale. */
 export interface ResolvePrimaryDateToneOptions {
   readonly nowMs: number;
-  readonly todayIso: IsoDateOnly;
+  readonly todayIso?: IsoDateOnly;
   readonly isVirtual?: boolean;
+  readonly prioritiesEnabled?: boolean;
+}
+
+/** Options d'évaluation de la promotion dynamique `Critique` (`Q14` / `C3-15`). */
+export interface EffectivePriorityOptions {
+  /** Si `false`, la promotion `Critique` est inopérante (brique `priorites` inactive). */
+  readonly prioritiesEnabled?: boolean;
 }
 
 const VALID_PRIORITIES: ReadonlySet<string> = new Set<PriorityCode>([
@@ -135,7 +142,11 @@ export function readCustomAnchorRawValue(
   return extractRawCustomDateString(facets[key]);
 }
 
-function localTodayIsoFromMs(nowMs: number): IsoDateOnly {
+/**
+ * Retourne la date civile locale `YYYY-MM-DD` correspondant à `nowMs`
+ * (source unique sans `toISOString().slice(0, 10)`).
+ */
+export function resolveLocalTodayIso(nowMs: number): IsoDateOnly {
   const date = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
   return formatDateOnly(date.getFullYear(), date.getMonth() + 1, date.getDate());
 }
@@ -147,7 +158,7 @@ function normalizeTodayIso(todayIso: IsoDateOnly | string | null | undefined, no
       return formatDateOnly(parts.year, parts.month, parts.day);
     }
   }
-  return localTodayIsoFromMs(nowMs);
+  return resolveLocalTodayIso(nowMs);
 }
 
 /**
@@ -281,16 +292,17 @@ function isRecordActiveForOverdue(record: PrimaryDateRecordLike): boolean {
 }
 
 /**
- * Détermine si la fiche est en retard sur la Date principale du Carnet (`3.C1`).
+ * Détermine si la fiche est en retard sur la Date principale du Carnet (Socle pur, `Q14`).
+ * Sert à colorer la Date principale pour tous les retards, indépendamment de la brique `priorites` :
  * - Ignore les fiches terminées, archivables, archivées ou supprimées/corbeille ;
- * - Date seule : comparaison civile locale `< todayIso` ;
+ * - Date seule : comparaison civile locale `< todayIso` (résolue depuis `nowMs` si omise) ;
  * - Date horodatée : comparaison temporelle `< nowMs` (zéro `toISOString().slice(0, 10)`).
  */
-export function isRecordPrimaryDateOverdue(
+export function isRecordOverdue(
   record: PrimaryDateRecordLike | null | undefined,
   field: RecurrenceAnchorKey | string | null | undefined,
   nowMs: number,
-  todayIso: IsoDateOnly
+  todayIso?: IsoDateOnly
 ): boolean {
   if (!isPlainObject(record) || !isRecordActiveForOverdue(record)) {
     return false;
@@ -311,23 +323,53 @@ export function isRecordPrimaryDateOverdue(
   return targetMs !== null && targetMs < nowMs;
 }
 
+/** Alias rétrocompatible de `isRecordOverdue`. */
+export function isRecordPrimaryDateOverdue(
+  record: PrimaryDateRecordLike | null | undefined,
+  field: RecurrenceAnchorKey | string | null | undefined,
+  nowMs: number,
+  todayIso?: IsoDateOnly
+): boolean {
+  return isRecordOverdue(record, field, nowMs, todayIso);
+}
+
 /**
- * Priorité effective pour le badge du Carnet (`3.C1`) :
- * - si la fiche est en retard sur la Date principale et `priorityCode !== 'super'`, retourne `'critique'` ;
- * - sinon conserve `priorityCode` (notamment `'super'`).
+ * Évalue la règle `Critique` dynamique alignée sur V1 (`Q14` / `C3-9`) :
+ * - vrai uniquement si la fiche active a `priorityCode === 'urgent'` ET est en retard ;
+ * - inopérant (`false`) lorsque `options.prioritiesEnabled === false` (`C3-15`).
+ */
+export function isRecordDynamicCritique(
+  record: PrimaryDateRecordLike | null | undefined,
+  field: RecurrenceAnchorKey | string | null | undefined,
+  nowMs: number,
+  todayIso?: IsoDateOnly,
+  options?: EffectivePriorityOptions
+): boolean {
+  if (!isPlainObject(record)) return false;
+  if (options?.prioritiesEnabled === false) return false;
+  if (record.priorityCode !== 'urgent') return false;
+  return isRecordOverdue(record, field, nowMs, todayIso);
+}
+
+/**
+ * Priorité effective pour le badge du Carnet (`Q14` / `C3-9` / `C3-15`) :
+ * - seul un élément actif `urgent` ET en retard est promu en `'critique'` ;
+ * - les autres priorités (`faible`, `normale`, `important`, `super`, `critique`) restent inchangées ;
+ * - si `options.prioritiesEnabled === false`, aucune promotion `Critique` n'est appliquée.
  */
 export function resolveEffectivePriorityForCarnet(
   record: PrimaryDateRecordLike | null | undefined,
   field: RecurrenceAnchorKey | string | null | undefined,
   nowMs: number,
-  todayIso: IsoDateOnly
+  todayIso?: IsoDateOnly,
+  options?: EffectivePriorityOptions
 ): PriorityCode | null {
   if (!isPlainObject(record)) return null;
   const rawPriority = record.priorityCode ?? null;
-  if (rawPriority === 'super') {
-    return 'super';
+  if (rawPriority === 'super' || rawPriority === 'critique') {
+    return rawPriority;
   }
-  if (isRecordPrimaryDateOverdue(record, field, nowMs, todayIso)) {
+  if (isRecordDynamicCritique(record, field, nowMs, todayIso, options)) {
     return 'critique';
   }
   return rawPriority;
@@ -381,7 +423,7 @@ export function resolvePrimaryDateTone(
   }
 
   const normalized = normalizePrimaryDateField(field);
-  if (isRecordPrimaryDateOverdue(record, normalized, opts.nowMs, opts.todayIso)) {
+  if (isRecordOverdue(record, normalized, opts.nowMs, opts.todayIso)) {
     return 'overdue';
   }
 
@@ -389,7 +431,8 @@ export function resolvePrimaryDateTone(
     record,
     normalized,
     opts.nowMs,
-    opts.todayIso
+    opts.todayIso,
+    { prioritiesEnabled: opts.prioritiesEnabled }
   );
   if (effectivePriority && VALID_PRIORITIES.has(effectivePriority)) {
     return `prio:${effectivePriority}`;

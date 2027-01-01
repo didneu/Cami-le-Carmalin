@@ -46,6 +46,16 @@ export interface CompileSearchQueryOptions {
   readonly caseSensitive?: boolean;
 }
 
+/** Code d'anomalie syntaxique non bloquante détectée lors de l'analyse (`Q12`). */
+export type SearchSyntaxAnomalyCode =
+  | 'UNCLOSED_QUOTE'
+  | 'EMPTY_QUOTED_PHRASE'
+  | 'UNCLOSED_PAREN'
+  | 'EXTRA_CLOSE_PAREN'
+  | 'EMPTY_PAREN_GROUP'
+  | 'ORPHAN_OPERATOR'
+  | 'MAX_DEPTH_EXCEEDED';
+
 /** Résultat compilé et figé d'une requête booléenne prête à être évaluée. */
 export interface CompiledSearchQuery {
   readonly raw: string;
@@ -56,6 +66,9 @@ export interface CompiledSearchQuery {
   readonly positiveTerms: readonly string[];
   readonly truncated: boolean;
   readonly caseSensitive: boolean;
+  readonly hasSyntaxAnomaly: boolean;
+  readonly syntaxAnomalies: readonly SearchSyntaxAnomalyCode[];
+  readonly syntaxWarning: string;
 }
 
 type SearchTokenKind = 'LPAREN' | 'RPAREN' | 'AND' | 'OR' | 'NOT' | 'PHRASE' | 'TERM';
@@ -65,6 +78,12 @@ interface SearchToken {
   readonly value: string;
 }
 
+interface AnomalyCollector {
+  readonly codes: SearchSyntaxAnomalyCode[];
+  readonly messages: string[];
+  add: (code: SearchSyntaxAnomalyCode, message: string) => void;
+}
+
 interface TokenizeResult {
   readonly tokens: readonly SearchToken[];
   readonly truncated: boolean;
@@ -72,6 +91,7 @@ interface TokenizeResult {
 
 interface ParserState {
   readonly tokens: readonly SearchToken[];
+  readonly anomalies: AnomalyCollector;
   pos: number;
 }
 
@@ -99,10 +119,28 @@ function isBoundaryChar(ch: string): boolean {
   return ch === '(' || ch === ')' || ch === '"' || WHITESPACE_CHAR_REGEX.test(ch);
 }
 
+function createAnomalyCollector(): AnomalyCollector {
+  const codes: SearchSyntaxAnomalyCode[] = [];
+  const messages: string[] = [];
+  return {
+    codes,
+    messages,
+    add(code, message) {
+      if (!codes.includes(code)) {
+        codes.push(code);
+      }
+      if (!messages.includes(message)) {
+        messages.push(message);
+      }
+    },
+  };
+}
+
 function tokenizeSearchQuery(
   boundedRaw: string,
   initialTruncated: boolean,
-  caseSensitive: boolean
+  caseSensitive: boolean,
+  anomalies: AnomalyCollector
 ): TokenizeResult {
   const tokens: SearchToken[] = [];
   const len = boundedRaw.length;
@@ -134,13 +172,35 @@ function tokenizeSearchQuery(
     }
 
     if (ch === '"') {
-      const start = i + 1;
-      const closeIdx = boundedRaw.indexOf('"', start);
-      const end = closeIdx === -1 ? len : closeIdx;
-      const normalizedPhrase = normalizeSearchText(boundedRaw.slice(start, end), caseSensitive);
-      i = closeIdx === -1 ? len : closeIdx + 1;
+      i += 1;
+      let buf = '';
+      let closed = false;
+      while (i < len) {
+        if (
+          boundedRaw[i] === '\\' &&
+          i + 1 < len &&
+          (boundedRaw[i + 1] === '"' || boundedRaw[i + 1] === '\\')
+        ) {
+          buf += boundedRaw[i + 1];
+          i += 2;
+          continue;
+        }
+        if (boundedRaw[i] === '"') {
+          closed = true;
+          i += 1;
+          break;
+        }
+        buf += boundedRaw[i];
+        i += 1;
+      }
+      if (!closed) {
+        anomalies.add('UNCLOSED_QUOTE', 'Guillemet fermant manquant.');
+      }
+      const normalizedPhrase = normalizeSearchText(buf, caseSensitive);
       if (normalizedPhrase.length > 0) {
         tokens.push({ kind: 'PHRASE', value: normalizedPhrase });
+      } else {
+        anomalies.add('EMPTY_QUOTED_PHRASE', 'Expression entre guillemets vide ignorée.');
       }
       continue;
     }
@@ -207,15 +267,19 @@ function parsePrimary(state: ParserState, depth: number): SearchAstNode | null {
     if (token.kind === 'LPAREN') {
       state.pos += 1;
       if (depth >= MAX_SEARCH_AST_DEPTH) {
+        state.anomalies.add('MAX_DEPTH_EXCEEDED', 'Imbrication de parenthèses trop profonde.');
         continue;
       }
       const inner = parseOr(state, depth + 1);
       if (state.tokens[state.pos]?.kind === 'RPAREN') {
         state.pos += 1;
+      } else {
+        state.anomalies.add('UNCLOSED_PAREN', 'Parenthèse ouvrante non fermée.');
       }
       if (inner !== null) {
         return inner;
       }
+      state.anomalies.add('EMPTY_PAREN_GROUP', 'Groupe de parenthèses vide ignoré.');
       continue;
     }
     return null;
@@ -234,6 +298,9 @@ function parseUnary(state: ParserState, depth: number): SearchAstNode | null {
 
   const operand = parsePrimary(state, depth);
   if (operand === null) {
+    if (negationCount > 0) {
+      state.anomalies.add('ORPHAN_OPERATOR', 'Opérateur logique orphelin ignoré.');
+    }
     return null;
   }
 
@@ -250,6 +317,7 @@ function skipOrphanBinaryOps(state: ParserState): void {
     if (kind !== 'AND' && kind !== 'OR') {
       break;
     }
+    state.anomalies.add('ORPHAN_OPERATOR', 'Opérateur logique orphelin ignoré.');
     state.pos += 1;
     steps += 1;
   }
@@ -263,11 +331,16 @@ function parseAnd(state: ParserState, depth: number): SearchAstNode | null {
     steps += 1;
     const token = state.tokens[state.pos];
     if (token.kind === 'AND') {
+      if (left === null) {
+        state.anomalies.add('ORPHAN_OPERATOR', 'Opérateur logique orphelin ignoré.');
+      }
       state.pos += 1;
       skipOrphanBinaryOps(state);
       const right = parseUnary(state, depth);
       if (right !== null) {
         left = left === null ? right : freezeAstNode({ kind: 'and', left, right });
+      } else {
+        state.anomalies.add('ORPHAN_OPERATOR', 'Opérateur logique orphelin ignoré.');
       }
       continue;
     }
@@ -294,24 +367,37 @@ function parseOr(state: ParserState, depth: number): SearchAstNode | null {
     if (token.kind !== 'OR') {
       break;
     }
+    if (left === null) {
+      state.anomalies.add('ORPHAN_OPERATOR', 'Opérateur logique orphelin ignoré.');
+    }
     state.pos += 1;
     skipOrphanBinaryOps(state);
     const right = parseAnd(state, depth);
     if (right !== null) {
       left = left === null ? right : freezeAstNode({ kind: 'or', left, right });
+    } else {
+      state.anomalies.add('ORPHAN_OPERATOR', 'Opérateur logique orphelin ignoré.');
     }
   }
 
   return left;
 }
 
-function parseTokenStream(tokens: readonly SearchToken[]): SearchAstNode | null {
-  const state: ParserState = { tokens, pos: 0 };
+function parseTokenStream(
+  tokens: readonly SearchToken[],
+  anomalies: AnomalyCollector
+): SearchAstNode | null {
+  const state: ParserState = { tokens, anomalies, pos: 0 };
   let root: SearchAstNode | null = null;
   let steps = 0;
 
   while (state.pos < state.tokens.length && steps < MAX_SEARCH_TOKENS) {
     steps += 1;
+    if (state.tokens[state.pos]?.kind === 'RPAREN') {
+      state.anomalies.add('EXTRA_CLOSE_PAREN', 'Parenthèse fermante surnuméraire ignorée.');
+      state.pos += 1;
+      continue;
+    }
     const prevPos = state.pos;
     const nextNode = parseOr(state, 0);
     if (nextNode !== null) {
@@ -386,8 +472,9 @@ export function compileSearchQuery(
   const rawTruncated = safeRaw.length > MAX_SEARCH_QUERY_LENGTH;
   const boundedRaw = rawTruncated ? safeRaw.slice(0, MAX_SEARCH_QUERY_LENGTH) : safeRaw;
   const normalized = normalizeSearchText(boundedRaw, caseSensitive);
-  const { tokens, truncated } = tokenizeSearchQuery(boundedRaw, rawTruncated, caseSensitive);
-  const ast = parseTokenStream(tokens);
+  const anomalies = createAnomalyCollector();
+  const { tokens, truncated } = tokenizeSearchQuery(boundedRaw, rawTruncated, caseSensitive, anomalies);
+  const ast = parseTokenStream(tokens, anomalies);
   const isEmpty = ast === null;
   const positiveSet = new Set<string>();
   collectPositiveTerms(ast, false, positiveSet);
@@ -407,6 +494,9 @@ export function compileSearchQuery(
     positiveTerms: Object.freeze(Array.from(positiveSet)),
     truncated,
     caseSensitive,
+    hasSyntaxAnomaly: anomalies.codes.length > 0,
+    syntaxAnomalies: Object.freeze(anomalies.codes.slice()),
+    syntaxWarning: anomalies.messages.join(' '),
   });
 }
 

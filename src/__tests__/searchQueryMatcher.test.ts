@@ -56,14 +56,27 @@ test('searchQueryMatcher — phrases exactes entre guillemets et guillemet non f
   const closed = compileSearchQuery('"phrase exacte"');
   assert.equal(closed.isEmpty, false);
   assert.equal(closed.isSimpleFtsCompatible, false);
+  assert.equal(closed.hasSyntaxAnomaly, false);
+  assert.equal(closed.syntaxWarning, '');
   assert.equal(closed.ast?.kind, 'phrase');
   assert.deepEqual(closed.positiveTerms, ['phrase exacte']);
   assert.equal(matchesCompiledSearch(closed, 'Ceci est une PHRASE EXACTE validée'), true);
   assert.equal(matchesCompiledSearch(closed, 'exacte phrase inversée'), false);
   assert.equal(matchesCompiledSearch(closed, ['phrase', 'exacte']), false);
 
+  const escaped = compileSearchQuery('"note \\"urgente\\" \\\\ test"');
+  assert.equal(escaped.isEmpty, false);
+  assert.equal(escaped.hasSyntaxAnomaly, false);
+  assert.equal(escaped.syntaxWarning, '');
+  assert.deepEqual(escaped.positiveTerms, ['note "urgente" \\ test']);
+  assert.equal(matchesCompiledSearch(escaped, 'Voir la note "urgente" \\ test ici'), true);
+  assert.equal(matchesCompiledSearch(escaped, 'Voir la note urgente ici'), false);
+
   const unclosed = compileSearchQuery('"échéance urgente');
   assert.equal(unclosed.isEmpty, false);
+  assert.equal(unclosed.hasSyntaxAnomaly, true);
+  assert.ok(unclosed.syntaxWarning.length > 0);
+  assert.ok(unclosed.syntaxAnomalies.includes('UNCLOSED_QUOTE'));
   assert.equal(unclosed.ast?.kind, 'phrase');
   assert.equal(matchesCompiledSearch(unclosed, 'Rappel echeance urgente lundi'), true);
   assert.equal(matchesCompiledSearch(unclosed, 'Rappel urgente echeance'), false);
@@ -189,21 +202,35 @@ test('searchQueryMatcher (négatif 1) — saisies vides, déséquilibrées, orph
     assert.equal(matchesCompiledSearch(compiled, 'Contenu quelconque'), true);
   }
 
-  // Parenthèses déséquilibrées mais contenant des termes valides
+  // Parenthèses déséquilibrées mais contenant des termes valides -> avertissement non bloquant
   const unbalancedOpen = compileSearchQuery('((impot');
   assert.equal(unbalancedOpen.isEmpty, false);
+  assert.equal(unbalancedOpen.hasSyntaxAnomaly, true);
+  assert.ok(unbalancedOpen.syntaxWarning.length > 0);
+  assert.ok(unbalancedOpen.syntaxAnomalies.includes('UNCLOSED_PAREN'));
   assert.equal(matchesCompiledSearch(unbalancedOpen, 'Impôt foncier'), true);
   assert.equal(matchesCompiledSearch(unbalancedOpen, 'Loyer'), false);
 
   const unbalancedClose = compileSearchQuery('facture)) devis');
   assert.equal(unbalancedClose.isEmpty, false);
+  assert.equal(unbalancedClose.hasSyntaxAnomaly, true);
+  assert.ok(unbalancedClose.syntaxAnomalies.includes('EXTRA_CLOSE_PAREN'));
   assert.equal(matchesCompiledSearch(unbalancedClose, 'Facture et devis'), true);
   assert.equal(matchesCompiledSearch(unbalancedClose, 'Facture seule'), false);
 
   const mixedOrphans = compileSearchQuery('impot AND OR urssaf OR');
   assert.equal(mixedOrphans.isEmpty, false);
+  assert.equal(mixedOrphans.hasSyntaxAnomaly, true);
+  assert.ok(mixedOrphans.syntaxAnomalies.includes('ORPHAN_OPERATOR'));
   assert.equal(matchesCompiledSearch(mixedOrphans, 'Impôt URSSAF'), true);
   assert.equal(matchesCompiledSearch(mixedOrphans, 'Impôt seul'), false);
+
+  // Q12 : 'ou' / 'non' minuscules sont des mots littéraux, jamais des opérateurs
+  const literalLowerOr = compileSearchQuery('sac ou valise');
+  assert.equal(literalLowerOr.isSimpleFtsCompatible, true);
+  assert.equal(literalLowerOr.hasSyntaxAnomaly, false);
+  assert.equal(matchesCompiledSearch(literalLowerOr, 'Sac ou valise prête'), true);
+  assert.equal(matchesCompiledSearch(literalLowerOr, 'Valise seule'), false);
 
   // Motifs regex catastrophiques et injection SQL traités littéralement (zéro RegExp / eval)
   const evilRegex = compileSearchQuery('(a+)+$');

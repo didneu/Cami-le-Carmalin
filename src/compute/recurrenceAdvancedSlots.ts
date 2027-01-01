@@ -14,7 +14,17 @@ import type {
   RecurrenceRuleSpec,
   VirtualOccurrenceSlot,
 } from '../contracts/workerQueries.ts';
-import { addCalendarDays, daysInMonth, parseIsoDateParts, shiftLocalIso } from './dateTimeMath.ts';
+import {
+  DEFAULT_NON_WORKING_ISO_WEEKDAYS,
+  isBusinessDayFromSets,
+} from './businessDaysHolidays.ts';
+import {
+  addCalendarDays,
+  daysInMonth,
+  isLeapYear,
+  parseIsoDateParts,
+  shiftLocalIso,
+} from './dateTimeMath.ts';
 import {
   buildRecurrenceOriginKey,
   diffCalendarDays,
@@ -26,19 +36,20 @@ import {
   toDateOnlyIso,
 } from './recurrenceMath.ts';
 
-export const DEFAULT_NON_WORKING_ISO_WEEKDAYS: readonly number[] = [6, 7];
+export { DEFAULT_NON_WORKING_ISO_WEEKDAYS };
 const MAX_BUSINESS_DAY_SHIFT_STEPS = 370;
 
 export interface ResolvedBusinessDaysPolicy {
   readonly enabled: boolean;
   readonly nonWorkingWeekdays: ReadonlySet<number>;
   readonly holidays: ReadonlySet<IsoDateOnly>;
+  readonly leaveDates: ReadonlySet<IsoDateOnly>;
 }
 
 /**
  * Fusionne `rule.businessDaysConfig` (prioritaire) et `input.businessDaysConfig` :
  * - défaut jours non ouvrés : `[6, 7]` (samedi, dimanche ISO) ;
- * - `holidays` : union dédupliquée des deux listes.
+ * - `holidays` & `leaveDates` : union dédupliquée des deux listes (`Q16` / `C4-13`).
  */
 export function resolveBusinessDaysPolicy(
   rule: RecurrenceRuleSpec,
@@ -82,20 +93,31 @@ export function resolveBusinessDaysPolicy(
     }
   }
 
-  return { enabled, nonWorkingWeekdays, holidays };
+  const leaveDates = new Set<IsoDateOnly>();
+  for (const src of [inputConfig?.leaveDates, ruleCfg?.leaveDates]) {
+    if (!Array.isArray(src)) continue;
+    for (const item of src) {
+      const iso = toDateOnlyIso(typeof item === 'string' ? item : null);
+      if (iso) leaveDates.add(iso);
+    }
+  }
+
+  return { enabled, nonWorkingWeekdays, holidays, leaveDates };
 }
 
-/** Indique si une date civile ISO tombe sur un jour non ouvré ou un jour férié personnalisé. */
+/** Indique si une date civile ISO est non ouvrée (chômée, fériée ou en congé, `Q16`). */
 export function isNonWorkingDateIso(
   isoDate: IsoDateOnly,
   policy: ResolvedBusinessDaysPolicy
 ): boolean {
   if (!policy.enabled) return false;
-  if (policy.holidays.has(isoDate)) return true;
-  const parts = parseIsoDateParts(isoDate);
-  if (!parts) return false;
-  const wd = getIsoWeekday(parts.year, parts.month, parts.day);
-  return policy.nonWorkingWeekdays.has(wd);
+  return !isBusinessDayFromSets(
+    isoDate,
+    policy.enabled,
+    policy.nonWorkingWeekdays,
+    policy.holidays,
+    policy.leaveDates
+  );
 }
 
 /**
@@ -324,5 +346,162 @@ export function buildSlotForOccurrence(
           anchorCustomLocal: anchorCustomLocal ?? null,
         }
       : {}),
+  };
+}
+
+/** Unité supportée pour la pré-sélection automatique *N fois par période* (`C1-11`). */
+export type AutoPreselectUnit = 'week' | 'month' | 'year';
+
+/** Résultat pur de pré-sélection automatique modifiable (distinct de `occurrencesPerDay`). */
+export interface AutoPreselectedSlotsResult {
+  readonly unit: AutoPreselectUnit;
+  readonly count: number;
+  readonly anchorYmd: IsoDateOnly;
+  readonly byWeekdays?: readonly number[];
+  readonly byWeeksOfMonth?: readonly (1 | 2 | 3 | 4 | 5)[];
+  readonly byWeekDaysMap?: Readonly<Record<string, readonly number[]>>;
+  readonly byMonths?: readonly number[];
+  readonly previewDates: readonly IsoDateOnly[];
+}
+
+function addSortedMapWeekday(
+  map: Map<string, Set<number>>,
+  key: string,
+  weekday: number
+): void {
+  let set = map.get(key);
+  if (!set) {
+    set = new Set<number>();
+    map.set(key, set);
+  }
+  set.add(weekday);
+}
+
+function freezeWeekdayMap(
+  map: Map<string, Set<number>>
+): Readonly<Record<string, readonly number[]>> {
+  const out: Record<string, readonly number[]> = {};
+  for (const [k, set] of map.entries()) {
+    out[k] = Array.from(set).sort((a, b) => a - b);
+  }
+  return out;
+}
+
+/**
+ * Calcule une pré-sélection régulière de `count` créneaux espacés depuis `anchorYmd`
+ * (`C1-11` — parité V1 : *N fois par semaine / mois / an*, distinct de `occurrencesPerDay`).
+ * Préserve les clés `"M:W"` (`month:week`) pour les sélections annuelles.
+ * Retourne `null` si `anchorYmd` est invalide ou `count < 1`.
+ */
+export function computeAutoPreselectedSlots(
+  unit: AutoPreselectUnit,
+  count: number,
+  anchorYmd: IsoDateOnly | string
+): AutoPreselectedSlotsResult | null {
+  const normalizedAnchor = toDateOnlyIso(typeof anchorYmd === 'string' ? anchorYmd : null);
+  if (!normalizedAnchor || !Number.isFinite(count)) return null;
+  const n = Math.trunc(count);
+  if (n < 1) return null;
+  const parts = parseIsoDateParts(normalizedAnchor);
+  if (!parts) return null;
+
+  const d0Wd = getIsoWeekday(parts.year, parts.month, parts.day);
+  const capped = Math.min(365, n);
+
+  if (unit === 'week') {
+    const mondayIso = addCalendarDays(normalizedAnchor, -(d0Wd - 1));
+    if (!mondayIso) return null;
+    const wdSet = new Set<number>();
+    for (let i = 0; i < capped; i += 1) {
+      const offset = Math.floor((i * 7) / capped);
+      wdSet.add(((d0Wd - 1 + offset) % 7) + 1);
+    }
+    const byWeekdays = Array.from(wdSet).sort((a, b) => a - b);
+    const previewDates: IsoDateOnly[] = [];
+    for (const wd of byWeekdays) {
+      const d = addCalendarDays(mondayIso, wd - 1);
+      if (d) previewDates.push(d);
+    }
+    return {
+      unit,
+      count: capped,
+      anchorYmd: normalizedAnchor,
+      byWeekdays,
+      previewDates: previewDates.sort(),
+    };
+  }
+
+  if (unit === 'month') {
+    const dim = daysInMonth(parts.year, parts.month);
+    const dateSet = new Set<IsoDateOnly>();
+    const weekSet = new Set<1 | 2 | 3 | 4 | 5>();
+    const weekMap = new Map<string, Set<number>>();
+    for (let i = 0; i < capped; i += 1) {
+      const offset = Math.floor((i * dim) / capped);
+      const dayNum = ((parts.day - 1 + offset) % dim) + 1;
+      const iso = formatDateOnly(parts.year, parts.month, dayNum);
+      dateSet.add(iso);
+      const weekOrd = Math.min(5, Math.floor((dayNum - 1) / 7) + 1) as 1 | 2 | 3 | 4 | 5;
+      const wd = getIsoWeekday(parts.year, parts.month, dayNum);
+      weekSet.add(weekOrd);
+      addSortedMapWeekday(weekMap, String(weekOrd), wd);
+    }
+    return {
+      unit,
+      count: capped,
+      anchorYmd: normalizedAnchor,
+      byWeeksOfMonth: Array.from(weekSet).sort((a, b) => a - b),
+      byWeekDaysMap: freezeWeekdayMap(weekMap),
+      previewDates: Array.from(dateSet).sort(),
+    };
+  }
+
+  // unit === 'year'
+  const dateSet = new Set<IsoDateOnly>();
+  const monthSet = new Set<number>();
+  const weekSet = new Set<1 | 2 | 3 | 4 | 5>();
+  const monthWeekMap = new Map<string, Set<number>>();
+
+  if (capped <= 12 && 12 % capped === 0) {
+    const stepMonths = 12 / capped;
+    const baseMonth0 = parts.year * 12 + (parts.month - 1);
+    for (let i = 0; i < capped; i += 1) {
+      const totalMonth0 = baseMonth0 + i * stepMonths;
+      const occYear = Math.floor(totalMonth0 / 12);
+      const occMonth1 = totalMonth0 - occYear * 12 + 1;
+      const occDay = Math.min(parts.day, daysInMonth(occYear, occMonth1));
+      const iso = formatDateOnly(occYear, occMonth1, occDay);
+      dateSet.add(iso);
+      monthSet.add(occMonth1);
+      const weekOrd = Math.min(5, Math.floor((occDay - 1) / 7) + 1) as 1 | 2 | 3 | 4 | 5;
+      const wd = getIsoWeekday(occYear, occMonth1, occDay);
+      weekSet.add(weekOrd);
+      addSortedMapWeekday(monthWeekMap, `${occMonth1}:${weekOrd}`, wd);
+    }
+  } else {
+    const cycleDays = isLeapYear(parts.year) ? 366 : 365;
+    for (let i = 0; i < capped; i += 1) {
+      const offsetDays = Math.floor((i * cycleDays) / capped);
+      const iso = addCalendarDays(normalizedAnchor, offsetDays);
+      if (!iso) continue;
+      const p = parseIsoDateParts(iso);
+      if (!p) continue;
+      dateSet.add(iso);
+      monthSet.add(p.month);
+      const weekOrd = Math.min(5, Math.floor((p.day - 1) / 7) + 1) as 1 | 2 | 3 | 4 | 5;
+      const wd = getIsoWeekday(p.year, p.month, p.day);
+      weekSet.add(weekOrd);
+      addSortedMapWeekday(monthWeekMap, `${p.month}:${weekOrd}`, wd);
+    }
+  }
+
+  return {
+    unit,
+    count: capped,
+    anchorYmd: normalizedAnchor,
+    byMonths: Array.from(monthSet).sort((a, b) => a - b),
+    byWeeksOfMonth: Array.from(weekSet).sort((a, b) => a - b),
+    byWeekDaysMap: freezeWeekdayMap(monthWeekMap),
+    previewDates: Array.from(dateSet).sort(),
   };
 }

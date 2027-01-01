@@ -27,6 +27,9 @@ import {
   parseIsoDateParts,
 } from './dateTimeMath.ts';
 import {
+  normalizeHolidayPresetCountry,
+} from './businessDaysHolidays.ts';
+import {
   parseCustomAnchorFieldKey,
   readCustomAnchorRawValue,
 } from './primaryDateMath.ts';
@@ -261,7 +264,7 @@ export function buildRecurrenceOriginKey(
 export const MIN_OCCURRENCES_PER_DAY = 1;
 export const MAX_OCCURRENCES_PER_DAY = 12;
 
-const WEEK_KEY_RE = /^(?:([1-9]|1[0-2]):)?([1-5])$/;
+const WEEK_KEY_RE = /^(?:(0?[1-9]|1[0-2]):)?(0?[1-5])$/;
 
 function parseOccurrencesPerDay(raw: unknown): number | undefined {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
@@ -282,21 +285,54 @@ function parseWeeksOfMonth(raw: unknown): readonly (1 | 2 | 3 | 4 | 5)[] | undef
   return Array.from(set).sort((a, b) => a - b);
 }
 
-function parseWeekDaysMap(
+/**
+ * Normalise une clé `byWeekDaysMap` en préservant le format `"M:W"` (`1..12:1..5`)
+ * ou `"W"` (`1..5`), sans jamais écraser la composante mois (`C1-11`).
+ */
+export function normalizeWeekDaysMapKey(rawKey: string): string | null {
+  const match = WEEK_KEY_RE.exec(rawKey.trim());
+  if (!match) return null;
+  const weekNum = Number.parseInt(match[2], 10);
+  if (match[1] !== undefined) {
+    const monthNum = Number.parseInt(match[1], 10);
+    return `${monthNum}:${weekNum}`;
+  }
+  return String(weekNum);
+}
+
+/**
+ * Normalise défensivement `byWeekDaysMap` en préservant les clés `"M:W"` (`month:week`)
+ * et en triant/dédupliquant les jours ISO `1..7` (`C1-11`).
+ */
+export function normalizeWeekDaysMap(
   raw: unknown
 ): Readonly<Record<string, readonly number[]>> | undefined {
   if (!isPlainObject(raw)) return undefined;
-  const result: Record<string, readonly number[]> = {};
-  let hasEntry = false;
+  const merged = new Map<string, Set<number>>();
   for (const [key, value] of Object.entries(raw)) {
-    const trimmedKey = key.trim();
-    if (!WEEK_KEY_RE.test(trimmedKey)) continue;
+    const normalizedKey = normalizeWeekDaysMapKey(key);
+    if (!normalizedKey) continue;
     const days = parseWeekdays(value);
     if (!days) continue;
-    result[trimmedKey] = days;
-    hasEntry = true;
+    let bucket = merged.get(normalizedKey);
+    if (!bucket) {
+      bucket = new Set<number>();
+      merged.set(normalizedKey, bucket);
+    }
+    for (const wd of days) bucket.add(wd);
   }
-  return hasEntry ? result : undefined;
+  if (merged.size === 0) return undefined;
+  const result: Record<string, readonly number[]> = {};
+  for (const [k, set] of merged.entries()) {
+    result[k] = Array.from(set).sort((a, b) => a - b);
+  }
+  return result;
+}
+
+function parseWeekDaysMap(
+  raw: unknown
+): Readonly<Record<string, readonly number[]>> | undefined {
+  return normalizeWeekDaysMap(raw);
 }
 
 function parseMonths(raw: unknown): readonly number[] | undefined {
@@ -325,13 +361,26 @@ function parseBusinessDaysConfig(raw: unknown): BusinessDaysConfigV2 | undefined
     nonWorkingDays = Array.from(set).sort((a, b) => a - b);
   }
   const holidays = parseExcludedDates(raw.holidays);
-  if (enabled === undefined && nonWorkingDays === undefined && holidays === undefined) {
+  const leaveDates = parseExcludedDates(raw.leaveDates);
+  const holidayPresetCountry =
+    raw.holidayPresetCountry === null
+      ? null
+      : normalizeHolidayPresetCountry(raw.holidayPresetCountry) ?? undefined;
+  if (
+    enabled === undefined &&
+    nonWorkingDays === undefined &&
+    holidays === undefined &&
+    leaveDates === undefined &&
+    holidayPresetCountry === undefined
+  ) {
     return undefined;
   }
   return {
     ...(enabled !== undefined ? { enabled } : {}),
     ...(nonWorkingDays !== undefined ? { nonWorkingDays } : {}),
     ...(holidays ? { holidays } : {}),
+    ...(leaveDates ? { leaveDates } : {}),
+    ...(holidayPresetCountry !== undefined ? { holidayPresetCountry } : {}),
   };
 }
 

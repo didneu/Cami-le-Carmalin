@@ -11,11 +11,14 @@ import type { CanonicalRecord } from '../contracts/store.ts';
 import {
   DEFAULT_PRIMARY_DATE_FIELD,
   formatPrimaryDateDisplay,
+  isRecordDynamicCritique,
+  isRecordOverdue,
   isRecordPrimaryDateOverdue,
   normalizePrimaryDateField,
   readRecordPrimaryDateIso,
   readRecordPrimaryDateUtcMs,
   resolveEffectivePriorityForCarnet,
+  resolveLocalTodayIso,
   resolvePrimaryDateTone,
 } from '../compute/primaryDateMath.ts';
 import {
@@ -124,9 +127,10 @@ test('readRecordPrimaryDateIso et readRecordPrimaryDateUtcMs (start, due, end, c
   assert.equal(readRecordPrimaryDateUtcMs(invalidRec, 'start'), null);
 });
 
-test('isRecordPrimaryDateOverdue et resolveEffectivePriorityForCarnet (3.C1)', () => {
+test('isRecordOverdue, isRecordDynamicCritique et resolveEffectivePriorityForCarnet (Q14 / C3-9 / C3-15)', () => {
   const todayIso = '2026-05-15';
   const nowMs = new Date(2026, 4, 15, 10, 0, 0).getTime();
+  assert.equal(resolveLocalTodayIso(nowMs), todayIso);
 
   const rec = makeRecord({
     startLocal: '2026-05-14',
@@ -141,7 +145,8 @@ test('isRecordPrimaryDateOverdue et resolveEffectivePriorityForCarnet (3.C1)', (
     },
   });
 
-  // Retard sur start (date seule < todayIso), end (horodatée < nowMs), custom:* (date seule < todayIso)
+  // Retard Socle pur sur start, end, custom:* (avec ou sans todayIso explicite)
+  assert.equal(isRecordOverdue(rec, 'start', nowMs), true);
   assert.equal(isRecordPrimaryDateOverdue(rec, 'start', nowMs, todayIso), true);
   assert.equal(isRecordPrimaryDateOverdue(rec, 'due', nowMs, todayIso), false);
   assert.equal(isRecordPrimaryDateOverdue(rec, 'end', nowMs, todayIso), true);
@@ -152,12 +157,43 @@ test('isRecordPrimaryDateOverdue et resolveEffectivePriorityForCarnet (3.C1)', (
   const exactNow = makeRecord({ endLocal: '2026-05-15T10:00' });
   assert.equal(isRecordPrimaryDateOverdue(exactNow, 'end', nowMs, todayIso), false);
 
-  // Priorité effective 3.C1 : non-super en retard -> 'critique', super préservée
-  assert.equal(resolveEffectivePriorityForCarnet(rec, 'start', nowMs, todayIso), 'critique');
+  // Q14 : 'normale' en retard -> isRecordOverdue = true, MAIS Critique = false & priorité reste 'normale'
+  assert.equal(isRecordOverdue(rec, 'start', nowMs, todayIso), true);
+  assert.equal(isRecordDynamicCritique(rec, 'start', nowMs, todayIso), false);
+  assert.equal(resolveEffectivePriorityForCarnet(rec, 'start', nowMs, todayIso), 'normale');
+  assert.equal(resolvePrimaryDateTone(rec, 'start', { nowMs, todayIso }), 'overdue');
   assert.equal(resolveEffectivePriorityForCarnet(rec, 'due', nowMs, todayIso), 'normale');
 
+  // Q14 : 'urgent' en retard -> Critique = true & priorité promue en 'critique'
+  const urgentOverdue = makeRecord({ startLocal: '2026-05-10', priorityCode: 'urgent' });
+  assert.equal(isRecordOverdue(urgentOverdue, 'start', nowMs, todayIso), true);
+  assert.equal(isRecordDynamicCritique(urgentOverdue, 'start', nowMs, todayIso), true);
+  assert.equal(resolveEffectivePriorityForCarnet(urgentOverdue, 'start', nowMs, todayIso), 'critique');
+  assert.equal(resolvePrimaryDateTone(urgentOverdue, 'start', { nowMs, todayIso }), 'overdue');
+
+  // C3-15 : si brique priorites désactivée, isRecordOverdue reste true mais Critique est inopérant
+  assert.equal(
+    isRecordDynamicCritique(urgentOverdue, 'start', nowMs, todayIso, { prioritiesEnabled: false }),
+    false
+  );
+  assert.equal(
+    resolveEffectivePriorityForCarnet(urgentOverdue, 'start', nowMs, todayIso, { prioritiesEnabled: false }),
+    'urgent'
+  );
+  assert.equal(
+    resolvePrimaryDateTone(urgentOverdue, 'start', { nowMs, todayIso, prioritiesEnabled: false }),
+    'overdue'
+  );
+
+  // 'urgent' non en retard -> pas Critique
+  const urgentFuture = makeRecord({ startLocal: '2026-05-20', priorityCode: 'urgent' });
+  assert.equal(isRecordDynamicCritique(urgentFuture, 'start', nowMs, todayIso), false);
+  assert.equal(resolveEffectivePriorityForCarnet(urgentFuture, 'start', nowMs, todayIso), 'urgent');
+
+  // 'super' en retard : reste 'super', Date principale en ton 'overdue'
   const superRec = makeRecord({ startLocal: '2026-05-01', priorityCode: 'super' });
-  assert.equal(isRecordPrimaryDateOverdue(superRec, 'start', nowMs, todayIso), true);
+  assert.equal(isRecordOverdue(superRec, 'start', nowMs, todayIso), true);
+  assert.equal(isRecordDynamicCritique(superRec, 'start', nowMs, todayIso), false);
   assert.equal(resolveEffectivePriorityForCarnet(superRec, 'start', nowMs, todayIso), 'super');
 
   // Non-retard si termine, archivable, supprime, archivé, corbeille ou supprimé CRDT
@@ -170,9 +206,10 @@ test('isRecordPrimaryDateOverdue et resolveEffectivePriorityForCarnet (3.C1)', (
     { deletedAt: '1778800000000-0001-dev1' },
   ];
   for (const patch of nonActiveVariants) {
-    const r = makeRecord({ startLocal: '2026-05-01', priorityCode: 'faible', ...patch });
-    assert.equal(isRecordPrimaryDateOverdue(r, 'start', nowMs, todayIso), false);
-    assert.equal(resolveEffectivePriorityForCarnet(r, 'start', nowMs, todayIso), 'faible');
+    const r = makeRecord({ startLocal: '2026-05-01', priorityCode: 'urgent', ...patch });
+    assert.equal(isRecordOverdue(r, 'start', nowMs, todayIso), false);
+    assert.equal(isRecordDynamicCritique(r, 'start', nowMs, todayIso), false);
+    assert.equal(resolveEffectivePriorityForCarnet(r, 'start', nowMs, todayIso), 'urgent');
   }
 });
 

@@ -29,12 +29,15 @@ import {
   buildSlotForOccurrence,
   collectMonthSelectedDates,
   collectYearSelectedDates,
+  computeAutoPreselectedSlots,
   hasAdvancedMonthDates,
   hasAdvancedYearDates,
   isNonWorkingDateIso,
   resolveBusinessDaysPolicy,
   runMultiDatePeriodLoop,
   shiftToNextWorkingDateIso,
+  type AutoPreselectUnit,
+  type AutoPreselectedSlotsResult,
 } from './recurrenceAdvancedSlots.ts';
 import {
   HARD_MAX_OCCURRENCES_PER_SERIES,
@@ -47,6 +50,7 @@ import {
   formatDateOnly,
   getIsoWeekday,
   isPlainObject,
+  normalizeWeekDaysMap,
   resolveNthWeekdayInMonth,
   resolveRecurrenceAnchorIso,
   toDateOnlyIso,
@@ -56,9 +60,13 @@ export {
   HARD_MAX_OCCURRENCES_PER_SERIES,
   MAX_OCCURRENCES_PER_SERIES,
   buildRecurrenceOriginKey,
+  computeAutoPreselectedSlots,
   computeRecurrenceEndDateIso,
   extractRecurrenceRule,
+  normalizeWeekDaysMap,
   resolveRecurrenceAnchorIso,
+  type AutoPreselectUnit,
+  type AutoPreselectedSlotsResult,
 };
 
 const MAX_SAFE_ITERATIONS_PER_SERIES = 20_000;
@@ -555,13 +563,25 @@ export function computeNextOccurrenceAfter(
     }
   }
 
-  const nextDayIso = addCalendarDays(afterIso, 1);
-  if (!nextDayIso) return null;
-
   const d0Iso = formatDateOnly(d0Parts.year, d0Parts.month, d0Parts.day);
   const endBoundaryIso = computeRecurrenceEndDateIso(d0Iso, rule.endRule);
   const horizonEndIso = endBoundaryIso ?? '9999-12-31';
-  if (nextDayIso > horizonEndIso) return null;
+
+  // C1-10 : si occurrencesPerDay > 1 et currentOccIdx fourni, avancer intra-jour avant le lendemain.
+  const perDay =
+    rule.occurrencesPerDay && rule.occurrencesPerDay > 1
+      ? Math.min(MAX_OCCURRENCES_PER_DAY, Math.trunc(rule.occurrencesPerDay))
+      : 1;
+  if (perDay > 1 && typeof currentOccIdx === 'number' && Number.isFinite(currentOccIdx)) {
+    const nextIntraIdx = Math.max(0, Math.trunc(currentOccIdx)) + 1;
+    if (nextIntraIdx < perDay) {
+      if (afterIso > horizonEndIso) return null;
+      return buildSlotForOccurrence(record, d0Iso, afterIso, nextIntraIdx, effectiveAnchor, perDay);
+    }
+  }
+
+  const nextDayIso = addCalendarDays(afterIso, 1);
+  if (!nextDayIso || nextDayIso > horizonEndIso) return null;
 
   const result = expandSingleSeries(
     record,
