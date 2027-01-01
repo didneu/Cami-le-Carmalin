@@ -131,6 +131,12 @@ export function validateTemplateManifestJson(relPosix: string, rawJson: unknown)
   ) {
     violations.push(`Manifeste template ${relPosix} : "defaultPriority" doit être un PriorityCode valide ou null`);
   }
+  if (obj.prefillPrimaryDateOnCreate !== undefined && typeof obj.prefillPrimaryDateOnCreate !== 'boolean') {
+    violations.push(`Manifeste template ${relPosix} : "prefillPrimaryDateOnCreate" doit être un booléen`);
+  }
+  if (obj.i18nPrefix !== undefined && !isNonEmptyString(obj.i18nPrefix)) {
+    violations.push(`Manifeste template ${relPosix} : "i18nPrefix" doit être une chaîne non vide`);
+  }
   if (obj.hideCompletedByDefault !== undefined && typeof obj.hideCompletedByDefault !== 'boolean') {
     violations.push(`Manifeste template ${relPosix} : "hideCompletedByDefault" doit être un booléen`);
   }

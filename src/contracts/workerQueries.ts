@@ -6,21 +6,30 @@
  */
 
 import type {
+  BusinessDaysConfigV2,
+  ComputeIdlePolicy,
   HlcTimestamp,
-  IsoDateOnly,
   JsonValue,
   PriorityCode,
-  RecurrenceEndRule,
+  RecurrenceAnchorKey,
+  RecurrenceFrequency,
+  RecurrenceNthWeekday,
   RecurrenceOriginKey,
+  RecurrenceRuleSpec,
   SystemStatusCode,
   UUIDv7,
+  VirtualOccurrenceSlot,
 } from './core.ts';
 import type {
+  BackupZipInspectionSummary,
   CanonicalLink,
   CanonicalRecord,
   CanonicalSpace,
   RecordKind,
   SpaceKind,
+  SpaceStatusCountsSummary,
+  SpaceWbsIndexItem,
+  StoredFormDraftSnapshot,
   SyncJournalEntry,
 } from './store.ts';
 
@@ -29,7 +38,10 @@ import type {
 // ---------------------------------------------------------------------------
 
 /** Champ temporel ciblé par le filtre de plage de dates d'une requête paginée. */
-export type PaginatedDateRangeField = 'start' | 'due' | 'end' | 'any';
+export type PaginatedDateRangeField = 'start' | 'due' | 'end' | 'any' | 'primary' | `custom:${string}`;
+
+/** Filtre rapide calendaire (`Q13` / `C3-8`). */
+export type PaginatedQuickDateFilter = 'overdue' | 'today' | 'this_week' | 'this_month';
 
 /** Plage de dates optionnelle combinant bornes ISO locales et bornes UTC en ms. */
 export interface PaginatedDateRangeFilter {
@@ -49,6 +61,7 @@ export type PaginatedSearchMode = 'simple' | 'boolean' | 'regex';
 
 /** Champ de tri supporté par la pagination de `DataWorker`. */
 export type PaginatedSortField =
+  | 'primary_date'
   | 'rank'
   | 'title'
   | 'start_local'
@@ -63,10 +76,17 @@ export type PaginatedSortField =
 /** Sens de tri des résultats paginés. */
 export type PaginatedSortDirection = 'asc' | 'desc';
 
+/** Critère élémentaire d'un tri multi-niveaux empilé (`Q13` / `C3-8`). */
+export interface RecordSortCriterion {
+  readonly field: PaginatedSortField;
+  readonly direction: PaginatedSortDirection;
+  readonly facetKey?: string;
+}
+
 /**
  * Critères d'interrogation paginée de fiches `records` exécutée par `DataWorker`.
  * Plafond strict UI : `limit` borné entre 30 et 80 éléments par page.
- * Tous les filtres `I.3` sont optionnels pour garantir 100 % de rétrocompatibilité.
+ * Tous les filtres `I.3` / `Q13` sont optionnels pour garantir 100 % de rétrocompatibilité.
  */
 export interface PaginatedRecordsQuery {
   readonly ownerCarnetId: UUIDv7 | null;
@@ -85,10 +105,16 @@ export interface PaginatedRecordsQuery {
   readonly priorityFilter?: readonly PaginatedPriorityFilterItem[];
   readonly nowUtcMs?: number;
   readonly categoryIds?: readonly string[];
+  readonly categoryFilterByFacet?: Readonly<Record<string, readonly string[]>>;
   readonly dateRange?: PaginatedDateRangeFilter;
+  readonly quickDateFilter?: PaginatedQuickDateFilter | null;
+  readonly customDateFieldId?: string | null;
   readonly facetFilters?: Record<string, JsonValue>;
   readonly hasReminders?: boolean;
+  readonly hasMedia?: boolean;
   readonly onlyRecurring?: boolean;
+  readonly onlyDuplicates?: boolean;
+  readonly recurrenceUnits?: readonly RecurrenceFrequency[];
   readonly onlyVaultScope?: boolean;
   readonly vaultLocked?: boolean;
   readonly searchMode?: PaginatedSearchMode;
@@ -96,6 +122,7 @@ export interface PaginatedRecordsQuery {
   readonly sortBy?: PaginatedSortField;
   readonly sortFacetKey?: string;
   readonly sortDirection?: PaginatedSortDirection;
+  readonly sortCriteria?: readonly RecordSortCriterion[];
   readonly primaryDateField?: RecurrenceAnchorKey;
 }
 
@@ -121,71 +148,18 @@ export type DataDictionaryLabelMap = Record<
 >;
 
 // ---------------------------------------------------------------------------
-// 2. POLITIQUE D'INACTIVITÉ COMPUTE-WORKER (`Option A`)
+// 2. RÉ-EXPORTS COMPUTE & CONTRATS D'EXPANSION DE RÉCURRENCES (`4.1a.3`)
 // ---------------------------------------------------------------------------
 
-/**
- * Politique de libération mémoire de `ComputeWorker` :
- * - `'immediate'` : arrêt `0 ms` après une tâche lourde ponctuelle.
- * - `'interactive'` : veille `3 000 ms` pour la navigation calendaire fluide.
- */
-export type ComputeIdlePolicy = 'immediate' | 'interactive';
-
-// ---------------------------------------------------------------------------
-// 3. CONTRATS PURS DE RÉCURRENCES POUR `ComputeWorker` (`4.1a.3`)
-// ---------------------------------------------------------------------------
-
-/** Fréquence de base d'une règle de récurrence. */
-export type RecurrenceFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
-
-/** Occurrence ordinale d'un jour de semaine dans le mois (ex. 2e mardi). */
-export interface RecurrenceNthWeekday {
-  readonly ordinal: number;
-  readonly weekday: number;
-}
-
-/** Clé d'ancrage de date pour une règle de récurrence (dates natives ou champ date personnalisé). */
-export type RecurrenceAnchorKey = 'due' | 'start' | 'end' | `custom:${string}`;
-
-/** Configuration des jours ouvrés et jours fériés personnalisés (`v2`). */
-export interface BusinessDaysConfigV2 {
-  readonly enabled?: boolean;
-  readonly nonWorkingDays?: readonly number[];
-  readonly holidays?: readonly IsoDateOnly[];
-}
-
-/** Spécification pure d'une règle de récurrence (réutilise `core.ts#RecurrenceEndRule`). */
-export interface RecurrenceRuleSpec {
-  readonly frequency: RecurrenceFrequency;
-  readonly interval: number;
-  readonly byWeekdays?: readonly number[];
-  readonly byMonthDay?: number | null;
-  readonly nthWeekday?: RecurrenceNthWeekday | null;
-  readonly anchor?: RecurrenceAnchorKey;
-  readonly businessDaysOnly?: boolean;
-  readonly businessDaysConfig?: BusinessDaysConfigV2;
-  readonly occurrencesPerDay?: number;
-  readonly byWeeksOfMonth?: readonly (1 | 2 | 3 | 4 | 5)[];
-  readonly byWeekDaysMap?: Readonly<Record<string, readonly number[]>>;
-  readonly byMonths?: readonly number[];
-  readonly endRule?: RecurrenceEndRule;
-  readonly excludedOriginDates?: readonly IsoDateOnly[];
-  readonly maxWindowOccurrences?: number;
-}
-
-/** Créneau virtuel matérialisable produit par `ComputeWorker` sans écriture SQL. */
-export interface VirtualOccurrenceSlot {
-  readonly seriesRecordId: UUIDv7;
-  readonly originDate: string;
-  readonly occIdx: number;
-  readonly occurrenceTotal?: number;
-  readonly originKey: RecurrenceOriginKey;
-  readonly startLocal: string;
-  readonly endLocal: string | null;
-  readonly dueLocal: string | null;
-  readonly anchorCustomFieldKey?: string;
-  readonly anchorCustomLocal?: string | null;
-}
+export type {
+  BusinessDaysConfigV2,
+  ComputeIdlePolicy,
+  RecurrenceAnchorKey,
+  RecurrenceFrequency,
+  RecurrenceNthWeekday,
+  RecurrenceRuleSpec,
+  VirtualOccurrenceSlot,
+};
 
 /** Entrée d'expansion fenêtrée de séries récurrentes dans `ComputeWorker`. */
 export interface ComputeRecurrenceExpandInput {
@@ -484,3 +458,166 @@ export type DataWorkerExtendedSuccessResponse =
   | DataWorkerSyncExportPackResponse
   | DataWorkerSyncImportPackResponse
   | DataWorkerSyncGetStateResponse;
+
+// ---------------------------------------------------------------------------
+// 7. CONTRATS RPC PRÉPARÉS (`C3-1`, `C3-16`, `C5-3`, `C5-4` — CÂBLÉS PROMPT 4)
+// ---------------------------------------------------------------------------
+
+/** Requête RPC `sync_compact_journal` : compacte `sync_journal` avant un horizon HLC (`C5-4`). */
+export interface DataWorkerSyncCompactJournalRequest {
+  readonly requestId: string;
+  readonly kind: 'sync_compact_journal';
+  readonly beforeHlc: HlcTimestamp;
+}
+
+/** Réponse RPC de succès `sync_compact_journal`. */
+export interface DataWorkerSyncCompactJournalResponse {
+  readonly requestId: string;
+  readonly kind: 'sync_compact_journal';
+  readonly ok: true;
+  readonly compactedCount: number;
+  readonly compactedAtMs: number;
+}
+
+/** Requête RPC `inspect_backup_zip` : aperçu sécurisé sans mutation SQLite (`C5-3`). */
+export interface DataWorkerInspectBackupZipRequest {
+  readonly requestId: string;
+  readonly kind: 'inspect_backup_zip';
+  readonly zipBytes: Uint8Array;
+}
+
+/** Réponse RPC de succès `inspect_backup_zip`. */
+export interface DataWorkerInspectBackupZipResponse {
+  readonly requestId: string;
+  readonly kind: 'inspect_backup_zip';
+  readonly ok: true;
+  readonly report: BackupZipInspectionSummary;
+}
+
+/** Requête RPC `query_space_status_counts` : agrégats SQL par statut sans plafond 80 (`C3-1`). */
+export interface DataWorkerQuerySpaceStatusCountsRequest {
+  readonly requestId: string;
+  readonly kind: 'query_space_status_counts';
+  readonly ownerCarnetId: UUIDv7 | null;
+  readonly carnetIds?: readonly UUIDv7[];
+  readonly tableId?: UUIDv7 | null;
+}
+
+/** Réponse RPC de succès `query_space_status_counts`. */
+export interface DataWorkerQuerySpaceStatusCountsResponse {
+  readonly requestId: string;
+  readonly kind: 'query_space_status_counts';
+  readonly ok: true;
+  readonly counts: SpaceStatusCountsSummary;
+}
+
+/** Requête RPC `list_space_wbs_index` : index hiérarchique léger complet sans plafond 80 (`C3-1`). */
+export interface DataWorkerListSpaceWbsIndexRequest {
+  readonly requestId: string;
+  readonly kind: 'list_space_wbs_index';
+  readonly ownerCarnetId: UUIDv7 | null;
+  readonly carnetIds?: readonly UUIDv7[];
+  readonly tableId?: UUIDv7 | null;
+  readonly includeTrashed?: boolean;
+  readonly includeArchived?: boolean;
+}
+
+/** Réponse RPC de succès `list_space_wbs_index`. */
+export interface DataWorkerListSpaceWbsIndexResponse {
+  readonly requestId: string;
+  readonly kind: 'list_space_wbs_index';
+  readonly ok: true;
+  readonly items: readonly SpaceWbsIndexItem[];
+}
+
+/** Requête RPC `form_draft_save` : enregistre un brouillon (RAM si coffre-fort, sinon KV) (`C3-16`). */
+export interface DataWorkerFormDraftSaveRequest {
+  readonly requestId: string;
+  readonly kind: 'form_draft_save';
+  readonly formType: string;
+  readonly carnetId?: UUIDv7 | null;
+  readonly recordId?: UUIDv7 | null;
+  readonly isVaultScoped: boolean;
+  readonly payload: JsonValue;
+}
+
+/** Réponse RPC de succès `form_draft_save`. */
+export interface DataWorkerFormDraftSaveResponse {
+  readonly requestId: string;
+  readonly kind: 'form_draft_save';
+  readonly ok: true;
+  readonly draft: StoredFormDraftSnapshot;
+}
+
+/** Requête RPC `form_draft_load` : lit un brouillon actif (purge auto si expiré) (`C3-16`). */
+export interface DataWorkerFormDraftLoadRequest {
+  readonly requestId: string;
+  readonly kind: 'form_draft_load';
+  readonly formType: string;
+  readonly carnetId?: UUIDv7 | null;
+  readonly recordId?: UUIDv7 | null;
+  readonly isVaultScoped?: boolean;
+}
+
+/** Réponse RPC de succès `form_draft_load`. */
+export interface DataWorkerFormDraftLoadResponse {
+  readonly requestId: string;
+  readonly kind: 'form_draft_load';
+  readonly ok: true;
+  readonly draft: StoredFormDraftSnapshot | null;
+}
+
+/** Requête RPC `form_draft_clear` : efface un brouillon ciblé (`C3-16`). */
+export interface DataWorkerFormDraftClearRequest {
+  readonly requestId: string;
+  readonly kind: 'form_draft_clear';
+  readonly formType: string;
+  readonly carnetId?: UUIDv7 | null;
+  readonly recordId?: UUIDv7 | null;
+  readonly isVaultScoped?: boolean;
+}
+
+/** Réponse RPC de succès `form_draft_clear`. */
+export interface DataWorkerFormDraftClearResponse {
+  readonly requestId: string;
+  readonly kind: 'form_draft_clear';
+  readonly ok: true;
+  readonly cleared: boolean;
+}
+
+/** Requête RPC `form_draft_purge_vault` : efface les brouillons RAM de session d'un coffre (`C3-16`). */
+export interface DataWorkerFormDraftPurgeVaultRequest {
+  readonly requestId: string;
+  readonly kind: 'form_draft_purge_vault';
+  readonly carnetId?: UUIDv7;
+}
+
+/** Réponse RPC de succès `form_draft_purge_vault`. */
+export interface DataWorkerFormDraftPurgeVaultResponse {
+  readonly requestId: string;
+  readonly kind: 'form_draft_purge_vault';
+  readonly ok: true;
+  readonly purgedCount: number;
+}
+
+/** Union préparée des 8 requêtes RPC `C3-1`/`C3-16`/`C5-3`/`C5-4` (à unir au câblage Prompt 4). */
+export type DataWorkerPreparedExtendedRequest =
+  | DataWorkerSyncCompactJournalRequest
+  | DataWorkerInspectBackupZipRequest
+  | DataWorkerQuerySpaceStatusCountsRequest
+  | DataWorkerListSpaceWbsIndexRequest
+  | DataWorkerFormDraftSaveRequest
+  | DataWorkerFormDraftLoadRequest
+  | DataWorkerFormDraftClearRequest
+  | DataWorkerFormDraftPurgeVaultRequest;
+
+/** Union préparée des 8 réponses RPC de succès `C3-1`/`C3-16`/`C5-3`/`C5-4`. */
+export type DataWorkerPreparedExtendedSuccessResponse =
+  | DataWorkerSyncCompactJournalResponse
+  | DataWorkerInspectBackupZipResponse
+  | DataWorkerQuerySpaceStatusCountsResponse
+  | DataWorkerListSpaceWbsIndexResponse
+  | DataWorkerFormDraftSaveResponse
+  | DataWorkerFormDraftLoadResponse
+  | DataWorkerFormDraftClearResponse
+  | DataWorkerFormDraftPurgeVaultResponse;

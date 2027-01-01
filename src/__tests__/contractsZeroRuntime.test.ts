@@ -97,8 +97,9 @@ test('src/contracts/ — Invariant 0 octet runtime (aucun enum, class, function,
   );
 });
 
-test('src/contracts/ — Compilation esbuild de src/contracts/index.ts, aiPilot.ts et shareAndEntities.ts produit un bundle vide (0 instruction exécutable)', () => {
-  for (const relEntry of ['src/contracts/index.ts', 'src/contracts/aiPilot.ts', 'src/contracts/shareAndEntities.ts']) {
+test('src/contracts/ — Compilation esbuild de tous les fichiers src/contracts/*.ts produit un bundle vide (0 octet runtime)', () => {
+  for (const file of EXPECTED_CONTRACT_FILES) {
+    const relEntry = `src/contracts/${file}`;
     const entryPath = path.join(process.cwd(), relEntry);
     assert.ok(fs.existsSync(entryPath), `${relEntry} doit exister`);
 
@@ -121,4 +122,70 @@ test('src/contracts/ — Compilation esbuild de src/contracts/index.ts, aiPilot.
       `Le bundle produit par esbuild pour ${relEntry} doit être strictement vide (0 octet runtime), trouvé :\n${bundledOutput}`
     );
   }
+});
+
+test('src/contracts/ — Zéro référence à une brique optionnelle (étanchéité Q17 / C1-17 / C2-14 / C3-15 / C4-18)', () => {
+  const contractsDir = path.join(process.cwd(), 'src/contracts');
+  const optionalBriqueIds = [
+    'priorites',
+    'durees',
+    'categories',
+    'recurrences',
+    'planification-capacite',
+    'planification_capacite',
+    'acteurs',
+    'ressources',
+    'finances',
+    'etats_personnalises',
+    'checklists',
+    'etiquettes',
+    'listes_choix',
+    'champs_libres',
+  ];
+  const pattern = new RegExp(`(?<![a-z0-9_])(?:${optionalBriqueIds.join('|')})(?![a-z0-9_-])`, 'gi');
+  const violations: string[] = [];
+
+  for (const file of EXPECTED_CONTRACT_FILES) {
+    const rawContent = fs.readFileSync(path.join(contractsDir, file), 'utf8');
+    const lines = rawContent.split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (line.includes('src/briques/')) {
+        violations.push(`Référence interdite vers src/briques/ dans src/contracts/${file}:${i + 1}`);
+      }
+      const match = line.match(pattern);
+      if (match) {
+        violations.push(
+          `Référence interdite à une brique optionnelle (${match.join(', ')}) dans src/contracts/${file}:${i + 1}`
+        );
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `src/contracts/ ne doit nommer aucune brique optionnelle :\n${violations.join('\n')}`
+  );
+});
+
+test('src/compute/moduleKeyUtils.ts — Constante canonique hideRecurrencesByDefault (C6-3) & garde prefillPrimaryDateOnCreate (Q10)', async () => {
+  const {
+    DEFAULT_HIDE_RECURRENCES_BY_DEFAULT,
+    resolveHideRecurrencesByDefault,
+    resolvePrefillPrimaryDateOnCreate,
+  } = await import('../compute/moduleKeyUtils.ts');
+
+  assert.equal(DEFAULT_HIDE_RECURRENCES_BY_DEFAULT, true);
+  assert.equal(resolveHideRecurrencesByDefault(undefined), true);
+  assert.equal(resolveHideRecurrencesByDefault(null), true);
+  assert.equal(resolveHideRecurrencesByDefault(false), false);
+  assert.equal(resolveHideRecurrencesByDefault(true), true);
+
+  // Test négatif Q10 : sans flag explicite, prefillPrimaryDateOnCreate vaut strictement false
+  assert.equal(resolvePrefillPrimaryDateOnCreate(undefined), false);
+  assert.equal(resolvePrefillPrimaryDateOnCreate(null), false);
+  assert.equal(resolvePrefillPrimaryDateOnCreate({}), false);
+  assert.equal(resolvePrefillPrimaryDateOnCreate({ prefillPrimaryDateOnCreate: false }), false);
+  assert.equal(resolvePrefillPrimaryDateOnCreate({ prefillPrimaryDateOnCreate: true }), true);
 });

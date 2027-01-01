@@ -164,6 +164,84 @@ export type CarnetVisibility = 'private' | 'shared' | 'public';
 /** Niveau d'accès effectif sur un Carnet. */
 export type CarnetAccessLevel = 'none' | 'read' | 'write';
 
+/** Code pays supporté pour le calcul hors-ligne des jours fériés nationaux (`Q16`). */
+export type HolidayPresetCountryCode = 'FR' | 'BE' | 'CH' | 'LU' | 'CA-QC';
+
+/**
+ * Configuration unifiée des jours ouvrés, fériés et jours de congé d'un Carnet (`Q16` / `C4-13`).
+ * Partagée par le Socle, le moteur de calcul et les modules sans couplage à une brique.
+ */
+export interface BusinessDaysConfig {
+  readonly enabled?: boolean;
+  readonly nonWorkingDays?: readonly number[];
+  readonly holidays?: readonly IsoDateOnly[];
+  readonly leaveDates?: readonly IsoDateOnly[];
+  readonly holidayPresetCountry?: HolidayPresetCountryCode | null;
+}
+
+/** Alias rétrocompatible de `BusinessDaysConfig` (`Q16` / `C4-13`, incluant `leaveDates`). */
+export type BusinessDaysConfigV2 = BusinessDaysConfig;
+
+/** Politique de libération mémoire de `ComputeWorker` (`'immediate'` 0 ms ou `'interactive'` 3 000 ms). */
+export type ComputeIdlePolicy = 'immediate' | 'interactive';
+
+/** Fréquence de base d'une règle de récurrence. */
+export type RecurrenceFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
+
+/** Occurrence ordinale d'un jour de semaine dans le mois (ex. 2e mardi). */
+export interface RecurrenceNthWeekday {
+  readonly ordinal: number;
+  readonly weekday: number;
+}
+
+/** Clé d'ancrage de date pour une règle de récurrence (dates natives ou champ date personnalisé). */
+export type RecurrenceAnchorKey = 'due' | 'start' | 'end' | `custom:${string}`;
+
+/** Spécification pure d'une règle de récurrence (réutilise `RecurrenceEndRule`). */
+export interface RecurrenceRuleSpec {
+  readonly frequency: RecurrenceFrequency;
+  readonly interval: number;
+  readonly byWeekdays?: readonly number[];
+  readonly byMonthDay?: number | null;
+  readonly nthWeekday?: RecurrenceNthWeekday | null;
+  readonly anchor?: RecurrenceAnchorKey;
+  readonly businessDaysOnly?: boolean;
+  readonly businessDaysConfig?: BusinessDaysConfigV2;
+  readonly occurrencesPerDay?: number;
+  readonly byWeeksOfMonth?: readonly (1 | 2 | 3 | 4 | 5)[];
+  readonly byWeekDaysMap?: Readonly<Record<string, readonly number[]>>;
+  readonly byMonths?: readonly number[];
+  readonly endRule?: RecurrenceEndRule;
+  readonly excludedOriginDates?: readonly IsoDateOnly[];
+  readonly maxWindowOccurrences?: number;
+}
+
+/** Créneau virtuel matérialisable produit par `ComputeWorker` sans écriture SQL. */
+export interface VirtualOccurrenceSlot {
+  readonly seriesRecordId: UUIDv7;
+  readonly originDate: string;
+  readonly occIdx: number;
+  readonly occurrenceTotal?: number;
+  readonly originKey: RecurrenceOriginKey;
+  readonly startLocal: string;
+  readonly endLocal: string | null;
+  readonly dueLocal: string | null;
+  readonly anchorCustomFieldKey?: string;
+  readonly anchorCustomLocal?: string | null;
+}
+
+/** Politique typée de masquage par défaut des occurrences récurrentes (`C6-3`). */
+export type HideRecurrencesByDefaultSetting = boolean;
+
+/** Types de transport supportés par le moteur différentiel `DeltaSync`. */
+export type DeltaSyncTransportKind =
+  | 'none'
+  | 'local_folder'
+  | 'google_drive'
+  | 'android_saf'
+  | 'onedrive'
+  | 'php_server';
+
 /** 4 états de la pastille de sécurité cliquable d'en-tête (`Option H1`). */
 export type HeaderSecurityState =
   | 'unsecured'

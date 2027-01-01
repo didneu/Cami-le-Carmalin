@@ -37,7 +37,7 @@ test('i18n fr.json — Vocabulaire métier strict, libellés verrouillés et pla
   const dictPath = path.join(rootDir, 'src/i18n/dataDictionary.ts');
 
   const frRaw = fs.readFileSync(frPath, 'utf8');
-  assert.equal(frRaw.split('\n').length <= 1200, true, 'fr.json doit rester <= 1200 lignes');
+  assert.equal(frRaw.split('\n').length <= 1500, true, 'fr.json doit rester <= 1500 lignes');
   assert.equal(
     fs.readFileSync(i18nPath, 'utf8').split('\n').length <= 280,
     true,
@@ -586,4 +586,101 @@ test('i18n & Tokens — Date principale et tokens framboise --cami-overdue-*', (
   assert.equal(overdueBorder.length, 4, 'Doit définir --cami-overdue-border sur les 4 thèmes');
   assert.equal(overdueBg.length, 4, 'Doit définir --cami-overdue-bg sur les 4 thèmes');
 });
+
+test('i18n Socle Prompt 2 — Clés date.wd_short_1..7, common, SAF, congés/fériés, capacité, filtres/multi-tri, MAJ/cache & CSV', () => {
+  const requiredSocleKeys = [
+    // C1-18 : 7 clés Socle jours courts (hors brique.recurrences.*)
+    'date.wd_short_1',
+    'date.wd_short_2',
+    'date.wd_short_3',
+    'date.wd_short_4',
+    'date.wd_short_5',
+    'date.wd_short_6',
+    'date.wd_short_7',
+    // C2-11 : booléens Socle
+    'common.yes',
+    'common.no',
+    // C5-6 : ré-autorisation SAF
+    'sync.auth_local_reauth_required',
+    'sync.state_saf_reauth_required',
+    'sync.action_reauthorize_local_folder',
+    'sync.saf_reauth_success',
+    'sync.saf_fallback_required',
+    // Q16 : jours de congé & préréglages fériés
+    'modal3.business_days_preset_label',
+    'modal3.business_days_preset_none',
+    'modal3.business_days_preset_fr',
+    'modal3.business_days_preset_be',
+    'modal3.business_days_preset_ch',
+    'modal3.business_days_preset_lu',
+    'modal3.business_days_preset_ca_qc',
+    'modal3.business_days_preset_import_btn',
+    'modal3.business_days_leaves_label',
+    'modal3.business_days_leaves_empty',
+    'modal3.business_days_leave_add_label',
+    'modal3.business_days_leave_error_invalid',
+    'modal3.business_days_leave_error_duplicate',
+    // Q15 : modes de report capacité
+    'capacity.report_mode_label',
+    'capacity.report_mode_smooth',
+    'capacity.report_mode_all_today',
+    'capacity.manual_only_hint',
+    'capacity.report_overdue_empty',
+    // Q13 : filtres rapides & multi-tri
+    'filters.section_quick',
+    'filters.quick_all',
+    'filters.quick_overdue',
+    'filters.quick_today',
+    'filters.quick_this_week',
+    'filters.quick_this_month',
+    'filters.quick_duplicates',
+    'filters.quick_has_media',
+    'filters.quick_recurrence_units',
+    'filters.category_none',
+    'filters.date_field_label',
+    'filters.sort_add_criterion',
+    'filters.sort_remove_criterion',
+    'filters.sort_level_aria',
+    'filters.sort_status',
+    'filters.sort_created',
+    // Q22 : diagnostic MAJ/cache & infobulle emplacement
+    'modal2.diagnostic_check_updates',
+    'modal2.diagnostic_updates_checking',
+    'modal2.diagnostic_updates_up_to_date',
+    'modal2.diagnostic_updates_available',
+    'modal2.diagnostic_updates_offline',
+    'modal2.diagnostic_clear_cache',
+    'modal2.diagnostic_clear_cache_done',
+    'modal2.diagnostic_clear_cache_hint',
+    'nav.header_location_tooltip',
+    // C5-12 : libellés CSV externalisés
+    'export.csv.include_notes',
+    'export.csv.transversal',
+    'export.csv.space_kind_carnet',
+    'export.csv.space_kind_meta_carnet',
+    'export.csv.space_kind_user_profile',
+    'export.csv.space_kind_user_blueprint',
+    'export.csv.space_kind_user_module',
+    'export.csv.space_kind_shared_catalog',
+    'export.csv.space_kind_app_global_preferences',
+    'export.csv.record_kind_element',
+    'export.csv.record_kind_person_physical',
+    'export.csv.record_kind_person_legal',
+    'export.csv.record_kind_shared_resource',
+    'export.csv.readme_title',
+  ] as const;
+
+  for (const key of requiredSocleKeys) {
+    assert.equal(key.startsWith('brique.recurrences.'), false, `Clé Socle couplée à brique.recurrences.* : ${key}`);
+    const translated = i18n.t(key, { name: 'Dossier', year: 2027, index: 1, storage: 'OPFS', version: '2.0.0.0' });
+    assert.notEqual(translated, key, `Clé Socle absente dans fr.json : ${key}`);
+    assert.ok(translated.trim().length > 0, `Clé Socle vide dans fr.json : ${key}`);
+  }
+
+  assert.equal(i18n.t('date.wd_short_1'), 'Lun');
+  assert.equal(i18n.t('date.wd_short_7'), 'Dim');
+  assert.equal(i18n.t('common.yes'), 'Oui');
+  assert.equal(i18n.t('common.no'), 'Non');
+});
+
 

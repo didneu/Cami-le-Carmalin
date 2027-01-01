@@ -5,7 +5,30 @@
  *   des garde-fous Fail-Closed partagés par `data-engine` et `kernel` (`I.4`, `I.5`).
  */
 
+import type { HideRecurrencesByDefaultSetting } from '../contracts/core.ts';
 import type { AlwaysActiveBriqueId } from '../contracts/entitlements.ts';
+import type { CarnetBlueprint } from '../contracts/plugins.ts';
+
+/**
+ * Valeur canonique unique par défaut du masquage des récurrences (`C6-3`).
+ * Préserve `src/contracts/` à `0` octet runtime tout en éliminant toute duplication.
+ */
+export const DEFAULT_HIDE_RECURRENCES_BY_DEFAULT: HideRecurrencesByDefaultSetting = true;
+
+/** Résout la politique de masquage par défaut des récurrences avec repli canonique (`C6-3`). */
+export function resolveHideRecurrencesByDefault(value: unknown): boolean {
+  return typeof value === 'boolean' ? value : DEFAULT_HIDE_RECURRENCES_BY_DEFAULT;
+}
+
+/**
+ * Résout le pré-remplissage de la Date principale à la création depuis un `CarnetBlueprint` (`Q10`).
+ * Vaut strictement `false` par défaut afin d'éviter toute fuite hors Carnets datés (ex. Carnet `#1`).
+ */
+export function resolvePrefillPrimaryDateOnCreate(
+  blueprint: Partial<CarnetBlueprint> | null | undefined
+): boolean {
+  return blueprint?.prefillPrimaryDateOnCreate === true;
+}
 
 /** Liste canonique gelée des 12 briques socles obligatoires (`alwaysActive: true`). */
 export const ALWAYS_ACTIVE_BRIQUE_IDS: readonly AlwaysActiveBriqueId[] = Object.freeze([

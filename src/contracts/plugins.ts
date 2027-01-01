@@ -6,6 +6,7 @@
  */
 
 import type {
+  BusinessDaysConfig,
   CarnetToneId,
   JsonObject,
   JsonValue,
@@ -21,11 +22,11 @@ import type {
   ArchivePolicyConfig,
   CanonicalRecord,
   CanonicalSpace,
+  CarnetAccessRule,
   TrashPolicyConfig,
   VaultKeyRing,
 } from './store.ts';
 import type {
-  CarnetAccessRule,
   CarnetTableDefinition,
   DataDictionaryEntry,
   FieldDefinition,
@@ -94,12 +95,139 @@ export interface BriqueMountContext<TContainer = DomContainerLike> {
   readonly signal?: AbortSignal;
 }
 
+/** Emplacement d'insertion d'une brique dans l'éditeur d'élément (`Q17` / `C3-13`). */
+export type BriqueEditorSlot = 'primary' | 'accordion';
+
+/** Pastille ou méta-information déclarative rendue en liste par une brique (`Q17` / `C1-17`). */
+export interface BriqueRecordSummaryBadge {
+  readonly key: string;
+  readonly label: string;
+  readonly ariaLabel?: string;
+  readonly toneId?: CarnetToneId;
+  readonly iconId?: string;
+  readonly kind?: 'chip' | 'meta' | 'alert';
+}
+
+/** Contexte générique de formatage de résumé d'un élément par une brique (`Q17`). */
+export interface BriqueRecordSummaryContext {
+  readonly record: CanonicalRecord;
+  readonly space: CanonicalSpace;
+  readonly enabledModules: readonly string[];
+  readonly instanceId?: string;
+  readonly nowMs?: number;
+  readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
+}
+
+/** Option déclarative exposée dans un descripteur de filtre de brique (`Q17` / `C3-15`). */
+export interface BriqueFilterOptionDescriptor {
+  readonly value: string;
+  readonly labelKey?: string;
+  readonly label?: string;
+  readonly toneId?: CarnetToneId;
+}
+
+/** Descripteur générique de section de filtre exposé par une brique (`Q17` / `C3-15`). */
+export interface BriqueFilterDescriptor {
+  readonly id: string;
+  readonly facetKey: string;
+  readonly labelKey: string;
+  readonly kind: 'multi_select' | 'toggle' | 'chips' | 'range';
+  readonly options?: readonly BriqueFilterOptionDescriptor[];
+  readonly allowNoneOption?: boolean;
+  readonly order?: number;
+}
+
+/** Descripteur générique de critère de tri exposé par une brique (`Q17` / `C3-15`). */
+export interface BriqueSortDescriptor {
+  readonly id: string;
+  readonly sortField: string;
+  readonly sortFacetKey?: string;
+  readonly labelKey: string;
+  readonly defaultDirection?: 'asc' | 'desc';
+  readonly order?: number;
+}
+
+/** Identifiant d'onglet cible dans les réglages d'un Carnet (`Q17` / `C4-18`). */
+export type BriqueConfigTargetTabId =
+  | 'identity'
+  | 'entry_calendars'
+  | 'print_exports'
+  | 'statuses_modules'
+  | 'actions'
+  | `custom:${string}`;
+
+/** Descripteur déclaratif d'une section de configuration de brique en Modale 3 (`Q17` / `C4-18`). */
+export interface BriqueConfigTabDescriptor<TContainer = DomContainerLike> {
+  readonly id: string;
+  readonly targetTabId: BriqueConfigTargetTabId;
+  readonly labelKey: string;
+  readonly order?: number;
+  readonly mountSection?: (ctx: BriqueMountContext<TContainer>) => void | Promise<void>;
+}
+
+/** Action déclarative d'en-tête ou de menu fournie par une brique active (`Q17` / `C4-18`). */
+export interface BriqueHeaderMenuActionDescriptor {
+  readonly id: string;
+  readonly labelKey: string;
+  readonly iconId?: string;
+  readonly placement?: 'toolbar' | 'tools_menu' | 'row_menu';
+  readonly requiresWriteAccess?: boolean;
+  readonly order?: number;
+}
+
+/** Contexte générique d'évaluation de priorité effective par une brique (`Q17` / `C3-15`). */
+export interface BriqueEffectivePriorityContext {
+  readonly record: CanonicalRecord;
+  readonly space: CanonicalSpace;
+  readonly nowMs: number;
+  readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
+  readonly isOverdue?: boolean;
+}
+
+/** Résultat générique d'évaluation de priorité effective (`Q17` / `C3-15`). */
+export interface BriqueEffectivePriorityResult {
+  readonly effectivePriority: PriorityCode | null;
+  readonly isDynamicPromotion?: boolean;
+  readonly customLabel?: string;
+  readonly toneId?: CarnetToneId;
+}
+
+/** Capacités génériques d'interaction d'une ligne de vue (`C2-14`, zéro nom de brique). */
+export interface ViewRowInteractionCapabilities {
+  readonly allowNesting?: boolean;
+  readonly allowCheckDone?: boolean;
+  readonly allowReorder?: boolean;
+  readonly allowDetach?: boolean;
+  readonly isProjectedVirtual?: boolean;
+}
+
+/** Contexte générique d'un hook de projection en Vue Liste (`Q17` / `C1-17`). */
+export interface BriqueListProjectionContext {
+  readonly space: CanonicalSpace;
+  readonly records: readonly CanonicalRecord[];
+  readonly enabledModules: readonly string[];
+  readonly showProjectedItems?: boolean;
+  readonly windowStartIso?: string | null;
+  readonly windowEndIso?: string | null;
+  readonly carnetPrimaryDateField?: RecurrenceAnchorKey;
+  readonly businessDaysConfig?: BusinessDaysConfig;
+  readonly nowMs?: number;
+}
+
+/** Résultat générique d'un hook de projection en Vue Liste (`Q17` / `C1-17`, `C2-14`). */
+export interface BriqueListProjectionResult {
+  readonly records: readonly CanonicalRecord[];
+  readonly projectedMetaByDisplayId?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
+  readonly rowCapabilitiesByDisplayId?: Readonly<Record<string, ViewRowInteractionCapabilities>>;
+  readonly hiddenProjectedCount?: number;
+}
+
 /**
  * Contrat d'une Brique modulaire étanche chargée paresseusement via `import()`.
  * - `alwaysActive: true` est réservé exclusivement aux 12 briques socles obligatoires
  *   absentes de *Sélection de modules*.
- * - `isTransversalShared: true` (ex. `acteurs`, `ressources`) protège les référentiels
- *   transversaux (`owner_carnet_id IS NULL` / `shared_catalog`) lors de `purgeZeroTrace`.
+ * - `isTransversalShared: true` protège les référentiels transversaux partagés
+ *   (`owner_carnet_id IS NULL` / `shared_catalog`) lors de `purgeZeroTrace`.
  */
 export interface BriquePlugin<TContainer = DomContainerLike> {
   readonly id: string;
@@ -110,6 +238,7 @@ export interface BriquePlugin<TContainer = DomContainerLike> {
   readonly allowMultipleInstances?: boolean;
   readonly requiredCapability?: CapabilityId;
   readonly isTransversalShared?: boolean;
+  readonly editorSlot?: BriqueEditorSlot;
   mount(ctx: BriqueMountContext<TContainer>): void | Promise<void>;
   unmount(): void | Promise<void>;
   canArchiveRecords?(
@@ -129,6 +258,31 @@ export interface BriquePlugin<TContainer = DomContainerLike> {
     carnetId: UUIDv7,
     instanceId?: string
   ): readonly DataDictionaryEntry[];
+  formatRecordSummary?(
+    ctx: BriqueRecordSummaryContext
+  ): readonly BriqueRecordSummaryBadge[] | string | null;
+  getFilterDescriptors?(
+    space: CanonicalSpace,
+    instanceId?: string
+  ): readonly BriqueFilterDescriptor[];
+  getSortDescriptors?(
+    space: CanonicalSpace,
+    instanceId?: string
+  ): readonly BriqueSortDescriptor[];
+  getConfigTabDescriptor?(
+    space: CanonicalSpace,
+    instanceId?: string
+  ): BriqueConfigTabDescriptor<TContainer> | null;
+  getHeaderMenuActions?(
+    space: CanonicalSpace,
+    instanceId?: string
+  ): readonly BriqueHeaderMenuActionDescriptor[];
+  resolveEffectivePriority?(
+    ctx: BriqueEffectivePriorityContext
+  ): BriqueEffectivePriorityResult | null;
+  listProjectionHook?(
+    ctx: BriqueListProjectionContext
+  ): BriqueListProjectionResult | Promise<BriqueListProjectionResult>;
 }
 
 // ---------------------------------------------------------------------------
@@ -150,6 +304,7 @@ export interface ProjectedListOccurrenceMeta {
   readonly occurrenceKey: RecurrenceIdempotencyKey;
   readonly isVirtualOccurrence: boolean;
   readonly isDetachedOccurrence?: boolean;
+  readonly allowNesting?: boolean;
 }
 
 /** Position de dépôt hiérarchique WBS lors d'un glisser-déposer en Vue Liste. */
@@ -194,6 +349,7 @@ export interface ViewMountContext<TContainer = DomContainerLike> {
   readonly adoptTargetDateOnDrop?: boolean;
   readonly useExternalActionBar?: boolean;
   readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
+  readonly rowCapabilitiesByDisplayId?: Readonly<Record<string, ViewRowInteractionCapabilities>>;
   readonly searchDirectMatchIds?: ReadonlySet<string>;
   readonly searchAncestorIds?: ReadonlySet<string>;
   readonly customFields?: readonly FieldDefinition[];
@@ -273,6 +429,8 @@ export interface CarnetBlueprint {
   readonly defaultFields?: readonly FieldDefinition[];
   readonly defaultStatus?: SystemStatusCode;
   readonly defaultPriority?: PriorityCode | null;
+  readonly prefillPrimaryDateOnCreate?: boolean;
+  readonly i18nPrefix?: string;
   readonly hideCompletedByDefault?: boolean;
   readonly hideArchivableByDefault?: boolean;
   readonly hideRecurrencesByDefault?: boolean;
@@ -290,9 +448,11 @@ export interface CarnetInstanceConfig {
   readonly timeMode: TimeMode;
   readonly defaultViewId: string;
   readonly enabledModules: string[];
+  readonly prefillPrimaryDateOnCreate?: boolean;
   readonly hideCompletedByDefault: boolean;
   readonly hideArchivableByDefault: boolean;
   readonly hideRecurrencesByDefault: boolean;
+  readonly businessDaysConfig?: BusinessDaysConfig;
   readonly customFields: FieldDefinition[];
   readonly tables?: CarnetTableDefinition[];
   readonly savedViews: SavedViewConfig[];

@@ -7,6 +7,7 @@
  */
 
 import type {
+  DeltaSyncTransportKind,
   HlcTimestamp,
   JsonValue,
   SupportedLocale,
@@ -31,19 +32,11 @@ import type {
 
 export type * from './workerQueries.ts';
 export type * from './computeWorkers.ts';
+export type { DeltaSyncTransportKind };
 
 // ---------------------------------------------------------------------------
 // 1. ÉTATS DE SYNCHRONISATION (DELTASYNC) & GARDE-FOU OPFS
 // ---------------------------------------------------------------------------
-
-/** Types de transport supportés par le moteur différentiel `DeltaSync`. */
-export type DeltaSyncTransportKind =
-  | 'none'
-  | 'local_folder'
-  | 'google_drive'
-  | 'android_saf'
-  | 'onedrive'
-  | 'php_server';
 
 /** État de la machine à états de synchronisation multi-supports. */
 export type DeltaSyncState =
@@ -220,6 +213,7 @@ export type DataWorkerRequest =
       readonly includeHumanCsv?: boolean;
       readonly includeDictionaryCsv?: boolean;
       readonly includeVaultCarnetsInHumanCsv?: boolean;
+      readonly includeNotes?: boolean;
       readonly appVersion?: string;
     }
   | {

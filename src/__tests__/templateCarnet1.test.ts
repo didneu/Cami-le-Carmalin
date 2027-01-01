@@ -15,6 +15,7 @@ import { validateTemplateManifestJson } from './architectureTemplateGuard.ts';
 import { validateCanonicalBriqueIds } from './architectureCanonicalGuard.ts';
 import { createEntitlementGate } from '../kernel/entitlementGate.ts';
 import type { CarnetBlueprint } from '../contracts/plugins.ts';
+import { resolvePrefillPrimaryDateOnCreate } from '../compute/moduleKeyUtils.ts';
 import { installDomHarness } from './helpers/domTestHarness.ts';
 import { createNavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
@@ -39,6 +40,10 @@ test('Carnet #1 — Manifeste JSON pur & Notice HTML autonome conformes aux règ
 
   const blueprint = rawJson as CarnetBlueprint;
   assert.equal(blueprint.templateId, '01-carnet-echeances');
+  assert.equal(blueprint.i18nPrefix, 'template.01');
+  assert.equal(blueprint.prefillPrimaryDateOnCreate, true);
+  assert.equal(resolvePrefillPrimaryDateOnCreate(blueprint), true);
+  assert.equal('primaryDateField' in blueprint, false, 'primaryDateField reste par défaut "start" (Q18)');
   assert.equal(blueprint.schemaVersion, 1);
   assert.equal(blueprint.publicGroup, 'particuliers');
   assert.equal(blueprint.iconId, '1B');
@@ -275,6 +280,26 @@ test('Carnet #1 — Tests négatifs : annulation notice, entrées invalides & cy
     });
     assert.equal(modal3, null, 'Ne doit plus s\'ouvrir si présent dans dismissedTemplateNotices');
     assert.equal(harness.document.body.childNodes.length, 0, 'Aucun nœud résiduel');
+
+    // 4. Test négatif Q10 : un CarnetBlueprint sans prefillPrimaryDateOnCreate vaut false par défaut
+    const { prefillPrimaryDateOnCreate: originalPrefill, ...blueprintWithoutPrefill } = rawJson;
+    assert.equal(originalPrefill, true, 'Le template #1 doit conserver prefillPrimaryDateOnCreate à true');
+    assert.equal(
+      resolvePrefillPrimaryDateOnCreate(blueprintWithoutPrefill),
+      false,
+      'Un CarnetBlueprint sans prefillPrimaryDateOnCreate doit valoir false par défaut (non-fuite hors Carnet #1)'
+    );
+    assert.deepEqual(
+      validateTemplateManifestJson('src/templates/99-sans-date.json', blueprintWithoutPrefill),
+      [],
+      'Un manifeste sans prefillPrimaryDateOnCreate doit rester valide'
+    );
+    const badPrefillIssues = validateTemplateManifestJson('src/templates/99-invalide.json', {
+      ...blueprintWithoutPrefill,
+      prefillPrimaryDateOnCreate: 'yes',
+      i18nPrefix: '',
+    });
+    assert.equal(badPrefillIssues.length, 2, 'Doit rejeter prefillPrimaryDateOnCreate non booléen et i18nPrefix vide');
   } finally {
     harness.cleanup();
   }

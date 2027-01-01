@@ -8,7 +8,10 @@
 import type {
   ButtonLabelMode,
   CalendarHeightMode,
+  CarnetAccessLevel,
   CarnetToneId,
+  CarnetVisibility,
+  DeltaSyncTransportKind,
   DensityId,
   HlcTimestamp,
   IanaTimeZone,
@@ -23,6 +26,7 @@ import type {
   ReminderRule,
   SchemaVersion,
   SystemStatusCode,
+  ThemeId,
   TimeMode,
   UUIDv7,
   UnknownFieldsBag,
@@ -278,13 +282,31 @@ export interface CalendarMonthDevicePrefs {
   readonly zoomPct?: number;
 }
 
+/**
+ * Préférences de confort propres à un appareil (`Q20` / `Solution 2`).
+ * Le thème de couleurs (`theme`) est canoniquement rattaché à l'appareil (jamais synchronisé globalement).
+ */
+export interface ComfortDevicePrefs {
+  readonly theme?: ThemeId;
+  readonly density?: DensityId;
+  readonly zoomPrefs?: DeviceZoomPrefs;
+  readonly buttonLabelMode?: ButtonLabelMode;
+  /** @deprecated Déplacé vers `AppGlobalPreferences.showUnsecuredBadge` (`Q20`, lecture Pass-Through). */
+  readonly showUnsecuredBadge?: boolean;
+  readonly calendarMonthPrefs?: CalendarMonthDevicePrefs;
+  readonly mapProvider?: MapProviderId;
+  readonly interactiveEntitiesHeuristicEnabled?: boolean;
+}
+
 /** État technique local d'appareil (Portée 2 — `local_device_kv`, jamais synchronisé). */
 export interface LocalDeviceSettings {
   readonly deviceId: UUIDv7;
   readonly activeUserId: UUIDv7 | null;
+  readonly theme?: ThemeId;
   readonly density: DensityId;
   readonly zoomPrefs: DeviceZoomPrefs;
   readonly buttonLabelMode: ButtonLabelMode;
+  /** @deprecated Déplacé vers `AppGlobalPreferences.showUnsecuredBadge` (`Q20`, conservé en transition). */
   readonly showUnsecuredBadge: boolean;
   readonly calendarMonthPrefs: CalendarMonthDevicePrefs;
   readonly devMode: boolean;
@@ -304,8 +326,36 @@ export interface DeviceProfileEntry {
   readonly prefs: Record<string, JsonValue>;
 }
 
+/** Alias canonique de `DeviceProfileEntry`. */
+export type DeviceProfile = DeviceProfileEntry;
+
 /** Dictionnaire fusionnable Niveau 2 des profils d'appareil indexé par `deviceProfileId`. */
 export type DeviceProfileMap = Record<string, DeviceProfileEntry>;
+
+/**
+ * Préférences globales synchronisées entre appareils (`spaces.id = 'app_global_preferences'`, `Q20`).
+ * - `showUnsecuredBadge` est canoniquement global (Modale 1).
+ * - `theme` est conservé optionnel uniquement en lecture Pass-Through legacy (déplacé vers Appareil `Q20`).
+ */
+export interface AppGlobalPreferences {
+  readonly showUnsecuredBadge: boolean;
+  /** @deprecated Déplacé vers les réglages Appareil (`LocalDeviceSettings.theme` / `ComfortDevicePrefs.theme`, `Q20`). */
+  readonly theme?: ThemeId;
+  readonly rootFolderName: string;
+  readonly syncTransport: DeltaSyncTransportKind;
+  readonly syncHeartbeatSeconds?: number;
+  readonly maxLocalBackups?: number;
+  readonly vaultAutoLockMinutes: number;
+  readonly deviceProfiles?: DeviceProfileMap;
+  readonly unknownFields?: UnknownFieldsBag;
+}
+
+/** Règle stricte de propriété et d'accès d'un Carnet (objet canonique, zéro chaîne legacy, `C4-15`). */
+export interface CarnetAccessRule {
+  readonly visibility: CarnetVisibility;
+  readonly ownerUserId: UUIDv7 | null;
+  readonly acl: Record<UUIDv7, CarnetAccessLevel>;
+}
 
 /** 3 catégories strictes du moteur de dédoublonnage (`deduplication`). */
 export type DuplicateClassification = 'exact' | 'valid_distinct' | 'suspect';
@@ -318,7 +368,7 @@ export interface DismissedDuplicatePair {
 }
 
 // ---------------------------------------------------------------------------
-// 4. FACETTES TRANSVERSALES (CŒUR, 2 ANNUAIRES & RESSOURCES PARTAGÉES)
+// 4. FACETTES TRANSVERSALES (CŒUR, 2 ANNUAIRES & ACTIFS PARTAGÉS)
 // ---------------------------------------------------------------------------
 
 /** Facette cœur protégée des champs texte et métadonnées socle (`records.facets.core`, `I.2`). */
@@ -409,12 +459,15 @@ export interface TextExportConfig {
   readonly separator?: string;
 }
 
-/** Politique de Corbeille par Carnet (`autoPurgeDays: null` = conservation illimitée). */
+/** Politique unifiée de Corbeille par Carnet (`C4-2`, `C4-15` ; `autoPurgeDays: null` = illimité). */
 export interface TrashPolicyConfig {
   readonly autoPurgeDays: number | null;
   readonly warnMediaThresholdMb: number;
   readonly warnItemsThreshold: number;
 }
+
+/** Alias canonique de `TrashPolicyConfig`. */
+export type TrashPolicy = TrashPolicyConfig;
 
 /** Métadonnées d'un lot physique d'archive externe (`.cami-archive.zip` / `.pack`). */
 export interface ArchiveBatchMeta {
@@ -430,12 +483,75 @@ export interface ArchiveBatchMeta {
   readonly sealedHash: string | null;
 }
 
-/** Politique d'archivage hybride d'un Carnet. */
+/** Politique unifiée d'archivage hybride d'un Carnet (`C4-15`). */
 export interface ArchivePolicyConfig {
   readonly includeArchivesInSearchByDefault: boolean;
   readonly autoSuggestAfterDays: number | null;
   readonly coldMediaOffloadEnabled: boolean;
   readonly requireSealForProbativeRecords: boolean;
+}
+
+/** Alias canonique de `ArchivePolicyConfig`. */
+export type ArchivePolicy = ArchivePolicyConfig;
+
+/** Instantané sérialisable d'un brouillon de formulaire géré par `DataWorker` (`C3-16`). */
+export interface StoredFormDraftSnapshot {
+  readonly key: string;
+  readonly formType: string;
+  readonly carnetId: UUIDv7 | null;
+  readonly recordId: UUIDv7 | null;
+  readonly isVaultScoped: boolean;
+  readonly payload: JsonValue;
+  readonly savedAtMs: number;
+  readonly expiresAtMs: number;
+}
+
+/** Compteurs d'aperçu retournés avant restauration d'une sauvegarde `.zip` (`C5-3`). */
+export interface BackupZipInspectionCounts {
+  readonly spaces: number;
+  readonly carnets: number;
+  readonly activeRecords: number;
+  readonly deletedRecords: number;
+  readonly trashedRecords: number;
+  readonly links: number;
+  readonly mediaBlobs: number;
+  readonly vaultCarnets: number;
+  readonly vaultRecords: number;
+}
+
+/** Rapport synthétique sérialisable retourné par le RPC `inspect_backup_zip` (`C5-3`). */
+export interface BackupZipInspectionSummary {
+  readonly valid: true;
+  readonly formatVersion: number;
+  readonly appVersion: string;
+  readonly dbSchemaVersion: number;
+  readonly createdAtIso: string;
+  readonly sha256Data: string;
+  readonly counts: BackupZipInspectionCounts;
+  readonly hasHumanCsv: boolean;
+  readonly hasDictionaryCsv: boolean;
+}
+
+/** Agrégat de compteurs par statut d'un espace sans troncature de pagination (`C3-1`). */
+export interface SpaceStatusCountsSummary {
+  readonly ownerCarnetId: UUIDv7 | null;
+  readonly totalActive: number;
+  readonly activeLeafCount: number;
+  readonly trashedCount: number;
+  readonly archivedCount: number;
+  readonly byStatus: Readonly<Partial<Record<SystemStatusCode, number>>>;
+}
+
+/** Entrée légère de l'index hiérarchique WBS complet d'un espace (`C3-1`). */
+export interface SpaceWbsIndexItem {
+  readonly id: UUIDv7;
+  readonly parentId: UUIDv7 | null;
+  readonly title: string;
+  readonly statusCode: SystemStatusCode;
+  readonly rankKey: string;
+  readonly recurrenceOriginKey: RecurrenceOriginKey | null;
+  readonly trashedAtMs: number | null;
+  readonly archivedAtMs: number | null;
 }
 
 /** Entrée binaire à empaqueter dans une archive `.zip` autonome. */

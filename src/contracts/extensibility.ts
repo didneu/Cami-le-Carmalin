@@ -9,7 +9,6 @@ import type {
   AppMode,
   CarnetAccessLevel,
   CarnetToneId,
-  CarnetVisibility,
   JsonObject,
   JsonValue,
   SchemaVersion,
@@ -21,9 +20,12 @@ import type {
 } from './core.ts';
 import type {
   AppLockConfig,
+  CarnetAccessRule,
   DismissedDuplicatePair,
   PendingResetEnvelope,
 } from './store.ts';
+
+export type { CarnetAccessRule };
 
 // ---------------------------------------------------------------------------
 // 1. MICRO-PRISES MULTITABLES (`Arbitrage n°28`) & PALETTE DE CHAMPS
@@ -368,13 +370,6 @@ export interface UserProfile {
   readonly dismissedDuplicatePairs?: DismissedDuplicatePair[];
   readonly dismissedTemplateNotices?: readonly string[];
   readonly unknownFields?: UnknownFieldsBag;
-}
-
-/** Règle de propriété et d'accès d'un Carnet (`visibility: 'private'` par défaut). */
-export interface CarnetAccessRule {
-  readonly visibility: CarnetVisibility;
-  readonly ownerUserId: UUIDv7 | null;
-  readonly acl: Record<UUIDv7, CarnetAccessLevel>;
 }
 
 /** Contrat de résolution du contexte utilisateur courant et des droits d'accès. */
