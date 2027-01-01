@@ -21,6 +21,8 @@ const DEFAULT_TOTAL_TIMEOUT_MS = 120_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 const DEFAULT_KILL_GRACE_MS = 2_000;
+const DEFAULT_CONCURRENCY = 3;
+const MAX_CONCURRENCY = 8;
 const MAX_RING_LINES = 20;
 
 const require = createRequire(import.meta.url);
@@ -58,7 +60,9 @@ function parseArgs(argv) {
   let idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS;
   let maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES;
   let killGraceMs = DEFAULT_KILL_GRACE_MS;
+  let concurrency = DEFAULT_CONCURRENCY;
   let bailOnTimeout = true;
+  let quiet = false;
   let reporter = 'spec';
   const forwardedArgs = [];
   const files = [];
@@ -77,6 +81,11 @@ function parseArgs(argv) {
       maxOutputBytes = parsePositiveInt(arg.slice('--max-output-bytes='.length), DEFAULT_MAX_OUTPUT_BYTES, '--max-output-bytes');
     } else if (arg.startsWith('--kill-grace=')) {
       killGraceMs = parsePositiveInt(arg.slice('--kill-grace='.length), DEFAULT_KILL_GRACE_MS, '--kill-grace');
+    } else if (arg.startsWith('--concurrency=')) {
+      const parsed = parsePositiveInt(arg.slice('--concurrency='.length), DEFAULT_CONCURRENCY, '--concurrency');
+      concurrency = Math.min(MAX_CONCURRENCY, Math.max(1, parsed));
+    } else if (arg === '--quiet' || arg === '-q') {
+      quiet = true;
     } else if (arg === '--no-bail') {
       bailOnTimeout = false;
     } else if (arg.startsWith('--reporter=')) {
@@ -99,7 +108,9 @@ function parseArgs(argv) {
     idleTimeoutMs,
     maxOutputBytes,
     killGraceMs,
+    concurrency,
     bailOnTimeout,
+    quiet,
     reporter,
     forwardedArgs,
     files,
@@ -150,28 +161,28 @@ function parseSpecCounts(output) {
   };
 }
 
-let activeChild = null;
+const activeChildren = new Set();
 let totalTimer = null;
 
-function cleanupActiveChild(signal = 'SIGKILL') {
-  if (activeChild) {
-    killProcessTree(activeChild, signal);
-    activeChild.stdout?.destroy();
-    activeChild.stderr?.destroy();
-    activeChild = null;
+function cleanupActiveChildren(signal = 'SIGKILL') {
+  for (const child of activeChildren) {
+    killProcessTree(child, signal);
+    child.stdout?.destroy();
+    child.stderr?.destroy();
   }
+  activeChildren.clear();
 }
 
 process.on('SIGINT', () => {
-  cleanupActiveChild('SIGKILL');
+  cleanupActiveChildren('SIGKILL');
   process.exit(130);
 });
 process.on('SIGTERM', () => {
-  cleanupActiveChild('SIGKILL');
+  cleanupActiveChildren('SIGKILL');
   process.exit(143);
 });
 process.on('exit', () => {
-  cleanupActiveChild('SIGKILL');
+  cleanupActiveChildren('SIGKILL');
 });
 
 function runSingleFile(tsxCli, file, opts) {
@@ -193,7 +204,7 @@ function runSingleFile(tsxCli, file, opts) {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, FORCE_COLOR: '0' },
     });
-    activeChild = child;
+    activeChildren.add(child);
 
     let fullOutput = '';
     let outputBytes = 0;
@@ -269,7 +280,7 @@ function runSingleFile(tsxCli, file, opts) {
       if (fileTimer) { clearTimeout(fileTimer); fileTimer = null; }
       if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
       if (killTimer) { clearTimeout(killTimer); killTimer = null; }
-      if (activeChild === child) activeChild = null;
+      activeChildren.delete(child);
       const durationMs = Date.now() - startedAt;
       resolve({
         file,
@@ -305,7 +316,7 @@ function runSingleFile(tsxCli, file, opts) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.files.length === 0) {
-    console.error('[runTestsSafe] Usage: node scripts/runTestsSafe.mjs [--file-timeout=25000] [--total-timeout=120000] <file1.test.ts> [...]');
+    console.error('[runTestsSafe] Usage: node scripts/runTestsSafe.mjs [--file-timeout=20000] [--total-timeout=120000] [--concurrency=3] [--quiet] <file1.test.ts> [...]');
     process.exit(2);
   }
 
@@ -314,7 +325,7 @@ async function main() {
   let completedFiles = 0;
 
   totalTimer = setTimeout(() => {
-    cleanupActiveChild('SIGKILL');
+    cleanupActiveChildren('SIGKILL');
     console.error(
       `\n[runTestsSafe] TIMEOUT GLOBAL (${opts.totalTimeoutMs} ms) — arrêt forcé SIGKILL après ${completedFiles}/${opts.files.length} fichier(s).`
     );
@@ -326,9 +337,10 @@ async function main() {
   let totalFail = 0;
   const failedFiles = [];
   const timedOutFiles = [];
+  let nextIndex = 0;
+  let bailed = false;
 
-  for (const file of opts.files) {
-    const res = await runSingleFile(tsxCli, file, opts);
+  const handleFileResult = (file, res) => {
     completedFiles += 1;
     totalTests += res.counts.tests;
     totalPass += res.counts.pass;
@@ -351,8 +363,11 @@ async function main() {
           console.error(`    | ${line}`);
         }
       }
-      console.error(`  Commande d'isolation : node scripts/runTestsSafe.mjs --file-timeout=15000 ${file}\n`);
-      if (opts.bailOnTimeout) break;
+      console.error(`  Commande d'isolation : node scripts/runTestsSafe.mjs --concurrency=1 --file-timeout=15000 ${file}\n`);
+      if (opts.bailOnTimeout) {
+        bailed = true;
+        cleanupActiveChildren('SIGKILL');
+      }
     } else if (res.code !== 0) {
       const isNodeTestTimeout = /test timed out after \d+ms/i.test(res.fullOutput);
       if (isNodeTestTimeout) timedOutFiles.push(file);
@@ -365,16 +380,33 @@ async function main() {
         console.error(res.fullOutput.trimEnd());
       }
       if (isNodeTestTimeout) {
-        console.error(`  Commande d'isolation : node scripts/runTestsSafe.mjs --test-timeout=8000 --file-timeout=12000 ${file}\n`);
-        if (opts.bailOnTimeout) break;
+        console.error(`  Commande d'isolation : node scripts/runTestsSafe.mjs --concurrency=1 --test-timeout=8000 --file-timeout=12000 ${file}\n`);
+        if (opts.bailOnTimeout) {
+          bailed = true;
+          cleanupActiveChildren('SIGKILL');
+        }
       } else {
         console.error('');
       }
-    } else {
+    } else if (!opts.quiet) {
       const detail = res.counts.tests > 0 ? ` (${res.counts.pass}/${res.counts.tests})` : '';
       console.log(`[PASS ${String(res.durationMs).padStart(4)}ms] ${file}${detail}`);
     }
-  }
+  };
+
+  const workerCount = Math.min(opts.concurrency, opts.files.length);
+  const runWorker = async () => {
+    for (let step = 0; step < opts.files.length; step += 1) {
+      if (bailed || nextIndex >= opts.files.length) break;
+      const file = opts.files[nextIndex];
+      nextIndex += 1;
+      const res = await runSingleFile(tsxCli, file, opts);
+      if (bailed && res.code === 0) break;
+      handleFileResult(file, res);
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
 
   if (totalTimer) { clearTimeout(totalTimer); totalTimer = null; }
   const totalMs = Date.now() - suiteStart;

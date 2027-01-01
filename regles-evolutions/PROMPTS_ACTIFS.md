@@ -131,10 +131,11 @@ DISCIPLINE IMPÉRATIVE DE REGROUPEMENT POUR LES CORRECTIONS
 ▸ 1. **Regroupement intelligent orienté codage / architecture (et non par simple numéro de lot d'audit) :**
   • Si `§4.8` comporte des détecteurs mécaniques / auto-tests différés du Prompt 10, les placer en **Prompt 1** (ou en couplage cohérent) pour sécuriser immédiatement la suite.
   • Rassembler dans un même prompt correctif tous les constats retenus (`C1-x`…`C6-x`, `§5`) et tous les arbitrages actés (`§4.7`, `C1-11`, etc.) touchant **les mêmes strates, contrats ou familles de fichiers** pour éliminer toute double passe, conflit de signature ou régression croisée (ex. *Socle contrats & points d'extension briques* avant les correctifs briques ; *Noyau `CommandBus`/WBS/`recurrences`* ; *En-tête `Option M1`/Barre d'actions/Modales* ; *Vue Liste générique 58 Templates/Repliage/DnD/Raccourcis* ; *Éditeur/Filtres/Briques `#1`/Sync/ZIP/Tests*).
-▸ 2. **Invariants Phase 8 (`METHODOLOGIE_EVOLUTION.md §1.5, §1.6 & §2.8`) :**
+▸ 2. **Invariants Phase 8 (`METHODOLOGIE_EVOLUTION.md §1.5, §1.6 & §2.8` + `REGLES_PROJET.md §4`) :**
   • Appliquer toutes les règles fraîchement capitalisées au Prompt 10 (y compris bloc `PARITÉ V1 & LOCALISATION`, tests de couture réels sans mock, tests négatifs et non-fuite Zéro Trace).
+  • **Pyramide de tests à 3 paliers & anti-empilement :** prescrire dans chaque prompt `1..N` uniquement `npm run lint` ➔ `npm run test:guard` ➔ **`npm run test:files -- <1–5 fichiers .test.ts exacts>`** (interdire `npm test` complet et `npm run test:ui` complet avant `Prompt N+1`) ; demander de mettre à jour/fusionner les tests existants et de scinder/dédoublonner tout fichier `.test.ts` approchant `1 350` l. avant ajout.
   • Nombre minimal équilibré de prompts courts (`<= 4–6` fichiers/prompt ou micro-passes bornées avec checkpoint `ETAT_REPRISE.md`), choix adapté `Flash`/`Hydrogen`/`Helium`/`Neon`, ordre DAG strict sans cycle, table de traçabilité 100 % `ID ➔ Prompt` en en-tête et `0` ID hors périmètre arbitré.
-  • Ajouter **un seul court `Prompt N+1 unique`** en fin de série (`GABARITS_AUDITS.md` : audit technique + tests + recette Chromium `1280×800` & `390×844` + `test:guard` + clôture).
+  • Ajouter **un seul court `Prompt N+1 unique`** en fin de série (`GABARITS_AUDITS.md` : audit technique + `npm test` complet + `build` + `test:guard` sur `dist/` + recette Chromium `1280×800` & `390×844` + clôture).
   • Écriture par paquets `<= 25 Ko` (`Overwrite` puis `Append` si besoin).
 
 LIVRABLE & PORTE D'ARRÊT
