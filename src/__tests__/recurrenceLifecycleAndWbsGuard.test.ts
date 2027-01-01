@@ -762,8 +762,11 @@ test('Option 2C — Parité V1 : historique sans règle réactivable en ponctuel
     });
 
     const allAfterComplete = (await env.client.queryRecords({ ownerCarnetId: carnet.id, limit: 100, offset: 0 })).page.items;
-    const historyRec = allAfterComplete.find((r) => r.recurrenceOriginKey === `${master.id}|2026-05-15|0`)!;
+    const historyRec = allAfterComplete.find(
+      (r) => r.id !== master.id && r.title === 'Arrosage Hebdo' && r.statusCode === 'termine'
+    )!;
     assert.ok(historyRec, 'Historique occ 0 créé');
+    assert.equal(historyRec.recurrenceOriginKey, null, 'Q9 Option 2 : clone historique ponctuel pur (recurrenceOriginKey: null)');
     assert.equal(historyRec.statusCode, 'termine');
     assert.equal(historyRec.facets.recurrences, undefined, 'Option 2C : historique sans règle de récurrence');
     assert.equal((historyRec.facets.core as Record<string, unknown>)?.statusBeforeComplete, 'active');

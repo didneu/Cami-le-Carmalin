@@ -56,6 +56,7 @@ export interface StepSuccess {
   readonly doOps: UndoableOperation[];
   readonly undoOps: UndoableOperation[];
   readonly expectedEntityHlcs: UndoExpectedEntityHlc[];
+  readonly parentDetachedToRoot?: boolean;
 }
 
 export type StepOutcome = StepSuccess | CommandFail;
@@ -89,6 +90,7 @@ const ERR_KEYS: Partial<Record<CommandErrorCode, readonly [string, string]>> = {
   READ_ONLY_CARNET: ['notify.blocked_readonly_why', 'notify.blocked_readonly_how'],
   LAST_ADMIN_PROTECTED: ['notify.blocked_last_admin_why', 'notify.blocked_last_admin_how'],
   AI_HUMAN_CONFIRMATION_REQUIRED: ['notify.ai_confirm_required_why', 'notify.ai_confirm_required_how'],
+  MODULE_DISABLED: ['notify.module_disabled_why', 'notify.module_disabled_how'],
   CONFLICT: ['notify.undo_conflict_why', 'notify.undo_conflict_how'],
   VALIDATION_ERROR: ['notify.validation_error_why', 'notify.validation_error_how'],
 };
@@ -96,12 +98,61 @@ const ERR_KEYS: Partial<Record<CommandErrorCode, readonly [string, string]>> = {
 export const MAX_WBS_ANCESTOR_DEPTH = 256;
 export const SPACE_UNDO_REMOVE_KEYS_FIELD = '__camiRemovePayloadKeys__';
 const DAY_MS = 86_400_000;
+const STRICT_ISO_DATE_OR_DATETIME_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?)?$/;
 
 export const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const clone = <T>(v: T): T => structuredClone(v);
 export const dedupeIds = (ids: readonly UUIDv7[]): UUIDv7[] => Array.from(new Set(ids));
 export const isClosedStatus = (status: SystemStatusCode): boolean =>
   status === 'termine' || status === 'archivable' || status === 'supprime';
+export const isActiveRecordState = (record: CanonicalRecord): boolean =>
+  record.deletedAt === null &&
+  record.trashedAtMs === null &&
+  record.archivedAtMs === null &&
+  !isClosedStatus(record.statusCode);
+
+export function isModuleEnabledOnSpace(space: CanonicalSpace | null, briqueId: string): boolean {
+  if (!space || !Array.isArray(space.payload?.enabledModules)) return false;
+  const prefix = `${briqueId}:`;
+  return space.payload.enabledModules.some(
+    (entry) => typeof entry === 'string' && (entry === briqueId || entry.startsWith(prefix))
+  );
+}
+
+/** Rejette tout `parentId` virtuel (`virt|...`), hors Carnet, inexistant, en corbeille ou cyclique (`C1-3`). */
+export async function validateRealParentId(
+  dp: CommandBusDataPort,
+  parentId: UUIDv7 | null | undefined,
+  selfRecordId: UUIDv7,
+  ownerCarnetId: UUIDv7 | null
+): Promise<CommandFail | null> {
+  if (parentId === null || parentId === undefined) return null;
+  const trimmed = typeof parentId === 'string' ? parentId.trim() : '';
+  if (!trimmed || trimmed.startsWith('virt|') || trimmed.includes('|') || trimmed === selfRecordId) {
+    return fail('VALIDATION_ERROR');
+  }
+  const parentRec = (await dp.getRecord(trimmed, true)).record;
+  if (
+    !parentRec ||
+    parentRec.deletedAt !== null ||
+    parentRec.trashedAtMs !== null ||
+    parentRec.statusCode === 'supprime' ||
+    parentRec.ownerCarnetId !== ownerCarnetId
+  ) {
+    return fail('VALIDATION_ERROR');
+  }
+  const seen = new Set<UUIDv7>([selfRecordId, parentRec.id]);
+  let curParentId = parentRec.parentId;
+  while (curParentId && seen.size < MAX_WBS_ANCESTOR_DEPTH) {
+    if (curParentId === selfRecordId) return fail('VALIDATION_ERROR');
+    if (seen.has(curParentId)) break;
+    seen.add(curParentId);
+    const anc = (await dp.getRecord(curParentId, true)).record;
+    if (!anc) break;
+    curParentId = anc.parentId;
+  }
+  return null;
+}
 
 export const fail = (
   code: CommandErrorCode,
@@ -228,12 +279,38 @@ function shiftSingleDateField(
   return { local: shiftedLocal, utcMs: nextUtc };
 }
 
-export function shiftRecordDates(record: CanonicalRecord, deltaDays?: number, deltaMs?: number): CanonicalRecord {
+export function shiftRecordDates(
+  record: CanonicalRecord,
+  deltaDays?: number,
+  deltaMs?: number,
+  options?: { readonly customDateFieldIds?: readonly string[] }
+): CanonicalRecord {
   const start = shiftSingleDateField(record.startLocal, record.startUtcMs, record.startTz, deltaDays, deltaMs);
   const end = shiftSingleDateField(record.endLocal, record.endUtcMs, record.endTz ?? record.startTz, deltaDays, deltaMs);
   const due = shiftSingleDateField(record.dueLocal, record.dueUtcMs, record.startTz, deltaDays, deltaMs);
+  const next = clone(record);
+  let nextFacets = next.facets;
+  if (isObj(next.facets?.custom)) {
+    const nextCustom = clone(next.facets.custom);
+    const allowedKeys = options?.customDateFieldIds ? new Set(options.customDateFieldIds) : null;
+    let customChanged = false;
+    for (const [fieldId, rawValue] of Object.entries(nextCustom)) {
+      if (allowedKeys && !allowedKeys.has(fieldId)) continue;
+      if (typeof rawValue !== 'string' || !STRICT_ISO_DATE_OR_DATETIME_RE.test(rawValue)) continue;
+      if (!parseIsoDateParts(rawValue)) continue;
+      const shifted = shiftLocalIso(rawValue, { deltaDays, deltaMs });
+      if (shifted !== null && shifted !== rawValue) {
+        nextCustom[fieldId] = shifted;
+        customChanged = true;
+      }
+    }
+    if (customChanged) {
+      nextFacets = { ...next.facets, custom: nextCustom };
+    }
+  }
   return {
-    ...clone(record),
+    ...next,
+    facets: nextFacets,
     startLocal: start.local, startUtcMs: start.utcMs,
     endLocal: end.local, endUtcMs: end.utcMs,
     dueLocal: due.local, dueUtcMs: due.utcMs,
@@ -268,9 +345,13 @@ export async function reopenClosedAncestors(
   while (curId && !seen.has(curId) && seen.size < MAX_WBS_ANCESTOR_DEPTH) {
     seen.add(curId);
     const cur = (await ctx.dataPort.getRecord(curId)).record;
-    if (!cur) break;
-    if (cur.statusCode === 'termine' || cur.statusCode === 'archivable') {
-      await acc.saveRecord(cur, { ...clone(cur), statusCode: targetStatus });
+    if (!cur || cur.deletedAt !== null || cur.trashedAtMs !== null || cur.statusCode === 'supprime') break;
+    const isClosedOrArchived =
+      cur.statusCode === 'termine' || cur.statusCode === 'archivable' || cur.archivedAtMs !== null;
+    if (isClosedOrArchived) {
+      const nextStatus: SystemStatusCode =
+        cur.statusCode === 'termine' || cur.statusCode === 'archivable' ? targetStatus : cur.statusCode;
+      await acc.saveRecord(cur, { ...clone(cur), statusCode: nextStatus, archivedAtMs: null });
     }
     curId = cur.parentId;
   }

@@ -19,14 +19,14 @@ import { UndoStack, createUndoStack } from './undoStack.ts';
 import {
   type CommandBusDataPort, type CommandFail, type CommandStepHelperContext, type StepOutcome,
   type StepSuccess, type TxAcc, SPACE_UNDO_REMOVE_KEYS_FIELD, clone, dedupeHlcs, dedupeIds,
-  doneIrreversible, execPropagateWbsStep, execTransferCarnetStep,
-  extractAccessRule, fail, hasActiveDescendantsOutside, isClosedStatus, isEntitlementReadOnly,
-  mergeFacets, reopenClosedAncestors, setLru, tombstoneOp, upsertOp,
+  execPropagateWbsStep, execTransferCarnetStep,
+  extractAccessRule, fail, hasActiveDescendantsOutside, isActiveRecordState, isClosedStatus,
+  isEntitlementReadOnly, isModuleEnabledOnSpace, mergeFacets, reopenClosedAncestors, setLru,
+  tombstoneOp, upsertOp, validateRealParentId,
 } from './commandBusHelpers.ts';
-import { execRecurrenceStep } from './commandBusRecurrenceHelpers.ts';
 import {
   type SpaceLinkStepDeps, collectRecordSubtree, execBriqueEnableStep, execBriquePurgeZeroTraceStep,
-  execSpaceOrLinkStep, execTrashOrRestoreStep, queryAllRecordsPaged,
+  execPurgeStep, execSpaceOrLinkStep, execTrashOrRestoreStep, queryAllRecordsPaged,
   replayUndoOperations, verifyTransactionHlcs,
 } from './commandBusBriquesAndTrash.ts';
 
@@ -127,7 +127,8 @@ export class CommandBus implements CommandBusContract {
       if (!r.ok) return r;
       return this.commitAndNotify(
         'dispatch', r.undoCarnetId, r.labelKey, r.undoable,
-        r.doOps, [...r.undoOps].reverse(), dedupeHlcs(r.expectedEntityHlcs), r.affectedIds
+        r.doOps, [...r.undoOps].reverse(), dedupeHlcs(r.expectedEntityHlcs), r.affectedIds,
+        undefined, r.parentDetachedToRoot
       );
     });
   }
@@ -178,13 +179,16 @@ export class CommandBus implements CommandBusContract {
         applied.push(out);
       }
       const cid = batch.carnetId ?? applied.find((s) => s.undoCarnetId !== null)?.undoCarnetId ?? null;
+      const hasDetachedFlag = applied.some((s) => s.parentDetachedToRoot !== undefined);
+      const anyParentDetached = hasDetachedFlag ? applied.some((s) => s.parentDetachedToRoot === true) : undefined;
       return this.commitAndNotify(
         'batch', cid, batch.labelKey, applied.every((s) => s.undoable),
         applied.flatMap((s) => s.doOps),
         [...applied].reverse().flatMap((s) => [...s.undoOps].reverse()),
         dedupeHlcs(applied.flatMap((s) => s.expectedEntityHlcs)),
         applied.flatMap((s) => s.affectedIds),
-        batch.batchId
+        batch.batchId,
+        anyParentDetached
       );
     });
   }
@@ -200,7 +204,8 @@ export class CommandBus implements CommandBusContract {
   private commitAndNotify(
     type: 'dispatch' | 'batch', carnetId: UUIDv7 | null, labelKey: string, undoable: boolean,
     doOps: UndoableOperation[], undoOps: UndoableOperation[],
-    expectedEntityHlcs: UndoExpectedEntityHlc[], rawIds: readonly UUIDv7[], preferredTxId?: UUIDv7
+    expectedEntityHlcs: UndoExpectedEntityHlc[], rawIds: readonly UUIDv7[], preferredTxId?: UUIDv7,
+    parentDetachedToRoot?: boolean
   ): CommandExecutionResult {
     let transactionId: UUIDv7 | undefined;
     if (undoable && carnetId && (doOps.length > 0 || undoOps.length > 0)) {
@@ -211,7 +216,12 @@ export class CommandBus implements CommandBusContract {
     }
     const affectedIds = dedupeIds(rawIds);
     this.notify({ type, carnetId, affectedIds, transactionId });
-    return transactionId ? { ok: true, affectedIds, transactionId } : { ok: true, affectedIds };
+    return {
+      ok: true,
+      affectedIds,
+      ...(transactionId ? { transactionId } : {}),
+      ...(parentDetachedToRoot !== undefined ? { parentDetachedToRoot } : {}),
+    };
   }
 
   private async runUndoOrRedo(carnetId: UUIDv7, dir: 'undo' | 'redo'): Promise<CommandExecutionResult> {
@@ -382,8 +392,14 @@ export class CommandBus implements CommandBusContract {
         if (err) return err;
         const id = cmd.record.id?.trim() || generateUuidV7(this.now());
         if ((await dp.getRecord(id, true)).record) return fail('CONFLICT');
+        const parentErr = await validateRealParentId(dp, cmd.record.parentId, id, cid);
+        if (parentErr) return parentErr;
+        const createdRec: CanonicalRecord = { ...clone(cmd.record), id, ownerCarnetId: cid, deletedAt: null };
         const acc = this.createAcc();
-        await acc.saveRecord(null, { ...clone(cmd.record), id, ownerCarnetId: cid, deletedAt: null });
+        await acc.saveRecord(null, createdRec);
+        if (isActiveRecordState(createdRec) && createdRec.parentId !== null) {
+          await reopenClosedAncestors(this.stepCtx, acc, createdRec.parentId, createdRec.id, 'active');
+        }
         return acc.finish(cid, 'action.new_element');
       }
       case 'record.update': {
@@ -396,6 +412,10 @@ export class CommandBus implements CommandBusContract {
           ...clone(b), ...clone(cmd.patch), id: b.id, createdAtMs: b.createdAtMs, createdBy: b.createdBy,
           facets: cmd.patch.facets ? mergeFacets(b.facets, cmd.patch.facets) : clone(b.facets),
         };
+        if (cmd.patch.parentId !== undefined && cmd.patch.parentId !== null) {
+          const parentErr = await validateRealParentId(dp, cmd.patch.parentId, b.id, next.ownerCarnetId);
+          if (parentErr) return parentErr;
+        }
         const transitionsToClosed = isClosedStatus(next.statusCode) && !isClosedStatus(b.statusCode);
         const transitionsToArchived = next.archivedAtMs !== null && b.archivedAtMs === null;
         if (transitionsToClosed || transitionsToArchived) {
@@ -429,8 +449,14 @@ export class CommandBus implements CommandBusContract {
           undoBefore, next,
           cmd.preserveUpdatedAtMs !== undefined ? { preserveUpdatedAtMs: cmd.preserveUpdatedAtMs } : undefined
         );
-        const wasClosed = b.statusCode === 'termine' || b.statusCode === 'archivable';
-        if (wasClosed && !isClosedStatus(next.statusCode) && cmd.skipReopenAncestors !== true && next.parentId !== null) {
+        const wasClosed = b.statusCode === 'termine' || b.statusCode === 'archivable' || b.archivedAtMs !== null;
+        const parentChanged = next.parentId !== b.parentId;
+        if (
+          isActiveRecordState(next) &&
+          next.parentId !== null &&
+          cmd.skipReopenAncestors !== true &&
+          (wasClosed || parentChanged)
+        ) {
           await reopenClosedAncestors(this.stepCtx, acc, next.parentId, next.id, 'active');
         }
         return acc.finish(next.ownerCarnetId ?? target, 'action.edit');
@@ -438,22 +464,17 @@ export class CommandBus implements CommandBusContract {
       case 'record.trash':
       case 'record.restore':
         return execTrashOrRestoreStep(this.stepCtx, cmd);
-      case 'record.purge': {
-        if (!cmd.confirmedDoubleCheck || !cmd.recordIds.length) return fail('VALIDATION_ERROR');
-        const recs = await this.loadRecords(cmd.recordIds);
-        const err = await this.assertWritable([cmd.targetCarnetId, ...recs.map((r) => r.ownerCarnetId)], cmd.actorUserId);
-        if (err) return err;
-        for (const id of cmd.recordIds) await dp.deleteTombstone('records', id);
-        this.undoStack.invalidateForRemoteEntities(cmd.recordIds);
-        return doneIrreversible([...cmd.recordIds], 'action.delete_permanently');
-      }
+      case 'record.purge':
+        return execPurgeStep(this.stepCtx, cmd, (ids) => {
+          this.undoStack.invalidateForRemoteEntities(ids);
+        });
       case 'record.transfer_carnet':
         return execTransferCarnetStep(this.stepCtx, cmd);
       case 'record.propagate_wbs':
         return execPropagateWbsStep(this.stepCtx, cmd);
       case 'record.complete_recurrence':
       case 'record.detach_recurrence':
-        return execRecurrenceStep(this.stepCtx, cmd);
+        return this.dispatchRecurrenceCommand(cmd, closingIdsInBatch);
       case 'brique.enable':
         return execBriqueEnableStep(this.stepCtx, cmd);
       case 'brique.purge_zero_trace':
@@ -464,6 +485,24 @@ export class CommandBus implements CommandBusContract {
       case 'link.delete':
         return execSpaceOrLinkStep(this.stepCtx, cmd, this.spaceLinkDeps);
     }
+  }
+
+  private async dispatchRecurrenceCommand(
+    cmd: Extract<AppCommand, { kind: 'record.complete_recurrence' | 'record.detach_recurrence' }>,
+    closingIdsInBatch?: ReadonlySet<UUIDv7>
+  ): Promise<StepOutcome> {
+    const dp = this.opts.dataPort;
+    const series = (await dp.getRecord(cmd.seriesRecordId)).record;
+    if (!series) return fail('VALIDATION_ERROR');
+    const cid = cmd.targetCarnetId ?? series.ownerCarnetId;
+    const writeErr = await this.assertWritable([cid], cmd.actorUserId);
+    if (writeErr) return writeErr;
+    const targetSpace = cid ? (await dp.getSpace(cid)).space : null;
+    if (!isModuleEnabledOnSpace(targetSpace, 'recurrences')) {
+      return fail('MODULE_DISABLED');
+    }
+    const { execRecurrenceStep } = await import('./commandBusRecurrenceHelpers.ts');
+    return execRecurrenceStep(this.stepCtx, cmd, closingIdsInBatch);
   }
 
   private notify(event: CommandBusEvent): void {

@@ -197,6 +197,8 @@
   "notify.validation_error_how": "Vérifiez les informations saisies ou confirmez l'action demandée.",
   "notify.wbs_parent_blocked_why": "Impossible de clôturer, archiver ou supprimer cet élément seul tant que des sous-éléments restent actifs.",
   "notify.wbs_parent_blocked_how": "Clôturez d'abord les sous-éléments ou appliquez l'action à toute la branche.",
+  "notify.module_disabled_why": "Cette fonctionnalité est désactivée dans les réglages de ce Carnet.",
+  "notify.module_disabled_how": "Activez le module correspondant dans les paramètres du Carnet pour utiliser cette action.",
   "notify.quota_exceeded_title": "Espace disque local saturé",
   "notify.quota_exceeded_why": "Le navigateur manque d'espace disponible pour enregistrer ce contenu.",
   "notify.quota_exceeded_how": "Ouvrez les réglages de cet appareil pour nettoyer les médias orphelins ou vider la corbeille.",

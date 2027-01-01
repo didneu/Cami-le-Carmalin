@@ -18,8 +18,8 @@ import { assertPurgeableBriqueTarget, parseBriqueModuleKey } from '../compute/mo
 import {
   type CommandBusDataPort, type CommandFail, type CommandStepHelperContext, type StepOutcome,
   SPACE_UNDO_REMOVE_KEYS_FIELD, clone, dedupeIds, doneIrreversible, fail,
-  hasActiveDescendantsOutside, isClosedStatus, isEntitlementReadOnly, isObj,
-  profileUid, setLru, tombstoneOp, upsertOp,
+  hasActiveDescendantsOutside, isActiveRecordState, isClosedStatus, isEntitlementReadOnly, isObj,
+  profileUid, reopenClosedAncestors, setLru, tombstoneOp, upsertOp,
 } from './commandBusHelpers.ts';
 
 const RESTORABLE_STATUS_CODES: ReadonlySet<SystemStatusCode> = new Set([
@@ -76,11 +76,18 @@ async function resolveRestoredParentId(
   if (record.parentId === null || record.parentId === record.id) return null;
   if (restoredIds.has(record.parentId)) return record.parentId;
   const parentRec = (await ctx.dataPort.getRecord(record.parentId, true)).record;
-  if (!parentRec || parentRec.deletedAt !== null || parentRec.statusCode === 'supprime') return null;
+  if (
+    !parentRec ||
+    parentRec.deletedAt !== null ||
+    parentRec.trashedAtMs !== null ||
+    parentRec.statusCode === 'supprime'
+  ) {
+    return null;
+  }
   return record.parentId;
 }
 
-/** Exécute `record.trash` ou `record.restore` en 1 transaction `Undo` (`I.6`). */
+/** Exécute `record.trash` ou `record.restore` en 1 transaction `Undo` (`I.6`, `C1-4`, `C4-2`). */
 export async function execTrashOrRestoreStep(
   ctx: CommandStepHelperContext,
   cmd: Extract<AppCommand, { kind: 'record.trash' | 'record.restore' }>
@@ -115,18 +122,148 @@ export async function execTrashOrRestoreStep(
   }
 
   const restoredIds = new Set<UUIDv7>(targets.map((r) => r.id));
+  const restoredRecords: CanonicalRecord[] = [];
+  let parentDetachedToRoot = false;
   for (const b of targets) {
     const preStatus = readPreTrashStatus(b);
     const nextStatus: SystemStatusCode = b.statusCode === 'supprime' ? (preStatus ?? 'active') : b.statusCode;
+    const hadParent = b.parentId !== null;
     const nextParentId = await resolveRestoredParentId(ctx, b, restoredIds);
-    await acc.saveRecord(b, {
-      ...clone(b), statusCode: nextStatus, parentId: nextParentId,
-      trashedAtMs: null, deletedAt: null,
+    if (hadParent && nextParentId === null) {
+      parentDetachedToRoot = true;
+    }
+    const nextRec: CanonicalRecord = {
+      ...clone(b),
+      statusCode: nextStatus,
+      parentId: nextParentId,
+      trashedAtMs: null,
+      deletedAt: null,
       ...(isClosedStatus(nextStatus) ? {} : { archivedAtMs: null }),
       facets: buildRestoredFacets(b),
-    });
+    };
+    await acc.saveRecord(b, nextRec);
+    restoredRecords.push(nextRec);
   }
-  return acc.finish(cmd.targetCarnetId ?? roots[0].ownerCarnetId, 'action.restore');
+  for (const restored of restoredRecords) {
+    if (isActiveRecordState(restored) && restored.parentId !== null) {
+      await reopenClosedAncestors(ctx, acc, restored.parentId, restored.id, 'active');
+    }
+  }
+  return {
+    ...acc.finish(cmd.targetCarnetId ?? roots[0].ownerCarnetId, 'action.restore'),
+    parentDetachedToRoot,
+  };
+}
+
+function extractPurgedExceptionRef(record: CanonicalRecord): { seriesId: UUIDv7; originDate: string } | null {
+  const recFacet = isObj(record.facets?.recurrences) ? record.facets.recurrences : null;
+  const isExplicitException = recFacet?.isException === true;
+  const originKey = typeof record.recurrenceOriginKey === 'string' ? record.recurrenceOriginKey : '';
+  const parts = originKey ? originKey.split('|') : [];
+  const hasOriginKeyRef = parts.length === 3 && parts[0].length > 0 && parts[0] !== record.id;
+  if (!isExplicitException && !hasOriginKeyRef) return null;
+  const seriesId =
+    typeof recFacet?.parentSeriesId === 'string' && recFacet.parentSeriesId.trim().length > 0
+      ? recFacet.parentSeriesId.trim()
+      : (hasOriginKeyRef ? parts[0] : '');
+  const originDate =
+    typeof recFacet?.originDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(recFacet.originDate)
+      ? recFacet.originDate
+      : (parts.length === 3 && /^\d{4}-\d{2}-\d{2}$/.test(parts[1]) ? parts[1] : '');
+  if (!seriesId || !originDate || seriesId === record.id) return null;
+  return { seriesId, originDate };
+}
+
+function removeReleasedDatesFromObj(target: Record<string, unknown>, released: ReadonlySet<string>): boolean {
+  let changed = false;
+  for (const key of ['suppressedDates', 'excludedOriginDates'] as const) {
+    const raw = target[key];
+    if (!Array.isArray(raw)) continue;
+    const filtered = raw.filter((d) => !(typeof d === 'string' && released.has(d)));
+    if (filtered.length !== raw.length) {
+      target[key] = filtered;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Purge définitive avec garde WBS, détachement orphelins et restitution `suppressedDates` (`C1-5`). */
+export async function execPurgeStep(
+  ctx: CommandStepHelperContext,
+  cmd: Extract<AppCommand, { kind: 'record.purge' }>,
+  onInvalidated: (entityIds: readonly UUIDv7[]) => void
+): Promise<StepOutcome> {
+  if (!cmd.confirmedDoubleCheck || !cmd.recordIds.length) return fail('VALIDATION_ERROR');
+  const dp = ctx.dataPort;
+  const recs = await ctx.loadRecords(cmd.recordIds);
+  const err = await ctx.assertWritable([cmd.targetCarnetId, ...recs.map((r) => r.ownerCarnetId)], cmd.actorUserId);
+  if (err) return err;
+
+  const purgeIdSet = new Set<UUIDv7>(cmd.recordIds);
+  if (recs.length > 0 && (await hasActiveDescendantsOutside(ctx, recs, purgeIdSet))) {
+    return fail(
+      'VALIDATION_ERROR',
+      'notify.wbs_parent_blocked_why',
+      'notify.wbs_parent_blocked_how'
+    );
+  }
+
+  const carnetIds = new Set<UUIDv7 | null>(recs.map((r) => r.ownerCarnetId));
+  const orphanChildren: CanonicalRecord[] = [];
+  for (const cid of carnetIds) {
+    const allInCarnet = await ctx.queryAllRecords(cid, true);
+    for (const candidate of allInCarnet) {
+      if (!purgeIdSet.has(candidate.id) && candidate.parentId !== null && purgeIdSet.has(candidate.parentId)) {
+        orphanChildren.push(candidate);
+      }
+    }
+  }
+
+  const datesToReleaseBySeries = new Map<UUIDv7, Set<string>>();
+  for (const r of recs) {
+    const excRef = extractPurgedExceptionRef(r);
+    if (!excRef || purgeIdSet.has(excRef.seriesId)) continue;
+    let dateSet = datesToReleaseBySeries.get(excRef.seriesId);
+    if (!dateSet) {
+      dateSet = new Set<string>();
+      datesToReleaseBySeries.set(excRef.seriesId, dateSet);
+    }
+    dateSet.add(excRef.originDate);
+  }
+
+  for (const id of cmd.recordIds) {
+    await dp.deleteTombstone('records', id);
+  }
+
+  const invalidatedIds: UUIDv7[] = [...cmd.recordIds];
+  for (const orphan of orphanChildren) {
+    await dp.upsertRecord({ ...clone(orphan), parentId: null, hlcUpdated: '' });
+    invalidatedIds.push(orphan.id);
+  }
+
+  for (const [seriesId, releasedDates] of datesToReleaseBySeries.entries()) {
+    const parentSeries = (await dp.getRecord(seriesId)).record;
+    if (!parentSeries || parentSeries.deletedAt !== null || !isObj(parentSeries.facets?.recurrences)) continue;
+    const nextFacets = clone(parentSeries.facets);
+    const recFacet = clone(nextFacets.recurrences) as Record<string, unknown>;
+    let changed = removeReleasedDatesFromObj(recFacet, releasedDates);
+    if (isObj(recFacet.rule)) {
+      const ruleObj = clone(recFacet.rule) as Record<string, unknown>;
+      if (removeReleasedDatesFromObj(ruleObj, releasedDates)) {
+        recFacet.rule = ruleObj;
+        changed = true;
+      }
+    }
+    if (changed) {
+      nextFacets.recurrences = recFacet as JsonObject;
+      await dp.upsertRecord({ ...clone(parentSeries), facets: nextFacets, hlcUpdated: '' });
+      invalidatedIds.push(seriesId);
+    }
+  }
+
+  onInvalidated(dedupeIds(invalidatedIds));
+  return doneIrreversible([...cmd.recordIds], 'action.delete_permanently');
 }
 
 /** Active une brique mono-instance ou une instance `Option M1` en 1 transaction `Undo` (`I.4`). */
@@ -203,14 +340,39 @@ export async function execBriquePurgeZeroTraceStep(
   await ctx.dataPort.purgeBriqueFacet(
     cmd.carnetId, cmd.briqueId, check.instanceId ? { instanceId: check.instanceId } : undefined
   );
-  if (sp.kind === 'carnet') {
-    const nextPayload = clone(sp.payload);
-    const cur = Array.isArray(sp.payload.enabledModules) ? (sp.payload.enabledModules as string[]) : [];
+  const freshSpace = (await ctx.dataPort.getSpace(cmd.carnetId)).space ?? sp;
+  if (freshSpace.kind === 'carnet') {
+    const nextPayload = clone(freshSpace.payload);
+    const cur = Array.isArray(freshSpace.payload.enabledModules)
+      ? (freshSpace.payload.enabledModules as string[])
+      : [];
     nextPayload.enabledModules = cur.filter((id) => id !== check.facetKey);
+    const removeKeys: string[] = [check.facetKey];
     delete nextPayload[check.facetKey];
+    if (isObj(nextPayload.briqueConfigs)) {
+      const nextConfigs = clone(nextPayload.briqueConfigs);
+      if (check.facetKey in nextConfigs) {
+        delete nextConfigs[check.facetKey];
+        if (Object.keys(nextConfigs).length === 0) {
+          delete nextPayload.briqueConfigs;
+          removeKeys.push('briqueConfigs');
+        } else {
+          nextPayload.briqueConfigs = nextConfigs;
+        }
+      }
+    }
+    if (check.briqueId === 'priorites') {
+      delete nextPayload.customPriorities;
+      delete nextPayload.defaultPriority;
+      removeKeys.push('customPriorities', 'defaultPriority');
+    }
+    if (check.briqueId === 'durees') {
+      delete nextPayload.defaultDurationMinutes;
+      removeKeys.push('defaultDurationMinutes');
+    }
     await ctx.dataPort.upsertSpace(
-      { ...clone(sp), payload: nextPayload, hlcUpdated: '' },
-      { removePayloadKeys: [check.facetKey] }
+      { ...clone(freshSpace), payload: nextPayload, hlcUpdated: '' },
+      { removePayloadKeys: removeKeys }
     );
   }
   onPurged(cmd.carnetId);

@@ -180,6 +180,7 @@ export type CommandErrorCode =
   | 'LOCKED_VAULT'
   | 'ENTITLEMENT_RESTRICTED'
   | 'AI_HUMAN_CONFIRMATION_REQUIRED'
+  | 'MODULE_DISABLED'
   | 'QUOTA_EXCEEDED'
   | 'CONFLICT'
   | 'VALIDATION_ERROR';
@@ -190,6 +191,7 @@ export type CommandExecutionResult =
       readonly ok: true;
       readonly affectedIds: readonly UUIDv7[];
       readonly transactionId?: UUIDv7;
+      readonly parentDetachedToRoot?: boolean;
     }
   | {
       readonly ok: false;

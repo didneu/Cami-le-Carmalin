@@ -709,7 +709,7 @@ test('Commandes avancées — propagation WBS, transfert inter-Carnets + liens, 
   try {
     const carnetA = generateUuidV7(env.nextNow());
     const carnetB = generateUuidV7(env.nextNow());
-    await env.client.upsertSpace(makeSpace({ id: carnetA, kind: 'carnet', name: 'Source A' }));
+    await env.client.upsertSpace(makeSpace({ id: carnetA, kind: 'carnet', name: 'Source A', payload: { enabledModules: ['recurrences'] } }));
     await env.client.upsertSpace(makeSpace({ id: carnetB, kind: 'carnet', name: 'Destination B' }));
 
     const parentId = generateUuidV7(env.nextNow());
@@ -783,33 +783,33 @@ test('Commandes avancées — propagation WBS, transfert inter-Carnets + liens, 
     assert.equal((await env.client.getRecord(parentId)).record?.statusCode, 'active');
     assert.equal((await env.client.getRecord(childId)).record?.trashedAtMs, null);
 
-    // Récurrence idempotente (2 appels avec même recurrenceOriginKey -> 1 seule occurrence matérialisée)
+    // Récurrence : detach_recurrence idempotent sur occIdx: 2 & verrou Q9 rejetant complete_recurrence non-maître
+    await env.bus.dispatch({ kind: 'brique.enable', carnetId: carnetB, briqueId: 'recurrences' });
     const occKey = { seriesId: parentId, originDate: '2026-06-15', occIdx: 2 };
-    const comp1 = await env.bus.dispatch({
+    const nonMasterComp = await env.bus.dispatch({
       kind: 'record.complete_recurrence',
       seriesRecordId: parentId,
       idempotencyKey: occKey,
       completedAtMs: env.nextNow(),
     });
-    const comp2 = await env.bus.dispatch({
-      kind: 'record.complete_recurrence',
-      seriesRecordId: parentId,
-      idempotencyKey: occKey,
-      completedAtMs: env.nextNow(),
-    });
-    assert.equal(comp1.ok, true);
-    assert.equal(comp2.ok, true);
-    if (comp1.ok && comp2.ok) assert.deepEqual(comp1.affectedIds, comp2.affectedIds);
-
-    const detachRes = await env.bus.dispatch({
+    assert.equal(nonMasterComp.ok, false);
+    const detach1 = await env.bus.dispatch({
       kind: 'record.detach_recurrence',
       seriesRecordId: parentId,
       idempotencyKey: occKey,
       overridePatch: { title: 'Occurrence Detachee' },
     });
-    assert.equal(detachRes.ok, true);
-    if (detachRes.ok) {
-      assert.equal((await env.client.getRecord(detachRes.affectedIds[0])).record?.title, 'Occurrence Detachee');
+    const detach2 = await env.bus.dispatch({
+      kind: 'record.detach_recurrence',
+      seriesRecordId: parentId,
+      idempotencyKey: occKey,
+      overridePatch: { title: 'Occurrence Detachee' },
+    });
+    assert.equal(detach1.ok, true);
+    assert.equal(detach2.ok, true);
+    if (detach1.ok && detach2.ok) {
+      assert.deepEqual(detach1.affectedIds, detach2.affectedIds);
+      assert.equal((await env.client.getRecord(detach1.affectedIds[0])).record?.title, 'Occurrence Detachee');
     }
   } finally {
     env.cleanup();
@@ -1022,6 +1022,7 @@ test('Sous-tranche 4.1a.8 (I.6 & I.8) — corbeille preTrashStatus/orphelin, ré
     // 3. Réouverture auto d'ancêtres ('termine' & 'archivable') en 1 Undo + opt-out skipReopenAncestors
     await env.bus.dispatch({ kind: 'record.update', recordId: cId, patch: { statusCode: 'termine' } });
     await env.bus.dispatch({ kind: 'record.update', recordId: pId, patch: { statusCode: 'termine' } });
+    await env.bus.dispatch({ kind: 'record.update', recordId: gpId, patch: { statusCode: 'archivable' } });
     await env.bus.dispatch({
       kind: 'record.update',
       recordId: cId,
@@ -1080,7 +1081,7 @@ test('Sous-tranche 4.1a.8 (I.7) — récurrences O(1), retrait règle, statusBef
   const env = await createTestEnv();
   try {
     const cid = generateUuidV7(env.nextNow());
-    await env.client.upsertSpace(makeSpace({ id: cid, kind: 'carnet', name: 'Carnet Récurrences' }));
+    await env.client.upsertSpace(makeSpace({ id: cid, kind: 'carnet', name: 'Carnet Récurrences', payload: { enabledModules: ['recurrences'] } }));
 
     let originLookupCalls = 0;
     let queryRecordsCalls = 0;
@@ -1119,7 +1120,7 @@ test('Sous-tranche 4.1a.8 (I.7) — récurrences O(1), retrait règle, statusBef
       record: makeRecord({
         id: seriesId, ownerCarnetId: cid, title: 'Série Hebdo', statusCode: 'en_attente',
         timeMode: 'date_only', startLocal: '2026-06-01', startUtcMs: Date.UTC(2026, 5, 1),
-        facets: { recurrences: { freq: 'weekly', interval: 1 } },
+        facets: { recurrences: { frequency: 'weekly', interval: 1 } },
       }),
     });
     await spyBus.dispatch({
@@ -1136,52 +1137,46 @@ test('Sous-tranche 4.1a.8 (I.7) — récurrences O(1), retrait règle, statusBef
       }),
     });
 
-    // Complétion sans cloneSubtree : 1 appel O(1) et 0 scan queryRecords !
+    // Détachement O(1) : 1 appel originLookup et 0 scan queryRecords !
     queryRecordsCalls = 0;
     const occ1Res = await spyBus.dispatch({
-      kind: 'record.complete_recurrence',
+      kind: 'record.detach_recurrence',
       seriesRecordId: seriesId,
       idempotencyKey: { seriesId, originDate: '2026-06-08', occIdx: 1 },
-      completedAtMs: env.nextNow(),
+      overridePatch: { title: 'Occ 1 Détachée' },
     });
     assert.equal(occ1Res.ok, true);
     assert.equal(originLookupCalls, 1);
     assert.equal(queryRecordsCalls, 0);
     if (occ1Res.ok) {
       const occ1 = (await env.client.getRecord(occ1Res.affectedIds[0])).record!;
-      assert.equal(occ1.statusCode, 'termine');
       assert.deepEqual(occ1.facets.recurrences, {
+        enabled: false,
         parentSeriesId: seriesId,
         originDate: '2026-06-08',
         occIdx: 1,
-        isException: false,
+        isException: true,
       });
-      assert.equal((occ1.facets.core as Record<string, unknown>)?.statusBeforeComplete, 'en_attente');
     }
 
-    // Complétion avec cloneSubtree: true -> clone la sous-tâche active décalée de +14j (ignore la close), 1 Undo efface tout
-    const occ2Res = await spyBus.dispatch({
+    // Complétion maître Q9 Option 2 avec cloneSubtree: true -> clone la sous-tâche active sur le clone H + Undo
+    const occ0Res = await spyBus.dispatch({
       kind: 'record.complete_recurrence',
       seriesRecordId: seriesId,
-      idempotencyKey: { seriesId, originDate: '2026-06-15', occIdx: 2 },
+      idempotencyKey: { seriesId, originDate: '2026-06-01', occIdx: 0 },
       completedAtMs: env.nextNow(),
       cloneSubtree: true,
     });
-    assert.equal(occ2Res.ok, true);
-    if (occ2Res.ok) {
-      assert.equal(occ2Res.affectedIds.length, 2);
-      const [occ2Id, clonedChildId] = occ2Res.affectedIds;
-      const clonedChild = (await env.client.getRecord(clonedChildId)).record!;
-      assert.equal(clonedChild.parentId, occ2Id);
-      assert.equal(clonedChild.startLocal, '2026-06-16');
-      assert.equal(clonedChild.recurrenceOriginKey, null);
-
+    assert.equal(occ0Res.ok, true);
+    if (occ0Res.ok) {
+      assert.ok(occ0Res.affectedIds.length >= 2);
+      const histId = occ0Res.affectedIds.find((id) => id !== seriesId)!;
+      assert.equal((await env.client.getRecord(histId)).record?.recurrenceOriginKey, null);
       assert.equal((await spyBus.undo(cid)).ok, true);
-      assert.equal((await env.client.getRecord(occ2Id)).record, null);
-      assert.equal((await env.client.getRecord(clonedChildId)).record, null);
+      assert.equal((await env.client.getRecord(histId)).record, null);
     }
 
-    // Série déjà close ('archivable') -> aucun statusBeforeComplete mensonger écrit
+    // Série déjà close ('archivable') -> rejetée par le verrou maître Q9 Option 2
     const closedSeriesId = generateUuidV7(env.nextNow());
     await spyBus.dispatch({
       kind: 'record.create',
@@ -1190,14 +1185,10 @@ test('Sous-tranche 4.1a.8 (I.7) — récurrences O(1), retrait règle, statusBef
     const closedOcc = await spyBus.dispatch({
       kind: 'record.complete_recurrence',
       seriesRecordId: closedSeriesId,
-      idempotencyKey: { seriesId: closedSeriesId, originDate: '2026-06-22', occIdx: 1 },
+      idempotencyKey: { seriesId: closedSeriesId, originDate: '2026-06-22', occIdx: 0 },
       completedAtMs: env.nextNow(),
     });
-    assert.equal(closedOcc.ok, true);
-    if (closedOcc.ok) {
-      const occ = (await env.client.getRecord(closedOcc.affectedIds[0])).record!;
-      assert.equal((occ.facets.core as Record<string, unknown> | undefined)?.statusBeforeComplete, undefined);
-    }
+    assert.equal(closedOcc.ok, false);
   } finally {
     env.cleanup();
   }
@@ -1345,7 +1336,7 @@ test('Audit 4.1a — P0.2 (Zéro Trace spaces.payload + Pass-Through) & P1.3/2A 
         id: cid,
         kind: 'carnet',
         name: 'Carnet Audit P0.2/P1.3',
-        payload: { enabledModules: [] },
+        payload: { enabledModules: ['recurrences'] },
         unknownFields: { futureV3Flag: 'keep-me' },
       })
     );
@@ -1398,10 +1389,10 @@ test('Audit 4.1a — P0.2 (Zéro Trace spaces.payload + Pass-Through) & P1.3/2A 
     });
     const occKey = { seriesId, originDate: '2026-07-08', occIdx: 1 };
     const firstDone = await env.bus.dispatch({
-      kind: 'record.complete_recurrence',
+      kind: 'record.detach_recurrence',
       seriesRecordId: seriesId,
       idempotencyKey: occKey,
-      completedAtMs: env.nextNow(),
+      overridePatch: { title: 'Exception 1' },
     });
     assert.equal(firstDone.ok, true);
     const oldOccId = firstDone.ok ? firstDone.affectedIds[0] : '';
@@ -1459,32 +1450,34 @@ test('Prompt 2 — complete/detach_recurrence sur primaryDateField start & custo
   };
   try {
     const [cStart, cCustom] = [generateUuidV7(env.nextNow()), generateUuidV7(env.nextNow())];
-    await env.client.upsertSpace(makeSpace({ id: cStart, kind: 'carnet', name: 'C Start', payload: { primaryDateField: 'start' } }));
-    await env.client.upsertSpace(makeSpace({ id: cCustom, kind: 'carnet', name: 'C Custom', payload: { primaryDateField: 'custom:date_suivi' } }));
+    await env.client.upsertSpace(makeSpace({ id: cStart, kind: 'carnet', name: 'C Start', payload: { primaryDateField: 'start', enabledModules: ['recurrences'] } }));
+    await env.client.upsertSpace(makeSpace({ id: cCustom, kind: 'carnet', name: 'C Custom', payload: { primaryDateField: 'custom:date_suivi', enabledModules: ['recurrences'] } }));
     const sStartId = await addSeries({
       ownerCarnetId: cStart, title: 'Série Début', timeMode: 'zoned',
       startLocal: '2026-06-01T09:30:00', startTz: 'Europe/Paris', startUtcMs: localIsoToUtcMs('2026-06-01T09:30:00', 'Europe/Paris'),
-      facets: { core: { note: 'keep-start' }, recurrences: { freq: 'weekly', interval: 1 } },
+      facets: { core: { note: 'keep-start' }, recurrences: { frequency: 'weekly', interval: 1 } },
     });
-    const occStart = await runOcc('record.complete_recurrence', cStart, sStartId, '2026-06-08', 1);
+    await runOcc('record.complete_recurrence', cStart, sStartId, '2026-06-01', 0);
+    const occStart = (await env.client.getRecord(sStartId)).record!;
     assert.equal(occStart.startLocal, '2026-06-08T09:30:00');
     assert.equal(occStart.startUtcMs, localIsoToUtcMs('2026-06-08T09:30:00', 'Europe/Paris'));
     assert.equal((await env.bus.undo(cStart)).ok, true);
-    assert.equal((await env.client.getRecord(occStart.id)).record, null);
+    assert.equal((await env.client.getRecord(sStartId)).record?.startLocal, '2026-06-01T09:30:00');
     assert.equal((await runOcc('record.detach_recurrence', cStart, sStartId, '2026-06-15', 2)).startLocal, '2026-06-15T09:30:00');
     const sCustId = await addSeries({
       ownerCarnetId: cCustom, title: 'Série Custom',
-      facets: { custom: { date_suivi: '2026-06-01T08:45:00', ref: 'R42' }, core: { tag: 'ok' }, recurrences: { freq: 'weekly', interval: 1 } },
+      facets: { custom: { date_suivi: '2026-06-01T08:45:00', ref: 'R42' }, core: { tag: 'ok' }, recurrences: { frequency: 'weekly', interval: 1 } },
     });
-    const occCust = await runOcc('record.complete_recurrence', cCustom, sCustId, '2026-06-08', 1);
+    await runOcc('record.complete_recurrence', cCustom, sCustId, '2026-06-01', 0);
+    const occCust = (await env.client.getRecord(sCustId)).record!;
     assert.equal(occCust.startLocal, null);
     assert.deepEqual(occCust.facets.custom, { date_suivi: '2026-06-08T08:45:00', ref: 'R42' });
     assert.equal((occCust.facets.core as Record<string, unknown>)?.tag, 'ok');
     assert.equal((await env.bus.undo(cCustom)).ok, true);
-    assert.equal((await env.client.getRecord(occCust.id)).record, null);
+    assert.deepEqual((await env.client.getRecord(sCustId)).record?.facets.custom, { date_suivi: '2026-06-01T08:45:00', ref: 'R42' });
     assert.deepEqual((await runOcc('record.detach_recurrence', cCustom, sCustId, '2026-06-15', 2)).facets.custom, { date_suivi: '2026-06-15T08:45:00', ref: 'R42' });
     const sEmptyId = await addSeries({ ownerCarnetId: cCustom, title: 'Série Sans Date', facets: { custom: { ref: 'EMPTY' }, core: { tag: 'keep' } } });
-    const occEmpty = await runOcc('record.complete_recurrence', cCustom, sEmptyId, '2026-06-22', 1);
+    const occEmpty = await runOcc('record.detach_recurrence', cCustom, sEmptyId, '2026-06-22', 1);
     assert.equal(occEmpty.startLocal, null);
     assert.deepEqual(occEmpty.facets.custom, { ref: 'EMPTY', date_suivi: '2026-06-22' });
     assert.equal((await env.bus.undo(cCustom)).ok, true);
