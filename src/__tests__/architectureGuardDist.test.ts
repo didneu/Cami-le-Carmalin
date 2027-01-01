@@ -10,11 +10,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  collectPreventiveSizeWarnings,
   detectLegacyDeadButtonClasses,
   detectSqlTableInterpolationInDataEngine,
   detectUnsafeConfirmedDoubleCheck,
   detectUtcDateSliceInUiOrBriques,
+} from './architectureBrowserAndCssGuard.ts';
+import {
+  collectPreventiveSizeWarnings,
   runCanonicalGuardSelfTests,
   validateCanonicalBriqueIds,
   validateWorkerRpcContracts,
@@ -26,6 +28,7 @@ import {
   detectUnsafeDomAssertions,
   validateAllTestFilesRegisteredInPackageTest,
   validateDistBootBundleBudget,
+  validateDistBootBundleBudgetWithWarning,
   validateDistLazyComputeEngines,
   validateDistOfflineBundle,
   validatePackageTestTimeouts,
@@ -55,7 +58,7 @@ function collectFilesRecursive(
   return results.sort();
 }
 
-test('Garde-fou v2 — Conformité prod hors-ligne dist/, précache docs/**/*.html (P0.4) & chunks paresseux', () => {
+test('Garde-fou v2 — Conformité prod hors-ligne dist/, précache docs/**/*.html (P0.4) & chunks paresseux', (t) => {
   const rootDir = process.cwd();
   const distDir = path.join(rootDir, 'dist');
   const distViolations = validateDistOfflineBundle(distDir);
@@ -64,8 +67,11 @@ test('Garde-fou v2 — Conformité prod hors-ligne dist/, précache docs/**/*.ht
   const lazyViolations = validateDistLazyComputeEngines(distDir);
   assert.deepEqual(lazyViolations, [], `Violations moteurs paresseux dist/ :\n${lazyViolations.join('\n')}`);
 
-  const bootBudgetViolations = validateDistBootBundleBudget(distDir);
-  assert.deepEqual(bootBudgetViolations, [], `Budget bundle boot dist/ :\n${bootBudgetViolations.join('\n')}`);
+  const bootReport = validateDistBootBundleBudgetWithWarning(distDir);
+  for (const warning of bootReport.warnings) {
+    t.diagnostic(warning);
+  }
+  assert.deepEqual(bootReport.violations, [], `Budget bundle boot dist/ :\n${bootReport.violations.join('\n')}`);
 
   if (fs.existsSync(distDir)) {
     const swContent = fs.readFileSync(path.join(distDir, 'sw.js'), 'utf8');

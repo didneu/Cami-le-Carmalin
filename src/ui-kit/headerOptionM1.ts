@@ -113,14 +113,29 @@ export function createHeaderOptionM1(
     panel.setAttribute('aria-label', ariaLabel);
     buildBody(panel);
     backdrop.appendChild(panel);
-    const onBackdrop = (ev: Event): void => {
-      if (ev.target === backdrop) closePopovers();
+    let pointerDownSeen = false;
+    let pointerDownOnBackdrop = false;
+    const onBackdropPointerDown = (ev: Event): void => {
+      pointerDownSeen = true;
+      pointerDownOnBackdrop = ev.target === backdrop;
     };
+    const onBackdrop = (ev: Event): void => {
+      const startedInside = pointerDownSeen && !pointerDownOnBackdrop;
+      pointerDownSeen = false;
+      pointerDownOnBackdrop = false;
+      if (ev.target === backdrop && !startedInside) closePopovers();
+    };
+    backdrop.addEventListener('pointerdown', onBackdropPointerDown);
+    backdrop.addEventListener('mousedown', onBackdropPointerDown);
     backdrop.addEventListener('click', onBackdrop);
     doc.body.appendChild(backdrop);
     activePopoverEl = backdrop;
     activePopoverId = id;
-    activePopoverCleanup = () => backdrop.removeEventListener('click', onBackdrop);
+    activePopoverCleanup = () => {
+      backdrop.removeEventListener('pointerdown', onBackdropPointerDown);
+      backdrop.removeEventListener('mousedown', onBackdropPointerDown);
+      backdrop.removeEventListener('click', onBackdrop);
+    };
     overlayStack.push({
       id,
       kind: 'popover',

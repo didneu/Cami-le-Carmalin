@@ -147,25 +147,81 @@ export function validateDistLazyComputeEngines(distDirAbs: string): string[] {
 /** Plafond mécanique du chunk principal boot (`< 500 kB`, zéro warning Vite). */
 export const DIST_BOOT_CHUNK_MAX_BYTES = 500_000;
 
+/** Seuil d'alerte préventive non bloquante (`440 kB`, `88 %` de `500 kB` — `G-2`). */
+export const DIST_BOOT_CHUNK_WARNING_BYTES = 440_000;
+
+/** Résultat enrichi du contrôle bundle boot (`G-2`). */
+export interface DistBootBudgetReport {
+  readonly violations: string[];
+  readonly warnings: string[];
+  readonly bootFile: string | null;
+  readonly byteSize: number | null;
+}
+
+/**
+ * Détecte un bundle `dist/assets/index-*.js` non minifié (build dev accidentel / diagnostic `compile_applet`).
+ */
+export function detectUnminifiedBootBundle(bootContent: string): boolean {
+  const nonEmptyLines = bootContent.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (nonEmptyLines.length === 0) return false;
+  const avgLineLen = bootContent.length / nonEmptyLines.length;
+  return nonEmptyLines.length >= 20 && avgLineLen < 120;
+}
+
+/**
+ * Contrôle `G-2` complet : vérifie la minification prod de `dist/assets/index-*.js`,
+ * bloque si `>= 500 kB` et émet une alerte préventive non bloquante si `>= 440 kB`.
+ */
+export function validateDistBootBundleBudgetWithWarning(
+  distDirAbs: string,
+  maxBytes: number = DIST_BOOT_CHUNK_MAX_BYTES,
+  warningBytes: number = DIST_BOOT_CHUNK_WARNING_BYTES
+): DistBootBudgetReport {
+  if (!fs.existsSync(distDirAbs)) {
+    return { violations: [], warnings: [], bootFile: null, byteSize: null };
+  }
+  const assetsDir = path.join(distDirAbs, 'assets');
+  if (!fs.existsSync(assetsDir)) {
+    return { violations: [], warnings: [], bootFile: null, byteSize: null };
+  }
+
+  const entries = fs.readdirSync(assetsDir);
+  const bootEntry = entries.find((entry) => /^index-[A-Za-z0-9_-]+\.js$/.test(entry));
+  if (!bootEntry) {
+    return { violations: [], warnings: [], bootFile: null, byteSize: null };
+  }
+
+  const bootPath = path.join(assetsDir, bootEntry);
+  const byteSize = fs.statSync(bootPath).size;
+  const bootContent = fs.readFileSync(bootPath, 'utf8');
+  const violations: string[] = [];
+  const warnings: string[] = [];
+
+  if (detectUnminifiedBootBundle(bootContent)) {
+    violations.push(
+      `Bundle prod non minifié détecté : dist/assets/${bootEntry} (exécuter compile_applet / npm run build pour générer un build Vite minifié, G-2)`
+    );
+  }
+
+  if (byteSize >= maxBytes) {
+    violations.push(
+      `Budget bundle boot dépassé : dist/assets/${bootEntry} pèse ${(byteSize / 1000).toFixed(2)} kB (plafond strict < ${(maxBytes / 1000).toFixed(0)} kB — charger les modules lourds via import() dynamique)`
+    );
+  } else if (byteSize >= warningBytes) {
+    const pct = ((byteSize / maxBytes) * 100).toFixed(1);
+    warnings.push(
+      `Alerte préventive bundle boot (G-2) : dist/assets/${bootEntry} pèse ${(byteSize / 1000).toFixed(2)} kB (${pct} % du plafond ${(maxBytes / 1000).toFixed(0)} kB, seuil d'alerte ${(warningBytes / 1000).toFixed(0)} kB)`
+    );
+  }
+
+  return { violations, warnings, bootFile: bootEntry, byteSize };
+}
+
 export function validateDistBootBundleBudget(
   distDirAbs: string,
   maxBytes: number = DIST_BOOT_CHUNK_MAX_BYTES
 ): string[] {
-  if (!fs.existsSync(distDirAbs)) return [];
-  const assetsDir = path.join(distDirAbs, 'assets');
-  if (!fs.existsSync(assetsDir)) return [];
-
-  const entries = fs.readdirSync(assetsDir);
-  const bootEntry = entries.find((entry) => /^index-[A-Za-z0-9_-]+\.js$/.test(entry));
-  if (!bootEntry) return [];
-
-  const byteSize = fs.statSync(path.join(assetsDir, bootEntry)).size;
-  if (byteSize >= maxBytes) {
-    return [
-      `Budget bundle boot dépassé : dist/assets/${bootEntry} pèse ${(byteSize / 1000).toFixed(2)} kB (plafond strict < ${(maxBytes / 1000).toFixed(0)} kB — charger les modules lourds via import() dynamique)`,
-    ];
-  }
-  return [];
+  return validateDistBootBundleBudgetWithWarning(distDirAbs, maxBytes).violations;
 }
 
 export function validateTestHarnessesAntiFreeze(helpers: Map<string, string>): string[] {

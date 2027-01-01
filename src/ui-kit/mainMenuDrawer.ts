@@ -148,13 +148,24 @@ export function createMainMenuDrawer(props: MainMenuDrawerProps): MainMenuDrawer
     }
   };
 
+  let pointerDownSeen = false;
+  let pointerDownOnBackdrop = false;
+  const onBackdropPointerDown = (ev: Event): void => {
+    pointerDownSeen = true;
+    pointerDownOnBackdrop = ev.target === backdrop;
+  };
   const onCloseClick = (): void => close('close_button');
   const onBackdropClick = (ev: Event): void => {
-    if (ev.target === backdrop) close('backdrop');
+    const startedInside = pointerDownSeen && !pointerDownOnBackdrop;
+    pointerDownSeen = false;
+    pointerDownOnBackdrop = false;
+    if (ev.target === backdrop && !startedInside) close('backdrop');
   };
 
   versionBtn.addEventListener('click', onVersionClick);
   closeBtn.addEventListener('click', onCloseClick);
+  backdrop.addEventListener('pointerdown', onBackdropPointerDown);
+  backdrop.addEventListener('mousedown', onBackdropPointerDown);
   backdrop.addEventListener('click', onBackdropClick);
 
   function close(reason: OverlayCloseReason = 'programmatic'): void {
@@ -196,6 +207,8 @@ export function createMainMenuDrawer(props: MainMenuDrawerProps): MainMenuDrawer
       close('programmatic');
       versionBtn.removeEventListener('click', onVersionClick);
       closeBtn.removeEventListener('click', onCloseClick);
+      backdrop.removeEventListener('pointerdown', onBackdropPointerDown);
+      backdrop.removeEventListener('mousedown', onBackdropPointerDown);
       backdrop.removeEventListener('click', onBackdropClick);
     },
   };

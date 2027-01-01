@@ -746,8 +746,8 @@ test('Garde-fou v2 — Tables des matières enrichies, source unique SAF (§5.1)
       (f) =>
         f.endsWith('.md') &&
         !tocExempt.has(f) &&
-        !f.endsWith('-PROMPTS_ACTIFS.md') &&
-        !f.endsWith('-PLANNING_PROMPTS_FREETIER.md')
+        !f.endsWith('PROMPTS_ACTIFS.md') &&
+        !f.endsWith('PLANNING_PROMPTS_FREETIER.md')
     );
   assert.ok(mdFiles.includes('REGLES_CONCEPTION_DEV.md'), 'REGLES_CONCEPTION_DEV.md doit être contrôlé');
   assert.ok(mdFiles.includes('REGLES_UI_UX.md'), 'REGLES_UI_UX.md doit être contrôlé');

@@ -290,6 +290,72 @@ export function validateStandaloneDocsHtml(docsHtmlMap: ReadonlyMap<string, stri
 }
 
 /**
+ * `G-4` (volet doc) : vérifie la correspondance bidirectionnelle des numéros `Prompt X`
+ * entre `PROMPTS_ACTIFS.md` (`## Prompt X`) et `PLANNING_PROMPTS_FREETIER.md` (`**Prompt X**` ou `## Prompt X`).
+ */
+export function validatePromptsPlanningSync(
+  promptsContent: string,
+  planningContent: string
+): string[] {
+  const promptsCleaned = stripFencedCodeBlocks(promptsContent);
+  const planningCleaned = stripFencedCodeBlocks(planningContent);
+
+  const activePrompts = new Set<string>();
+  for (const m of promptsCleaned.matchAll(/^##\s+Prompt\s+(\d+)\b/gm)) {
+    if (m[1]) activePrompts.add(m[1]);
+  }
+
+  const planningPrompts = new Set<string>();
+  for (const m of planningCleaned.matchAll(/(?:^##\s+Prompt\s+|\*\*Prompt\s+)(\d+)\b/gm)) {
+    if (m[1]) planningPrompts.add(m[1]);
+  }
+
+  const violations: string[] = [];
+  for (const num of Array.from(activePrompts).sort((a, b) => Number(a) - Number(b))) {
+    if (!planningPrompts.has(num)) {
+      violations.push(
+        `Désynchronisation PROMPTS_ACTIFS.md ↔ PLANNING_PROMPTS_FREETIER.md : "## Prompt ${num}" absent du planning (G-4)`
+      );
+    }
+  }
+  for (const num of Array.from(planningPrompts).sort((a, b) => Number(a) - Number(b))) {
+    if (!activePrompts.has(num)) {
+      violations.push(
+        `Désynchronisation PLANNING_PROMPTS_FREETIER.md ↔ PROMPTS_ACTIFS.md : "Prompt ${num}" absent de PROMPTS_ACTIFS.md (G-4)`
+      );
+    }
+  }
+  return violations;
+}
+
+/**
+ * `G-4` (volet scripts) : vérifie que tout `npm run <script>` cité dans `PROMPTS_ACTIFS.md`
+ * existe dans `package.json`.
+ */
+export function validatePromptsNpmScripts(
+  promptsContent: string,
+  pkgJson: { scripts?: Record<string, string> }
+): string[] {
+  const knownScripts = new Set(Object.keys(pkgJson.scripts ?? {}));
+  const citedScripts = new Set<string>();
+
+  for (const m of promptsContent.matchAll(/\bnpm\s+run\s+([a-zA-Z0-9:_-]+)/g)) {
+    const scriptName = m[1];
+    if (scriptName) citedScripts.add(scriptName);
+  }
+
+  const violations: string[] = [];
+  for (const scriptName of Array.from(citedScripts).sort()) {
+    if (!knownScripts.has(scriptName)) {
+      violations.push(
+        `PROMPTS_ACTIFS.md référence un script absent de package.json : "npm run ${scriptName}" (G-4)`
+      );
+    }
+  }
+  return violations;
+}
+
+/**
  * Auto-tests synthétiques prouvant que chacun des 4 garde-fous détecte bien les violations réelles
  * et accepte les documents conformes.
  */

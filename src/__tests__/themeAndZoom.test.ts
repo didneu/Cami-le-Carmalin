@@ -32,6 +32,7 @@ import {
   applyZoomPrefs,
   clampDataScalePct,
   clampUiScalePct,
+  getActiveTheme,
   getActiveZoomPrefs,
   resetZoomPrefs,
   stepZoomPct,
@@ -525,3 +526,88 @@ test('Theme — Tokens Rose/Magenta framboise --cami-overdue-* dans les 4 thème
   }
 });
 
+test('Couture C4-8 — Résolution des 5 tokens CSS manquants et rafraîchissement getActiveTheme / ?theme=', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const tokensCss = fs.readFileSync(path.join(process.cwd(), 'src/theme/tokens.css'), 'utf8');
+  const baseCss = fs.readFileSync(path.join(process.cwd(), 'src/theme/base.css'), 'utf8');
+
+  const expectedTokens: ReadonlyArray<[string, string]> = [
+    ['--cami-surface-elevated', 'var(--cami-surface-alt)'],
+    ['--cami-focus-ring', 'var(--cami-focus)'],
+    ['--cami-on-accent', 'var(--cami-accent-on-solid)'],
+    ['--cami-radius-pill', 'var(--cami-radius-full)'],
+    ['--cami-font-2xl', '28px'],
+  ];
+  for (const [token, expectedValue] of expectedTokens) {
+    assert.ok(
+      tokensCss.includes(`${token}: ${expectedValue};`),
+      `tokens.css doit définir ${token}: ${expectedValue}; (C4-8)`
+    );
+  }
+
+  // Vérifie que les boutons actifs de récurrence utilisent --cami-accent-solid / --cami-accent-on-solid (WCAG AA)
+  assert.ok(
+    baseCss.includes('.cami-brique-recurrence-day-btn[aria-pressed="true"]') &&
+      baseCss.includes('background-color: var(--cami-accent-solid);') &&
+      baseCss.includes('color: var(--cami-accent-on-solid);'),
+    'Les boutons actifs de récurrence doivent garantir le contraste WCAG AA avec --cami-accent-solid / --cami-accent-on-solid'
+  );
+
+  // Vérifie le rafraîchissement dynamique de getActiveTheme() et de ?theme= après changement de thème
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const win = harness.window as unknown as Window;
+    const { openTemplateFirstOpenNoticeModal } = await import('../renderer/templateRegistry.ts');
+    const { createNavigationOverlayStack } = await import('../ui-kit/modalStack.ts');
+    const stack = createNavigationOverlayStack({ doc, win });
+    const blueprint = {
+      templateId: '01-carnet-echeances',
+      publicGroup: 'particuliers' as const,
+      titleKey: 'template.01.title',
+      descriptionKey: 'template.01.description',
+      noticeHtmlId: '01-carnet-echeances',
+      iconId: '1B',
+      defaultToneId: '1' as const,
+      defaultTimeMode: 'date_only' as const,
+      defaultViewId: 'list',
+      allowedViewIds: ['list'],
+      defaultEnabledModules: ['priorites'],
+      defaultCategoryId: null,
+      defaultVisibleFieldIds: ['title'],
+      defaultFields: [],
+      defaultStatus: 'active' as const,
+      defaultPriority: 'normale' as const,
+      hideCompletedByDefault: true,
+      hideArchivableByDefault: true,
+      hideRecurrencesByDefault: false,
+      schemaVersion: 1,
+    };
+
+    applyTheme('dark', harness.document, false);
+    assert.equal(getActiveTheme(harness.document), 'dark');
+    applyTheme('forest', harness.document, false);
+    assert.equal(getActiveTheme(harness.document), 'forest');
+
+    const modal = openTemplateFirstOpenNoticeModal({
+      blueprint,
+      userProfile: { dismissedTemplateNotices: [] },
+      onDismissTemplateNotice: async () => undefined,
+      doc,
+      stack,
+      currentTheme: getActiveTheme(harness.document),
+    });
+    assert.ok(modal, 'La modale de notice doit être ouverte');
+    const link = modal.element.querySelector('a.cami-template-notice-link') as HTMLAnchorElement | null;
+    assert.ok(link, 'Le lien vers la notice HTML doit exister');
+    assert.ok(
+      (link.href || link.getAttribute('href') || '').includes('?theme=forest'),
+      'Le lien Notice HTML doit refléter le thème actif courant (?theme=forest)'
+    );
+    await modal.close('programmatic');
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});

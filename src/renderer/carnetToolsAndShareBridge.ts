@@ -245,13 +245,28 @@ export function createCarnetToolsAndShareBridge(
     panel.appendChild(listEl);
     backdrop.appendChild(panel);
 
+    let pointerDownSeen = false;
+    let pointerDownOnBackdrop = false;
+    const onBackdropPointerDown = (ev: Event): void => {
+      pointerDownSeen = true;
+      pointerDownOnBackdrop = ev.target === backdrop;
+    };
     const onBackdropClick = (ev: Event): void => {
-      if (ev.target === backdrop) {
+      const startedInside = pointerDownSeen && !pointerDownOnBackdrop;
+      pointerDownSeen = false;
+      pointerDownOnBackdrop = false;
+      if (ev.target === backdrop && !startedInside) {
         closeToolsMenuInternal('backdrop');
       }
     };
+    backdrop.addEventListener('pointerdown', onBackdropPointerDown);
+    backdrop.addEventListener('mousedown', onBackdropPointerDown);
     backdrop.addEventListener('click', onBackdropClick);
-    toolsPopoverCleanups.push(() => backdrop.removeEventListener('click', onBackdropClick));
+    toolsPopoverCleanups.push(() => {
+      backdrop.removeEventListener('pointerdown', onBackdropPointerDown);
+      backdrop.removeEventListener('mousedown', onBackdropPointerDown);
+      backdrop.removeEventListener('click', onBackdropClick);
+    });
 
     doc.body.appendChild(backdrop);
     toolsPopoverEl = backdrop;

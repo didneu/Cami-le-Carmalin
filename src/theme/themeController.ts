@@ -57,6 +57,7 @@ export interface DocumentLike {
 }
 
 let activeZoomPrefs: DeviceZoomPrefs = { ...DEFAULT_ZOOM_PREFS };
+let activeTheme: ThemeId = 'dark';
 
 /**
  * Borne et arrondit strictement le pourcentage de zoom des données [50..200] % (sécurisé contre NaN/Infinity).
@@ -98,10 +99,23 @@ export function getActiveZoomPrefs(): DeviceZoomPrefs {
 }
 
 /**
+ * Récupère le thème actif courant (en priorité depuis `data-theme` du DOM, sinon repli mémoire).
+ */
+export function getActiveTheme(doc?: DocumentLike): ThemeId {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? (document as unknown as DocumentLike) : undefined);
+  const attr = targetDoc?.documentElement?.getAttribute?.('data-theme');
+  if (attr && attr.trim().length > 0) {
+    return normalizeThemeId(attr);
+  }
+  return activeTheme;
+}
+
+/**
  * Applique le thème visuel sur le DOM (data-theme et meta theme-color) et le persiste dans le micro-cache.
  */
 export function applyTheme(theme: ThemeId, doc?: DocumentLike, persist = true): ThemeId {
   const safeTheme = normalizeThemeId(theme);
+  activeTheme = safeTheme;
   const targetDoc = doc ?? (typeof document !== 'undefined' ? (document as unknown as DocumentLike) : undefined);
 
   if (targetDoc?.documentElement) {

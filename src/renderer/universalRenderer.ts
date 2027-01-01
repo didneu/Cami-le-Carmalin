@@ -10,7 +10,7 @@ import type { SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
-import { DEFAULT_ZOOM_PREFS } from '../theme/themeController.ts';
+import { DEFAULT_ZOOM_PREFS, getActiveTheme } from '../theme/themeController.ts';
 import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
 import type { PermanentBannerStackController } from '../ui-kit/bannersAndOpfsScreens.ts';
 import { resolveDoc } from '../ui-kit/domUtils.ts';
@@ -235,7 +235,7 @@ export function createUniversalRenderer(
     getIncludeTrashed: () => includeTrashed,
     getOffset: () => offset,
     getReadOnly: () => currentReadOnly,
-    getCurrentTheme: () => currentTheme,
+    getCurrentTheme: () => (doc ? getActiveTheme(doc) : currentTheme),
     getLastActiveSpace: () => lastActiveSpace,
     setLastActiveSpace: (sp) => { lastActiveSpace = sp; },
     setCurrentReadOnly: (ro) => { currentReadOnly = ro; },
@@ -344,6 +344,7 @@ export function createUniversalRenderer(
       getDevMode: () => devMode,
       setDevMode: (v) => { devMode = v; },
       setZoomPrefs: (prefs) => { currentZoomPrefs = { ...prefs }; },
+      setCurrentTheme: (theme) => { currentTheme = theme; },
       getReadOnly: () => currentReadOnly,
       getIncludeTrashed: () => includeTrashed,
       getActiveCarnetId: () => activeCarnetId,

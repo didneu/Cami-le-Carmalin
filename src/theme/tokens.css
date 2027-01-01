@@ -16,6 +16,7 @@
   --cami-font-md: 14px;
   --cami-font-lg: 17px;
   --cami-font-xl: 22px;
+  --cami-font-2xl: 28px;
   --cami-line-height: 1.45;
 
   /* Rayons */
@@ -23,6 +24,12 @@
   --cami-radius-md: 8px;
   --cami-radius-lg: 12px;
   --cami-radius-full: 9999px;
+  --cami-radius-pill: var(--cami-radius-full);
+
+  /* Alias sémantiques résolus dynamiquement selon data-theme (C4-8) */
+  --cami-surface-elevated: var(--cami-surface-alt);
+  --cami-focus-ring: var(--cami-focus);
+  --cami-on-accent: var(--cami-accent-on-solid);
 
   /* Agrandissement dissocié par appareil (zéro transform: scale()) */
   --cami-scale-data: 1;

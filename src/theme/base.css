@@ -2382,9 +2382,9 @@ textarea.cami-field-control {
 }
 
 .cami-brique-recurrence-day-btn[aria-pressed="true"] {
-  background-color: var(--cami-accent);
+  background-color: var(--cami-accent-solid);
   border-color: var(--cami-accent);
-  color: var(--cami-on-accent);
+  color: var(--cami-accent-on-solid);
 }
 
 .cami-brique-recurrence-monthly {
@@ -2417,9 +2417,9 @@ textarea.cami-field-control {
 
 .cami-brique-recurrence-month-btn[aria-pressed="true"],
 .cami-brique-recurrence-week-btn[aria-pressed="true"] {
-  background-color: var(--cami-accent);
+  background-color: var(--cami-accent-solid);
   border-color: var(--cami-accent);
-  color: var(--cami-on-accent);
+  color: var(--cami-accent-on-solid);
 }
 
 .cami-brique-recurrence-week-row {

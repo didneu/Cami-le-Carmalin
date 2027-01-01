@@ -18,7 +18,7 @@ import type { EntitlementGate } from '../kernel/entitlementGate.ts';
 import { bridgeWorkerProgress, type ProgressBus } from '../kernel/progressBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
 import type { UserContext } from '../kernel/userContext.ts';
-import { applyDensity, applyZoomPrefs } from '../theme/themeController.ts';
+import { applyDensity, applyZoomPrefs, getActiveTheme } from '../theme/themeController.ts';
 import {
   createFixedContextActionBar,
   type FixedContextActionBarController,
@@ -104,6 +104,7 @@ export interface BuildShellChromeParams {
   readonly getDevMode: () => boolean;
   readonly setDevMode: (v: boolean) => void;
   readonly setZoomPrefs: (prefs: DeviceZoomPrefs) => void;
+  readonly setCurrentTheme?: (theme: string) => void;
   readonly getReadOnly: () => boolean;
   readonly getIncludeTrashed: () => boolean;
   readonly getActiveCarnetId: () => UUIDv7 | null;
@@ -266,6 +267,7 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     onSettingsApplied: async (s) => {
       p.setDevMode(s.devMode);
       p.setZoomPrefs({ ...s.zoomPrefs });
+      p.setCurrentTheme?.(getActiveTheme(p.doc));
       header?.update({
         buttonLabelMode: s.buttonLabelMode,
         showUnsecuredBadge: s.showUnsecuredBadge,

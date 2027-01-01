@@ -299,13 +299,28 @@ export function createViewFiltersAndZoomPanel(
     panelEl = panel;
     renderPanelContents(panel);
 
+    let pointerDownSeen = false;
+    let pointerDownOnBackdrop = false;
+    const onBackdropPointerDown = (ev: Event): void => {
+      pointerDownSeen = true;
+      pointerDownOnBackdrop = ev.target === backdrop;
+    };
     const onBackdropClick = (ev: Event): void => {
-      if (ev.target === backdrop) {
+      const startedInside = pointerDownSeen && !pointerDownOnBackdrop;
+      pointerDownSeen = false;
+      pointerDownOnBackdrop = false;
+      if (ev.target === backdrop && !startedInside) {
         closeInternal('backdrop', true);
       }
     };
+    backdrop.addEventListener('pointerdown', onBackdropPointerDown);
+    backdrop.addEventListener('mousedown', onBackdropPointerDown);
     backdrop.addEventListener('click', onBackdropClick);
-    panelCleanups.push(() => backdrop.removeEventListener('click', onBackdropClick));
+    panelCleanups.push(() => {
+      backdrop.removeEventListener('pointerdown', onBackdropPointerDown);
+      backdrop.removeEventListener('mousedown', onBackdropPointerDown);
+      backdrop.removeEventListener('click', onBackdropClick);
+    });
 
     backdrop.appendChild(panel);
     doc.body.appendChild(backdrop);
