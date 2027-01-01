@@ -1,32 +1,42 @@
-# Planning Free Tier & Suivi d'Exécution — Correctif `Option 2C`, Verrou Règles/Index (`A1` + `B1`), Audits (`C-1`–`C-6`), Arbitrage (`Prompt 9`), Capitalisation (`Prompt 10`) & Phase 8 (`Prompt 11`)
+# Planning Free Tier & Suivi d'Exécution — Plan Correctif Consolidé `C-1`–`C-6` (`Option A` : `84` IDs + `5` Détecteurs `§4.8` + `Prompt N+1`)
 
-> **Référence :** [`/regles-evolutions/PROMPTS_ACTIFS.md`](./PROMPTS_ACTIFS.md)
-> **Volume total :** `11` prompts (`1×Helium`, `10×Neon`) — Option 1 validée (`Prompt 10` = Capitalisation généraliste unifiée avant `Prompt 11` = Phase 8).
-> **Règles d'exécution :** **`1` prompt = `1` nouveau chat vierge** (obligatoire pour tous les prompts `[Neon]` et changement de nature Code ➔ Règles ➔ Audit ➔ Arbitrage ➔ Capitalisation ➔ Phase 8) · **`APP_VERSION` = `v2.0.0.0` inchangée** · `src/` strictement intact sur `Prompts 5`–`9`, `Prompt 10` Temps 1 et `Prompt 11` *(en `Prompt 10` Temps 2, édition de `src/__tests__/architecture*Guard*.ts` uniquement après accord explicite si `<= 5` fichiers, sinon injection en Phase 8)* · Push GitHub après chaque prompt validé.
+> **Référence :** [`/regles-evolutions/PROMPTS_ACTIFS.md`](./PROMPTS_ACTIFS.md) · **Source arbitrages :** [`/regles-evolutions/SUIVI_ECARTS_V1_V2.md`](./SUIVI_ECARTS_V1_V2.md) (`§4.7` & `§4.8`).
+> **Volume total :** `18` prompts (`17` correctifs DAG + `1` seul court `Prompt 18` `N+1` unique · **`2×Hydrogen`, `7×Helium`, `9×Neon`**).
+> **Règles d'exécution :** **`1` prompt = `1` nouveau chat vierge** (obligatoire pour tous les prompts `[Neon]`, changements de compartiment et `Prompt 18`) · **`APP_VERSION` = `v2.0.0.0` inchangée** · **Pyramide Palier 1 stricte sur `Prompts 1`–`17`** (`lint` ➔ `test:guard` ➔ `test:files -- <1–5 fichiers>` ; zéro `npm test` ni `test:ui` complet avant `Prompt 18`) · Push GitHub après chaque prompt validé.
 
 ---
 
-## Calendrier Prudent Free Tier (`4` jours · `2–3` prompts `[Neon]`/jour)
+## Calendrier Prudent Free Tier (`5` jours · `3–4` prompts/jour)
 
-### Jour 1 — Correctif immédiat `T1` (`Option 2C`), Verrou Règles/Index (`A1` + `B1`) & Audit `C-1` (`3` prompts — Clôturé)
+### Jour 1 — Garde-fous `§4.8`, Contrats `Q17`, Moteurs `compute/` & Magasin `data-engine/` (`4` prompts)
 
-- [x] [Helium] **Prompt 1** : Correction réactivation d'un élément récurrent (`Option 2C` — Parité stricte V1) + tests & recette Chromium — *Exécuté & validé*
-- [x] [Neon] **Prompt 2** : Mise à jour validée des règles (`Option A1` + `Option B1`) & Table de correspondance V1 ➔ V2 + Strates dans `SUIVI_ECARTS_V1_V2.md` — *Exécuté & validé*
-- [x] [Neon] **Prompt 3** : Audit lecture seule `Lot C-1` — Statuts/Cases à cocher, WBS imbriqué & Récurrences (`18` constats `C1-1`–`C1-18`, arbitrage `C1-11` acté) — *Exécuté & validé*
+- [ ] [Helium] **Prompt 1** : Garde-fous mécaniques `G-1`–`G-4` (`§4.8`), Tokens CSS (`C4-8`) & Garde `*PROMPTS_ACTIFS.md` (`C6-5`) — *Nouveau chat vierge (`Helium` Mode Défaut) ➔ Push GitHub*
+- [ ] [Neon] **Prompt 2** : Extension générique des Contrats `0` o (`Q17`, `C1-17`, `C2-14`, `C3-15`, `C4-18`), RPC, Configs & `i18n` Socle — *Nouveau chat vierge (`Neon` Mode Max) ➔ Push GitHub*
+- [ ] [Helium] **Prompt 3** : Moteurs purs `src/compute/` — Fériés/Congés (`Q16`), Recherche (`Q12`), `Critique` V1 (`Q14`) & Récurrences (`C1-11`, `C1-10`) — *Nouveau chat vierge (`Helium` Mode Défaut) ➔ Push GitHub*
+- [ ] [Neon] **Prompt 4** : Magasin `src/data-engine/` — Pré-scission `recordsRepository.ts`, Agrégats sans plafond `80`, Parité SQL/RAM, Multi-tri & Brouillons uniques — *Nouveau chat vierge (`Neon` Mode Max) ➔ Push GitHub*
 
-### Jour 2 — Audits Parité V1 & Répartition `C-2`, `C-3` et `C-4` (`3` prompts — Clôturé)
+### Jour 2 — Micro-Noyau `kernel/`, Sauvegarde `.zip`, Synchro Drive/SAF & Briques `#1` (`4` prompts)
 
-- [x] [Neon] **Prompt 4** : Audit lecture seule `Lot C-2` — Vue Liste, En-tête, Barre d'actions, Cartes/Repliage, Drag & Drop & Raccourcis (`16` constats `C2-1`–`C2-16` ; arbitrages `C2-5` & `C2-16` reportés au `Prompt 9`) — *Exécuté & validé*
-- [x] [Neon] **Prompt 5** : Audit lecture seule `Lot C-3` — Éditeur, Brouillons, Dictée, Filtres/Tris/Recherche, Compteurs & Briques `#1` (`18` constats `C3-1`–`C3-18` ; `C3-2`, `C3-3`, `C3-5`–`C3-10` reportés au `Prompt 9`) — *Exécuté & validé*
-- [x] [Neon] **Prompt 6** : Audit lecture seule `Lot C-4` — Paramétrages, Modales 1–4, Thèmes, Tailles/Polices, Clay 3D, Corbeille, Notifications, Progression & Template `#1` (`19` constats `C4-1`–`C4-19` ; `C4-5`, `C4-9`, `C4-11`, `C4-13`, `C4-16`, `C4-17` reportés au `Prompt 9`) — *Exécuté & validé*
+- [ ] [Neon] **Prompt 5** : Micro-Noyau `src/kernel/` — WBS strict (`C1-2`–`C1-5`), Récurrences `Q9`/`§5.1` (`C6-1`, `C1-10`), Zéro Trace (`C1-16`, `C1-17`) & PWA (`C5-10`) — *Nouveau chat vierge (`Neon` Mode Max) ➔ Push GitHub*
+- [ ] [Neon] **Prompt 6** : Sauvegarde `.zip` complète, Restauration sécurisée & Couche CSV humaine (`C5-1`, `C5-2`, `C5-3`, `C5-12`, `C6-1` CSV) — *Nouveau chat vierge (`Neon` Mode Max) ➔ Push GitHub*
+- [ ] [Neon] **Prompt 7** : Synchro Google Drive, Dossier local / SAF & Profils Appareil (`C5-4`, `C5-5`, `C5-6`, `C5-7`) — *Nouveau chat vierge (`Neon` Mode Max) ➔ Push GitHub*
+- [ ] [Helium] **Prompt 8** : Briques `#1` — `recurrences` (`C1-11`, `C1-17` résumés paresseux), `priorites` (`Q14`, `C3-9`, `C3-13`), `durees` (`C3-11`, `C3-13`) & `categories` `Option M1` (`C3-14`) — *Nouveau chat vierge (`Helium` Mode Défaut) ➔ Push GitHub*
 
-### Jour 3 — Audit `C-5` & Consolidation transversale `C-6` sans arbitrage (`2` prompts)
+### Jour 3 — Briques `capacite`/`dedup`/`entities`, En-tête `Option M1` & Modales 1–4 (`4` prompts)
 
-- [x] [Neon] **Prompt 7** : Audit lecture seule `Lot C-5` — Sauvegarde `.zip`, Import/Export, Synchro Drive/SAF, Multi-postes, Impression HTML, Entités, Dédoublonnage & Mode d'emploi (`18` constats `C5-1`–`C5-18` ; `C5-9`, `C5-10`, `C5-11` reportés au `Prompt 9`) — *Exécuté & validé*
-- [x] [Neon] **Prompt 8** : Audit transversal `Lot C-6` — Pointage complet `Lots A`–`M` de `COLLECTE_CAPITALISATION.md` + Consolidation brute `C-1`–`C-6` dans `SUIVI_ECARTS_V1_V2.md §4.6` *(SANS arbitrage — `95` constats uniques, tous les points ouverts reportés au `Prompt 9`)* — *Exécuté & validé ➔ Push GitHub*
+- [ ] [Helium] **Prompt 9** : Briques `planification-capacite` (`Q15`, `Q16`, `C3-10`, `C4-13`), `deduplication` & `interactive-entities` (`C5-16`, `C5-17`) — *Nouveau chat vierge (`Helium` Mode Défaut) ➔ Push GitHub*
+- [ ] [Hydrogen] **Prompt 10** : En-tête `Option M1` (`C2-1`–`C2-3`, `C2-7`, `C2-8`, `C1-15`), Barre fixe (`C2-4`, `C2-9`), Progression (`Q7`/`C4-9`) & Clay 3D (`C4-6`, `C2-11`) — *Nouveau chat vierge (`Hydrogen` Mode Défaut) ➔ Push GitHub*
+- [ ] [Helium] **Prompt 11** : Modales 1, 2 & 4 — Frontière Global/Appareil (`Q20`), Masquage non livré (`Q19`), Profils (`C4-7`), Diagnostic PWA (`Q22`) & CRUD Catalogues (`C4-3`, `C4-4`) — *Nouveau chat vierge (`Helium` Mode Défaut) ➔ Push GitHub*
+- [ ] [Helium] **Prompt 12** : Modale 3, Jours fériés/congés (`Q16`), Ponts `shellModalsBridge` & `templateRegistry` (`C4-1`, `C4-3`, `C4-5`, `C4-6`, `C4-12`–`C4-15`, `C4-18`) — *Nouveau chat vierge (`Helium` Mode Défaut) ➔ Push GitHub*
 
-### Jour 4 — Arbitrage Global Unique (`Prompt 9`), Capitalisation Unifiée (`Prompt 10`) & Phase 8 (`Prompt 11`) (`3` prompts)
+### Jour 4 — Éditeur, Filtres/Hub/Print & Vue Liste 58 Templates (`3` prompts)
 
-- [ ] [Neon] **Prompt 9** : Session d'Arbitrage Global Consolidé — Tous les points ouverts (`§2.4`, `§5`, `Prompts 4`–`8`) dédoublonnés et regroupés intelligemment par thèmes décisionnels + périmètre `A`/`B`/`C`/`D`, puis consignation dans `SUIVI_ECARTS_V1_V2.md §4.7` *(zéro code, zéro capitalisation, zéro génération de prompts)* — *Nouveau chat vierge (`Neon` Mode Max) ➔ Arbitrage & Push GitHub*
-- [ ] [Neon] **Prompt 10** : Étape 6 — Capitalisation généraliste unifiée (`GABARITS_AUDITS.md §1` + `COLLECTE_CAPITALISATION.md §8`) basée en lecture chirurgicale sur `SUIVI_ECARTS_V1_V2.md` (`§2`, `§4.6`–`§4.7`, `§5`) et `COLLECTE_CAPITALISATION.md` (`Lots A`–`M`) *(4 étages, priorité détecteurs mécaniques + auto-tests, plafonds vérifiés, `MEMO_EXECUTION_COURTE.md` sans règle normative, porte d'arrêt obligatoire ; Temps 2 borné `<= 5` fichiers ou relais `§4.8` vers `Prompt 11`)* — *Nouveau chat vierge (`Neon` Mode Max) ➔ Validation & Push GitHub*
-- [ ] [Neon] **Prompt 11** : Phase 8 — Génération des prompts de correction consolidés (regroupement intelligent arbitrages `§4.7` + éventuels détecteurs/tâches différés `§4.8` + `1` court `Prompt N+1 unique`) dans `PROMPTS_ACTIFS.md` & `PLANNING_PROMPTS_FREETIER.md` *(zéro modification `src/`)* — *Nouveau chat vierge (`Neon` Mode Max) ➔ Push GitHub*
+- [ ] [Neon] **Prompt 13** : Éditeur 6 gabarits, Montage réel Briques `#1`, Brouillons uniques & Dictée vocale (`C3-3`–`C3-6`, `C3-11`, `C3-13`, `C3-14`, `C3-16`, `C1-6`, `C1-7`, `C5-14`, `C6-1`) — *Nouveau chat vierge (`Neon` Mode Max) ➔ Push GitHub*
+- [ ] [Hydrogen] **Prompt 14** : Panneau Filtres & Tris V1 (`Q12`, `Q13`), 1er lancement/Hub (`C3-17`, `C4-10`), `@media print` (`C5-8`) & Mode d'emploi (`Q21`/`C5-9`) — *Nouveau chat vierge (`Hydrogen` Mode Défaut) ➔ Push GitHub*
+- [ ] [Helium] **Prompt 15** : Vue Liste générique 58 Templates, Repliage, DnD, Corbeille & Entités (`C1-8`, `C2-6`, `C2-7`, `C2-9`–`C2-14`, `Q14`/`C3-9`, `C4-2`, `C5-13`) — *Nouveau chat vierge (`Helium` Mode Défaut) ➔ Push GitHub*
+
+### Jour 5 — Coutures `UniversalRenderer`, Verrouillage `G-5` & Audit `Prompt N+1` unique (`3` prompts)
+
+- [ ] [Neon] **Prompt 16** : Couture Actions, WBS, Compteur V1 `#header-total-elements` (`Q5`), Barre fixe (`Q1`) & Lazy `shareChannels` (`C1-1`–`C1-9`, `C1-16`, `C3-1`, `C3-2`, `C5-15`) — *Nouveau chat vierge (`Neon` Mode Max) ➔ Push GitHub*
+- [ ] [Neon] **Prompt 17** : Couture Cycle/Hôte, `toggle_expand_all` (`Q4`), Capacité (`Q15`), Verrouillage `G-5` + `G-4` & `RECETTE_UTILISATEUR.md` (`C6-3`, `C6-5`) — *Nouveau chat vierge (`Neon` Mode Max) ➔ Push GitHub*
+- [ ] [Neon] **Prompt 18** : Audit complet & Assainissement du Plan Correctif Consolidé `C-1`–`C-6` (`Prompt N+1` unique — Batterie Palier 3, `dist/`, Recette Chromium `1280×800` & `390×844` & Clôture) — *Nouveau chat vierge (`Neon` Mode Max) ➔ Arbitrage & Push GitHub*
