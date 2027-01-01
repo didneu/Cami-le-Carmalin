@@ -1,6 +1,6 @@
 # Plan Opérationnel & Découpage DAG — Étape 4 (`Point 4.0` : `J` + `K` + Clôture)
 
-> **STATUT DU DOCUMENT :** `🔒 ARRÊTÉ & VIVANT` — Plan opérationnel canonique de l'Étape 4 (`Point 4.0 🔒` · `4.1a–4.1d ✅` · suite prête : `4.1e` ➔ `4.2–4.8`, cadence **Option permanente `10A`**, [`METHODOLOGIE_EVOLUTION.md §3.1`](./METHODOLOGIE_EVOLUTION.md)).
+> **STATUT DU DOCUMENT :** `🔒 ARRÊTÉ & VIVANT` — Plan opérationnel canonique de l'Étape 4 (`Point 4.0 🔒` · `4.1a–4.1e ✅` · suite prête : `Plan Correctif Consolidé` ➔ `4.2–4.8`, cadence **Option permanente `10A`**, [`METHODOLOGIE_EVOLUTION.md §3.1`](./METHODOLOGIE_EVOLUTION.md)).
 > **Références canoniques :** [`HISTORIQUE_ETAPES_AUDITS.md §5`](./HISTORIQUE_ETAPES_AUDITS.md), [`ARCHITECTURE_TECHNIQUE.md §12.8 (point 15)`](./ARCHITECTURE_TECHNIQUE.md), [`REGLES_CONCEPTION_DEV.md §2–§6`](./REGLES_CONCEPTION_DEV.md) et [`REGLES_UI_UX.md §7`](./REGLES_UI_UX.md).
 
 ---
@@ -218,8 +218,8 @@ Toutes les tranches ci-dessous respectent l'**Option permanente `10A`** (prompts
   ➔ 4.1b ✅ (Carnet #1 Utilisable : Template, 5 Briques, Liste, Modale 6 gabarits, Filtres/Zoom)
   ➔ 4.1c ✅ (deduplication 9ᵉ + interactive-entities 12ᵉ + Partage unifié)
   ➔ 4.1d ✅ (DeltaSync Local/SAF ➔ Google Drive Résilient + Profils Solution 2)                ◄── Stabilisé (27/12/2026) !
-  ➔ 4.1e (Dictée vocale rapide Nouveau : SpeechRecognition paresseux, Option 1 + Choix A)    ◄── Prochaine porte d'entrée (Phase 8) !
-  ➔ 4.2  (Option M1 Multi-instanciation + Brique E États + Test canonique Zéro Trace)          ◄── Prompts à régénérer avec Neon !
+  ➔ 4.1e ✅ (Dictée vocale rapide Nouveau : SpeechRecognition paresseux, Option 1 + Q6)       ◄── Livrée (28/12/2026) !
+  ➔ 4.2  (Option M1 Multi-instanciation + Brique E États + Test canonique Zéro Trace)          ◄── Après Plan Correctif Consolidé (Prompt 11) !
   ➔ 4.3a (4 Vues Calendriers enrichies : Jour/Semaine/Mois hauteur variable & zoom case/Année)
   ➔ 4.3b (2 Annuaires Partagés + Brique Acteurs Option A)
   ➔ 4.4  (Médias OPFS/SAF + Brique J Impression/HTML/Tableur + Sauvegarde Globale .zip)
@@ -231,10 +231,10 @@ Toutes les tranches ci-dessous respectent l'**Option permanente `10A`** (prompts
 
 ### 4.2. Volumétrie globale estimative & Répartition Free Tier (`Option 10A`)
 - **Total Étape 4 (estimation économique) :** **`13` tranches/sous-tranches** (`4.1a` à `4.8`, incluant `4.1e`), en minimisant le nombre de prompts courts (`1–4` fichiers / `<= 500–600` l., `~5–9` prompts de code par tranche à partir de `4.1c`, `1–2` prompts pour `4.1e`), complétés chacun par **`1` seul court `Prompt N+1` unique `[Neon]`** lorsque `N >= 2` (`GABARITS_AUDITS.md`) et **`1` seul court `Prompt N+2` unique `[Neon]`** en clôture d'Étape 4. Chaque session reste calibrée en chat vierge sur `4–6` prompts/j en jours critiques/UI et `6–8` prompts/j en jours standards.
-- **Discipline `Option 10A` :** `/regles-evolutions/PROMPTS_ACTIFS.md` et `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md` ne sont rédigés **qu'une seule tranche à la fois** (prochaine rédaction `Neon` : **`4.1e`**, puis régénération complète de **`4.2`**).
+- **Discipline `Option 10A` :** `/regles-evolutions/PROMPTS_ACTIFS.md` et `/regles-evolutions/PLANNING_PROMPTS_FREETIER.md` ne sont rédigés **qu'une seule tranche à la fois** (prochaine rédaction `Neon` : **Plan Correctif Consolidé `Prompt 11`** issu de [`SUIVI_ECARTS_V1_V2.md §4.7–§4.8`](./SUIVI_ECARTS_V1_V2.md), puis régénération complète de **`4.2`**).
 
 ### 4.3. Ressources externes (`Phase 7`) & Prochaine Porte d'Entrée (`4.1e` ➔ `4.2`)
-- **`4.1a–4.1c` (`✅`), `4.1e`, `4.2`, `4.3a`, `4.3b`, `4.6`, `4.7`, `4.8` :** `100 %` internes (`0` ressource externe ni nouvelle dépendance npm).
+- **`4.1a–4.1c`, `4.1e` (`✅`), `4.2`, `4.3a`, `4.3b`, `4.6`, `4.7`, `4.8` :** `100 %` internes (`0` ressource externe ni nouvelle dépendance npm).
 - **`4.1d` (`✅`, Google Drive — `Temps 1 ✅` `28/12/2026` / `Temps 2 ⏳` `Phase 7`) :** `MockSafFs` et `MockSyncTransport` couvrent `100 %` des tests automatisés hors-ligne ; le **`Temps 1`** est en place (popup Web `OAuth2` `100 %` sans Firebase, support silencieux `./cami-config.json` pour URL personnelle auto-hébergée, message `4B` explicite, zéro champ technique UI). **À ne pas oublier en `Phase 7` (`Temps 2`, `AG-04`) :** créer l'unique **`Client ID` public officiel** de l'application dans Google Cloud Console, l'injecter via `VITE_GOOGLE_DRIVE_CLIENT_ID` au build officiel (PWA officielle + apps Portable `Tauri` / Mobile `Capacitor`), passer l'écran de consentement OAuth Google Cloud de *Test* `7` j vers **Production**, puis exécuter la recette sur vrai compte Google Drive.
 - **`4.4` (Brique J Tableur) :** dépendances `xlsx` / `papaparse` vérifiées et confinées en `await import()` paresseux dans `ComputeWorker` (`0` octet au boot).
-- **Prochaine porte d'entrée opérationnelle (`Phase 8` au format court) :** ouvrir un **nouveau chat vierge (`Neon`)** pour rédiger `/regles-evolutions/PROMPTS_ACTIFS.md` de **`4.1e`** (Dictée vocale rapide `Nouveau`, `Option 1 + Choix A`), puis après `4.1e` régénérer intégralement avec **`Neon`** les prompts `4.2` (Multi-instanciation uniforme `Option M1-Multi-instance`, Brique E `États personnalisés` & Modèle canonique « Zéro Trace » `5` surfaces).
+- **Prochaine porte d'entrée opérationnelle (`Phase 8` au format court) :** **`4.1e` étant livrée**, ouvrir un **nouveau chat vierge (`Neon`)** pour rédiger `/regles-evolutions/PROMPTS_ACTIFS.md` du **Plan Correctif Consolidé (`Prompt 11`, `84` constats `§4.7` + détecteurs `G-1`–`G-5` `§4.8`)**, puis régénérer intégralement avec **`Neon`** les prompts `4.2` (Multi-instanciation uniforme `Option M1-Multi-instance`, Brique E `États personnalisés` & Modèle canonique « Zéro Trace » `5` surfaces).
