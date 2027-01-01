@@ -65,12 +65,17 @@ export type PaginatedSortField =
   | 'rank'
   | 'title'
   | 'start_local'
+  | 'start'
   | 'due_local'
+  | 'due'
   | 'end_local'
   | 'priority'
   | 'status'
+  | 'categorie'
+  | 'duree'
   | 'created_at'
   | 'updated_at'
+  | 'updated'
   | 'facet';
 
 /** Sens de tri des résultats paginés. */
@@ -431,7 +436,7 @@ export interface DataWorkerSyncGetStateResponse {
   readonly cursors: Record<string, HlcTimestamp>;
 }
 
-/** Union des 11 requêtes RPC étendues intégrées à `DataWorkerRequest`. */
+/** Union des 19 requêtes RPC étendues intégrées à `DataWorkerRequest`. */
 export type DataWorkerExtendedRequest =
   | DataWorkerGetRecordRequest
   | DataWorkerGetSpaceRequest
@@ -443,9 +448,17 @@ export type DataWorkerExtendedRequest =
   | DataWorkerSyncApplyRemoteOpsRequest
   | DataWorkerSyncExportPackRequest
   | DataWorkerSyncImportPackRequest
-  | DataWorkerSyncGetStateRequest;
+  | DataWorkerSyncGetStateRequest
+  | DataWorkerSyncCompactJournalRequest
+  | DataWorkerInspectBackupZipRequest
+  | DataWorkerQuerySpaceStatusCountsRequest
+  | DataWorkerListSpaceWbsIndexRequest
+  | DataWorkerFormDraftSaveRequest
+  | DataWorkerFormDraftLoadRequest
+  | DataWorkerFormDraftClearRequest
+  | DataWorkerFormDraftPurgeVaultRequest;
 
-/** Union des 11 réponses RPC de succès étendues intégrées à `DataWorkerSuccessResponse`. */
+/** Union des 19 réponses RPC de succès étendues intégrées à `DataWorkerSuccessResponse`. */
 export type DataWorkerExtendedSuccessResponse =
   | DataWorkerGetRecordResponse
   | DataWorkerGetSpaceResponse
@@ -457,7 +470,15 @@ export type DataWorkerExtendedSuccessResponse =
   | DataWorkerSyncApplyRemoteOpsResponse
   | DataWorkerSyncExportPackResponse
   | DataWorkerSyncImportPackResponse
-  | DataWorkerSyncGetStateResponse;
+  | DataWorkerSyncGetStateResponse
+  | DataWorkerSyncCompactJournalResponse
+  | DataWorkerInspectBackupZipResponse
+  | DataWorkerQuerySpaceStatusCountsResponse
+  | DataWorkerListSpaceWbsIndexResponse
+  | DataWorkerFormDraftSaveResponse
+  | DataWorkerFormDraftLoadResponse
+  | DataWorkerFormDraftClearResponse
+  | DataWorkerFormDraftPurgeVaultResponse;
 
 // ---------------------------------------------------------------------------
 // 7. CONTRATS RPC PRÉPARÉS (`C3-1`, `C3-16`, `C5-3`, `C5-4` — CÂBLÉS PROMPT 4)
@@ -599,25 +620,3 @@ export interface DataWorkerFormDraftPurgeVaultResponse {
   readonly ok: true;
   readonly purgedCount: number;
 }
-
-/** Union préparée des 8 requêtes RPC `C3-1`/`C3-16`/`C5-3`/`C5-4` (à unir au câblage Prompt 4). */
-export type DataWorkerPreparedExtendedRequest =
-  | DataWorkerSyncCompactJournalRequest
-  | DataWorkerInspectBackupZipRequest
-  | DataWorkerQuerySpaceStatusCountsRequest
-  | DataWorkerListSpaceWbsIndexRequest
-  | DataWorkerFormDraftSaveRequest
-  | DataWorkerFormDraftLoadRequest
-  | DataWorkerFormDraftClearRequest
-  | DataWorkerFormDraftPurgeVaultRequest;
-
-/** Union préparée des 8 réponses RPC de succès `C3-1`/`C3-16`/`C5-3`/`C5-4`. */
-export type DataWorkerPreparedExtendedSuccessResponse =
-  | DataWorkerSyncCompactJournalResponse
-  | DataWorkerInspectBackupZipResponse
-  | DataWorkerQuerySpaceStatusCountsResponse
-  | DataWorkerListSpaceWbsIndexResponse
-  | DataWorkerFormDraftSaveResponse
-  | DataWorkerFormDraftLoadResponse
-  | DataWorkerFormDraftClearResponse
-  | DataWorkerFormDraftPurgeVaultResponse;

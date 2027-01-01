@@ -1373,7 +1373,7 @@ test('Prompt 2 — tri end_local ASC/DESC (nulls en fin) & filtre critique_dynam
     const nowMs = new Date(2026, 4, 15, 12, 0, 0).getTime();
 
     const eEarly = upsertRecord(driver, {
-      ownerCarnetId: carnetId, title: 'Fin tôt', statusCode: 'active', priorityCode: 'normale',
+      ownerCarnetId: carnetId, title: 'Fin tôt', statusCode: 'active', priorityCode: 'urgent',
       startLocal: '2026-05-10', startUtcMs: new Date(2026, 4, 10, 9, 0, 0).getTime(),
       endLocal: '2026-05-12', endUtcMs: new Date(2026, 4, 12, 18, 0, 0).getTime(),
       facets: { custom: { date_controle: '2026-05-20' } },
@@ -1387,20 +1387,20 @@ test('Prompt 2 — tri end_local ASC/DESC (nulls en fin) & filtre critique_dynam
     }, ctxGen.next());
     ctxGen.advance(2_000);
     const eTieNew = upsertRecord(driver, {
-      ownerCarnetId: carnetId, title: 'Fin égale récent', statusCode: 'active', priorityCode: null,
+      ownerCarnetId: carnetId, title: 'Fin égale récent', statusCode: 'active', priorityCode: 'urgent',
       startLocal: '2026-05-20',
       endLocal: '2026-05-18',
       facets: { custom: { date_controle: '2026-05-11' } },
     }, ctxGen.next());
     ctxGen.advance(2_000);
     const eNullEnd = upsertRecord(driver, {
-      ownerCarnetId: carnetId, title: 'Sans fin mais contrôle échu horodaté', statusCode: 'active', priorityCode: 'faible',
+      ownerCarnetId: carnetId, title: 'Sans fin mais contrôle échu horodaté', statusCode: 'active', priorityCode: 'urgent',
       startLocal: '2026-05-12',
       endLocal: null,
       facets: { custom: { date_controle: '2026-05-15T09:00:00' } },
     }, ctxGen.next());
     const eDonePast = upsertRecord(driver, {
-      ownerCarnetId: carnetId, title: 'Terminé en retard', statusCode: 'termine', priorityCode: 'normale',
+      ownerCarnetId: carnetId, title: 'Terminé en retard', statusCode: 'termine', priorityCode: 'urgent',
       startLocal: '2026-05-01', startUtcMs: new Date(2026, 4, 1, 9, 0, 0).getTime(),
       endLocal: '2026-05-02', endUtcMs: new Date(2026, 4, 2, 18, 0, 0).getTime(),
       facets: { custom: { date_controle: '2026-05-01' } },
@@ -1449,7 +1449,7 @@ test('Prompt 2 — tri end_local ASC/DESC (nulls en fin) & filtre critique_dynam
     const critCustomPlusUrgent = queryRecordsPage(driver, {
       ownerCarnetId: carnetId, priorityFilter: ['critique_dynamic', 'urgent'], primaryDateField: 'custom:date_controle', nowUtcMs: nowMs, limit: 30, offset: 0,
     });
-    assert.deepEqual(new Set(critCustomPlusUrgent.items.map((r) => r.id)), new Set([eTieNew.id, eNullEnd.id, eExplicitCrit.id, eTieOld.id]));
+    assert.deepEqual(new Set(critCustomPlusUrgent.items.map((r) => r.id)), new Set([eEarly.id, eTieNew.id, eNullEnd.id, eDonePast.id, eExplicitCrit.id, eTieOld.id]));
   } finally {
     driver.close();
   }

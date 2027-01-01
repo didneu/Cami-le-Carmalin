@@ -32,6 +32,7 @@ import {
   getSpaceById, listSpacesByKind, setDeviceKv, upsertSpace,
 } from './spacesRepository.ts';
 import type { SqlStorageDriver } from './sqlDriver.ts';
+import { dispatchExtendedDataWorkerRequest } from './dataWorkerExtendedHandlers.ts';
 import { dispatchDeltaSyncRpcRequest } from './deltaSyncRpcHandlers.ts';
 import { appendSyncOp, type SyncWriteContext } from './syncJournalWriter.ts';
 
@@ -432,7 +433,16 @@ export async function dispatchDataWorkerRequest(
     case 'sync_export_pack':
     case 'sync_import_pack':
     case 'sync_get_state':
+    case 'sync_compact_journal':
       return await dispatchDeltaSyncRpcRequest(request, state, deps);
+    case 'inspect_backup_zip':
+    case 'query_space_status_counts':
+    case 'list_space_wbs_index':
+    case 'form_draft_save':
+    case 'form_draft_load':
+    case 'form_draft_clear':
+    case 'form_draft_purge_vault':
+      return await dispatchExtendedDataWorkerRequest(request, deps);
     case 'shutdown_for_handoff':
       if (state.activeDriver) {
         state.activeDriver.close();

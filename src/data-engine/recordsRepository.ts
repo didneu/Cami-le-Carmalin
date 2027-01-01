@@ -11,7 +11,6 @@
 
 import type { HlcTimestamp, JsonObject, JsonValue, UUIDv7 } from '../contracts/core.ts';
 import type { CanonicalLink, CanonicalRecord, LinkMeta } from '../contracts/store.ts';
-import { assertPurgeableBriqueTarget } from '../compute/moduleKeyUtils.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import { cloneJsonValue, computeDifferentialPatch, deepJsonEqual, isPlainJsonObject } from './hlcFieldMerger.ts';
 import {
@@ -20,8 +19,7 @@ import {
 } from './recordMappers.ts';
 import type { SqlBindValue, SqlRow, SqlStorageDriver } from './sqlDriver.ts';
 import {
-  appendSyncOp, mergeUnknownFieldsBag, packBagWithUnknown,
-  safeParseJson, unpackBagWithUnknown, type SyncWriteContext,
+  appendSyncOp, mergeUnknownFieldsBag, type SyncWriteContext,
 } from './syncJournalWriter.ts';
 
 export {
@@ -29,8 +27,14 @@ export {
   buildSafeFts5MatchQuery, clampPageLimit, getRecordByRecurrenceOriginKey, queryRecordsPage,
 } from './recordsQueryEngine.ts';
 
-const TRANSVERSAL_ACTOR_KINDS: readonly string[] = ['person_physical', 'person_legal'];
-const TRANSVERSAL_RESOURCE_KINDS: readonly string[] = ['shared_resource'];
+export {
+  listSpaceWbsIndex,
+  purgeBriqueFacetZeroTrace,
+  querySpaceStatusCounts,
+  type ListSpaceWbsIndexParams,
+  type PurgeBriqueFacetResult,
+  type SpaceScopeQueryParams,
+} from './recordsRepositoryPurgeHelpers.ts';
 
 const STRUCTURAL_RECORD_FIELDS = [
   'ownerCarnetId', 'parentId', 'kind', 'rankKey', 'statusCode', 'priorityCode', 'vaultScope',
@@ -57,14 +61,6 @@ export interface GetLinksForRecordOptions {
   readonly relationType?: string;
   readonly scopeCarnetId?: UUIDv7 | null;
   readonly includeDeleted?: boolean;
-}
-
-export interface PurgeBriqueFacetResult {
-  readonly carnetId: UUIDv7;
-  readonly briqueId: string;
-  readonly purgedRecordsCount: number;
-  readonly purgedLinksCount: number;
-  readonly purgedDerivedCount: number;
 }
 
 function logSyncOp(
@@ -106,10 +102,6 @@ function syncRecordFts(driver: SqlStorageDriver, record: CanonicalRecord): void 
     'INSERT INTO derived_fts (record_id, owner_carnet_id, kind, title, body_text) VALUES (?, ?, ?, ?, ?);',
     [record.id, record.ownerCarnetId ?? '', record.kind, record.title, extractFtsBodyText(record.facets)]
   );
-}
-
-function escapeLikePrefix(prefix: string): string {
-  return prefix.replace(/[\\%_]/g, '\\$&');
 }
 
 function flattenRecordForDiff(record: CanonicalRecord): Record<string, JsonValue | undefined> {
@@ -392,106 +384,4 @@ export function countIncomingLinks(driver: SqlStorageDriver, targetRecordId: UUI
     'SELECT COUNT(*) AS cnt FROM links WHERE target_id = ? AND deleted_at IS NULL;', [targetRecordId]
   );
   return Number(row?.cnt ?? 0);
-}
-
-/** Purge chirurgicale Fail-Closed `Option B` (« Zéro Trace ») d'une brique ou instance (`I.4`). */
-export function purgeBriqueFacetZeroTrace(
-  driver: SqlStorageDriver, carnetId: UUIDv7, briqueIdOrInstanceId: string, ctx: SyncWriteContext
-): PurgeBriqueFacetResult {
-  const safeCarnetId = typeof carnetId === 'string' ? carnetId.trim() : '';
-  if (!safeCarnetId) throw new Error('VALIDATION_ERROR: purgeBriqueFacetZeroTrace requiert un carnetId non vide.');
-  const check = assertPurgeableBriqueTarget(typeof briqueIdOrInstanceId === 'string' ? briqueIdOrInstanceId.trim() : '');
-  if (!check.ok) throw new Error(check.reason);
-
-  const { briqueId, instanceId, facetKey } = check;
-  const isPrioritesPurge = briqueId === 'priorites';
-
-  return driver.transaction(() => {
-    const rows = driver.query<SqlRow>('SELECT * FROM records WHERE owner_carnet_id = ?;', [safeCarnetId]);
-    let purgedRecordsCount = 0;
-
-    for (const row of rows) {
-      const { bag, unknownFields } = unpackBagWithUnknown(row.facets_json, true);
-      const hasFacet = facetKey in bag;
-      const hasPriorityCol = isPrioritesPurge && row.priority_code !== null;
-      if (!hasFacet && !hasPriorityCol) continue;
-
-      const fieldHlc = safeParseJson<Record<string, HlcTimestamp>>(row.field_hlc_json, {});
-      if (hasFacet) {
-        delete bag[facetKey];
-        for (const k of Object.keys(fieldHlc)) {
-          if (k === `facets.${facetKey}` || k.startsWith(`facets.${facetKey}.`)) delete fieldHlc[k];
-        }
-      }
-      const nextPriorityCode = hasPriorityCol ? null : row.priority_code;
-      if (hasPriorityCol) fieldHlc.priorityCode = ctx.hlc;
-      const nextFacetsJson = packBagWithUnknown(bag, unknownFields);
-      const nextFieldHlcJson = JSON.stringify(fieldHlc);
-
-      driver.exec(
-        'UPDATE records SET facets_json = ?, field_hlc_json = ?, priority_code = ?, hlc_updated = ? WHERE id = ?;',
-        [nextFacetsJson, nextFieldHlcJson, nextPriorityCode, ctx.hlc, row.id]
-      );
-      syncRecordFts(driver, rowToCanonicalRecord({
-        ...row, facets_json: nextFacetsJson, field_hlc_json: nextFieldHlcJson,
-        priority_code: nextPriorityCode, hlc_updated: ctx.hlc,
-      }));
-      if (hasPriorityCol) {
-        logSyncOp(driver, ctx, 'records', String(row.id), 'upsert_fields', { priorityCode: null }, Number(row.schema_version ?? 1));
-      }
-      purgedRecordsCount += 1;
-    }
-
-    const escapedTarget = escapeLikePrefix(facetKey);
-    const dfvWhere =
-      "owner_carnet_id = ? AND (field_key = ? OR field_key LIKE ? ESCAPE '\\' OR field_key LIKE ? ESCAPE '\\' OR field_key LIKE ? ESCAPE '\\')";
-    const dfvParams: SqlBindValue[] = [
-      safeCarnetId, facetKey, `${escapedTarget}:%`, `${escapedTarget}.%`, `facets.${escapedTarget}.%`,
-    ];
-    const purgedDerivedCount = Number(
-      driver.queryOne<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM derived_field_values WHERE ${dfvWhere};`, dfvParams)?.cnt ?? 0
-    );
-    if (purgedDerivedCount > 0) driver.exec(`DELETE FROM derived_field_values WHERE ${dfvWhere};`, dfvParams);
-
-    let purgedLinksCount = 0;
-    if (briqueId === 'acteurs' || briqueId === 'ressources') {
-      const targetKinds = briqueId === 'acteurs' ? TRANSVERSAL_ACTOR_KINDS : TRANSVERSAL_RESOURCE_KINDS;
-      const scopedLinks = driver.query<{ id: string }>(
-        `SELECT l.id FROM links l LEFT JOIN records t ON t.id = l.target_id
-         WHERE l.scope_carnet_id = ? AND l.deleted_at IS NULL
-           AND (t.kind IN (${targetKinds.map(() => '?').join(', ')}) OR l.relation_type LIKE ? OR l.relation_type = ?);`,
-        [safeCarnetId, ...targetKinds, briqueId === 'acteurs' ? 'acteur%' : 'ressource%', briqueId === 'acteurs' ? 'actor' : 'resource']
-      );
-      for (const link of scopedLinks) {
-        driver.exec('UPDATE links SET deleted_at = ?, hlc_updated = ? WHERE id = ?;', [ctx.hlc, ctx.hlc, link.id]);
-        purgedLinksCount += 1;
-      }
-    }
-
-    const spaceRow = driver.queryOne<SqlRow>(
-      "SELECT * FROM spaces WHERE id = ? AND kind = 'carnet' AND deleted_at IS NULL;",
-      [safeCarnetId]
-    );
-    if (spaceRow) {
-      const { bag: spaceBag, unknownFields: spaceUnknown } = unpackBagWithUnknown(spaceRow.payload_json, false);
-      if (facetKey in spaceBag) {
-        delete spaceBag[facetKey];
-        const spaceFieldHlc = safeParseJson<Record<string, HlcTimestamp>>(spaceRow.field_hlc_json, {});
-        for (const k of Object.keys(spaceFieldHlc)) {
-          if (k === `payload.${facetKey}` || k.startsWith(`payload.${facetKey}.`)) {
-            delete spaceFieldHlc[k];
-          }
-        }
-        driver.exec(
-          'UPDATE spaces SET payload_json = ?, field_hlc_json = ?, hlc_updated = ? WHERE id = ?;',
-          [packBagWithUnknown(spaceBag, spaceUnknown), JSON.stringify(spaceFieldHlc), ctx.hlc, safeCarnetId]
-        );
-      }
-    }
-
-    logSyncOp(driver, ctx, 'spaces', safeCarnetId, 'purge_brique_facet', {
-      carnetId: safeCarnetId, briqueId: facetKey, ...(instanceId ? { instanceId } : {}),
-    });
-    return { carnetId: safeCarnetId, briqueId: facetKey, purgedRecordsCount, purgedLinksCount, purgedDerivedCount };
-  });
 }

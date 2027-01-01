@@ -1,24 +1,37 @@
 /**
  * @file src/data-engine/recordsQueryRamHelpers.ts
- * @description Helpers purs de filtrage facettes/catégories/récurrences, extraction de
- *   texte recherchable et tri RAM par facette (`sortBy: 'facet'` + `sortFacetKey`, `I.3` / `1A`).
- *   Extrait de `recordsQueryEngine.ts` pour préserver le seuil préventif `<= 450` l.
+ * @description Helpers purs de filtrage facettes/catégories (`Option M1` par `facetKey` +
+ *   `__none__`), récurrences strictes (`C1-12`), plage de dates (`primary`/`custom:*`),
+ *   priorités (`Q14`/`C3-15`), extraction de texte recherchable enrichi des libellés résolus (`Q12`)
+ *   et tri RAM par facette (`sortBy: 'facet'` + `sortFacetKey`, `I.3` / `1A`).
  */
 
-import type { JsonObject, JsonValue } from '../contracts/core.ts';
+import type { JsonObject, JsonValue, RecurrenceFrequency } from '../contracts/core.ts';
 import type { CanonicalRecord } from '../contracts/store.ts';
 import type {
+  PaginatedDateRangeFilter,
   PaginatedPriorityFilterItem,
   PaginatedSortDirection,
   RecurrenceAnchorKey,
 } from '../contracts/workerQueries.ts';
 import {
-  isRecordPrimaryDateOverdue,
+  isRecordDynamicCritique,
   normalizePrimaryDateField,
+  readRecordPrimaryDateIso,
+  readRecordPrimaryDateUtcMs,
   resolveEffectivePriorityForCarnet,
 } from '../compute/primaryDateMath.ts';
 import { deepJsonEqual, isPlainJsonObject } from './hlcFieldMerger.ts';
 import { extractFtsBodyText } from './recordMappers.ts';
+import {
+  PRIORITY_LABELS_FR,
+  STATUS_LABELS_FR,
+  type CarnetQuerySpaceMeta,
+} from './recordsQuerySortHelpers.ts';
+
+export const UNCATEGORIZED_CATEGORY_TOKEN = '__none__';
+
+const ISO_DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Formate un horodatage UTC en date civile locale `YYYY-MM-DD` (zéro `toISOString().slice(0, 10)`). */
 export function formatLocalDateOnlyFromMs(nowMs: number): string {
@@ -42,18 +55,21 @@ export function formatLocalDateTimeFromMs(nowMs: number): string {
 }
 
 /**
- * Évalue en RAM `priorityFilter` lorsque `'critique_dynamic'` cible une
- * `primaryDateField` personnalisée (`'custom:*'`) via `primaryDateMath.ts` (`3.C1`).
+ * Évalue en RAM `priorityFilter` aligné sur V1 (`Q14` / `C3-9` / `C3-15`) :
+ * `'critique_dynamic'` retient `'critique'` explicite OU `'urgent'` en retard uniquement
+ * lorsque `prioritesEnabled !== false`.
  */
 export function matchesPriorityFilterWithPrimaryDate(
   record: CanonicalRecord,
   priorityFilter: readonly PaginatedPriorityFilterItem[],
   primaryDateField: RecurrenceAnchorKey | string | undefined,
   nowMs: number,
-  todayIso?: string
+  todayIso?: string,
+  options?: { readonly prioritesEnabled?: boolean }
 ): boolean {
   const normalizedField = normalizePrimaryDateField(primaryDateField);
   const effectiveTodayIso = todayIso ?? formatLocalDateOnlyFromMs(nowMs);
+  const prioritiesEnabled = options?.prioritesEnabled !== false;
 
   for (const item of priorityFilter) {
     if (item === 'none') {
@@ -63,16 +79,11 @@ export function matchesPriorityFilterWithPrimaryDate(
       continue;
     }
     if (item === 'critique_dynamic') {
-      const effectivePriority = resolveEffectivePriorityForCarnet(
-        record,
-        normalizedField,
-        nowMs,
-        effectiveTodayIso
-      );
       if (
-        effectivePriority === 'critique' ||
-        (record.priorityCode !== 'super' &&
-          isRecordPrimaryDateOverdue(record, normalizedField, nowMs, effectiveTodayIso))
+        record.priorityCode === 'critique' ||
+        isRecordDynamicCritique(record, normalizedField, nowMs, effectiveTodayIso, {
+          prioritiesEnabled,
+        })
       ) {
         return true;
       }
@@ -85,33 +96,158 @@ export function matchesPriorityFilterWithPrimaryDate(
   return false;
 }
 
+/**
+ * Détermine si une fiche est une série récurrente active (`C1-12`) :
+ * exige `facet.enabled !== false && facet.isException !== true` en plus d'une règle ou fréquence.
+ */
 export function isRecordRecurring(record: CanonicalRecord): boolean {
   const facet = record.facets.recurrences;
   if (!isPlainJsonObject(facet)) return false;
+  if (facet.enabled === false || facet.isException === true) return false;
   return (
     isPlainJsonObject(facet.rule) ||
     (typeof facet.frequency === 'string' && facet.frequency.trim().length > 0)
   );
 }
 
+/** Extrait la fréquence normalisée (`daily`/`weekly`/`monthly`/`yearly`) d'une fiche récurrente active. */
+export function extractRecordRecurrenceFrequency(record: CanonicalRecord): RecurrenceFrequency | null {
+  if (!isRecordRecurring(record)) return null;
+  const facet = record.facets.recurrences;
+  if (!isPlainJsonObject(facet)) return null;
+  const raw =
+    isPlainJsonObject(facet.rule) && typeof facet.rule.frequency === 'string'
+      ? facet.rule.frequency
+      : typeof facet.frequency === 'string'
+        ? facet.frequency
+        : '';
+  const normalized = raw.trim().toLowerCase();
+  if (
+    normalized === 'daily' ||
+    normalized === 'weekly' ||
+    normalized === 'monthly' ||
+    normalized === 'yearly'
+  ) {
+    return normalized;
+  }
+  return null;
+}
+
+function collectCategoryIdsFromFacetObject(facet: JsonObject, out: Set<string>): void {
+  if (typeof facet.categoryId === 'string' && facet.categoryId.trim()) out.add(facet.categoryId.trim());
+  if (typeof facet.value === 'string' && facet.value.trim()) out.add(facet.value.trim());
+  for (const arr of [facet.categoryIds, facet.ids, facet.values]) {
+    if (!Array.isArray(arr)) continue;
+    for (const item of arr) {
+      if (typeof item === 'string' && item.trim()) out.add(item.trim());
+    }
+  }
+}
+
+/**
+ * Filtre par catégories avec prise en charge « Sans catégorie » (`'__none__'`) et
+ * ciblage optionnel par instance `facetKey` (`Option M1`, `C3-14`).
+ */
 export function matchesCategoryIds(
   record: CanonicalRecord,
-  wantedSet: ReadonlySet<string>
+  wantedSet: ReadonlySet<string>,
+  facetKey?: string
 ): boolean {
-  for (const [key, value] of Object.entries(record.facets)) {
-    if (!isPlainJsonObject(value) || (key !== 'categories' && !key.startsWith('categories:'))) {
-      continue;
+  const presentIds = new Set<string>();
+  if (facetKey !== undefined) {
+    const targetFacet = record.facets[facetKey];
+    if (isPlainJsonObject(targetFacet)) {
+      collectCategoryIdsFromFacetObject(targetFacet, presentIds);
     }
-    const facet = value as JsonObject;
-    if (typeof facet.categoryId === 'string' && wantedSet.has(facet.categoryId)) return true;
-    if (typeof facet.value === 'string' && wantedSet.has(facet.value)) return true;
-    for (const arr of [facet.categoryIds, facet.ids, facet.values]) {
-      if (Array.isArray(arr) && arr.some((item) => typeof item === 'string' && wantedSet.has(item))) {
+  } else {
+    for (const [key, value] of Object.entries(record.facets)) {
+      if (!isPlainJsonObject(value) || (key !== 'categories' && !key.startsWith('categories:'))) {
+        continue;
+      }
+      collectCategoryIdsFromFacetObject(value, presentIds);
+    }
+  }
+
+  if (presentIds.size === 0) {
+    return wantedSet.has(UNCATEGORIZED_CATEGORY_TOKEN);
+  }
+  for (const id of presentIds) {
+    if (wantedSet.has(id)) return true;
+  }
+  return false;
+}
+
+/** Filtre multi-instances `Option M1` : chaque instance `facetKey` doit satisfaire sa sélection. */
+export function matchesCategoryFilterByFacet(
+  record: CanonicalRecord,
+  filterByFacet: Readonly<Record<string, readonly string[]>>
+): boolean {
+  for (const [facetKey, wantedList] of Object.entries(filterByFacet)) {
+    if (!wantedList || wantedList.length === 0) continue;
+    if (!matchesCategoryIds(record, new Set(wantedList), facetKey)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function matchesSingleDateFieldRange(
+  iso: string | null,
+  utcMs: number | null,
+  range: PaginatedDateRangeFilter
+): boolean {
+  const hasFromIso = typeof range.fromIso === 'string' && range.fromIso.trim().length > 0;
+  const hasToIso = typeof range.toIso === 'string' && range.toIso.trim().length > 0;
+  const hasFromMs = typeof range.fromUtcMs === 'number' && Number.isFinite(range.fromUtcMs);
+  const hasToMs = typeof range.toUtcMs === 'number' && Number.isFinite(range.toUtcMs);
+  if (!hasFromIso && !hasToIso && !hasFromMs && !hasToMs) return true;
+
+  if (iso === null && utcMs === null) {
+    return range.includeUndated === true;
+  }
+  if (hasFromIso) {
+    if (iso === null || iso < range.fromIso!.trim()) return false;
+  }
+  if (hasToIso) {
+    const trimmed = range.toIso!.trim();
+    const upper = ISO_DATE_ONLY_REGEX.test(trimmed) ? `${trimmed}T23:59:59.999` : trimmed;
+    if (iso === null || iso > upper) return false;
+  }
+  if (hasFromMs) {
+    if (utcMs === null || utcMs < Math.trunc(range.fromUtcMs!)) return false;
+  }
+  if (hasToMs) {
+    if (utcMs === null || utcMs > Math.trunc(range.toUtcMs!)) return false;
+  }
+  return true;
+}
+
+/** Évalue en RAM `dateRange` pour `'primary'`, `'custom:*'`, `'start'`, `'due'`, `'end'` ou `'any'`. */
+export function matchesDateRangeInRam(
+  record: CanonicalRecord,
+  range: PaginatedDateRangeFilter,
+  primaryDateField: RecurrenceAnchorKey
+): boolean {
+  const resolvedField = range.field === 'primary' ? primaryDateField : range.field;
+  if (resolvedField === 'any') {
+    const fields: RecurrenceAnchorKey[] = ['start', 'due', 'end'];
+    if (primaryDateField.startsWith('custom:')) fields.push(primaryDateField);
+    let hasAnyDate = false;
+    for (const f of fields) {
+      const iso = readRecordPrimaryDateIso(record, f);
+      const ms = readRecordPrimaryDateUtcMs(record, f);
+      if (iso !== null || ms !== null) hasAnyDate = true;
+      if ((iso !== null || ms !== null) && matchesSingleDateFieldRange(iso, ms, { ...range, includeUndated: false })) {
         return true;
       }
     }
+    return !hasAnyDate && range.includeUndated === true;
   }
-  return false;
+
+  const target = normalizePrimaryDateField(resolvedField);
+  const iso = readRecordPrimaryDateIso(record, target);
+  const ms = readRecordPrimaryDateUtcMs(record, target);
+  return matchesSingleDateFieldRange(iso, ms, range);
 }
 
 export function matchesFacetFilters(
@@ -135,17 +271,82 @@ export function matchesFacetFilters(
   return true;
 }
 
-export function buildRecordSearchHaystack(record: CanonicalRecord): readonly (string | null)[] {
+/**
+ * Construit le texte recherchable complet d'une fiche (titre, description, notes, facettes
+ * et libellés résolus des catégories / priorités / statuts du Carnet, `Q12`).
+ */
+export function buildRecordSearchHaystack(
+  record: CanonicalRecord,
+  spaceMeta?: CarnetQuerySpaceMeta,
+  dynamicPriorityCtx?: {
+    readonly primaryDateField: RecurrenceAnchorKey;
+    readonly nowMs: number;
+    readonly todayIso: string;
+  }
+): readonly (string | null)[] {
   const core = isPlainJsonObject(record.facets.core) ? record.facets.core : null;
   const desc = core && typeof core.description === 'string' ? core.description : null;
   const notes = core && typeof core.notes === 'string' ? core.notes : null;
-  return [record.title, desc, notes, extractFtsBodyText(record.facets)];
+  const extraLabels: string[] = [];
+
+  const statusFr = STATUS_LABELS_FR[record.statusCode];
+  if (statusFr) extraLabels.push(statusFr);
+  if (spaceMeta) {
+    const customStatusId =
+      (isPlainJsonObject(record.facets.statuts) && typeof record.facets.statuts.customStatusId === 'string'
+        ? record.facets.statuts.customStatusId.trim()
+        : '') ||
+      (core && typeof core.customStatusId === 'string' ? core.customStatusId.trim() : '');
+    if (customStatusId) {
+      const lbl = spaceMeta.statusLabels.get(customStatusId);
+      if (lbl) extraLabels.push(lbl);
+    }
+
+    if (spaceMeta.prioritesEnabled) {
+      const effPrio = dynamicPriorityCtx
+        ? resolveEffectivePriorityForCarnet(
+            record,
+            dynamicPriorityCtx.primaryDateField,
+            dynamicPriorityCtx.nowMs,
+            dynamicPriorityCtx.todayIso,
+            { prioritiesEnabled: true }
+          )
+        : record.priorityCode;
+      if (effPrio && PRIORITY_LABELS_FR[effPrio]) extraLabels.push(PRIORITY_LABELS_FR[effPrio]);
+      if (record.priorityCode && record.priorityCode !== effPrio && PRIORITY_LABELS_FR[record.priorityCode]) {
+        extraLabels.push(PRIORITY_LABELS_FR[record.priorityCode]);
+      }
+      const customPrioId =
+        isPlainJsonObject(record.facets.priorites) && typeof record.facets.priorites.customPriorityId === 'string'
+          ? record.facets.priorites.customPriorityId.trim()
+          : '';
+      if (customPrioId) {
+        const lbl = spaceMeta.priorityLabels.get(customPrioId);
+        if (lbl) extraLabels.push(lbl);
+      }
+    }
+
+    if (spaceMeta.categoryLabelsByFacet.size > 0 || spaceMeta.categoryLabels.size > 0) {
+      for (const [key, val] of Object.entries(record.facets)) {
+        if (!isPlainJsonObject(val) || (key !== 'categories' && !key.startsWith('categories:'))) {
+          continue;
+        }
+        const catIds = new Set<string>();
+        collectCategoryIdsFromFacetObject(val, catIds);
+        const perFacet = spaceMeta.categoryLabelsByFacet.get(key);
+        for (const cid of catIds) {
+          const lbl = perFacet?.get(cid) ?? spaceMeta.categoryLabels.get(cid);
+          if (lbl) extraLabels.push(lbl);
+        }
+      }
+    }
+  } else if (record.priorityCode && PRIORITY_LABELS_FR[record.priorityCode]) {
+    extraLabels.push(PRIORITY_LABELS_FR[record.priorityCode]);
+  }
+
+  return [record.title, desc, notes, extractFtsBodyText(record.facets), ...extraLabels];
 }
 
-/**
- * Résout une valeur scalaire triable depuis `record.facets` via une clé `facetKey`
- * (`'finance.amountCents'`, `'custom.order'`, `'etats_personnalises:<uuid>.label'`, etc.).
- */
 function extractSortableScalar(raw: JsonValue | undefined): string | number | boolean | null {
   if (raw === undefined || raw === null) return null;
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;

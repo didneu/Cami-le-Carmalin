@@ -16,7 +16,6 @@ import type {
   SyncEntityTable,
 } from '../contracts/store.ts';
 import type {
-  AnonymizedErrorSource,
   DataDictionaryLabelMap,
   DataWorkerMessage,
   DataWorkerRequest,
@@ -26,74 +25,61 @@ import type {
   PaginatedRecordsQuery,
 } from '../contracts/workers.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
+import {
+  DATA_WORKER_ABORTED_CODE,
+  DATA_WORKER_CRASHED_CODE,
+  DATA_WORKER_TERMINATED_CODE,
+  DATA_WORKER_TIMEOUT_CODE,
+  DEFAULT_DATA_WORKER_TIMEOUT_MS,
+  DataWorkerRpcError,
+  type AnyDataWorkerRequestPayload,
+  type ApplyRemoteSyncOpsParams,
+  type ClearFormDraftParams,
+  type DataWorkerCallOptions,
+  type DataWorkerClientOptions,
+  type DataWorkerErrorEvent,
+  type DataWorkerRequestPayload,
+  type DataWorkerResultFor,
+  type ExportBackupZipParams,
+  type ExportDeltaPackParams,
+  type ImportBackupZipParams,
+  type ImportDeltaPackParams,
+  type ListSpaceWbsIndexParams,
+  type LoadFormDraftParams,
+  type PullPendingSyncOpsParams,
+  type QueryLinksParams,
+  type QuerySpaceStatusCountsParams,
+  type SaveFormDraftParams,
+  type WorkerPortLike,
+} from './dataWorkerClientTypes.ts';
 
-export const DEFAULT_DATA_WORKER_TIMEOUT_MS = 15_000;
-export const DATA_WORKER_TIMEOUT_CODE = 'DATA_WORKER_TIMEOUT';
-export const DATA_WORKER_ABORTED_CODE = 'DATA_WORKER_ABORTED';
-export const DATA_WORKER_TERMINATED_CODE = 'DATA_WORKER_TERMINATED';
-export const DATA_WORKER_CRASHED_CODE = 'WORKER_CRASHED';
-
-export interface WorkerPortLike {
-  onmessage: ((event: { readonly data: unknown }) => void) | null;
-  onerror: ((event: { readonly message?: string; readonly error?: unknown }) => void) | null;
-  onmessageerror?: ((event: unknown) => void) | null;
-  postMessage(message: unknown, transfer?: Transferable[]): void;
-  terminate(): void;
-}
-
-export interface DataWorkerClientOptions {
-  readonly timeoutMs?: number;
-  readonly workerFactory?: () => WorkerPortLike;
-  readonly generateRequestId?: () => string;
-}
-
-export interface DataWorkerCallOptions {
-  readonly timeoutMs?: number;
-  readonly signal?: AbortSignal;
-  readonly transfer?: Transferable[];
-}
-
-export interface DataWorkerErrorEvent {
-  readonly source: Extract<AnonymizedErrorSource, 'data_worker' | 'rpc_timeout'>;
-  readonly code: string;
-  readonly message: string;
-  readonly requestId?: string;
-  readonly cause?: unknown;
-}
-
-type OmitRequestId<T> = T extends { readonly requestId: string } ? Omit<T, 'requestId'> : never;
-
-export type AnyDataWorkerRequestPayload = OmitRequestId<DataWorkerRequest>;
-
-export type DataWorkerRequestPayload<K extends DataWorkerRequest['kind']> = Extract<
-  AnyDataWorkerRequestPayload,
-  { readonly kind: K }
->;
-
-export type DataWorkerResultFor<K extends DataWorkerRequest['kind']> = Extract<
-  DataWorkerSuccessResponse,
-  { kind: K }
->;
-
-export type QueryLinksParams = Omit<DataWorkerRequestPayload<'query_links'>, 'kind'>;
-export type ExportBackupZipParams = Omit<DataWorkerRequestPayload<'export_backup_zip'>, 'kind'>;
-export type ImportBackupZipParams = Omit<DataWorkerRequestPayload<'import_backup_zip'>, 'kind'>;
-export type PullPendingSyncOpsParams = Omit<DataWorkerRequestPayload<'sync_pull_pending_ops'>, 'kind'>;
-export type ApplyRemoteSyncOpsParams = Omit<DataWorkerRequestPayload<'sync_apply_remote_ops'>, 'kind'>;
-export type ExportDeltaPackParams = Omit<DataWorkerRequestPayload<'sync_export_pack'>, 'kind'>;
-export type ImportDeltaPackParams = Omit<DataWorkerRequestPayload<'sync_import_pack'>, 'kind'>;
-
-export class DataWorkerRpcError extends Error {
-  readonly code: string;
-  readonly requestId?: string;
-
-  constructor(message: string, code: string, requestId?: string) {
-    super(message);
-    this.name = 'DataWorkerRpcError';
-    this.code = code;
-    this.requestId = requestId;
-  }
-}
+export {
+  DATA_WORKER_ABORTED_CODE,
+  DATA_WORKER_CRASHED_CODE,
+  DATA_WORKER_TERMINATED_CODE,
+  DATA_WORKER_TIMEOUT_CODE,
+  DEFAULT_DATA_WORKER_TIMEOUT_MS,
+  DataWorkerRpcError,
+  type AnyDataWorkerRequestPayload,
+  type ApplyRemoteSyncOpsParams,
+  type ClearFormDraftParams,
+  type DataWorkerCallOptions,
+  type DataWorkerClientOptions,
+  type DataWorkerErrorEvent,
+  type DataWorkerRequestPayload,
+  type DataWorkerResultFor,
+  type ExportBackupZipParams,
+  type ExportDeltaPackParams,
+  type ImportBackupZipParams,
+  type ImportDeltaPackParams,
+  type ListSpaceWbsIndexParams,
+  type LoadFormDraftParams,
+  type PullPendingSyncOpsParams,
+  type QueryLinksParams,
+  type QuerySpaceStatusCountsParams,
+  type SaveFormDraftParams,
+  type WorkerPortLike,
+};
 
 interface PendingRpcEntry {
   readonly requestId: string;
@@ -481,6 +467,65 @@ export class DataWorkerClient {
   ): Promise<DataWorkerResultFor<'sync_get_state'>> {
     return this.request(
       transportId !== undefined ? { kind: 'sync_get_state', transportId } : { kind: 'sync_get_state' },
+      options
+    );
+  }
+
+  compactSyncJournal(
+    beforeHlc: HlcTimestamp,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'sync_compact_journal'>> {
+    return this.request({ kind: 'sync_compact_journal', beforeHlc }, options);
+  }
+
+  inspectBackupZip(
+    zipBytes: Uint8Array,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'inspect_backup_zip'>> {
+    return this.request({ kind: 'inspect_backup_zip', zipBytes }, options);
+  }
+
+  querySpaceStatusCounts(
+    params: QuerySpaceStatusCountsParams,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'query_space_status_counts'>> {
+    return this.request({ kind: 'query_space_status_counts', ...params }, options);
+  }
+
+  listSpaceWbsIndex(
+    params: ListSpaceWbsIndexParams,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'list_space_wbs_index'>> {
+    return this.request({ kind: 'list_space_wbs_index', ...params }, options);
+  }
+
+  saveFormDraft(
+    params: SaveFormDraftParams,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'form_draft_save'>> {
+    return this.request({ kind: 'form_draft_save', ...params }, options);
+  }
+
+  loadFormDraft(
+    params: LoadFormDraftParams,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'form_draft_load'>> {
+    return this.request({ kind: 'form_draft_load', ...params }, options);
+  }
+
+  clearFormDraft(
+    params: ClearFormDraftParams,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'form_draft_clear'>> {
+    return this.request({ kind: 'form_draft_clear', ...params }, options);
+  }
+
+  purgeVaultDrafts(
+    carnetId?: UUIDv7,
+    options?: DataWorkerCallOptions
+  ): Promise<DataWorkerResultFor<'form_draft_purge_vault'>> {
+    return this.request(
+      carnetId !== undefined ? { kind: 'form_draft_purge_vault', carnetId } : { kind: 'form_draft_purge_vault' },
       options
     );
   }

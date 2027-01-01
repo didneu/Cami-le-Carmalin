@@ -956,5 +956,135 @@ test('4.1d.5 — aller-retour RPC DataWorker réel des 6 commandes DeltaSync + i
   }
 });
 
+test('DataWorker RPC — Prompt 4 : query_space_status_counts, list_space_wbs_index, form_draft_*, inspect_backup_zip et sync_compact_journal', async () => {
+  let fakeNow = 1_778_200_000_000;
+  const driver = createNodeSqliteTestDriver();
+  const bridge = createStructuredCloneBridge({
+    baseDriver: driver,
+    controllerOptions: { now: () => fakeNow },
+  });
+
+  try {
+    await bridge.client.init('prompt4-rpc.db');
+    const carnetId = generateUuidV7(fakeNow);
+    await bridge.client.upsertSpace(
+      makeSpace({ id: carnetId, kind: 'carnet', name: 'Carnet RPC P4' })
+    );
+
+    // 1. Agrégats SQL & index WBS sans plafond 80 (85 fiches)
+    const parentId = generateUuidV7(fakeNow + 1);
+    await bridge.client.upsertRecord(
+      makeRecord({ id: parentId, ownerCarnetId: carnetId, title: 'Parent RPC', rankKey: 'a000' })
+    );
+    for (let i = 1; i <= 84; i += 1) {
+      await bridge.client.upsertRecord(
+        makeRecord({
+          id: generateUuidV7(fakeNow + 10 + i),
+          ownerCarnetId: carnetId,
+          parentId,
+          title: `Enfant RPC ${i}`,
+          rankKey: `a${String(i).padStart(3, '0')}`,
+          statusCode: i <= 80 ? 'active' : 'termine',
+        })
+      );
+    }
+
+    const countsRes = await bridge.client.querySpaceStatusCounts({ ownerCarnetId: carnetId });
+    assert.equal(countsRes.counts.totalActive, 85);
+    assert.equal(countsRes.counts.activeLeafCount, 80);
+    assert.equal(countsRes.counts.byStatus.termine, 4);
+
+    const wbsRes = await bridge.client.listSpaceWbsIndex({ ownerCarnetId: carnetId });
+    assert.equal(wbsRes.items.length, 85);
+
+    // 2. Source unique FormDrafts via RPC (persistance KV + isolation RAM coffre-fort)
+    const savedNormal = await bridge.client.saveFormDraft({
+      formType: 'element_editor',
+      carnetId,
+      recordId: null,
+      isVaultScoped: false,
+      payload: { title: 'Brouillon clair' },
+    });
+    assert.equal(savedNormal.draft.isVaultScoped, false);
+    const loadedNormal = await bridge.client.loadFormDraft({
+      formType: 'element_editor',
+      carnetId,
+      recordId: null,
+      isVaultScoped: false,
+    });
+    assert.deepEqual(loadedNormal.draft?.payload, { title: 'Brouillon clair' });
+    const clearedNormal = await bridge.client.clearFormDraft({
+      formType: 'element_editor',
+      carnetId,
+      recordId: null,
+      isVaultScoped: false,
+    });
+    assert.equal(clearedNormal.cleared, true);
+    assert.equal(
+      (await bridge.client.loadFormDraft({ formType: 'element_editor', carnetId, recordId: null })).draft,
+      null
+    );
+
+    const vaultCarnetId = generateUuidV7(fakeNow + 500);
+    await bridge.client.saveFormDraft({
+      formType: 'element_editor',
+      carnetId: vaultCarnetId,
+      recordId: null,
+      isVaultScoped: true,
+      payload: { title: 'Secret coffre RAM' },
+    });
+    const kvRows = driver.query<{ key: string }>(
+      "SELECT key FROM local_device_kv WHERE key LIKE 'draft:%';"
+    );
+    assert.equal(kvRows.length, 0, 'Un brouillon coffre-fort ne doit jamais être écrit dans local_device_kv');
+    const loadedVault = await bridge.client.loadFormDraft({
+      formType: 'element_editor',
+      carnetId: vaultCarnetId,
+      recordId: null,
+      isVaultScoped: true,
+    });
+    assert.deepEqual(loadedVault.draft?.payload, { title: 'Secret coffre RAM' });
+    const purgedVault = await bridge.client.purgeVaultDrafts(vaultCarnetId);
+    assert.equal(purgedVault.purgedCount, 1);
+    assert.equal(
+      (
+        await bridge.client.loadFormDraft({
+          formType: 'element_editor',
+          carnetId: vaultCarnetId,
+          recordId: null,
+          isVaultScoped: true,
+        })
+      ).draft,
+      null
+    );
+
+    // 3. inspect_backup_zip sans mutation SQLite
+    const exported = await bridge.client.exportBackupZip({ includeHumanCsv: true });
+    const inspected = await bridge.client.inspectBackupZip(exported.zipBytes);
+    assert.equal(inspected.report.valid, true);
+    assert.equal(inspected.report.counts.carnets, 1);
+    assert.equal(inspected.report.counts.activeRecords, 85);
+    assert.equal(inspected.report.hasHumanCsv, true);
+
+    // 4. sync_compact_journal (ne purge que les ops acquittées pushed_mask != 0)
+    const pulled = await bridge.client.pullPendingSyncOps({ limit: 100 });
+    assert.ok(pulled.ops.length >= 2);
+    const horizonHlc = pulled.ops[1].hlc;
+    const beforePushCompact = await bridge.client.compactSyncJournal(horizonHlc);
+    assert.equal(beforePushCompact.compactedCount, 0);
+
+    await bridge.client.markSyncOpsPushed([pulled.ops[0].opId, pulled.ops[1].opId]);
+    fakeNow += 5_000;
+    const afterPushCompact = await bridge.client.compactSyncJournal(horizonHlc);
+    assert.equal(afterPushCompact.compactedCount, 2);
+    assert.equal(afterPushCompact.compactedAtMs, fakeNow);
+    const syncState = await bridge.client.getSyncState();
+    assert.equal(syncState.lastCompactedAtMs, fakeNow);
+  } finally {
+    bridge.client.terminate();
+    driver.close();
+  }
+});
+
 
 

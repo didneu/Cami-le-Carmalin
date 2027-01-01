@@ -13,6 +13,8 @@ import type { ZipCodecContract } from '../contracts/store.ts';
 import type {
   DataWorkerSyncApplyRemoteOpsRequest,
   DataWorkerSyncApplyRemoteOpsResponse,
+  DataWorkerSyncCompactJournalRequest,
+  DataWorkerSyncCompactJournalResponse,
   DataWorkerSyncExportPackRequest,
   DataWorkerSyncExportPackResponse,
   DataWorkerSyncGetStateRequest,
@@ -33,11 +35,13 @@ import {
 import {
   getDeltaSyncLocalState,
   markSyncOpsPushed,
+  readDeltaSyncCursor,
   resolveSyncDeviceId,
+  writeDeltaSyncCursor,
 } from './deltaSyncStateAndRpc.ts';
 import { MAX_SYNC_PUSH_BATCH_SIZE } from './deltaSyncTypes.ts';
 import type { SqlStorageDriver } from './sqlDriver.ts';
-import { readSyncOpsSince } from './syncJournalWriter.ts';
+import { compactSyncJournal, readSyncOpsSince } from './syncJournalWriter.ts';
 
 export type DeltaSyncRpcRequest =
   | DataWorkerSyncPullPendingOpsRequest
@@ -45,7 +49,8 @@ export type DeltaSyncRpcRequest =
   | DataWorkerSyncApplyRemoteOpsRequest
   | DataWorkerSyncExportPackRequest
   | DataWorkerSyncImportPackRequest
-  | DataWorkerSyncGetStateRequest;
+  | DataWorkerSyncGetStateRequest
+  | DataWorkerSyncCompactJournalRequest;
 
 export type DeltaSyncRpcSuccessResponse =
   | DataWorkerSyncPullPendingOpsResponse
@@ -53,7 +58,8 @@ export type DeltaSyncRpcSuccessResponse =
   | DataWorkerSyncApplyRemoteOpsResponse
   | DataWorkerSyncExportPackResponse
   | DataWorkerSyncImportPackResponse
-  | DataWorkerSyncGetStateResponse;
+  | DataWorkerSyncGetStateResponse
+  | DataWorkerSyncCompactJournalResponse;
 
 export interface DeltaSyncWorkerRuntimeState {
   runtimeAppVersion: string;
@@ -204,7 +210,30 @@ export function handleSyncGetState(
   };
 }
 
-/** Route les 6 commandes RPC `DeltaSync` depuis `dataWorkerHandlers.ts`. */
+export function handleSyncCompactJournal(
+  request: DataWorkerSyncCompactJournalRequest,
+  deps: DeltaSyncWorkerRuntimeDeps
+): DataWorkerSyncCompactJournalResponse {
+  const driver = deps.requireDriver();
+  const compactedAtMs = Math.trunc(deps.now());
+  const { deletedCount: compactedCount } = compactSyncJournal(driver, { beforeHlc: request.beforeHlc });
+  const prevCursor = readDeltaSyncCursor(driver, 'default');
+  writeDeltaSyncCursor(
+    driver,
+    'default',
+    { ...prevCursor, lastCompactedAtMs: compactedAtMs },
+    compactedAtMs
+  );
+  return {
+    requestId: request.requestId,
+    kind: 'sync_compact_journal',
+    ok: true,
+    compactedCount,
+    compactedAtMs,
+  };
+}
+
+/** Route les 7 commandes RPC `DeltaSync` depuis `dataWorkerHandlers.ts`. */
 export async function dispatchDeltaSyncRpcRequest(
   request: DeltaSyncRpcRequest,
   state: DeltaSyncWorkerRuntimeState,
@@ -223,5 +252,7 @@ export async function dispatchDeltaSyncRpcRequest(
       return await handleSyncImportPack(request, state, deps);
     case 'sync_get_state':
       return handleSyncGetState(request, deps);
+    case 'sync_compact_journal':
+      return handleSyncCompactJournal(request, deps);
   }
 }
