@@ -21,7 +21,7 @@ src/contracts/ (0 octet runtime)
 - **`src/appEntry.ts`** : point d'entrée unique et source canonique de `APP_VERSION` (`2.0.0.0`) et `APP_NAME` (`Cami le Carmalin`).
 - **`public/sw.js`** : Service Worker PWA v2 hors-ligne (`CACHE_PREFIX = 'cami-le-carmalin-v2-'`, `SW_PRECACHE_MANIFEST` injecté avec `.wasm` et chunks, zéro `skipWaiting` dans `install`, zéro `firebase`).
 - **`vite.config.ts`** : build PWA 100 % hors-ligne (`base: './'`, zéro `COOP/COEP`, estampillage `sw.js` + `SW_BUILD_REVISION` incluant `public/docs/**/*.html`, injection `SW_PRECACHE_MANIFEST` récursif `assets/` + `docs/**/*.html`, pont dev-only `import()` JSON sans erreur MIME, génération `dist/` et `dist_pret_a_heberger/`, exclusion totale de `/reference_historique_v1/`).
-- **`scripts/syncVersion.ts` & `scripts/runTestsSafe.mjs`** : synchronisation/contrôle de `APP_VERSION` (`npm run bump-version` / `check-version`) et superviseur OS anti-gel des tests (isolation par fichier, parallélisme borné `--concurrency=3`, sortie compacte `--quiet` sur succès, `--test-timeout=10000 --file-timeout=20000`, anti-flood `2 Mo`, watchdog `idle-timeout`, code `124`, `--test-force-exit`, `SIGKILL` groupe de processus).
+- **`scripts/{syncVersion.ts,runTestsSafe.mjs,cleanWorkspace.mjs}`** : synchro/contrôle `APP_VERSION` (`bump-version`/`check-version`), superviseur OS anti-gel (`--concurrency=3`, `--quiet`, `--test-timeout=10000`, `--file-timeout=20000`, anti-flood `2 Mo`, `idle-timeout`, code `124`, `--test-force-exit`, `SIGKILL`), et nettoyage sûr liste blanche (`clean:check`/`clean:safe`, alerte `> 500 Ko`).
 - **`.github/workflows/deploy.yml` & `.gitignore`** : déploiement GitHub Pages (`./dist`, `--legacy-peer-deps`) et exclusions strictes (`dist*`, `*.pdf`, `public/icones_catalogue/`, `public/assets/`, `.aistudio/`, secrets).
 
 ---
@@ -61,5 +61,5 @@ src/contracts/ (0 octet runtime)
 
 - **Plafonds modulaires & anti-compaction :** tout module `src/**/*.ts` cible `<= 18–20 Ko` (seuil alerte **`22 Ko`**, plafond dur **`<= 26 Ko`** / `<= 800` l., zéro compaction `[voir /regles-evolutions/REGLES_CONCEPTION_DEV.md §2]`), `index.html < 150` l., tests `< 1 500` l. Lecture `/reference_historique_v1/` par `grep -rn` + fenêtre 150–250 l.
 - **GitHub (Push & Pages) :** chemins relatifs (`base: './'`), zéro `COOP/COEP`, `< 500` fichiers/push, `< 10 Mo`/fichier.
-- **Vérifications :** `npm run lint`, `npm run test:guard`, `npm run test:files -- <1–5 fichiers>`, `npm run test:domain|storage|kernel|ui`, `npm test` (`scripts/runTestsSafe.mjs`), `npm run check-version`, `npm run build`.
+- **Vérifications :** `npm run lint`, `npm run test:guard`, `npm run test:files -- <1–5 fichiers>`, `npm run test:domain|storage|kernel|ui`, `npm test` (`scripts/runTestsSafe.mjs`), `npm run check-version`, `npm run build`, `npm run clean:check|safe`.
 - **Conformité permanente Google Drive virtuel / Android SAF (6 règles intégrales) :** `[voir /regles-evolutions/REGLES_CONCEPTION_DEV.md §5.1]` *(source unique sans duplication)*.
