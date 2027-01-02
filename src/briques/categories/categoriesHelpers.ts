@@ -144,6 +144,25 @@ export function buildUpdatedCategoryFacet(
   return Object.keys(base).length > 0 ? base : null;
 }
 
+/**
+ * Mise à jour Pass-Through sûre (`Option M1` / `C3-14`) : écrit toujours
+ * `{ ...existing, categoryIds: [...] }` sans jamais exécuter `delete nextFacets[facetKey]`,
+ * préservant les clés inconnues et les instances sœurs `categories:<uuidv7>`.
+ */
+export function buildPassThroughCategoryFacetUpdate(
+  existingFacets: Readonly<Record<string, JsonObject>>,
+  facetKey: string,
+  categoryIds: readonly string[]
+): { readonly nextFacets: Record<string, JsonObject>; readonly nextFacet: JsonObject } {
+  const prevSlot = existingFacets[facetKey];
+  const base: JsonObject = isPlainObj(prevSlot) ? { ...prevSlot } : {};
+  const nextFacet: JsonObject = { ...base, categoryIds: [...categoryIds] };
+  return {
+    nextFacets: { ...existingFacets, [facetKey]: nextFacet },
+    nextFacet,
+  };
+}
+
 export function buildCatalogSpacePatch(
   existingSlot: JsonValue | undefined,
   facetKey: string,

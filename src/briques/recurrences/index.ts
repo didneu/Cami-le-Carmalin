@@ -40,6 +40,9 @@ import {
   type AnchorDateFieldDef,
 } from './recurrenceAnchorUi.ts';
 import {
+  formatRecurrenceRecordSummary,
+  getRecurrenceFilterDescriptors,
+  getRecurrenceHeaderMenuActions,
   getRecurrencesDictionaryEntries,
   persistRecurrenceFacet,
   triggerCompleteRecurrence,
@@ -178,6 +181,7 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
   const parsedSaved = ctx.record ? extractRecurrenceRule(ctx.record as CanonicalRecord) : null;
   let userTouchedMonthDay = committedEnabled && parsedSaved?.byMonthDay != null;
   let userTouchedWeekdays = committedEnabled && Boolean(parsedSaved?.byWeekdays?.length);
+  let manualSlotOverride = false;
 
   const resolveExactAnchorIso = (): string => {
     if (ctx.getExactAnchorDateIso) return ctx.getExactAnchorDateIso(effectiveCarnetAnchor);
@@ -300,7 +304,10 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     getDraft: () => draftRule,
     setDraft: (next) => { draftRule = next; },
     setEnabled: (enabled) => { draftEnabled = enabled; },
-    markTouchedWeekdays: () => { userTouchedWeekdays = true; },
+    markTouchedWeekdays: () => {
+      userTouchedWeekdays = true;
+      manualSlotOverride = true;
+    },
     markTouchedMonthDay: () => { userTouchedMonthDay = true; },
     showErrors,
     onSyncVisibility: syncVisibility,
@@ -308,12 +315,20 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
     onMutated: markMutated,
   });
   bindAdvancedControlsListeners({
+    doc,
+    i18nSvc,
     adv,
+    signal: abortController.signal,
     listen,
     getDraft: () => draftRule,
     setDraft: (next) => { draftRule = next; },
+    getAnchorIso: resolveExactAnchorIso,
     getDefaultWeekday: () => getIsoWeekdayFromDate(resolveExactAnchorIso()) ?? draftRule.nthWeekday ?? 1,
+    markTouchedWeekdays: () => { userTouchedWeekdays = true; },
     markTouchedMonthDay: () => { userTouchedMonthDay = true; },
+    isManualOverride: () => manualSlotOverride,
+    setManualOverride: (manual) => { manualSlotOverride = manual; },
+    onSyncBaseWeekdays: (days) => syncBaseDayButtons(ui, days),
     onSyncVisibility: syncVisibility,
     onMutated: markMutated,
   });
@@ -412,10 +427,12 @@ function mountRecurrences(ctx: RecurrencesMountContext): void {
   abortController.signal.addEventListener('abort', () => { for (const d of disposers) d(); }, { once: true });
   rootEl.appendChild(ui.noAnchorEl);
   rootEl.appendChild(ui.gridEl);
+  rootEl.appendChild(adv.autoPreselectPanel);
   rootEl.appendChild(ui.weekdaysRow);
   rootEl.appendChild(ui.monthlyRow);
   rootEl.appendChild(adv.yearlyPanel);
   rootEl.appendChild(adv.multiWeeksPanel);
+  rootEl.appendChild(adv.monthWeekPanel);
   rootEl.appendChild(ui.bizRow);
   rootEl.appendChild(ui.endRow);
   rootEl.appendChild(ui.errorEl);
@@ -461,6 +478,9 @@ export const recurrencesBriquePlugin: RecurrencesBriquePlugin = {
   },
   getDataDictionaryEntries: getRecurrencesDictionaryEntries,
   getDictionaryEntries: getRecurrencesDictionaryEntries,
+  formatRecordSummary: formatRecurrenceRecordSummary,
+  getHeaderMenuActions: getRecurrenceHeaderMenuActions,
+  getFilterDescriptors: getRecurrenceFilterDescriptors,
 };
 
 export default recurrencesBriquePlugin;

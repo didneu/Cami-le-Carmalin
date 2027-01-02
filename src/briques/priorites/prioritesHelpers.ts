@@ -5,6 +5,7 @@
  */
 
 import type {
+  IsoDateOnly,
   JsonObject,
   JsonValue,
   PriorityCode,
@@ -12,8 +13,23 @@ import type {
   UUIDv7,
 } from '../../contracts/core.ts';
 import type { DataDictionaryEntry } from '../../contracts/extensibility.ts';
-import type { BriqueTransferPreparationResult } from '../../contracts/plugins.ts';
+import type {
+  BriqueConfigTabDescriptor,
+  BriqueEffectivePriorityContext,
+  BriqueEffectivePriorityResult,
+  BriqueFilterDescriptor,
+  BriqueSortDescriptor,
+  BriqueTransferPreparationResult,
+} from '../../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../../contracts/store.ts';
+import type { RecurrenceAnchorKey } from '../../contracts/workerQueries.ts';
+import {
+  DEFAULT_PRIMARY_DATE_FIELD,
+  isRecordOverdue,
+  normalizePrimaryDateField,
+  readRecordPrimaryDateIso,
+  type PrimaryDateRecordLike,
+} from '../../compute/primaryDateMath.ts';
 
 /** 5 niveaux de priorité verrouillés sélectionnables manuellement (`'critique'` est dynamique). */
 export const LOCKED_PRIORITY_CODES: readonly PriorityCode[] = Object.freeze([
@@ -80,20 +96,22 @@ export function resolveDefBaseCode(def: CustomPriorityDef, fallback: PriorityCod
   return fallback;
 }
 
-/** Extrait les priorités personnalisées définies dans `space.payload.priorites`. */
+/**
+ * Extrait les priorités personnalisées de `space.payload.priorites` (canonique)
+ * avec repli Pass-Through vers `space.payload.customPriorities` (`C3-9` / `C3-13`).
+ */
 export function readCustomPrioritiesFromSpace(
   space: Pick<CanonicalSpace, 'payload'> | null | undefined
 ): CustomPriorityDef[] {
   const out: CustomPriorityDef[] = [];
   const seen = new Set<string>();
-  const raw = space?.payload?.priorites;
 
   const pushCandidate = (id: string, item: Record<string, JsonValue>): void => {
     const trimmedId = id.trim();
     if (!trimmedId || seen.has(trimmedId)) return;
     const rawLabel = item.label ?? item.name ?? item.shortLabel;
     if (typeof rawLabel !== 'string' || rawLabel.trim().length === 0) return;
-    const baseRaw = item.basePriorityCode ?? item.priorityCode;
+    const baseRaw = item.basePriorityCode ?? item.priorityCode ?? item.baseCode;
     const baseCode: PriorityCode = isLockedPriority(baseRaw) ? baseRaw : 'normale';
     const order = typeof item.order === 'number' && Number.isFinite(item.order) ? item.order : out.length;
     seen.add(trimmedId);
@@ -122,29 +140,80 @@ export function readCustomPrioritiesFromSpace(
     }
   };
 
-  scanValue(raw);
+  scanValue(space?.payload?.priorites);
+  scanValue(space?.payload?.customPriorities);
   out.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   return out;
 }
 
+/** Construit un patch unifié écrivant sous `space.payload.priorites.customPriorities` (Pass-Through). */
+export function buildUnifiedCustomPrioritiesSpacePatch(
+  spacePayload: JsonObject | undefined,
+  defs: readonly CustomPriorityDef[]
+): JsonObject {
+  const prevSlot = isPlainObj(spacePayload?.priorites) ? { ...spacePayload.priorites } : {};
+  prevSlot.customPriorities = defs.map((item, idx) => ({
+    id: item.id,
+    label: item.label,
+    basePriorityCode: resolveDefBaseCode(item, 'normale'),
+    order: typeof item.order === 'number' ? item.order : idx,
+  }));
+  return { priorites: prevSlot };
+}
+
+function isActiveForDynamicCritique(record: PrimaryDateRecordLike): boolean {
+  if (!record.statusCode || !ACTIVE_STATUS_CODES.has(record.statusCode)) return false;
+  if (record.archivedAtMs !== null && record.archivedAtMs !== undefined) return false;
+  if (record.deletedAt !== null && record.deletedAt !== undefined) return false;
+  if (record.trashedAtMs !== null && record.trashedAtMs !== undefined) return false;
+  return true;
+}
+
+function readUtcFallbackForField(
+  record: PrimaryDateRecordLike,
+  field: RecurrenceAnchorKey
+): number | null {
+  if (field === 'start') return typeof record.startUtcMs === 'number' && Number.isFinite(record.startUtcMs) ? record.startUtcMs : null;
+  if (field === 'due') return typeof record.dueUtcMs === 'number' && Number.isFinite(record.dueUtcMs) ? record.dueUtcMs : null;
+  if (field === 'end') return typeof record.endUtcMs === 'number' && Number.isFinite(record.endUtcMs) ? record.endUtcMs : null;
+  return null;
+}
+
+function checkOverdueOnPrimaryDate(
+  record: PrimaryDateRecordLike,
+  primaryDateField: RecurrenceAnchorKey,
+  nowMs: number,
+  todayIso?: IsoDateOnly
+): boolean {
+  if (!isActiveForDynamicCritique(record)) return false;
+  if (readRecordPrimaryDateIso(record, primaryDateField) !== null) {
+    return isRecordOverdue(record, primaryDateField, nowMs, todayIso);
+  }
+  const utcMs = readUtcFallbackForField(record, primaryDateField);
+  return utcMs !== null && Number.isFinite(nowMs) && utcMs < nowMs;
+}
+
 /**
- * Calcule la priorité effective d'un élément :
- * - `'critique'` dynamique si statut actif + échéance dépassée + priorité !== `'super'` ;
- * - `null` si non prioritaire hors retard actif ;
+ * Calcule la priorité effective selon la règle V1 unifiée (`Q14` / `C3-9`) :
+ * - `'critique'` dynamique UNIQUEMENT si élément actif + `priorityCode === 'urgent'`
+ *   ET en retard sur `primaryDateField` civil (défaut `'start'`) ;
+ * - `faible`, `normale`, `important`, `super`, `null` ne passent JAMAIS en `'critique'` ;
  * - résolution d'une éventuelle priorité personnalisée sinon.
  */
 export function resolveEffectivePriority(
-  record: Pick<CanonicalRecord, 'statusCode' | 'priorityCode' | 'dueUtcMs' | 'facets'>,
+  record: PrimaryDateRecordLike & Pick<CanonicalRecord, 'facets'>,
   nowMs: number,
-  customPriorities?: readonly CustomPriorityDef[]
+  customPriorities?: readonly CustomPriorityDef[],
+  primaryDateField: RecurrenceAnchorKey = DEFAULT_PRIMARY_DATE_FIELD,
+  todayIso?: IsoDateOnly
 ): EffectivePriorityResult {
-  const isActive = ACTIVE_STATUS_CODES.has(record.statusCode);
-  const hasDue = typeof record.dueUtcMs === 'number' && Number.isFinite(record.dueUtcMs);
-  const isOverdue = isActive && hasDue && Number.isFinite(nowMs) && (record.dueUtcMs as number) < nowMs;
-  if (isOverdue && record.priorityCode !== 'super') {
+  const anchor = normalizePrimaryDateField(primaryDateField);
+  const rawPriority = record.priorityCode ?? null;
+  const isOverdue = checkOverdueOnPrimaryDate(record, anchor, nowMs, todayIso);
+  if (isOverdue && rawPriority === 'urgent') {
     return { code: 'critique', isDynamicOverdue: true, customLabel: null };
   }
-  if (record.priorityCode === null) {
+  if (rawPriority === null) {
     return { code: null, isDynamicOverdue: false, customLabel: null };
   }
   const customId = extractCustomPriorityId(record);
@@ -152,13 +221,77 @@ export function resolveEffectivePriority(
     const match = customPriorities.find((def) => def.id === customId);
     if (match && typeof match.label === 'string' && match.label.trim().length > 0) {
       return {
-        code: resolveDefBaseCode(match, record.priorityCode),
+        code: resolveDefBaseCode(match, rawPriority),
         isDynamicOverdue: false,
         customLabel: match.label.trim(),
       };
     }
   }
-  return { code: record.priorityCode, isDynamicOverdue: false, customLabel: null };
+  return { code: rawPriority, isDynamicOverdue: false, customLabel: null };
+}
+
+/** Adaptateur `BriquePlugin.resolveEffectivePriority` (`Q17` / `C3-15`). */
+export function evaluatePriorityEffective(
+  ctx: BriqueEffectivePriorityContext
+): BriqueEffectivePriorityResult {
+  const anchor = normalizePrimaryDateField(
+    ctx.carnetPrimaryDateField ?? ctx.space.payload?.primaryDateField
+  );
+  const customDefs = readCustomPrioritiesFromSpace(ctx.space);
+  const res = resolveEffectivePriority(ctx.record, ctx.nowMs, customDefs, anchor);
+  return {
+    effectivePriority: res.code,
+    isDynamicPromotion: res.isDynamicOverdue,
+    ...(res.customLabel ? { customLabel: res.customLabel } : {}),
+  };
+}
+
+/** Descripteur de filtre déclaré par la brique `priorites` (`Q17` / `C3-15`). */
+export function getPriorityFilterDescriptors(
+  space: CanonicalSpace
+): readonly BriqueFilterDescriptor[] {
+  const customOptions = readCustomPrioritiesFromSpace(space).map((def) => ({
+    value: `custom:${def.id}`,
+    label: def.label,
+  }));
+  return [
+    {
+      id: 'priorities',
+      facetKey: 'priorites',
+      labelKey: 'filters.section_priorities',
+      kind: 'multi_select',
+      allowNoneOption: true,
+      options: [
+        ...LOCKED_PRIORITY_CODES.map((code) => ({ value: code, labelKey: `priority.${code}` })),
+        { value: 'critique', labelKey: 'priority.critique' },
+        ...customOptions,
+      ],
+      order: 30,
+    },
+  ];
+}
+
+/** Descripteur de tri déclaré par la brique `priorites` (`Q17` / `C3-15`). */
+export function getPrioritySortDescriptors(): readonly BriqueSortDescriptor[] {
+  return [
+    {
+      id: 'priority',
+      sortField: 'priority',
+      labelKey: 'filters.sort_priority',
+      defaultDirection: 'desc',
+      order: 40,
+    },
+  ];
+}
+
+/** Descripteur de section Modale 3 déclaré par la brique `priorites` (`Q17` / `C3-15`). */
+export function getPriorityConfigTabDescriptor(): BriqueConfigTabDescriptor<HTMLElement> {
+  return {
+    id: 'priorites_config',
+    targetTabId: 'statuses_modules',
+    labelKey: 'brique.priorites.label',
+    order: 30,
+  };
 }
 
 export function buildUpdatedPriorityFacet(
@@ -254,16 +387,7 @@ export function preparePrioritesTransfer(
   const nextSpacePatch: JsonObject = { enabledModules: nextEnabled };
 
   if (addedReferenceCount > 0) {
-    const rawExistingSlot = isPlainObj(targetSpace.payload?.priorites)
-      ? { ...targetSpace.payload.priorites }
-      : {};
-    rawExistingSlot.customPriorities = merged.map((item, idx) => ({
-      id: item.id,
-      label: item.label,
-      basePriorityCode: resolveDefBaseCode(item, 'normale'),
-      order: typeof item.order === 'number' ? item.order : idx,
-    }));
-    nextSpacePatch.priorites = rawExistingSlot;
+    Object.assign(nextSpacePatch, buildUnifiedCustomPrioritiesSpacePatch(targetSpace.payload, merged));
   }
 
   return {

@@ -19,7 +19,7 @@ import { mkEl, resolveDoc } from '../../ui-kit/domUtils.ts';
 import {
   VALID_TONE_IDS,
   buildCatalogSpacePatch,
-  buildUpdatedCategoryFacet,
+  buildPassThroughCategoryFacetUpdate,
   getCategoriesDictionaryEntries,
   normalizeToneId,
   prepareCategoriesTransfer,
@@ -34,6 +34,7 @@ import {
 
 export {
   VALID_TONE_IDS,
+  buildPassThroughCategoryFacetUpdate,
   getCategoriesDictionaryEntries,
   readCategoriesCatalogFromSpace,
   readSelectedCategoryIds,
@@ -169,10 +170,7 @@ function mountCategories(ctx: CategoriesMountContext): void {
   const persistSelection = async (nextIds: string[]): Promise<boolean> => {
     const prevIds = [...selectedIds];
     const prevFacets = { ...stateFacets };
-    const nextFacet = buildUpdatedCategoryFacet(stateFacets[facetKey], nextIds);
-    const nextFacets: Record<string, JsonObject> = { ...stateFacets };
-    if (nextFacet) nextFacets[facetKey] = nextFacet;
-    else delete nextFacets[facetKey];
+    const { nextFacets, nextFacet } = buildPassThroughCategoryFacetUpdate(stateFacets, facetKey, nextIds);
     let accepted = true;
     try {
       if (ctx.onFacetChange) {

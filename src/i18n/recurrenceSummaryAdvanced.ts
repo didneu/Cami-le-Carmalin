@@ -151,27 +151,54 @@ export function readAdvancedSummaryFields(
   };
 }
 
-/** Formate la clause multi-semaines + jours associés (ex. `le 1er lundi et le 3e vendredi`). */
+/** Formate la clause multi-semaines + jours associés (ex. `le 1er lundi et le 3e vendredi`, parité V1 `"M:W"`). */
 export function formatWeeksOfMonthClauseFr(
   weeks: readonly (1 | 2 | 3 | 4 | 5)[],
   weekDaysMap: Readonly<Record<string, readonly number[]>> | undefined,
   fallbackWeekdays: readonly number[] | undefined,
-  i18nSvc: I18nContract
+  i18nSvc: I18nContract,
+  months?: readonly number[]
 ): string {
-  const segments: string[] = [];
-  for (const w of weeks) {
-    const mapped = weekDaysMap?.[String(w)];
-    const activeDays = mapped && mapped.length > 0 ? mapped : fallbackWeekdays;
+  const formatSingleWeek = (w: number, activeDays: readonly number[] | undefined): string => {
     if (activeDays && activeDays.length > 0) {
       const ord = getOrdinalLabel(w, i18nSvc);
       const dayNames = joinNaturalFrenchList(
         activeDays.map((wd) => getWeekdayFullLabel(wd, i18nSvc)),
         i18nSvc
       );
-      segments.push(i18nSvc.t('brique.recurrences.on_nth_weekday', { ordinal: ord, weekday: dayNames }));
-    } else {
-      segments.push(getWeekOfMonthLabel(w, i18nSvc));
+      return i18nSvc.t('brique.recurrences.on_nth_weekday', { ordinal: ord, weekday: dayNames });
     }
+    return getWeekOfMonthLabel(w, i18nSvc);
+  };
+  const validMonths = months
+    ? [...months].filter((m) => Number.isInteger(m) && m >= 1 && m <= 12).sort((a, b) => a - b)
+    : [];
+  const hasMonthKeys =
+    validMonths.length > 0 &&
+    validMonths.some((m) =>
+      weeks.some((w) => {
+        const mw = weekDaysMap?.[`${m}:${w}`];
+        return Array.isArray(mw) && mw.length > 0;
+      })
+    );
+  if (hasMonthKeys) {
+    const perMonth = validMonths.map((m) => {
+      const monthLabel = getMonthShortLabel(m, i18nSvc);
+      const weekPhrases = weeks.map((w) => {
+        const mw = weekDaysMap?.[`${m}:${w}`];
+        const fallback = weekDaysMap?.[String(w)];
+        const activeDays = mw && mw.length > 0 ? mw : (fallback && fallback.length > 0 ? fallback : fallbackWeekdays);
+        return formatSingleWeek(w, activeDays);
+      });
+      return `${i18nSvc.t('brique.recurrences.summary_in_months', { months: monthLabel })} (${joinNaturalFrenchList(weekPhrases, i18nSvc)})`;
+    });
+    return joinNaturalFrenchList(perMonth, i18nSvc);
+  }
+  const segments: string[] = [];
+  for (const w of weeks) {
+    const mapped = weekDaysMap?.[String(w)];
+    const activeDays = mapped && mapped.length > 0 ? mapped : fallbackWeekdays;
+    segments.push(formatSingleWeek(w, activeDays));
   }
   return joinNaturalFrenchList(segments, i18nSvc);
 }

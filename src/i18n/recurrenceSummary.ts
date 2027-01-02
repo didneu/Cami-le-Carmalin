@@ -422,12 +422,20 @@ export function formatRecurrenceHumanSummary(
         : i18nSvc.t('brique.recurrences.every_n_years', { count: interval })
     );
     if (source.byMonths && source.byMonths.length > 0) {
+      const hasMonthSpecificKeys = Boolean(
+        source.byWeeksOfMonth &&
+          source.byWeeksOfMonth.length > 0 &&
+          source.byMonths.some((m) =>
+            source.byWeeksOfMonth!.some((w) => (source.byWeekDaysMap?.[`${m}:${w}`]?.length ?? 0) > 0)
+          )
+      );
       if (source.byWeeksOfMonth && source.byWeeksOfMonth.length > 0) {
         const clause = formatWeeksOfMonthClauseFr(
           source.byWeeksOfMonth,
           source.byWeekDaysMap,
           source.byWeekdays,
-          i18nSvc
+          i18nSvc,
+          source.byMonths
         );
         if (clause.length > 0) parts.push(clause);
       } else if (source.byMonthDay) {
@@ -436,8 +444,10 @@ export function formatRecurrenceHumanSummary(
           : String(source.byMonthDay);
         parts.push(i18nSvc.t('brique.recurrences.on_day', { day: dayStr }));
       }
-      const monthsClause = formatMonthsClauseFr(source.byMonths, i18nSvc);
-      if (monthsClause.length > 0) parts.push(monthsClause);
+      if (!hasMonthSpecificKeys) {
+        const monthsClause = formatMonthsClauseFr(source.byMonths, i18nSvc);
+        if (monthsClause.length > 0) parts.push(monthsClause);
+      }
     } else if (d0Parts) {
       const dayNum = source.byMonthDay ?? d0Parts.d;
       const dayStr = dayNum === 1 ? i18nSvc.t('brique.recurrences.day_first') : String(dayNum);

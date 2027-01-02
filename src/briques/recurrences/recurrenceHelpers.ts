@@ -162,17 +162,35 @@ export function cloneRecurrenceRule(rule: RecurrenceEditorRule): RecurrenceEdito
   };
 }
 
+const MONTH_WEEK_KEY_RE = /^([1-9]|1[0-2]):([1-5])$/;
+
+function normalizeDayList(src: readonly number[] | undefined): number[] {
+  if (!src) return [];
+  return Array.from(
+    new Set(src.map(normalizeWeekdayIso).filter((d): d is number => d !== null))
+  ).sort((a, b) => a - b);
+}
+
 function normalizeWeekMap(
   weeks: readonly WeekOfMonthNumber[],
   rawMap: Readonly<Record<string, readonly number[]>> | undefined,
   fallbackDays: readonly number[]
 ): Record<string, readonly number[]> {
   const out: Record<string, readonly number[]> = {};
+  let hasMwKeys = false;
+  if (rawMap) {
+    for (const [k, rawDays] of Object.entries(rawMap)) {
+      if (!MONTH_WEEK_KEY_RE.test(k)) continue;
+      const valid = normalizeDayList(rawDays);
+      if (valid.length > 0) {
+        out[k] = valid;
+        hasMwKeys = true;
+      }
+    }
+  }
   for (const w of weeks) {
-    const src = rawMap?.[String(w)] ?? fallbackDays;
-    const valid = Array.from(
-      new Set(src.map(normalizeWeekdayIso).filter((d): d is number => d !== null))
-    ).sort((a, b) => a - b);
+    const rawForWeek = rawMap?.[String(w)];
+    const valid = normalizeDayList(rawForWeek ?? (hasMwKeys ? undefined : fallbackDays));
     if (valid.length > 0) out[String(w)] = valid;
   }
   return out;
@@ -229,7 +247,8 @@ export function readRecurrenceEditorRule(
     ? [...parsed.byWeeksOfMonth]
     : [];
   const fallbackDays = parsed.byWeekdays ? [...parsed.byWeekdays] : base.byWeekdays;
-  const byWeekDaysMap = byWeeksOfMonth.length > 0
+  const hasMwKeys = Boolean(parsed.byWeekDaysMap && Object.keys(parsed.byWeekDaysMap).some((k) => MONTH_WEEK_KEY_RE.test(k)));
+  const byWeekDaysMap = byWeeksOfMonth.length > 0 || hasMwKeys
     ? normalizeWeekMap(byWeeksOfMonth, parsed.byWeekDaysMap, fallbackDays)
     : {};
   const byMonths = parsed.byMonths ? [...parsed.byMonths] : [];
@@ -310,15 +329,19 @@ export function validateRecurrenceRuleDraft(
     const validDays = draft.byWeekdays.map(normalizeWeekdayIso).filter((d): d is number => d !== null);
     if (validDays.length === 0) errors.push(i18nSvc.t('brique.recurrences.error_weekdays'));
   }
-  const validateMultiWeeks = (): void => {
+  const validateMultiWeeks = (months?: readonly number[]): void => {
     const validWeeks = draft.byWeeksOfMonth.filter((w) => Number.isInteger(w) && w >= 1 && w <= 5);
     if (validWeeks.length === 0) {
       errors.push(i18nSvc.t('brique.recurrences.error_weeks_of_month'));
       return;
     }
+    const validMonths = months?.filter((m) => Number.isInteger(m) && m >= 1 && m <= 12) ?? [];
     const hasMissingDay = validWeeks.some((w) => {
-      const days = draft.byWeekDaysMap[String(w)] ?? [];
-      return days.map(normalizeWeekdayIso).filter((d): d is number => d !== null).length === 0;
+      if (normalizeDayList(draft.byWeekDaysMap[String(w)]).length > 0) return false;
+      if (validMonths.length > 0) {
+        return validMonths.some((m) => normalizeDayList(draft.byWeekDaysMap[`${m}:${w}`]).length === 0);
+      }
+      return true;
     });
     if (hasMissingDay) errors.push(i18nSvc.t('brique.recurrences.error_weekdays'));
   };
@@ -336,7 +359,7 @@ export function validateRecurrenceRuleDraft(
       errors.push(i18nSvc.t('brique.recurrences.error_months'));
     }
     if (draft.yearlyMode === 'multi_weeks') {
-      validateMultiWeeks();
+      validateMultiWeeks(draft.byMonths);
     } else if (draft.byMonths.length > 0 && (!Number.isInteger(draft.byMonthDay) || draft.byMonthDay < 1 || draft.byMonthDay > 31)) {
       errors.push(i18nSvc.t('brique.recurrences.error_month_day'));
     }
@@ -404,14 +427,18 @@ export function toCanonicalRecurrenceFacet(
     const weeks = Array.from(
       new Set(draft.byWeeksOfMonth.filter((w): w is WeekOfMonthNumber => Number.isInteger(w) && w >= 1 && w <= 5))
     ).sort((a, b) => a - b);
-    if (weeks.length === 0) return;
-    ruleObj.byWeeksOfMonth = weeks;
     const mapOut: JsonObject = {};
-    for (const w of weeks) {
-      const days = Array.from(
-        new Set((draft.byWeekDaysMap[String(w)] ?? []).map(normalizeWeekdayIso).filter((d): d is number => d !== null))
-      ).sort((a, b) => a - b);
-      if (days.length > 0) mapOut[String(w)] = days;
+    for (const [k, rawDays] of Object.entries(draft.byWeekDaysMap)) {
+      if (!MONTH_WEEK_KEY_RE.test(k)) continue;
+      const days = normalizeDayList(rawDays);
+      if (days.length > 0) mapOut[k] = days;
+    }
+    if (weeks.length > 0) {
+      ruleObj.byWeeksOfMonth = weeks;
+      for (const w of weeks) {
+        const days = normalizeDayList(draft.byWeekDaysMap[String(w)]);
+        if (days.length > 0) mapOut[String(w)] = days;
+      }
     }
     if (Object.keys(mapOut).length > 0) ruleObj.byWeekDaysMap = mapOut;
   };

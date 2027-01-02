@@ -22,6 +22,7 @@ import { createUndoStack } from '../kernel/undoStack.ts';
 import { createUserContext } from '../kernel/userContext.ts';
 import prioritesDefault, {
   LOCKED_PRIORITY_CODES,
+  buildUnifiedCustomPrioritiesSpacePatch,
   prioritesBriquePlugin,
   readCustomPrioritiesFromSpace,
   resolveEffectivePriority,
@@ -185,6 +186,7 @@ test('Contrats BriquePlugin priorites & durees et métadonnées canoniques', () 
   assert.equal(prioritesBriquePlugin.alwaysActive, false);
   assert.equal(prioritesBriquePlugin.allowMultipleInstances, false);
   assert.equal(prioritesBriquePlugin.requiredCapability, 'brique:priorites');
+  assert.equal(prioritesBriquePlugin.editorSlot, 'primary');
   assert.deepEqual(LOCKED_PRIORITY_CODES, ['faible', 'normale', 'important', 'urgent', 'super']);
 
   assert.equal(dureesDefault.briqueId, 'durees');
@@ -193,6 +195,7 @@ test('Contrats BriquePlugin priorites & durees et métadonnées canoniques', () 
   assert.equal(dureesBriquePlugin.alwaysActive, false);
   assert.equal(dureesBriquePlugin.allowMultipleInstances, false);
   assert.equal(dureesBriquePlugin.requiredCapability, 'brique:durees');
+  assert.equal(dureesBriquePlugin.editorSlot, 'primary');
 });
 
 test('Couture réelle sans mock : CommandBus + NodeSqliteTestDriver + DataDictionary purge Option B sur priorites', async () => {
@@ -288,78 +291,167 @@ test('Couture réelle sans mock : CommandBus + NodeSqliteTestDriver + DataDictio
   }
 });
 
-test('resolveEffectivePriority : Faible, Normale, Critique dynamique échu actif, Super préservé, et personnalisée', () => {
-  const nowMs = 1_766_500_000_000;
+test('Q14 / C3-9 / C3-15 : resolveEffectivePriority Urgent && retard sur primaryDateField, schéma unifié et hooks Q17', () => {
+  const nowMs = Date.UTC(2026, 5, 10, 12, 0, 0); // 2026-06-10
+  const todayIso = '2026-06-10' as const;
   const customDefs: CustomPriorityDef[] = [
     { id: 'c1', label: 'Client Or', basePriorityCode: 'important' },
   ];
 
+  // Cas de base sans retard
   assert.deepEqual(
-    resolveEffectivePriority({ statusCode: 'active', priorityCode: 'faible', dueUtcMs: null, facets: {} }, nowMs),
+    resolveEffectivePriority({ statusCode: 'active', priorityCode: 'faible', startLocal: null, facets: {} }, nowMs, undefined, 'start', todayIso),
     { code: 'faible', isDynamicOverdue: false, customLabel: null }
   );
   assert.deepEqual(
-    resolveEffectivePriority({ statusCode: 'active', priorityCode: 'normale', dueUtcMs: nowMs + 60_000, facets: {} }, nowMs),
+    resolveEffectivePriority({ statusCode: 'active', priorityCode: 'normale', startLocal: '2026-06-15', facets: {} }, nowMs, undefined, 'start', todayIso),
     { code: 'normale', isDynamicOverdue: false, customLabel: null }
   );
   assert.deepEqual(
-    resolveEffectivePriority({ statusCode: 'active', priorityCode: null, dueUtcMs: null, facets: {} }, nowMs),
+    resolveEffectivePriority({ statusCode: 'active', priorityCode: null, startLocal: '2026-06-01', facets: {} }, nowMs, undefined, 'start', todayIso),
     { code: null, isDynamicOverdue: false, customLabel: null }
   );
 
-  // Critique dynamique sur chaque statut actif échu (sauf 'super')
+  // Q14 : 'critique' dynamique UNIQUEMENT pour urgent + retard sur primaryDateField
   const activeStatuses: SystemStatusCode[] = ['active', 'nouveau', 'en_attente', 'bloque', 'reporte'];
   for (const st of activeStatuses) {
     assert.deepEqual(
-      resolveEffectivePriority({ statusCode: st, priorityCode: 'normale', dueUtcMs: nowMs - 1_000, facets: {} }, nowMs),
+      resolveEffectivePriority({ statusCode: st, priorityCode: 'urgent', startLocal: '2026-06-01', facets: {} }, nowMs, undefined, 'start', todayIso),
       { code: 'critique', isDynamicOverdue: true, customLabel: null }
     );
+    // Test négatif Q14 : normale / faible / important / super en retard ne deviennent JAMAIS critique
+    for (const nonUrgent of ['faible', 'normale', 'important', 'super'] as const) {
+      assert.deepEqual(
+        resolveEffectivePriority({ statusCode: st, priorityCode: nonUrgent, startLocal: '2026-06-01', facets: {} }, nowMs, undefined, 'start', todayIso),
+        { code: nonUrgent, isDynamicOverdue: false, customLabel: null }
+      );
+    }
   }
+
+  // Respect strict de primaryDateField ('start', 'due', 'end', 'custom:*') sans repli inter-champs
+  assert.equal(
+    resolveEffectivePriority({ statusCode: 'active', priorityCode: 'urgent', startLocal: '2026-06-20', dueLocal: '2026-06-01', facets: {} }, nowMs, undefined, 'start', todayIso).code,
+    'urgent'
+  );
+  assert.equal(
+    resolveEffectivePriority({ statusCode: 'active', priorityCode: 'urgent', startLocal: '2026-06-20', dueLocal: '2026-06-01', facets: {} }, nowMs, undefined, 'due', todayIso).code,
+    'critique'
+  );
+  assert.equal(
+    resolveEffectivePriority({ statusCode: 'active', priorityCode: 'urgent', startLocal: '2026-06-20', endLocal: '2026-06-01', facets: {} }, nowMs, undefined, 'end', todayIso).code,
+    'critique'
+  );
+  assert.equal(
+    resolveEffectivePriority(
+      { statusCode: 'active', priorityCode: 'urgent', startLocal: '2026-06-20', facets: { custom: { target: '2026-06-01' } } },
+      nowMs,
+      undefined,
+      'custom:target',
+      todayIso
+    ).code,
+    'critique'
+  );
+  assert.equal(
+    resolveEffectivePriority(
+      { statusCode: 'active', priorityCode: 'urgent', dueLocal: '2026-06-01', facets: {} },
+      nowMs,
+      undefined,
+      'custom:missing',
+      todayIso
+    ).code,
+    'urgent'
+  );
 
   // Jamais Critique si terminé, archivable ou supprimé
   for (const closedStatus of ['termine', 'archivable', 'supprime'] as const) {
     assert.deepEqual(
       resolveEffectivePriority(
-        { statusCode: closedStatus, priorityCode: 'urgent', dueUtcMs: nowMs - 10_000, facets: {} },
-        nowMs
+        { statusCode: closedStatus, priorityCode: 'urgent', dueLocal: '2026-06-01', facets: {} },
+        nowMs,
+        undefined,
+        'due',
+        todayIso
       ),
       { code: 'urgent', isDynamicOverdue: false, customLabel: null }
     );
   }
 
-  // Super reste Super même en retard actif
-  assert.deepEqual(
-    resolveEffectivePriority({ statusCode: 'active', priorityCode: 'super', dueUtcMs: nowMs - 50_000, facets: {} }, nowMs),
-    { code: 'super', isDynamicOverdue: false, customLabel: null }
+  // Fallback UTC strictement sur le même champ primaryDateField
+  assert.equal(
+    resolveEffectivePriority({ statusCode: 'active', priorityCode: 'urgent', dueUtcMs: nowMs - 1_000, facets: {} }, nowMs, undefined, 'due', todayIso).code,
+    'critique'
+  );
+  assert.equal(
+    resolveEffectivePriority({ statusCode: 'active', priorityCode: 'urgent', dueUtcMs: nowMs - 1_000, facets: {} }, nowMs, undefined, 'start', todayIso).code,
+    'urgent'
   );
 
-  // Priorité personnalisée non échue puis échue
+  // Priorité personnalisée : non échue et échue (important -> jamais critique même en retard)
   assert.deepEqual(
     resolveEffectivePriority(
-      { statusCode: 'active', priorityCode: 'important', dueUtcMs: nowMs + 5_000, facets: { priorites: { customPriorityId: 'c1' } } },
+      { statusCode: 'active', priorityCode: 'important', dueLocal: '2026-06-15', facets: { priorites: { customPriorityId: 'c1' } } },
       nowMs,
-      customDefs
+      customDefs,
+      'due',
+      todayIso
     ),
     { code: 'important', isDynamicOverdue: false, customLabel: 'Client Or' }
   );
   assert.deepEqual(
     resolveEffectivePriority(
-      { statusCode: 'active', priorityCode: 'important', dueUtcMs: nowMs - 5_000, facets: { priorites: { customPriorityId: 'c1' } } },
+      { statusCode: 'active', priorityCode: 'important', dueLocal: '2026-06-01', facets: { priorites: { customPriorityId: 'c1' } } },
       nowMs,
-      customDefs
+      customDefs,
+      'due',
+      todayIso
     ),
-    { code: 'critique', isDynamicOverdue: true, customLabel: null }
+    { code: 'important', isDynamicOverdue: false, customLabel: 'Client Or' }
   );
 
-  const readFromSpace = readCustomPrioritiesFromSpace({
+  // Lecture unifiée space.payload.priorites + repli Pass-Through space.payload.customPriorities
+  const spaceUnified = makeSpace({
+    id: 'c-unif',
+    kind: 'carnet',
+    name: 'Unifié',
     payload: {
+      primaryDateField: 'due',
       priorites: {
         customPriorities: [{ id: 'c2', label: 'VIP', priorityCode: 'urgent', order: 2 }],
       },
+      customPriorities: [
+        { id: 'c2', label: 'Doublon ignoré', baseCode: 'faible', order: 99 },
+        { id: 'c3', label: 'Legacy', baseCode: 'important', order: 1 },
+      ],
     },
   });
-  assert.equal(readFromSpace.length, 1);
-  assert.equal(readFromSpace[0]?.basePriorityCode, 'urgent');
+  const readFromSpace = readCustomPrioritiesFromSpace(spaceUnified);
+  assert.equal(readFromSpace.length, 2);
+  assert.equal(readFromSpace[0]?.id, 'c3');
+  assert.equal(readFromSpace[0]?.basePriorityCode, 'important');
+  assert.equal(readFromSpace[1]?.id, 'c2');
+  assert.equal(readFromSpace[1]?.basePriorityCode, 'urgent');
+
+  const patch = buildUnifiedCustomPrioritiesSpacePatch({ priorites: { keepKey: true } }, readFromSpace);
+  assert.equal((patch.priorites as Record<string, unknown>).keepKey, true);
+  assert.equal(((patch.priorites as Record<string, unknown>).customPriorities as unknown[]).length, 2);
+
+  // Hooks Q17 sur prioritesBriquePlugin
+  assert.equal(
+    prioritesBriquePlugin.resolveEffectivePriority?.({
+      space: spaceUnified,
+      record: makeRecord({ id: 'r-q17', title: 'Urgent échu', priorityCode: 'urgent', dueLocal: '2020-01-01' }),
+      nowMs,
+    })?.effectivePriority,
+    'critique'
+  );
+  const filters = prioritesBriquePlugin.getFilterDescriptors?.(spaceUnified) ?? [];
+  assert.equal(filters.length, 1);
+  assert.equal(filters[0]?.id, 'priorities');
+  assert.ok(filters[0]?.options?.some((opt) => opt.value === 'custom:c2'));
+  const sorts = prioritesBriquePlugin.getSortDescriptors?.(spaceUnified) ?? [];
+  assert.equal(sorts[0]?.sortField, 'priority');
+  const cfgTab = prioritesBriquePlugin.getConfigTabDescriptor?.(spaceUnified);
+  assert.equal(cfgTab?.targetTabId, 'statuses_modules');
 });
 
 test('durees : formatDurationHuman, parseDurationMinutes, delta lisible et Unknown-Field Pass-Through', async () => {
@@ -743,3 +835,28 @@ test('P1.2 & P2.3 — Isolation multi-conteneurs simultanés (priorites/durees) 
     harness.cleanup();
   }
 });
+
+test('C3-11 : durees detecterUsageDansDonnees ignore une facette vide { plannedMinutes: null, actualMinutes: null }', () => {
+  const space = makeSpace({ id: 'c-dur-empty', kind: 'carnet', name: 'Durées' });
+  const emptyRec = makeRecord({
+    id: 'r-dur-empty',
+    title: 'Vide',
+    facets: { durees: { plannedMinutes: null, actualMinutes: null } },
+  });
+  assert.equal(dureesBriquePlugin.detecterUsageDansDonnees([emptyRec], space), null);
+
+  const withValue = makeRecord({
+    id: 'r-dur-val',
+    title: 'Planifié',
+    facets: { durees: { plannedMinutes: 30, actualMinutes: null } },
+  });
+  assert.equal(dureesBriquePlugin.detecterUsageDansDonnees([emptyRec, withValue], space)?.affectedRecordsCount, 1);
+
+  const withExtra = makeRecord({
+    id: 'r-dur-extra',
+    title: 'Pass-through',
+    facets: { durees: { plannedMinutes: null, actualMinutes: null, futureV3Note: 'keep' } },
+  });
+  assert.equal(dureesBriquePlugin.detecterUsageDansDonnees([withExtra], space)?.affectedRecordsCount, 1);
+});
+

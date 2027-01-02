@@ -7,8 +7,21 @@
 import type { JsonObject, RecurrenceIdempotencyKey, SystemStatusCode, UUIDv7 } from '../../contracts/core.ts';
 import type { CommandBusContract, CommandExecutionResult } from '../../contracts/commands.ts';
 import type { DataDictionaryEntry } from '../../contracts/extensibility.ts';
+import type {
+  BriqueFilterDescriptor,
+  BriqueHeaderMenuActionDescriptor,
+  BriqueRecordSummaryBadge,
+  BriqueRecordSummaryContext,
+} from '../../contracts/plugins.ts';
 import type { CanonicalRecord } from '../../contracts/store.ts';
-import type { RecurrenceEditorRule, RecurrenceFacetChange } from './recurrenceHelpers.ts';
+import { normalizePrimaryDateField } from '../../compute/primaryDateMath.ts';
+import { i18n as defaultI18n } from '../../i18n/i18n.ts';
+import {
+  formatRecurrenceHumanSummary,
+  formatRecurrenceShortLabel,
+  readRecurrenceSummaryInput,
+} from '../../i18n/recurrenceSummary.ts';
+import { isPlainObj, type RecurrenceEditorRule, type RecurrenceFacetChange } from './recurrenceHelpers.ts';
 
 export interface CompleteRecurrenceParams {
   readonly seriesRecordId: UUIDv7;
@@ -103,6 +116,75 @@ export function getRecurrencesDictionaryEntries(carnetId: UUIDv7): readonly Data
       shortLabelKey: 'dictionary.brique.recurrences.rule.label',
       descriptionKey: 'dictionary.brique.recurrences.rule.description',
       valueType: 'text',
+    },
+  ];
+}
+
+/** Formate le résumé liste/badge d'un élément récurrent depuis la brique uniquement (`Q17` / `C1-17`). */
+export function formatRecurrenceRecordSummary(
+  ctx: BriqueRecordSummaryContext
+): readonly BriqueRecordSummaryBadge[] | null {
+  if (!ctx.enabledModules.includes('recurrences')) return null;
+  const primaryAnchor = normalizePrimaryDateField(
+    ctx.carnetPrimaryDateField ?? ctx.space.payload?.primaryDateField
+  );
+  const recFacet = ctx.record.facets?.recurrences;
+  const isException = isPlainObj(recFacet) && recFacet.isException === true;
+  const { input, anchorDateIso } = readRecurrenceSummaryInput(ctx.record, undefined, primaryAnchor);
+  if (!input && !isException) return null;
+  const shortLabel = input
+    ? formatRecurrenceShortLabel(input, defaultI18n, anchorDateIso)
+    : defaultI18n.t('badge.recurrence_exception');
+  const humanLabel = input
+    ? formatRecurrenceHumanSummary(input, defaultI18n, anchorDateIso)
+    : shortLabel;
+  return [
+    {
+      key: 'recurrence_summary',
+      label: shortLabel,
+      ariaLabel: humanLabel,
+      iconId: isException ? 'cami-ico-recurrence-exception' : 'cami-ico-recurrence',
+      kind: isException ? 'alert' : 'meta',
+    },
+  ];
+}
+
+/** Déclare l'action d'en-tête `show_recurrences` (`9B`) depuis la brique (`Q17` / `C1-17`). */
+export function getRecurrenceHeaderMenuActions(): readonly BriqueHeaderMenuActionDescriptor[] {
+  return [
+    {
+      id: 'show_recurrences',
+      labelKey: 'nav.show_recurrences',
+      iconId: '9B',
+      placement: 'toolbar',
+      requiresWriteAccess: false,
+      order: 40,
+    },
+  ];
+}
+
+/** Déclare les filtres propres à la brique `recurrences` (`Q17` / `C1-17`). */
+export function getRecurrenceFilterDescriptors(): readonly BriqueFilterDescriptor[] {
+  return [
+    {
+      id: 'show_recurrences',
+      facetKey: 'recurrences',
+      labelKey: 'filters.show_recurrences',
+      kind: 'toggle',
+      order: 20,
+    },
+    {
+      id: 'recurrence_units',
+      facetKey: 'recurrences',
+      labelKey: 'filters.quick_recurrence_units',
+      kind: 'multi_select',
+      options: [
+        { value: 'daily', labelKey: 'brique.recurrences.freq_daily' },
+        { value: 'weekly', labelKey: 'brique.recurrences.freq_weekly' },
+        { value: 'monthly', labelKey: 'brique.recurrences.freq_monthly' },
+        { value: 'yearly', labelKey: 'brique.recurrences.freq_yearly' },
+      ],
+      order: 25,
     },
   ];
 }

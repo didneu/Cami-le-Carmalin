@@ -22,6 +22,7 @@ import { createEntitlementGate } from '../kernel/entitlementGate.ts';
 import { createUndoStack } from '../kernel/undoStack.ts';
 import { createUserContext } from '../kernel/userContext.ts';
 import categoriesDefault, {
+  buildPassThroughCategoryFacetUpdate,
   categoriesBriquePlugin,
   getCategoriesDictionaryEntries,
   readCategoriesCatalogFromSpace,
@@ -347,9 +348,12 @@ test('Couture réelle sans mock : categories Option M1, recurrences max_count:2,
       limit: 50,
       offset: 0,
     });
-    const materializedOcc = occRows.page.items.find((r) => r.recurrenceOriginKey === occ1Key.serialized);
-    assert.ok(materializedOcc !== undefined, 'Occurrence matérialisée O(1) présente dans SQLite');
+    const materializedOcc = occRows.page.items.find(
+      (r) => r.id !== seriesId && r.statusCode === 'termine' && r.recurrenceOriginKey === null
+    );
+    assert.ok(materializedOcc !== undefined, 'Clone historique Q9 Option 2 présent dans SQLite');
     assert.equal(materializedOcc!.statusCode, 'termine');
+    assert.equal(materializedOcc!.facets.recurrences, undefined);
     assert.equal(
       (materializedOcc!.facets.core as Record<string, unknown> | undefined)?.statusBeforeComplete,
       'en_attente'
@@ -453,8 +457,8 @@ test('Test négatif (1) : annulation / réinitialisation d une édition de récu
     const summaryEl = container.querySelector('.cami-brique-recurrence-summary');
     const initialSummary = summaryEl?.textContent ?? '';
     const intInput = container.querySelector('input[name="interval"]');
-    const cancelBtn = container.querySelector('button.cami-btn--ghost');
-    const saveBtn = container.querySelector('button.cami-btn--primary');
+    const cancelBtn = container.querySelector('.cami-brique-recurrence-actions button.cami-btn--ghost');
+    const saveBtn = container.querySelector('.cami-brique-recurrence-actions button.cami-btn--primary');
     assert.ok(intInput && cancelBtn && saveBtn);
 
     // Saisit une valeur invalide puis clique Enregistrer -> erreur affichée
@@ -1022,3 +1026,154 @@ test('Mode sans récurrence par défaut : ponctuel sur saisie de date, retour no
     harness.cleanup();
   }
 });
+
+test('C3-14 : Option M1 2 instances sœurs categories Pass-Through sans delete nextFacets et C1-17/C1-18 hooks recurrences', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const inst1 = `categories:${generateUuidV7()}`;
+    const inst2 = `categories:${generateUuidV7()}`;
+    const space = makeSpace({
+      id: 'c-m1-siblings',
+      kind: 'carnet',
+      name: 'Sœurs M1',
+      payload: {
+        enabledModules: [inst1, inst2, 'recurrences'],
+        [inst1]: toCatalogSlot([{ id: 'a1', label: 'Alpha', toneId: '1' }]),
+        [inst2]: toCatalogSlot([{ id: 'b1', label: 'Beta', toneId: '2' }]),
+      },
+    });
+
+    // Helper pur : préserve clé inconnue et instance sœur
+    const passOut = buildPassThroughCategoryFacetUpdate(
+      {
+        [inst1]: { categoryIds: ['a1'], futureMeta: 'keep-me' },
+        [inst2]: { categoryIds: ['b1'] },
+      },
+      inst1,
+      []
+    );
+    assert.ok(Object.prototype.hasOwnProperty.call(passOut.nextFacets, inst1));
+    assert.deepEqual(passOut.nextFacets[inst1], { categoryIds: [], futureMeta: 'keep-me' });
+    assert.deepEqual(passOut.nextFacets[inst2], { categoryIds: ['b1'] });
+
+    // 2 montages DOM simultanés : décocher la dernière catégorie de inst1 ne supprime ni la clé ni inst2
+    const box1 = harness.document.createElement('div');
+    const box2 = harness.document.createElement('div');
+    const abort1 = new AbortController();
+    const changes1: CategoriesFacetChange[] = [];
+    const changes2: CategoriesFacetChange[] = [];
+    const rec = makeRecord({
+      id: 'r-siblings',
+      title: 'Partagé',
+      facets: {
+        [inst1]: { categoryIds: ['a1'], customMeta: 'ok' },
+        [inst2]: { categoryIds: ['b1'] },
+      },
+    });
+
+    categoriesBriquePlugin.mount({
+      container: box1 as unknown as HTMLElement,
+      carnetId: space.id,
+      instanceId: inst1,
+      space,
+      enabledModules: [inst1, inst2],
+      readOnly: false,
+      doc,
+      signal: abort1.signal,
+      record: rec,
+      onFacetChange: (ch) => { changes1.push(ch); },
+    });
+    categoriesBriquePlugin.mount({
+      container: box2 as unknown as HTMLElement,
+      carnetId: space.id,
+      instanceId: inst2,
+      space,
+      enabledModules: [inst1, inst2],
+      readOnly: false,
+      doc,
+      record: rec,
+      onFacetChange: (ch) => { changes2.push(ch); },
+    });
+
+    const pill1 = box1.querySelector('button.cami-brique-category-toggle')!;
+    pill1.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(changes1.length, 1);
+    assert.deepEqual(changes1[0].categoryIds, []);
+    assert.deepEqual(changes1[0].facet, { categoryIds: [], customMeta: 'ok' });
+
+    // AbortSignal sur inst1 démonte inst1 sans affecter inst2
+    abort1.abort();
+    assert.equal(box1.children.length, 0);
+    const pill2 = box2.querySelector('button.cami-brique-category-toggle')!;
+    pill2.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    assert.equal(changes2.length, 1);
+    assert.deepEqual(changes2[0].categoryIds, []);
+    categoriesBriquePlugin.unmount(inst2);
+
+    // Usage ignore { categoryIds: [] }
+    const emptyCatSpace = makeSpace({ id: 'c-cat-empty', kind: 'carnet', name: 'Vide' });
+    const emptyCatRec = makeRecord({ id: 'r-cat-empty', title: 'R', facets: { [inst1]: { categoryIds: [] } } });
+    assert.equal(categoriesBriquePlugin.detecterUsageDansDonnees([emptyCatRec], emptyCatSpace), null);
+
+    // C1-17 : hooks Q17 sur recurrencesBriquePlugin
+    const seriesRec = makeRecord({
+      id: 'r-sum-series',
+      title: 'Série',
+      startLocal: '2026-06-01',
+      facets: { recurrences: toCanonicalRecurrenceFacet(makeRule({ frequency: 'weekly', interval: 1 })) },
+    });
+    const excRec = makeRecord({
+      id: 'r-sum-exc',
+      title: 'Exception',
+      facets: { recurrences: { isException: true } },
+    });
+    const activeSum = recurrencesBriquePlugin.formatRecordSummary?.({
+      space, record: seriesRec, enabledModules: ['recurrences'],
+    });
+    const firstActive = activeSum?.[0];
+    assert.ok(firstActive && typeof firstActive !== 'string');
+    assert.equal(firstActive.iconId, 'cami-ico-recurrence');
+    const excSum = recurrencesBriquePlugin.formatRecordSummary?.({
+      space, record: excRec, enabledModules: ['recurrences'],
+    });
+    const firstExc = excSum?.[0];
+    assert.ok(firstExc && typeof firstExc !== 'string');
+    assert.equal(firstExc.iconId, 'cami-ico-recurrence-exception');
+    assert.equal(
+      recurrencesBriquePlugin.formatRecordSummary?.({
+        space, record: seriesRec, enabledModules: [],
+      }),
+      null
+    );
+    const headerActs = recurrencesBriquePlugin.getHeaderMenuActions?.(space) ?? [];
+    assert.ok(headerActs.some((a) => a.id === 'show_recurrences'));
+    const recFilters = recurrencesBriquePlugin.getFilterDescriptors?.(space) ?? [];
+    assert.ok(recFilters.some((f) => f.id === 'show_recurrences'));
+    assert.ok(recFilters.some((f) => f.id === 'recurrence_units'));
+
+    // C1-18 : clés Socle date.wd_short_1..7 dans les boutons de jours
+    const recBox = harness.document.createElement('div');
+    recurrencesBriquePlugin.mount({
+      container: recBox as unknown as HTMLElement,
+      carnetId: space.id,
+      space,
+      enabledModules: ['recurrences'],
+      readOnly: false,
+      doc,
+      record: seriesRec,
+    });
+    const wd1Btn = recBox.querySelector('[data-week-day="1:1"]');
+    const wd7Btn = recBox.querySelector('[data-week-day="1:7"]');
+    assert.equal(wd1Btn?.textContent, i18n.t('date.wd_short_1'));
+    assert.equal(wd7Btn?.textContent, i18n.t('date.wd_short_7'));
+    recurrencesBriquePlugin.unmount(recBox as unknown as HTMLElement);
+  } finally {
+    categoriesBriquePlugin.unmount();
+    recurrencesBriquePlugin.unmount();
+    harness.cleanup();
+  }
+});
+

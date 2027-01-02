@@ -837,4 +837,135 @@ test('couture Modale 3 Réglages du Carnet -> jours chômés & férié personnal
   }
 });
 
+test('C1-11 : pré-sélection auto modifiable (3 fois/semaine), protection retouche manuelle et clés M:W byWeekDaysMap', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const container = harness.document.createElement('div') as unknown as HTMLElement;
+    const space: CanonicalSpace = createSpaceShell('carnet-c111', 'carnet', 'Carnet C1-11', {
+      primaryDateField: 'start',
+      enabledModules: ['recurrences'],
+    });
+    const baseRec = makeRecord({
+      id: 'ser-c111',
+      startLocal: '2026-06-01', // lundi
+      facets: {
+        recurrences: {
+          enabled: true,
+          rule: { frequency: 'weekly', interval: 1, byWeekdays: [1], anchor: 'start' },
+        },
+      },
+    });
+    let savedFacet: Record<string, unknown> | null = null;
+    recurrencesBriquePlugin.mount({
+      container,
+      doc,
+      i18n,
+      carnetId: space.id,
+      space,
+      enabledModules: ['recurrences'],
+      record: baseRec,
+      readOnly: false,
+      onFacetChange: (chg) => { savedFacet = chg.facet as Record<string, unknown> | null; },
+    });
+
+    // 1. Pré-sélection auto : 3 fois par semaine (séparée de occurrencesPerDay)
+    const autoPanel = container.querySelector('[data-auto-preselect-panel]') as HTMLElement;
+    assert.ok(autoPanel && !autoPanel.hasAttribute('hidden'));
+    const autoInput = container.querySelector('input[name="autoPreselectCount"]') as HTMLInputElement;
+    const applyBtn = container.querySelector('[data-action="apply-auto-preselect"]') as HTMLElement;
+    const perDayInput = container.querySelector('input[name="occurrencesPerDay"]') as HTMLInputElement;
+    autoInput.value = '3';
+    autoInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    assert.equal(perDayInput.value, '1', 'occurrencesPerDay ne doit pas être modifié par la pré-sélection');
+
+    const pressedAfterAuto = Array.from(
+      container.querySelectorAll('.cami-brique-recurrence-weekdays button[aria-pressed="true"]')
+    ).length;
+    assert.equal(pressedAfterAuto, 3, '3 fois par semaine doit pré-cocher 3 jours espacés');
+    const previewEl = container.querySelector('[data-auto-preselect-preview]') as HTMLElement;
+    assert.equal(previewEl.hasAttribute('hidden'), false);
+
+    // 2. Retouche manuelle : ne doit plus être écrasée automatiquement par une simple saisie
+    const wd2Btn = container.querySelector('.cami-brique-recurrence-weekdays button[data-weekday="2"]') as HTMLElement;
+    const wasWd2Pressed = wd2Btn.getAttribute('aria-pressed');
+    wd2Btn.click();
+    assert.notEqual(wd2Btn.getAttribute('aria-pressed'), wasWd2Pressed);
+
+    autoInput.value = '5';
+    autoInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const pressedAfterManualGuard = Array.from(
+      container.querySelectorAll('.cami-brique-recurrence-weekdays button[aria-pressed="true"]')
+    ).length;
+    assert.notEqual(pressedAfterManualGuard, 5, 'La retouche manuelle ne doit pas être écrasée silencieusement');
+
+    // Clic explicite sur Réappliquer -> recalcule
+    applyBtn.click();
+    assert.equal(
+      Array.from(container.querySelectorAll('.cami-brique-recurrence-weekdays button[aria-pressed="true"]')).length,
+      5
+    );
+    recurrencesBriquePlugin.unmount(container);
+
+    // 3. Clés "M:W" dans byWeekDaysMap : édition, persistance, round-trip et résumé fidèle
+    const mwRecord = makeRecord({
+      id: 'ser-c111-mw',
+      startLocal: '2026-01-05',
+      facets: {
+        recurrences: {
+          enabled: true,
+          rule: {
+            frequency: 'yearly',
+            interval: 1,
+            anchor: 'start',
+            byMonths: [1, 6],
+            byWeeksOfMonth: [1],
+            byWeekDaysMap: { '1:1': [1], '6:1': [5] },
+          },
+        },
+      },
+    });
+    const mwSummary = formatRecordRecurrenceHumanSummary(mwRecord, i18n);
+    assert.match(mwSummary, /en janv\./i);
+    assert.match(mwSummary, /1er lundi/i);
+    assert.match(mwSummary, /en juin/i);
+    assert.match(mwSummary, /1er vendredi/i);
+
+    savedFacet = null;
+    recurrencesBriquePlugin.mount({
+      container,
+      doc,
+      i18n,
+      carnetId: space.id,
+      space,
+      enabledModules: ['recurrences'],
+      record: mwRecord,
+      readOnly: false,
+      onFacetChange: (chg) => { savedFacet = chg.facet as Record<string, unknown> | null; },
+    });
+    const mwPanel = container.querySelector('[data-month-week-overrides="true"]') as HTMLElement;
+    assert.equal(mwPanel.hasAttribute('hidden'), false);
+    const mwBtn = container.querySelector('[data-month-week-day="1:1:3"]') as HTMLElement;
+    assert.ok(mwBtn, 'Bouton d’édition fine 1:1:3 présent');
+    mwBtn.click(); // ajoute mercredi à janv. S1
+    (container.querySelector('.cami-brique-recurrence-actions .cami-btn--primary') as HTMLElement).click();
+    await flushMicrotasks();
+
+    const savedMap = (savedFacet as { rule?: { byWeekDaysMap?: Record<string, number[]> } } | null)?.rule?.byWeekDaysMap;
+    assert.deepEqual(savedMap?.['1:1'], [1, 3]);
+    assert.deepEqual(savedMap?.['6:1'], [5]);
+
+    const reloaded = makeRecord({ id: 'ser-c111-mw-reload', startLocal: '2026-01-05', facets: { recurrences: savedFacet as any } });
+    assert.deepEqual(readRecurrenceEditorRule(reloaded).byWeekDaysMap, { '1:1': [1, 3], '6:1': [5] });
+
+    // unmount nettoie les écouteurs dynamiques M:W via AbortSignal
+    recurrencesBriquePlugin.unmount(container);
+    assert.equal(container.childNodes.length, 0);
+  } finally {
+    recurrencesBriquePlugin.unmount();
+    harness.cleanup();
+  }
+});
+
+
 

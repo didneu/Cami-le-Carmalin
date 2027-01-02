@@ -17,15 +17,21 @@ import type {
 } from '../../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../../contracts/store.ts';
 import type { I18nContract } from '../../contracts/workers.ts';
+import { normalizePrimaryDateField } from '../../compute/primaryDateMath.ts';
 import { i18n as defaultI18n } from '../../i18n/i18n.ts';
 import { createPriorityBadge, type BadgeController } from '../../ui-kit/badge.ts';
 import { mkEl, resolveDoc } from '../../ui-kit/domUtils.ts';
 import {
   LOCKED_PRIORITY_CODES,
+  buildUnifiedCustomPrioritiesSpacePatch,
   buildUpdatedPriorityFacet,
   encodeSelectionValue,
+  evaluatePriorityEffective,
   extractCustomPriorityId,
+  getPriorityConfigTabDescriptor,
   getPriorityDictionaryEntries,
+  getPriorityFilterDescriptors,
+  getPrioritySortDescriptors,
   isLockedPriority,
   isPlainObj,
   preparePrioritesTransfer,
@@ -39,16 +45,18 @@ import {
 
 export {
   LOCKED_PRIORITY_CODES,
+  buildUnifiedCustomPrioritiesSpacePatch,
   readCustomPrioritiesFromSpace,
   resolveEffectivePriority,
 };
 export type { CustomPriorityDef, EffectivePriorityResult, PriorityFacetChange };
 
 export interface PrioritesMountContext extends BriqueMountContext<HTMLElement> {
-  readonly record?: Pick<
-    CanonicalRecord,
-    'id' | 'statusCode' | 'priorityCode' | 'dueUtcMs' | 'facets' | 'hlcUpdated'
-  > | null;
+  readonly record?: (Pick<CanonicalRecord, 'id' | 'statusCode' | 'priorityCode' | 'facets' | 'hlcUpdated'> &
+    Partial<Pick<
+      CanonicalRecord,
+      'startLocal' | 'startUtcMs' | 'startTz' | 'dueLocal' | 'dueUtcMs' | 'endLocal' | 'endUtcMs' | 'endTz' | 'timeMode' | 'archivedAtMs' | 'trashedAtMs' | 'deletedAt'
+    >>) | null;
   readonly customPriorities?: readonly CustomPriorityDef[];
   readonly nowMs?: number;
   readonly doc?: Document;
@@ -112,10 +120,10 @@ function mountPriorites(ctx: PrioritesMountContext): void {
     ? ctx.space.payload.defaultPriority
     : 'normale';
 
-  const currentRecord: Pick<
-    CanonicalRecord,
-    'id' | 'statusCode' | 'priorityCode' | 'dueUtcMs' | 'facets' | 'hlcUpdated'
-  > = ctx.record ?? {
+  const primaryDateField = normalizePrimaryDateField(
+    ctx.carnetPrimaryDateField ?? ctx.space.payload?.primaryDateField
+  );
+  const currentRecord: NonNullable<PrioritesMountContext['record']> = ctx.record ?? {
     id: ctx.carnetId,
     statusCode: 'active',
     priorityCode: defaultPrio,
@@ -158,7 +166,7 @@ function mountPriorites(ctx: PrioritesMountContext): void {
       session.badgeCtrl = null;
     }
     previewSlot.replaceChildren();
-    const effective = resolveEffectivePriority(stateRecord, nowMs, customList);
+    const effective = resolveEffectivePriority(stateRecord, nowMs, customList, primaryDateField);
     if (effective.code !== null) {
       const badge = createPriorityBadge(effective.code, {
         customLabel: effective.customLabel,
@@ -286,9 +294,11 @@ function mountPriorites(ctx: PrioritesMountContext): void {
 
       const prevSnapshot = { ...stateRecord, facets: { ...stateRecord.facets } };
       const nextFacet = buildUpdatedPriorityFacet(stateRecord.facets?.priorites, nextCustomId);
-      const nextFacets: Record<string, JsonObject> = { ...(stateRecord.facets ?? {}) };
-      if (nextFacet) nextFacets.priorites = nextFacet;
-      else delete nextFacets.priorites;
+      const prevSlot = isPlainObj(stateRecord.facets?.priorites) ? { ...stateRecord.facets.priorites } : {};
+      const nextFacets: Record<string, JsonObject> = {
+        ...(stateRecord.facets ?? {}),
+        priorites: nextFacet ?? { ...prevSlot, customPriorityId: null },
+      };
 
       let accepted = true;
       try {
@@ -358,6 +368,7 @@ export const prioritesBriquePlugin: PrioritesBriquePlugin = {
   alwaysActive: false,
   allowMultipleInstances: false,
   requiredCapability: 'brique:priorites',
+  editorSlot: 'primary',
   mount: mountPriorites,
   unmount: unmountPriorites,
   detecterUsageDansDonnees(records: readonly CanonicalRecord[], space: CanonicalSpace): BriqueUsageReport | null {
@@ -365,7 +376,10 @@ export const prioritesBriquePlugin: PrioritesBriquePlugin = {
     for (const rec of records) {
       if (rec.deletedAt !== null) continue;
       const facet = rec.facets?.priorites;
-      const hasFacet = isPlainObj(facet) && Object.keys(facet).length > 0;
+      const hasFacet = isPlainObj(facet) && Object.entries(facet).some(([k, v]) => {
+        if (k === 'customPriorityId') return typeof v === 'string' && v.trim().length > 0;
+        return v !== null && v !== undefined;
+      });
       if (rec.priorityCode !== null || hasFacet) {
         affectedRecordsCount += 1;
       }
@@ -385,6 +399,10 @@ export const prioritesBriquePlugin: PrioritesBriquePlugin = {
   },
   getDataDictionaryEntries: getPriorityDictionaryEntries,
   getDictionaryEntries: getPriorityDictionaryEntries,
+  resolveEffectivePriority: evaluatePriorityEffective,
+  getFilterDescriptors: getPriorityFilterDescriptors,
+  getSortDescriptors: getPrioritySortDescriptors,
+  getConfigTabDescriptor: getPriorityConfigTabDescriptor,
 };
 
 export default prioritesBriquePlugin;

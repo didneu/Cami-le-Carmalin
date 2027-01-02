@@ -275,7 +275,7 @@ export function buildRecurrenceFormControls(
   const dayBtns: HTMLButtonElement[] = [];
   for (const wd of ISO_WEEKDAYS) {
     const btn = mkEl(
-      doc, 'button', 'cami-btn cami-brique-recurrence-day-btn', i18nSvc.t(`brique.recurrences.wd_${wd}`)
+      doc, 'button', 'cami-btn cami-brique-recurrence-day-btn', i18nSvc.t(`date.wd_short_${wd}`)
     ) as HTMLButtonElement;
     btn.setAttribute('type', 'button');
     btn.setAttribute('data-weekday', String(wd));
@@ -301,7 +301,7 @@ export function buildRecurrenceFormControls(
     String(draftRule.nthOrdinal), i18nSvc.t('brique.recurrences.monthly_nth')
   );
   const nthWdSel = buildSelect(
-    doc, 'nthWeekday', ISO_WEEKDAYS.map((wd) => [String(wd), i18nSvc.t(`brique.recurrences.wd_${wd}`)]),
+    doc, 'nthWeekday', ISO_WEEKDAYS.map((wd) => [String(wd), i18nSvc.t(`date.wd_short_${wd}`)]),
     String(draftRule.nthWeekday), i18nSvc.t('brique.recurrences.weekdays_label')
   );
   monthlyRow.appendChild(monthlyModeSel);

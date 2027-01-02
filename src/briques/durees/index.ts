@@ -351,12 +351,11 @@ function mountDurees(ctx: DureesMountContext): void {
 
     const prevFacetSnapshot = { ...(stateRecord.facets ?? {}) };
     const nextFacet = buildUpdatedDurationFacet(stateRecord.facets?.durees, nextValues);
-    const nextFacets: Record<string, JsonObject> = { ...(stateRecord.facets ?? {}) };
-    if (nextFacet) {
-      nextFacets.durees = nextFacet;
-    } else {
-      delete nextFacets.durees;
-    }
+    const prevDurSlot = isPlainObj(stateRecord.facets?.durees) ? { ...stateRecord.facets.durees } : {};
+    const nextFacets: Record<string, JsonObject> = {
+      ...(stateRecord.facets ?? {}),
+      durees: nextFacet ?? { ...prevDurSlot, plannedMinutes: null, actualMinutes: null },
+    };
 
     let accepted = true;
     try {
@@ -429,6 +428,7 @@ export const dureesBriquePlugin: DureesBriquePlugin = {
   alwaysActive: false,
   allowMultipleInstances: false,
   requiredCapability: 'brique:durees',
+  editorSlot: 'primary',
   mount: mountDurees,
   unmount: unmountDurees,
   detecterUsageDansDonnees(records: readonly CanonicalRecord[]): BriqueUsageReport | null {
@@ -438,7 +438,10 @@ export const dureesBriquePlugin: DureesBriquePlugin = {
       const parsed = readDurationFacet(rec);
       const facetObj = rec.facets?.durees;
       const hasAny = parsed.plannedMinutes !== null || parsed.actualMinutes !== null;
-      if (hasAny || (isPlainObj(facetObj) && Object.keys(facetObj).length > 0)) {
+      const hasExtraData = isPlainObj(facetObj) && Object.entries(facetObj).some(
+        ([k, v]) => k !== 'plannedMinutes' && k !== 'actualMinutes' && v !== null && v !== undefined
+      );
+      if (hasAny || hasExtraData) {
         affectedRecordsCount += 1;
       }
     }
