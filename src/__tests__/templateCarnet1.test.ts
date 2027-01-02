@@ -27,8 +27,8 @@ import {
   clearTemplateRegistry,
   createCarnetFromBlueprint,
   instantiateSpaceFromBlueprint,
-  openTemplateFirstOpenNoticeModal,
 } from '../renderer/templateRegistry.ts';
+import { openTemplateFirstOpenNoticeModal } from '../renderer/templateNoticeModal.ts';
 
 const rootDir = process.cwd();
 const templateJsonPath = path.join(rootDir, 'src', 'templates', '01-carnet-echeances.json');

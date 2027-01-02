@@ -23,11 +23,6 @@ import type {
   CarnetBusinessDaysConfig, CarnetCapacityConfig, CarnetDefaultReminderConfig, CarnetSettingsData,
   CustomPriorityOption, CustomStatusOption,
 } from '../ui-kit/modalsCarnetAndShared.ts';
-import {
-  createCarnetFromBlueprint,
-  listRegisteredTemplates,
-  loadTemplateBlueprint,
-} from './templateRegistry.ts';
 
 const HOLIDAY_COUNTRIES: readonly HolidayPresetCountryCode[] = ['FR', 'BE', 'CH', 'LU', 'CA-QC'];
 const normalizeHolidayPresetCountry = (raw: unknown): HolidayPresetCountryCode | null => {
@@ -331,6 +326,7 @@ export function buildUpdatedCarnetPayload(existingSpace: CanonicalSpace, next: C
 }
 
 export async function buildQuickCarnetSpace(params: QuickCarnetBuildParams): Promise<CanonicalSpace> {
+  const { createCarnetFromBlueprint, listRegisteredTemplates, loadTemplateBlueprint } = await import('./templateRegistry.ts');
   const access: CarnetAccessRule = { visibility: 'private', ownerUserId: params.ownerUserId, acl: {} };
   const targetTemplateId = params.templateId === null
     ? null

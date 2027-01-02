@@ -34,6 +34,7 @@ import {
   createPersistentWorkspaceShell,
   type PersistentWorkspaceShellHandle,
 } from './workspaceViewBuilder.ts';
+import type { PwaInstallBridge } from './rendererPreferences.ts';
 
 export interface WorkspaceCycleDeps {
   readonly appVersion: string;
@@ -90,6 +91,7 @@ export interface WorkspaceCycleDeps {
   readonly onOpenCarnetSettings?: (carnetId: UUIDv7) => void;
   readonly onRestoreOrSync?: () => void;
   readonly onOpenBackupModal: () => void;
+  readonly pwaInstall?: PwaInstallBridge;
   readonly onRequestRefresh: () => Promise<void>;
 }
 
@@ -159,7 +161,8 @@ export function ensurePersistentWorkspaceShell(
     p.viewHost.syncFiltersPanel(
       p.filtersState,
       extractEnabledModules(p.activeSpace),
-      extractCarnetCatalogs(p.activeSpace, p.i18nSvc).categoryOptions
+      extractCarnetCatalogs(p.activeSpace, p.i18nSvc).categoryOptions,
+      p.activeSpace
     );
     return p.currentShell;
   }

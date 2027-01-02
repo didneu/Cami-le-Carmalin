@@ -18,6 +18,7 @@ import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type {
   PaginatedPriorityFilterItem,
   PaginatedSortField,
+  RecordSortCriterion,
   RecurrenceAnchorKey,
 } from '../contracts/workerQueries.ts';
 import type { I18nContract } from '../contracts/workers.ts';
@@ -32,7 +33,15 @@ import type {
   ElementEditorPriorityOption,
   ElementEditorStatusOption,
 } from '../ui-kit/elementEditorModal.ts';
-import type { SearchQueryValidationResult, ViewFiltersState, ViewSearchMode, ViewSortBy } from '../ui-kit/viewFiltersStateHelpers.ts';
+import type {
+  SearchQueryValidationResult,
+  ViewFiltersCategoryGroup,
+  ViewFiltersCustomOption,
+  ViewFiltersState,
+  ViewSearchMode,
+  ViewSortBy,
+} from '../ui-kit/viewFiltersStateHelpers.ts';
+import type { ViewFiltersDateFieldOption } from '../ui-kit/viewFiltersTypes.ts';
 
 export const SYSTEM_STATUS_ORDER: readonly SystemStatusCode[] = [
   'active',
@@ -79,9 +88,40 @@ export const SORT_FIELD_MAP: Readonly<Record<ViewSortBy, PaginatedSortField>> = 
   due: 'due_local',
   start: 'start_local',
   priority: 'priority',
+  status: 'status',
+  categorie: 'categorie',
+  duree: 'duree',
   title: 'title',
+  created: 'created_at',
   updated: 'updated_at',
 };
+
+/** Traduit la pile de critères de tri UI (`sortCriteria[]`) vers `RecordSortCriterion[]`. */
+export function resolveWorkspaceSortCriteria(
+  filters: ViewFiltersState,
+  space?: Pick<CanonicalSpace, 'payload'> | null
+): RecordSortCriterion[] {
+  const raw = filters.sortCriteria && filters.sortCriteria.length > 0
+    ? filters.sortCriteria
+    : [{ field: filters.sortBy, dir: filters.sortDir }];
+  return raw.map((crit) => {
+    if (crit.field === 'primary_date') {
+      const resolved = resolveWorkspacePrimaryDateSortQuery('primary_date', space);
+      return {
+        field: resolved.sortBy,
+        direction: crit.dir === 'desc' ? 'desc' : 'asc',
+        ...(resolved.sortFacetKey ? { facetKey: resolved.sortFacetKey } : {}),
+      };
+    }
+    return {
+      field: SORT_FIELD_MAP[crit.field] ?? 'rank',
+      direction: crit.dir === 'desc' ? 'desc' : 'asc',
+      ...(typeof crit.facetKey === 'string' && crit.facetKey.trim().length > 0
+        ? { facetKey: crit.facetKey.trim() }
+        : {}),
+    };
+  });
+}
 
 export interface ResolvedWorkspaceSortQuery {
   readonly primaryDateField: RecurrenceAnchorKey;
@@ -182,6 +222,10 @@ export interface CarnetResolvedCatalogs {
   readonly statusOptions: readonly ElementEditorStatusOption[];
   readonly priorityOptions: readonly ElementEditorPriorityOption[];
   readonly categoryOptions: readonly ElementCategoryOption[];
+  readonly categoryGroups: readonly ViewFiltersCategoryGroup[];
+  readonly customStatuses: readonly ViewFiltersCustomOption[];
+  readonly customPriorities: readonly ViewFiltersCustomOption[];
+  readonly dateFieldOptions: readonly ViewFiltersDateFieldOption[];
   readonly statusLabels: Readonly<Record<string, string>>;
   readonly priorityLabels: Readonly<Record<string, string>>;
   readonly categoryLabels: Readonly<Record<string, string>>;
@@ -203,22 +247,32 @@ export function extractCarnetCatalogs(
 ): CarnetResolvedCatalogs {
   const payload = isPlainRecord(space.payload) ? space.payload : {};
   const statusLabels: Record<string, string> = {};
+  const customStatuses: ViewFiltersCustomOption[] = [];
+  const seenCustomStatuses = new Set<string>();
   const statusOptions: ElementEditorStatusOption[] = SYSTEM_STATUS_ORDER.map((code) => ({
     code,
     label: i18nSvc.t(`status.${code}`),
   }));
-  if (Array.isArray(payload.customStatuses)) {
-    for (const item of payload.customStatuses) {
-      if (!isPlainRecord(item)) continue;
-      const id = readNonEmptyStr(item.id, '');
-      const label = readNonEmptyStr(item.label, '');
-      if (!id || !label) continue;
-      statusLabels[id] = label;
-      statusOptions.push({ code: 'active', label, customId: id });
-    }
+  const rawStatuses = [
+    ...(Array.isArray(payload.customStatuses) ? payload.customStatuses : []),
+    ...(isPlainRecord(payload.statuts) && Array.isArray(payload.statuts.customStatuses)
+      ? payload.statuts.customStatuses
+      : []),
+  ];
+  for (const item of rawStatuses) {
+    if (!isPlainRecord(item)) continue;
+    const id = readNonEmptyStr(item.id, '');
+    const label = readNonEmptyStr(item.label, '');
+    if (!id || !label || seenCustomStatuses.has(id)) continue;
+    seenCustomStatuses.add(id);
+    statusLabels[id] = label;
+    customStatuses.push({ id, label });
+    statusOptions.push({ code: 'active', label, customId: id });
   }
 
   const priorityLabels: Record<string, string> = {};
+  const customPriorities: ViewFiltersCustomOption[] = [];
+  const seenCustomPrios = new Set<string>();
   const priorityOptions: ElementEditorPriorityOption[] = [
     { code: null, label: i18nSvc.t('editor.priority_none') },
     ...MANUAL_PRIORITY_ORDER.map((code) => ({ code, label: i18nSvc.t(`priority.${code}`) })),
@@ -232,35 +286,75 @@ export function extractCarnetCatalogs(
     if (!isPlainRecord(item)) continue;
     const id = readNonEmptyStr(item.id, '');
     const label = readNonEmptyStr(item.label, '');
-    if (!id || !label) continue;
+    if (!id || !label || seenCustomPrios.has(id)) continue;
+    seenCustomPrios.add(id);
     priorityLabels[id] = label;
+    customPriorities.push({ id, label });
     priorityOptions.push({ code: 'normale', label, customId: id });
   }
 
   const categoryLabels = extractCategoryLabelsFromSpace(space);
   const categoryOptions: ElementCategoryOption[] = [];
+  const categoryGroups: ViewFiltersCategoryGroup[] = [];
   const seenCatIds = new Set<string>();
   for (const [key, val] of Object.entries(payload)) {
     if (key !== 'categories' && !key.startsWith('categories:')) continue;
     if (!isPlainRecord(val) || !Array.isArray(val.items)) continue;
+    const groupItems: ElementCategoryOption[] = [];
+    const seenInGroup = new Set<string>();
     for (const item of val.items) {
       if (!isPlainRecord(item)) continue;
       const id = readNonEmptyStr(item.id, '');
       const label = readNonEmptyStr(item.label, '');
-      if (!id || !label || seenCatIds.has(id)) continue;
-      seenCatIds.add(id);
-      categoryOptions.push({ id, label, toneId: normalizeToneId(item.toneId) });
+      if (!id || !label) continue;
+      const opt: ElementCategoryOption = { id, label, toneId: normalizeToneId(item.toneId) };
+      if (!seenInGroup.has(id)) {
+        seenInGroup.add(id);
+        groupItems.push(opt);
+      }
+      if (!seenCatIds.has(id)) {
+        seenCatIds.add(id);
+        categoryOptions.push(opt);
+      }
     }
+    const groupLabel = readNonEmptyStr(val.label, '')
+      || readNonEmptyStr(val.name, '')
+      || (key === 'categories' ? i18nSvc.t('filters.section_categories') : i18nSvc.t('brique.categories.label'));
+    categoryGroups.push({
+      facetKey: key,
+      label: groupLabel,
+      items: groupItems,
+      allowNoneOption: true,
+    });
   }
 
   const customFields = Array.isArray(payload.customFields)
     ? (payload.customFields as unknown as FieldDefinition[])
     : [];
 
+  const dateFieldOptions: ViewFiltersDateFieldOption[] = [
+    { value: 'any', label: i18nSvc.t('filters.date_field_any') },
+    { value: 'primary', label: i18nSvc.t('filters.date_field_primary') },
+    { value: 'start', label: i18nSvc.t('filters.date_field_start') },
+    { value: 'due', label: i18nSvc.t('filters.date_field_due') },
+    { value: 'end', label: i18nSvc.t('filters.date_field_end') },
+  ];
+  for (const field of customFields) {
+    if (field.type === 'date' || field.type === 'datetime') {
+      const lbl = readNonEmptyStr(field.customLabel, '')
+        || (field.labelKey ? i18nSvc.t(field.labelKey) : field.fieldId);
+      dateFieldOptions.push({ value: `custom:${field.fieldId}`, label: lbl });
+    }
+  }
+
   return {
     statusOptions,
     priorityOptions,
     categoryOptions,
+    categoryGroups,
+    customStatuses,
+    customPriorities,
+    dateFieldOptions,
     statusLabels,
     priorityLabels,
     categoryLabels,
@@ -316,20 +410,44 @@ export function validateWorkspaceSearchQuery(
     }
     return { ok: true };
   }
-  let quotes = 0;
-  let depth = 0;
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const ch = trimmed[i];
-    if (ch === '"') quotes += 1;
-    if (ch === '(') depth += 1;
-    if (ch === ')') depth -= 1;
-    if (depth < 0) return { ok: false, errorMessage: i18nSvc.t('filters.error_invalid_boolean') };
-  }
-  if (quotes % 2 !== 0 || depth !== 0) {
-    return { ok: false, errorMessage: i18nSvc.t('filters.error_invalid_boolean') };
-  }
-  compileSearchQuery(trimmed);
-  return { ok: true };
+  const compiled = compileSearchQuery(trimmed);
+  return {
+    ok: true,
+    ...(compiled.hasSyntaxAnomaly && compiled.syntaxWarning
+      ? { warningMessage: compiled.syntaxWarning }
+      : {}),
+  };
+}
+
+export function hasCustomStatusPriorityFilters(filters: ViewFiltersState): boolean {
+  return (filters.customStatusFilter?.length ?? 0) > 0 || (filters.customPriorityFilter?.length ?? 0) > 0;
+}
+
+export function applyCustomStatusPriorityFilters(
+  records: readonly CanonicalRecord[],
+  filters: ViewFiltersState
+): CanonicalRecord[] {
+  const customStatuses = filters.customStatusFilter ?? [];
+  const customPrios = filters.customPriorityFilter ?? [];
+  if (customStatuses.length === 0 && customPrios.length === 0) return [...records];
+  const statusSet = new Set(customStatuses);
+  const prioSet = new Set(customPrios);
+  return records.filter((rec) => {
+    const facets = isPlainRecord(rec.facets) ? rec.facets : {};
+    if (statusSet.size > 0) {
+      const stFacet = isPlainRecord(facets.statuts) ? facets.statuts : null;
+      const coreFacet = isPlainRecord(facets.core) ? facets.core : null;
+      const sid = readNonEmptyStr(stFacet?.customStatusId, '') || readNonEmptyStr(coreFacet?.customStatusId, '');
+      if (!sid || !statusSet.has(sid)) return false;
+    }
+    if (prioSet.size > 0) {
+      const prFacet = isPlainRecord(facets.priorites) ? facets.priorites : null;
+      const coreFacet = isPlainRecord(facets.core) ? facets.core : null;
+      const pid = readNonEmptyStr(prFacet?.customPriorityId, '') || readNonEmptyStr(coreFacet?.customPriorityId, '');
+      if (!pid || !prioSet.has(pid)) return false;
+    }
+    return true;
+  });
 }
 
 export interface BlankRecordInit {

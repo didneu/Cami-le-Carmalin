@@ -7,6 +7,7 @@
 
 import type { CarnetToneId, JsonObject, JsonValue, UUIDv7 } from '../../contracts/core.ts';
 import type { DataDictionaryEntry } from '../../contracts/extensibility.ts';
+import type { BriqueFilterDescriptor, BriqueSortDescriptor } from '../../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../../contracts/store.ts';
 import type { I18nContract } from '../../contracts/workers.ts';
 import { parseBriqueModuleKey } from '../../compute/moduleKeyUtils.ts';
@@ -188,6 +189,48 @@ export function getCategoriesDictionaryEntries(
       shortLabelKey: 'dictionary.brique.categories.category_ids.label',
       descriptionKey: 'dictionary.brique.categories.category_ids.description',
       valueType: 'multi_select',
+    },
+  ];
+}
+
+/** Descripteur de filtre déclaré par la brique `categories` (`Option M1` / `C3-14` / `C3-15`). */
+export function getCategoriesFilterDescriptors(
+  space: CanonicalSpace,
+  instanceId?: string
+): readonly BriqueFilterDescriptor[] {
+  const facetKey = resolveCategoriesFacetKey(instanceId);
+  const catalog = readCategoriesCatalogFromSpace(space, facetKey);
+  return [
+    {
+      id: facetKey,
+      facetKey,
+      labelKey: 'filters.section_categories',
+      kind: 'multi_select',
+      allowNoneOption: true,
+      options: catalog.map((item) => ({
+        value: item.id,
+        label: item.label,
+        toneId: item.toneId,
+      })),
+      order: 35,
+    },
+  ];
+}
+
+/** Descripteur de tri déclaré par la brique `categories` (`Option M1` / `C3-15`). */
+export function getCategoriesSortDescriptors(
+  _space: CanonicalSpace,
+  instanceId?: string
+): readonly BriqueSortDescriptor[] {
+  const facetKey = resolveCategoriesFacetKey(instanceId);
+  return [
+    {
+      id: facetKey === 'categories' ? 'categorie' : `categorie:${facetKey}`,
+      sortField: 'categorie',
+      ...(facetKey === 'categories' ? {} : { sortFacetKey: facetKey }),
+      labelKey: 'filters.sort_categorie',
+      defaultDirection: 'asc',
+      order: 50,
     },
   ];
 }

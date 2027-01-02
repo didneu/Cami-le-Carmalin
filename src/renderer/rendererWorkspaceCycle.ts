@@ -9,6 +9,10 @@ import type { UUIDv7 } from '../contracts/core.ts';
 import type { AppContextSnapshot } from '../contracts/aiPilot.ts';
 import type { ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
+import {
+  clearCarnetPrintPageStyle,
+  syncCarnetPrintPageStyle,
+} from '../theme/printSettingsStyle.ts';
 import type { CarnetsHubScreenController } from '../ui-kit/carnetsHubScreen.ts';
 import type { FirstRunScreenController } from '../ui-kit/firstRunScreen.ts';
 import {
@@ -96,6 +100,8 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     activeWorkspaceShell = null;
     activeDisplayRecordId = null;
     liveViewCache = null;
+    const doc = d.getDoc();
+    if (doc) clearCarnetPrintPageStyle(doc);
     d.getMainViewport()?.replaceChildren();
   }
 
@@ -288,6 +294,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       userContext: d.userContext,
       header: d.getHeader(),
       actionBar: d.getActionBar(),
+      pwaInstall: d.pwaInstall,
       onFirstRunCreate: d.onFirstRunCreate,
       onRestoreOrSync: d.onRestoreOrSync ?? d.onOpenBackupModal,
       onOpenBackupModal: d.onOpenBackupModal,
@@ -327,6 +334,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
       userContext: d.userContext,
       entitlementGate: d.entitlementGate,
       uiActionBus: d.uiActionBus,
+      queryBus: d.queryBus,
       header: d.getHeader(),
       actionBar: d.getActionBar(),
       onCreateCarnet: d.onCreateCarnet,
@@ -394,6 +402,7 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
     if (!doc || !d.getMainViewport() || !viewHost || d.isDisposed() || d.isRenderStale(seq)) {
       return;
     }
+    syncCarnetPrintPageStyle(doc, activeSpace);
     const readOnly = isCarnetSpaceReadOnly(activeSpace, d.userContext, d.entitlementGate);
     d.setCurrentReadOnly(readOnly);
     d.setActiveCarnetId(activeSpace.id);

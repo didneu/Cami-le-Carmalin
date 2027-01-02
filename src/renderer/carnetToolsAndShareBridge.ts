@@ -13,11 +13,7 @@ import type { MapProviderId } from '../contracts/shareAndEntities.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import type { ComputeWorkerClient } from '../compute/computeWorkerClient.ts';
-import {
-  createShareChannelAdapter,
-  formatRecordsForShare,
-  type ShareNavigatorLike,
-} from '../compute/shareChannels.ts';
+import type { ShareNavigatorLike } from '../compute/shareChannels.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { EntitlementGate } from '../kernel/entitlementGate.ts';
 import type { ProgressBus } from '../kernel/progressBus.ts';
@@ -25,7 +21,7 @@ import { isSpaceVaultEncrypted, type QueryBus, type UiActionBus } from '../kerne
 import type { UserContext } from '../kernel/userContext.ts';
 import { createButton, type ButtonController } from '../ui-kit/button.ts';
 import { mkEl } from '../ui-kit/domUtils.ts';
-import { createModal, type ModalController } from '../ui-kit/modal.ts';
+import type { ModalController } from '../ui-kit/modal.ts';
 import type { NavigationOverlayStack, OverlayCloseReason } from '../ui-kit/modalStack.ts';
 import type { ShareChannelsPanelController } from '../ui-kit/shareChannelsPanel.ts';
 import { getRegisteredBriquePluginLoader, type BriquePluginLoader } from './carnetViewHost.ts';
@@ -303,6 +299,11 @@ export function createCarnetToolsAndShareBridge(
       return null;
     }
 
+    const { createModal } = await import('../ui-kit/modal.ts');
+    if (isInactive()) {
+      return null;
+    }
+
     const readOnly = isCarnetSpaceReadOnly(space, options.userContext, options.entitlementGate);
     const abortController = new AbortController();
     const hostEl = mkEl(doc, 'div', 'cami-modal-form');
@@ -408,7 +409,10 @@ export function createCarnetToolsAndShareBridge(
     space: CanonicalSpace | null
   ): Promise<ShareChannelsPanelController | null> {
     if (isInactive()) return null;
-    const { createShareChannelsPanel } = await import('../ui-kit/shareChannelsPanel.ts');
+    const [{ createShareChannelsPanel }, { createShareChannelAdapter, formatRecordsForShare }] = await Promise.all([
+      import('../ui-kit/shareChannelsPanel.ts'),
+      import('../compute/shareChannels.ts'),
+    ]);
     if (isInactive()) return null;
     const adapter = createShareChannelAdapter(resolveShareNavigator(options.shareNavigator, options.win));
     const isVaultScoped = isVaultScopedShare(records, space);

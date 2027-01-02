@@ -54,7 +54,8 @@ import {
   extractEnabledModules,
   readNonEmptyStr,
 } from './rendererHelpers.ts';
-import { loadTemplateBlueprint, openTemplateFirstOpenNoticeModal } from './templateRegistry.ts';
+import { openTemplateFirstOpenNoticeModal } from './templateNoticeModal.ts';
+import { loadTemplateBlueprint } from './templateRegistry.ts';
 
 export type {
   BriqueLoaderFn,

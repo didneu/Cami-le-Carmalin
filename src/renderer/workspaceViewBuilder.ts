@@ -20,12 +20,15 @@ import {
   projectListRecordsWithRecurrences,
 } from './listRecurrenceProjection.ts';
 import {
+  applyCustomStatusPriorityFilters,
   createBlankCanonicalRecord,
   extractEnabledModules,
+  hasCustomStatusPriorityFilters,
   readNonEmptyStr,
   resolveEffectiveStatusFilter,
   resolveWorkspacePrimaryDateSortQuery,
   resolveWorkspacePriorityFilter,
+  resolveWorkspaceSortCriteria,
 } from './rendererHelpers.ts';
 
 export {
@@ -436,10 +439,17 @@ export async function queryAndProjectPluginView(params: {
   } = params;
   const effStatus = resolveEffectiveStatusFilter(activeSpace, explicitStatus, includeTrashed, filters);
   const sortQuery = resolveWorkspacePrimaryDateSortQuery(filters.sortBy, activeSpace);
+  const sortCriteria = resolveWorkspaceSortCriteria(filters, activeSpace);
+  const primarySort = sortCriteria[0];
   const enabledModules = extractEnabledModules(activeSpace);
   const recurrencesActive = !includeTrashed && isRecurrencesModuleEnabled(enabledModules);
   const hasDate = Boolean(filters.dateRange.fromIso || filters.dateRange.toIso);
   const deferDateRange = hasDate && recurrencesActive && filters.showRecurrences;
+  const hasByFacet = Boolean(
+    filters.categoryFilterByFacet &&
+      Object.values(filters.categoryFilterByFacet).some((arr) => Array.isArray(arr) && arr.length > 0)
+  );
+  const hasCustomFilter = hasCustomStatusPriorityFilters(filters);
   const res = await queryBus.queryRecords({
     ownerCarnetId: activeSpace.id,
     kind: activeTableId ? `tbl_${activeTableId}` : undefined,
@@ -449,21 +459,33 @@ export async function queryAndProjectPluginView(params: {
     priorityFilter: resolveWorkspacePriorityFilter(filters.priorityFilter),
     nowUtcMs: nowMs,
     primaryDateField: sortQuery.primaryDateField,
-    categoryIds: filters.categoryFilter.length > 0 ? [...filters.categoryFilter] : undefined,
+    categoryIds: !hasByFacet && filters.categoryFilter.length > 0 ? [...filters.categoryFilter] : undefined,
+    categoryFilterByFacet: hasByFacet ? filters.categoryFilterByFacet : undefined,
     dateRange: hasDate && !deferDateRange
-      ? { field: 'any', fromIso: filters.dateRange.fromIso, toIso: filters.dateRange.toIso }
+      ? { field: filters.dateField ?? 'any', fromIso: filters.dateRange.fromIso, toIso: filters.dateRange.toIso }
       : undefined,
-    sortBy: sortQuery.sortBy,
-    sortFacetKey: sortQuery.sortFacetKey,
-    sortDirection: filters.sortDir,
+    quickDateFilter: filters.quickDateFilter ?? null,
+    onlyDuplicates: filters.onlyDuplicates ? true : undefined,
+    hasMedia: filters.hasMedia ? true : undefined,
+    recurrenceUnits: filters.recurrenceUnits && filters.recurrenceUnits.length > 0
+      ? [...filters.recurrenceUnits]
+      : undefined,
+    sortBy: primarySort?.field ?? sortQuery.sortBy,
+    sortFacetKey: primarySort?.facetKey ?? sortQuery.sortFacetKey,
+    sortDirection: primarySort?.direction ?? filters.sortDir,
+    sortCriteria,
     includeArchived,
     includeTrashed: includeTrashed ? true : undefined,
     onlyTrashed: includeTrashed ? true : undefined,
-    limit: recurrencesActive ? Math.max(pageLimit, 500) : pageLimit,
-    offset: deferDateRange ? 0 : offset,
+    limit: (recurrencesActive || hasCustomFilter) ? Math.max(pageLimit, 500) : pageLimit,
+    offset: (deferDateRange || hasCustomFilter) ? 0 : offset,
     requestSeq: reqSeq,
   });
   if (isStale()) return null;
+
+  const customFilteredItems = hasCustomFilter
+    ? applyCustomStatusPriorityFilters(res.page.items, filters)
+    : res.page.items;
 
   const isSearchActive = searchQuery.trim().length > 0;
   const counts = await loadWorkspaceCountsAndKeys({
@@ -473,13 +495,13 @@ export async function queryAndProjectPluginView(params: {
     includeTrashed,
     explicitStatusFilter: explicitStatus,
     filters,
-    pageTotalCount: res.page.totalCount,
+    pageTotalCount: hasCustomFilter ? customFilteredItems.length : res.page.totalCount,
     needAllRecords: isSearchActive && !includeTrashed,
   });
   if (isStale()) return null;
 
   const projected = await projectListRecordsWithRecurrences({
-    items: res.page.items,
+    items: customFilteredItems,
     materializedOriginKeys: counts.materializedOriginKeys,
     enabledModules,
     includeTrashed,
@@ -494,9 +516,10 @@ export async function queryAndProjectPluginView(params: {
       ? expandSearchAncestorBranches(projected.records, counts.allRecords)
       : null;
   const finalRecords = expandedSearch ? expandedSearch.recordsWithAncestors : projected.records;
-  const visibleCount = deferDateRange
+  const baseTotalCount = hasCustomFilter ? customFilteredItems.length : res.page.totalCount;
+  const visibleCount = (deferDateRange || hasCustomFilter)
     ? projected.records.length
-    : Math.max(0, res.page.totalCount + (projected.records.length - res.page.items.length));
+    : Math.max(0, baseTotalCount + (projected.records.length - customFilteredItems.length));
   const hiddenByDefaultsCount =
     counts.hiddenCompletedCount +
     counts.hiddenArchivableCount +

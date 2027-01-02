@@ -22,7 +22,6 @@ import type { CommandBus } from '../kernel/commandBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
 import type { UserContext } from '../kernel/userContext.ts';
 import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
-import { openConfirmDialog } from '../ui-kit/confirmDialog.ts';
 import type { ElementEditorCapacityNotice } from '../ui-kit/elementEditorModal.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
@@ -447,26 +446,28 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
     onPurgeRecord: (recordId: UUIDv7) => {
       const target = p.items.find((r) => r.id === recordId);
       const targetTitle = target?.title ?? '';
-      void openConfirmDialog({
-        title: p.i18nSvc.t('workspace.purge_confirm_title'),
-        message: p.i18nSvc.t('workspace.purge_confirm_msg', { title: targetTitle }),
-        step2Message: p.i18nSvc.t('workspace.purge_confirm_step2'),
-        destructive: true,
-        doubleConfirm: true,
-        doc: p.doc,
-        stack: p.stack,
-      }).then((confirmed) => {
-        if (!confirmed || p.isDisposed()) return;
-        return p.runInternalDispatch(() => p.commandBus.dispatch({
-          kind: 'record.purge',
-          targetCarnetId: p.activeSpace.id,
-          recordIds: [recordId],
-          confirmedDoubleCheck: true,
-        })).then((out) => {
-          if (!out.ok) p.pushBlockedResult(out);
-          else void p.onRequestRefresh();
+      void import('../ui-kit/confirmDialog.ts')
+        .then(({ openConfirmDialog }) => openConfirmDialog({
+          title: p.i18nSvc.t('workspace.purge_confirm_title'),
+          message: p.i18nSvc.t('workspace.purge_confirm_msg', { title: targetTitle }),
+          step2Message: p.i18nSvc.t('workspace.purge_confirm_step2'),
+          destructive: true,
+          doubleConfirm: true,
+          doc: p.doc,
+          stack: p.stack,
+        }))
+        .then((confirmed) => {
+          if (!confirmed || p.isDisposed()) return;
+          return p.runInternalDispatch(() => p.commandBus.dispatch({
+            kind: 'record.purge',
+            targetCarnetId: p.activeSpace.id,
+            recordIds: [recordId],
+            confirmedDoubleCheck: true,
+          })).then((out) => {
+            if (!out.ok) p.pushBlockedResult(out);
+            else void p.onRequestRefresh();
+          });
         });
-      });
     },
     onResetFilters: () => {
       void p.uiActionBus.dispatchUiAction({ kind: 'reset_filters' });

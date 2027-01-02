@@ -18,14 +18,16 @@ import assert from 'node:assert/strict';
 import { MockEvent, installDomHarness } from './helpers/domTestHarness.ts';
 import { createNavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
-  DEFAULT_VIEW_FILTERS,
   MAX_CARNET_CATEGORY_NAME_LENGTH,
   buildUserCategoryOverridePatch,
+  normalizeCategoryName,
+  resolveCarnetCategoryForUser,
+} from '../ui-kit/carnetCategoriesManager.ts';
+import {
+  DEFAULT_VIEW_FILTERS,
   countActiveViewFilters,
   createDefaultViewFiltersState,
   createViewFiltersAndZoomPanel,
-  normalizeCategoryName,
-  resolveCarnetCategoryForUser,
   type ViewFiltersState,
 } from '../ui-kit/viewFiltersAndZoomPanel.ts';
 
@@ -456,6 +458,146 @@ test('P1.1 & P1.7 — Zéro Trace case showRecurrences & focus clavier déplacé
     // Activation de 'recurrences' -> la case showRecurrences apparaît
     ctrl.setEnabledModules(['recurrences']);
     assert.ok(doc.querySelector('[data-filters-toggle="showRecurrences"]') !== null);
+
+    ctrl.unmount();
+  } finally {
+    stack.dispose();
+    harness.cleanup();
+  }
+});
+
+test('Q12/Q13/C3-14/C3-15 — Tri multi-critères empilé, filtres rapides V1, Option M1, descripteurs briques & syntaxWarning', () => {
+  const harness = installDomHarness();
+  const doc = harness.document as unknown as Document;
+  const win = harness.window as unknown as Window;
+  const stack = createNavigationOverlayStack({ win, doc });
+
+  try {
+    const emitted: ViewFiltersState[] = [];
+    const ctrl = createViewFiltersAndZoomPanel({
+      initialFilters: createDefaultViewFiltersState(),
+      initialZoomPrefs: { dataScalePct: 100, uiScalePct: 100, pinchEnabled: true },
+      enabledModules: ['priorites', 'recurrences', 'durees', 'categories:g1', 'categories:g2'],
+      customStatuses: [{ id: 'st-1', label: 'En cours client' }],
+      customPriorities: [{ id: 'pr-1', label: 'VIP' }],
+      categoryGroups: [
+        {
+          facetKey: 'categories:g1',
+          label: 'Pôle',
+          items: [{ id: 'cat-a', label: 'Alpha', toneId: '1' }],
+          allowNoneOption: true,
+        },
+        {
+          facetKey: 'categories:g2',
+          label: 'Zone',
+          items: [{ id: 'cat-b', label: 'Nord', toneId: '2' }],
+          allowNoneOption: true,
+        },
+      ],
+      briqueFilterDescriptors: [
+        {
+          id: 'prio_std',
+          facetKey: 'priorites',
+          labelKey: 'filters.section_priorities',
+          kind: 'multi_select',
+          options: [{ value: 'custom:pr-1', label: 'VIP' }],
+        },
+        {
+          id: 'rec_units',
+          facetKey: 'recurrences',
+          labelKey: 'filters.quick_recurrence_units',
+          kind: 'multi_select',
+          options: [{ value: 'weekly', labelKey: 'brique.recurrences.freq_weekly' }],
+        },
+        {
+          id: 'cat_g1',
+          facetKey: 'categories:g1',
+          labelKey: 'filters.section_categories',
+          kind: 'multi_select',
+          allowNoneOption: true,
+          options: [{ value: 'cat-a', label: 'Alpha', toneId: '1' }],
+        },
+        {
+          id: 'cat_g2',
+          facetKey: 'categories:g2',
+          labelKey: 'filters.section_categories',
+          kind: 'multi_select',
+          allowNoneOption: true,
+          options: [{ value: 'cat-b', label: 'Nord', toneId: '2' }],
+        },
+      ],
+      briqueSortDescriptors: [
+        { id: 'sort_prio', sortField: 'priority', labelKey: 'filters.sort_priority', defaultDirection: 'desc', order: 10 },
+        { id: 'sort_cat', sortField: 'categorie', labelKey: 'filters.sort_categorie', defaultDirection: 'asc', order: 20 },
+      ],
+      validateSearchQuery: (query, mode) => {
+        if (mode === 'boolean' && /\bet\b/.test(query)) {
+          return { ok: true, warningMessage: 'Utilisez ET en majuscules' };
+        }
+        return { ok: true };
+      },
+      onChange: (next) => emitted.push(next),
+      onZoomChange: () => {},
+      doc,
+      win,
+      stack,
+    });
+    ctrl.mount(doc.body);
+    ctrl.open();
+
+    // 1. Tri multi-critères empilé : ajouter 2e critère, réordonner, vérifier état émis
+    const addSortBtn = doc.querySelector('[data-action="add-sort-criterion"]') as HTMLElement | null;
+    assert.ok(addSortBtn);
+    addSortBtn.click();
+    const secondField = doc.querySelector('[data-sort-criterion-field="1"]') as HTMLSelectElement | null;
+    assert.ok(secondField);
+    dispatchInputChange(secondField, 'priority');
+    const secondDir = doc.querySelector('[data-sort-criterion-dir="1"]') as HTMLSelectElement | null;
+    assert.ok(secondDir);
+    dispatchInputChange(secondDir, 'desc');
+    let latest = emitted[emitted.length - 1]!;
+    assert.equal(latest.sortCriteria?.length, 2);
+    assert.equal(latest.sortCriteria?.[1]?.field, 'priority');
+    assert.equal(latest.sortCriteria?.[1]?.dir, 'desc');
+
+    (doc.querySelector('[data-sort-criterion-action="up"][data-sort-criterion-target="1"]') as HTMLElement).click();
+    latest = emitted[emitted.length - 1]!;
+    assert.equal(latest.sortCriteria?.[0]?.field, 'priority');
+    assert.equal(latest.sortBy, 'priority');
+
+    // 2. Filtres rapides V1 : En retard + Sans catégorie (__none__) + custom status/prio
+    (doc.querySelector('[data-filter-quick-date="overdue"]') as HTMLElement).click();
+    (doc.querySelector('[data-filter-quick-toggle="hasMedia"]') as HTMLElement).click();
+    const g1None = doc.querySelector('[data-filter-category-facet="categories:g1"] [data-filter-category="__none__"]') as HTMLElement | null;
+    assert.ok(g1None);
+    g1None.click();
+    (doc.querySelector('[data-filter-custom-status="st-1"]') as HTMLElement).click();
+    (doc.querySelector('[data-filter-custom-priority="pr-1"]') as HTMLElement).click();
+    (doc.querySelector('[data-filter-recurrence-unit="weekly"]') as HTMLElement).click();
+
+    latest = emitted[emitted.length - 1]!;
+    assert.equal(latest.quickDateFilter, 'overdue');
+    assert.equal(latest.hasMedia, true);
+    assert.deepEqual(latest.categoryFilterByFacet?.['categories:g1'], ['__none__']);
+    assert.deepEqual(latest.customStatusFilter, ['st-1']);
+    assert.deepEqual(latest.customPriorityFilter, ['pr-1']);
+    assert.deepEqual(latest.recurrenceUnits, ['weekly']);
+    assert.ok(countActiveViewFilters(latest) >= 6);
+
+    // 3. Q12 : syntaxWarning non bloquant
+    dispatchInputChange(doc.querySelector('[data-filters-search-mode="true"]') as HTMLElement, 'boolean');
+    dispatchInputChange(doc.querySelector('[data-filters-search="true"]') as HTMLElement, 'a et b');
+    const warnEl = doc.querySelector('[data-filters-search-warning="true"]');
+    assert.ok(warnEl);
+    assert.equal(warnEl.hasAttribute('hidden'), false);
+    assert.equal(warnEl.textContent, 'Utilisez ET en majuscules');
+    assert.equal(emitted[emitted.length - 1]?.searchQuery, 'a et b');
+
+    // 4. Descripteurs désactivés masquent sections Priorités et Récurrences
+    ctrl.setEnabledModules([], [], { briqueFilterDescriptors: [], briqueSortDescriptors: [] });
+    assert.equal(doc.querySelector('[data-filters-section="priorities"]'), null);
+    assert.equal(doc.querySelector('[data-filter-recurrence-unit]'), null);
+    assert.equal(doc.querySelector('[data-filters-toggle="showRecurrences"]'), null);
 
     ctrl.unmount();
   } finally {

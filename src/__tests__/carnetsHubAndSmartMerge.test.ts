@@ -58,9 +58,12 @@ test('Vue Mes Carnets — liste tous les Carnets, ouvre le Carnet choisi et expo
     const hub = createCarnetsHubScreen({
       carnets: [
         { id: 'c1', name: 'Carnet Perso', iconId: '1B', toneId: '1' },
-        { id: 'c2', name: 'Carnet Pro', iconId: '2B', toneId: '3', categoryLabel: 'Travail' },
+        { id: 'c2', name: 'Carnet Pro', iconId: '2B', toneId: '3', categoryId: 'Travail', categoryLabel: 'Travail' },
+        { id: 'c3', name: 'Carnet Maison', iconId: '4B', toneId: '2', categoryId: 'Pro' },
       ],
       activeCarnetId: 'c1',
+      userProfile: { categoryOverrides: { c3: 'Maison' } },
+      categoryLabels: { Travail: 'Travail', Maison: 'Maison' },
       doc,
       onOpenCarnet: (id) => opened.push(id),
       onOpenCarnetSettings: (id) => settingsOpened.push(id),
@@ -70,7 +73,31 @@ test('Vue Mes Carnets — liste tous les Carnets, ouvre le Carnet choisi et expo
     hub.mount(doc.body);
 
     const cards = doc.querySelectorAll('[data-hub-carnet-id]');
-    assert.equal(cards.length, 2, 'Les 2 Carnets doivent être listés');
+    assert.equal(cards.length, 3, 'Les 3 Carnets doivent être listés');
+
+    // Groupes par catégorie : Maison, Travail, puis Sans catégorie (__none__) en dernier
+    const groups = Array.from(doc.querySelectorAll('[data-hub-category-group]'));
+    assert.deepEqual(
+      groups.map((g) => g.getAttribute('data-hub-category-group')),
+      ['Maison', 'Travail', '__none__']
+    );
+    assert.ok(doc.querySelector('[data-hub-category-group="Maison"] [data-hub-carnet-id="c3"]'));
+
+    // Repli / dépli du groupe Travail
+    const travailToggle = doc.querySelector('[data-hub-category-group="Travail"] .cami-carnets-hub-group-toggle') as HTMLElement | null;
+    const travailList = doc.querySelector('[data-hub-category-group="Travail"] .cami-carnets-hub-group-list') as HTMLElement | null;
+    assert.ok(travailToggle && travailList);
+    assert.equal(travailToggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(Boolean(travailList.hidden), false);
+    assert.equal(travailList.hasAttribute('hidden'), false);
+    travailToggle.click();
+    assert.equal(travailToggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(travailList.hidden, true);
+    assert.equal(travailList.hasAttribute('hidden'), true);
+    travailToggle.click();
+    assert.equal(travailToggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(travailList.hidden, false);
+    assert.equal(travailList.hasAttribute('hidden'), false);
 
     const openC2 = doc.querySelector('[data-hub-open-carnet="c2"]') as HTMLElement | null;
     assert.ok(openC2, 'Bouton ouverture du 2e Carnet présent');
@@ -79,6 +106,8 @@ test('Vue Mes Carnets — liste tous les Carnets, ouvre le Carnet choisi et expo
 
     const settingsC2 = doc.querySelector('[data-hub-settings-carnet="c2"]') as HTMLElement | null;
     assert.ok(settingsC2, 'Bouton réglages du 2e Carnet présent');
+    assert.ok(settingsC2.querySelector('svg'), 'Le bouton réglages doit rendre une icône SVG Clay 3D');
+    assert.equal((hub.element.textContent ?? '').includes('⚙'), false, 'Zéro caractère texte ⚙ dans le Hub');
     settingsC2.click();
     assert.deepEqual(settingsOpened, ['c2']);
 

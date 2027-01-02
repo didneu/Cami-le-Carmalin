@@ -21,6 +21,8 @@ import {
   buildCatalogSpacePatch,
   buildPassThroughCategoryFacetUpdate,
   getCategoriesDictionaryEntries,
+  getCategoriesFilterDescriptors,
+  getCategoriesSortDescriptors,
   normalizeToneId,
   prepareCategoriesTransfer,
   readCategoriesCatalogFromSpace,
@@ -367,6 +369,8 @@ export const categoriesBriquePlugin: CategoriesBriquePlugin = {
   async purgeZeroTrace(_carnetId: UUIDv7, instanceId?: string): Promise<void> {
     unmountCategories(instanceId);
   },
+  getFilterDescriptors: getCategoriesFilterDescriptors,
+  getSortDescriptors: getCategoriesSortDescriptors,
   getDataDictionaryEntries: getCategoriesDictionaryEntries,
   getDictionaryEntries: getCategoriesDictionaryEntries,
 };

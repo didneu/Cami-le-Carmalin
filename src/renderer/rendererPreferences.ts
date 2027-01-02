@@ -44,6 +44,12 @@ import type {
   ShellSyncAndProfileBridgeOptions,
 } from './shellSyncAndProfileBridge.ts';
 
+export interface PwaInstallBridge {
+  readonly canPromptInstall: () => boolean;
+  readonly promptInstall: () => Promise<unknown>;
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
 export type AiPilotLoader = () => Promise<AiPilotContract<HTMLElement>>;
 
 export interface UniversalRendererOptions {
@@ -69,6 +75,7 @@ export interface UniversalRendererOptions {
   readonly urlApi?: UrlObjectApiLike;
   readonly i18n?: I18nContract;
   readonly now?: () => number;
+  readonly pwaInstall?: PwaInstallBridge;
   readonly onBeforeExportBackup?: () => Promise<void>;
 }
 
@@ -212,6 +219,7 @@ export async function hydrateShellPreferences(params: {
     theme = th;
     applyTheme(th, params.doc);
     writeVisualBootCache({ theme: th });
+    params.menuDrawer?.setTheme(th);
   }
 
   const normEmail = (raw: unknown): string =>

@@ -82,6 +82,8 @@ export function createFirstRunScreen(props: FirstRunScreenProps): FirstRunScreen
   let mountedFields: FieldController[] = [];
   let displayNameField: FieldController | null = null;
   let emailField: FieldController | null = null;
+  let installSlotEl: HTMLElement | null = null;
+  let installBtnCtrl: ButtonController | null = null;
 
   let draft: FirstRunProfileDraft = {
     displayName: typeof props.initialProfile?.displayName === 'string' ? props.initialProfile.displayName : '',
@@ -105,14 +107,50 @@ export function createFirstRunScreen(props: FirstRunScreenProps): FirstRunScreen
     props.onProfileChange?.({ displayName: draft.displayName, email: draft.email });
   }
 
+  function teardownInstallSlot(): void {
+    installBtnCtrl?.unmount();
+    installBtnCtrl = null;
+    installSlotEl?.replaceChildren();
+  }
+
   function teardownControls(): void {
     syncDraftFromFields();
+    teardownInstallSlot();
+    installSlotEl = null;
     for (const field of mountedFields) field.unmount();
     for (const btn of mountedButtons) btn.unmount();
     mountedFields = [];
     mountedButtons = [];
     displayNameField = null;
     emailField = null;
+  }
+
+  function renderInstallSlot(): void {
+    if (!installSlotEl) return;
+    teardownInstallSlot();
+    if (isStandaloneMode(props.isStandalone, props.win)) return;
+    const installBox = mkEl(doc, 'aside', 'cami-first-run-install');
+    installBox.setAttribute('data-install-advice', 'true');
+    installBox.appendChild(mkEl(doc, 'p', 'cami-first-run-install-text', t.t('firstRun.install_advice')));
+    if (props.canPromptInstall || currentPromptEvent) {
+      const installBtn = createButton({
+        label: t.t('firstRun.install_button'), variant: 'neutral',
+        className: 'cami-first-run-install-btn', doc,
+        onClick: () => {
+          if (currentPromptEvent) void currentPromptEvent.prompt();
+          props.onInstallClick?.();
+        },
+      });
+      installBtn.element.setAttribute('data-first-run-action', 'install-app');
+      installBtn.mount(installBox);
+      installBtnCtrl = installBtn;
+    }
+    if (detectIosSafari(props.isIosSafari, props.userAgent)) {
+      const iosHint = mkEl(doc, 'p', 'cami-first-run-ios-hint', t.t('firstRun.install_ios_hint'));
+      iosHint.setAttribute('data-ios-install-hint', 'true');
+      installBox.appendChild(iosHint);
+    }
+    installSlotEl.appendChild(installBox);
   }
 
   function render(): void {
@@ -173,6 +211,15 @@ export function createFirstRunScreen(props: FirstRunScreenProps): FirstRunScreen
     createBtn.mount(actionsWrap);
     mountedButtons.push(createBtn);
 
+    const importBtn = createButton({
+      label: t.t('firstRun.import_backup'), variant: 'neutral',
+      className: 'cami-first-run-import-btn', doc,
+      onClick: () => props.onImportBackup(),
+    });
+    importBtn.element.setAttribute('data-first-run-action', 'import-backup');
+    importBtn.mount(actionsWrap);
+    mountedButtons.push(importBtn);
+
     const restoreBtn = createButton({
       label: t.t('firstRun.restore_or_sync'), variant: 'neutral',
       className: 'cami-first-run-restore-btn', doc,
@@ -193,30 +240,9 @@ export function createFirstRunScreen(props: FirstRunScreenProps): FirstRunScreen
     guideLink.setAttribute('data-first-run-guide', 'true');
     section.appendChild(guideLink);
 
-    if (!isStandaloneMode(props.isStandalone, props.win)) {
-      const installBox = mkEl(doc, 'aside', 'cami-first-run-install');
-      installBox.setAttribute('data-install-advice', 'true');
-      installBox.appendChild(mkEl(doc, 'p', 'cami-first-run-install-text', t.t('firstRun.install_advice')));
-      if (props.canPromptInstall || currentPromptEvent) {
-        const installBtn = createButton({
-          label: t.t('firstRun.install_button'), variant: 'neutral',
-          className: 'cami-first-run-install-btn', doc,
-          onClick: () => {
-            if (currentPromptEvent) void currentPromptEvent.prompt();
-            props.onInstallClick?.();
-          },
-        });
-        installBtn.element.setAttribute('data-first-run-action', 'install-app');
-        installBtn.mount(installBox);
-        mountedButtons.push(installBtn);
-      }
-      if (detectIosSafari(props.isIosSafari, props.userAgent)) {
-        const iosHint = mkEl(doc, 'p', 'cami-first-run-ios-hint', t.t('firstRun.install_ios_hint'));
-        iosHint.setAttribute('data-ios-install-hint', 'true');
-        installBox.appendChild(iosHint);
-      }
-      section.appendChild(installBox);
-    }
+    installSlotEl = mkEl(doc, 'div', 'cami-first-run-install-slot');
+    section.appendChild(installSlotEl);
+    renderInstallSlot();
   }
 
   render();
@@ -234,7 +260,7 @@ export function createFirstRunScreen(props: FirstRunScreenProps): FirstRunScreen
     },
     setInstallPrompt(promptEvent): void {
       currentPromptEvent = promptEvent;
-      render();
+      renderInstallSlot();
     },
     getProfileDraft(): FirstRunProfileDraft {
       syncDraftFromFields();

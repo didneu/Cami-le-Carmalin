@@ -21,11 +21,14 @@ import { createCard, type CardController } from '../ui-kit/card.ts';
 import { mkEl } from '../ui-kit/domUtils.ts';
 import { countActiveViewFilters, type ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import {
+  applyCustomStatusPriorityFilters,
+  hasCustomStatusPriorityFilters,
   isPlainRecord,
   readNonEmptyStr,
   resolveEffectiveStatusFilter,
   resolveWorkspacePrimaryDateSortQuery,
   resolveWorkspacePriorityFilter,
+  resolveWorkspaceSortCriteria,
 } from './rendererHelpers.ts';
 
 function readFacetFieldValue(record: CanonicalRecord, field: FieldDefinition): JsonObject[string] | undefined {
@@ -280,7 +283,14 @@ export async function loadAndRenderRecordsBody(
   const { space, activeTableId, searchQuery, statusFilter, filtersState, includeTrashed } = params;
   const effStatus = resolveEffectiveStatusFilter(space, statusFilter, includeTrashed, filtersState);
   const sortQuery = resolveWorkspacePrimaryDateSortQuery(filtersState.sortBy, space);
+  const sortCriteria = resolveWorkspaceSortCriteria(filtersState, space);
+  const primarySort = sortCriteria[0];
   const hasDate = Boolean(filtersState.dateRange.fromIso || filtersState.dateRange.toIso);
+  const hasByFacet = Boolean(
+    filtersState.categoryFilterByFacet &&
+      Object.values(filtersState.categoryFilterByFacet).some((arr) => Array.isArray(arr) && arr.length > 0)
+  );
+  const hasCustomFilter = hasCustomStatusPriorityFilters(filtersState);
   const [recordsRes, schemaSummary] = await Promise.all([
     params.queryBus.queryRecords({
       ownerCarnetId: space.id,
@@ -291,25 +301,40 @@ export async function loadAndRenderRecordsBody(
       priorityFilter: resolveWorkspacePriorityFilter(filtersState.priorityFilter),
       nowUtcMs: params.nowFn(),
       primaryDateField: sortQuery.primaryDateField,
-      categoryIds: filtersState.categoryFilter.length > 0 ? [...filtersState.categoryFilter] : undefined,
+      categoryIds: !hasByFacet && filtersState.categoryFilter.length > 0 ? [...filtersState.categoryFilter] : undefined,
+      categoryFilterByFacet: hasByFacet ? filtersState.categoryFilterByFacet : undefined,
       dateRange: hasDate
-        ? { field: 'any', fromIso: filtersState.dateRange.fromIso, toIso: filtersState.dateRange.toIso }
+        ? { field: filtersState.dateField ?? 'any', fromIso: filtersState.dateRange.fromIso, toIso: filtersState.dateRange.toIso }
         : undefined,
-      sortBy: sortQuery.sortBy,
-      sortFacetKey: sortQuery.sortFacetKey,
-      sortDirection: filtersState.sortDir,
+      quickDateFilter: filtersState.quickDateFilter ?? null,
+      onlyDuplicates: filtersState.onlyDuplicates ? true : undefined,
+      hasMedia: filtersState.hasMedia ? true : undefined,
+      recurrenceUnits: filtersState.recurrenceUnits && filtersState.recurrenceUnits.length > 0
+        ? [...filtersState.recurrenceUnits]
+        : undefined,
+      sortBy: primarySort?.field ?? sortQuery.sortBy,
+      sortFacetKey: primarySort?.facetKey ?? sortQuery.sortFacetKey,
+      sortDirection: primarySort?.direction ?? filtersState.sortDir,
+      sortCriteria,
       includeArchived: params.includeArchived,
       includeTrashed: includeTrashed ? true : undefined,
       onlyTrashed: includeTrashed ? true : undefined,
-      limit: params.pageLimit,
-      offset: params.offset,
+      limit: hasCustomFilter ? Math.max(params.pageLimit, 500) : params.pageLimit,
+      offset: hasCustomFilter ? 0 : params.offset,
       requestSeq: params.requestSeq,
     }),
     params.queryBus.getSchemaSummary(space.id, activeTableId),
   ]);
   if (params.isStale()) return null;
+  const filteredItems = hasCustomFilter
+    ? applyCustomStatusPriorityFilters(recordsRes.page.items, filtersState)
+    : recordsRes.page.items;
+  const displayItems = hasCustomFilter
+    ? filteredItems.slice(params.offset, params.offset + params.pageLimit)
+    : filteredItems;
+  const totalCount = hasCustomFilter ? filteredItems.length : recordsRes.page.totalCount;
   const activeId = params.actionBar?.getState().activeRecordId ?? null;
-  if (activeId && !recordsRes.page.items.some((r) => r.id === activeId)) {
+  if (activeId && !displayItems.some((r) => r.id === activeId)) {
     params.actionBar?.deactivateRecord();
   }
   const barState = params.actionBar?.getState();
@@ -325,8 +350,8 @@ export async function loadAndRenderRecordsBody(
     hostEl: params.hostEl,
     i18nSvc: params.i18nSvc,
     fieldRegistry: params.fieldRegistry,
-    items: recordsRes.page.items,
-    totalCount: recordsRes.page.totalCount,
+    items: displayItems,
+    totalCount,
     offset: params.offset,
     pageLimit: params.pageLimit,
     schemaSummary,

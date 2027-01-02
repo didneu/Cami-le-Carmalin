@@ -207,7 +207,10 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
         header,
         actionBar,
         setZoomPrefs: p.setZoomPrefs,
-        setCurrentTheme: p.setCurrentTheme,
+        setCurrentTheme: (theme) => {
+          p.setCurrentTheme?.(theme);
+          menuDrawer?.setTheme(theme);
+        },
       });
     },
     ...p.syncOptions,
@@ -267,7 +270,9 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     onSettingsApplied: async (s) => {
       p.setDevMode(s.devMode);
       p.setZoomPrefs({ ...s.zoomPrefs });
-      p.setCurrentTheme?.(getActiveTheme(p.doc));
+      const activeTheme = getActiveTheme(p.doc);
+      p.setCurrentTheme?.(activeTheme);
+      menuDrawer?.setTheme(activeTheme);
       header?.update({
         buttonLabelMode: s.buttonLabelMode,
         showUnsecuredBadge: s.showUnsecuredBadge,
@@ -309,6 +314,7 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
   menuDrawer = createMainMenuDrawer({
     appVersion: p.appVersion,
     currentDevMode: p.getDevMode(),
+    activeTheme: getActiveTheme(p.doc),
     stack: p.stack,
     i18n: p.i18nSvc,
     doc: p.doc,

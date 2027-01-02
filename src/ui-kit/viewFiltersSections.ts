@@ -1,23 +1,37 @@
 /**
  * @file src/ui-kit/viewFiltersSections.ts
  * @description Constructeurs de sections DOM du panneau « Affichage & Filtres »
- *   (recherche 3 voies, Statuts, Priorités/Catégories Zéro Trace, plage de dates, tris).
+ *   (recherche 3 voies + warning non bloquant Q12, Statuts + personnalisés, Priorités/Catégories
+ *   Option M1 Zéro Trace pilotées par descripteurs BriquePlugin, plage de dates, tris empilés).
  */
 
-import type { CarnetToneId, PriorityCode, SystemStatusCode } from '../contracts/core.ts';
-import type { I18nContract } from '../contracts/workers.ts';
+import type { PriorityCode, SystemStatusCode } from '../contracts/core.ts';
+import type { BriqueFilterDescriptor } from '../contracts/plugins.ts';
 import { mkEl } from './domUtils.ts';
-import { createField, type FieldController } from './field.ts';
+import { createField } from './field.ts';
+import {
+  buildCategoryOptionsFromDescriptor,
+  buildDureesFilterSection,
+  buildQuickFiltersSection,
+  buildStackedSortSection,
+  buildToggleChipGroup,
+  createFiltersSection,
+  type FiltersSectionBuildCtx,
+  type SortFieldOptionItem,
+} from './viewFiltersQuickAndSort.ts';
 import {
   fallbackValidateSearchQuery,
+  hasModuleActive,
   setFilterCalloutMessage,
-  type SearchQueryValidationResult,
+  type ViewDateFilterField,
+  type ViewFiltersCategoryGroup,
   type ViewFiltersCategoryOption,
-  type ViewFiltersState,
+  type ViewFiltersCustomOption,
   type ViewSearchMode,
   type ViewSortBy,
-  type ViewSortDir,
 } from './viewFiltersTypes.ts';
+
+export { buildToggleChipGroup, createFiltersSection, type FiltersSectionBuildCtx };
 
 export const NON_TRASHED_STATUSES: readonly SystemStatusCode[] = [
   'active',
@@ -39,60 +53,21 @@ export const PRIORITY_FILTER_OPTIONS: readonly (PriorityCode | 'none')[] = [
   'super',
 ];
 
-export interface FiltersSectionBuildCtx {
-  readonly doc: Document;
-  readonly t: I18nContract;
-  readonly getState: () => ViewFiltersState;
-  readonly emitFilters: (next: ViewFiltersState) => void;
-  readonly panelFields: FieldController[];
-  readonly panelCleanups: Array<() => void>;
-  readonly validateSearchQuery?: (
-    query: string,
-    mode: ViewSearchMode
-  ) => SearchQueryValidationResult;
-}
+const CORE_SORT_FIELDS: ReadonlyArray<{ readonly field: ViewSortBy; readonly labelKey: string }> = [
+  { field: 'primary_date', labelKey: 'filters.sort_primary_date' },
+  { field: 'rank', labelKey: 'filters.sort_rank' },
+  { field: 'due', labelKey: 'filters.sort_due' },
+  { field: 'start', labelKey: 'filters.sort_start' },
+  { field: 'status', labelKey: 'filters.sort_status' },
+  { field: 'title', labelKey: 'filters.sort_title' },
+  { field: 'created', labelKey: 'filters.sort_created' },
+  { field: 'updated', labelKey: 'filters.sort_updated' },
+];
 
-export function createFiltersSection(
-  doc: Document,
-  parent: HTMLElement,
-  key: string,
-  title: string
-): HTMLElement {
-  const sec = mkEl(doc, 'section', 'cami-filters-section');
-  sec.setAttribute('data-filters-section', key);
-  sec.appendChild(mkEl(doc, 'h3', 'cami-filters-section-title', title));
-  parent.appendChild(sec);
-  return sec;
-}
-
-export function buildToggleChipGroup<T extends string>(
-  ctx: FiltersSectionBuildCtx,
-  sec: HTMLElement,
-  items: readonly { id: T; label: string; toneId?: CarnetToneId }[],
-  selected: readonly T[],
-  attrName: string,
-  onToggle: (nextSelected: T[]) => void
-): void {
-  const pills = mkEl(ctx.doc, 'div', 'cami-filters-pills');
-  const selectedSet = new Set<T>(selected);
-  for (const item of items) {
-    const chip = mkEl(ctx.doc, 'button', 'cami-filters-pill', item.label) as HTMLButtonElement;
-    chip.type = 'button';
-    chip.setAttribute(attrName, item.id);
-    if (item.toneId) chip.setAttribute('data-carnet-tone', item.toneId);
-    chip.setAttribute('aria-pressed', selectedSet.has(item.id) ? 'true' : 'false');
-    const onClick = (): void => {
-      if (selectedSet.has(item.id)) selectedSet.delete(item.id);
-      else selectedSet.add(item.id);
-      chip.setAttribute('aria-pressed', selectedSet.has(item.id) ? 'true' : 'false');
-      onToggle(Array.from(selectedSet));
-    };
-    chip.addEventListener('click', onClick);
-    ctx.panelCleanups.push(() => chip.removeEventListener('click', onClick));
-    pills.appendChild(chip);
-  }
-  sec.appendChild(pills);
-}
+const VALID_SORT_FIELD_SET: ReadonlySet<string> = new Set([
+  'primary_date', 'rank', 'due', 'start', 'priority',
+  'status', 'categorie', 'duree', 'title', 'created', 'updated',
+]);
 
 export function buildSearchFilterSection(
   ctx: FiltersSectionBuildCtx,
@@ -112,23 +87,30 @@ export function buildSearchFilterSection(
   searchInput.setAttribute('aria-label', ctx.t.t('filters.search_placeholder'));
   sec.appendChild(searchInput);
 
-  const searchCallout = mkEl(ctx.doc, 'div', 'cami-callout-explain cami-filters-error');
-  searchCallout.setAttribute('data-filters-search-error', 'true');
-  searchCallout.setAttribute('role', 'status');
-  setFilterCalloutMessage(searchCallout, null);
+  const searchErrorCallout = mkEl(ctx.doc, 'div', 'cami-callout-explain cami-filters-error');
+  searchErrorCallout.setAttribute('data-filters-search-error', 'true');
+  searchErrorCallout.setAttribute('role', 'status');
+  setFilterCalloutMessage(searchErrorCallout, null);
+
+  const searchWarnCallout = mkEl(ctx.doc, 'div', 'cami-callout-explain cami-filters-warning');
+  searchWarnCallout.setAttribute('data-filters-search-warning', 'true');
+  searchWarnCallout.setAttribute('role', 'status');
+  setFilterCalloutMessage(searchWarnCallout, null);
 
   const applySearchDraft = (): void => {
     const check = ctx.validateSearchQuery
       ? ctx.validateSearchQuery(draftQuery, draftMode)
       : fallbackValidateSearchQuery(draftQuery, draftMode, ctx.t);
     if (!check.ok) {
+      setFilterCalloutMessage(searchWarnCallout, null);
       setFilterCalloutMessage(
-        searchCallout,
+        searchErrorCallout,
         check.errorMessage ?? ctx.t.t('filters.error_invalid_regex')
       );
       return;
     }
-    setFilterCalloutMessage(searchCallout, null);
+    setFilterCalloutMessage(searchErrorCallout, null);
+    setFilterCalloutMessage(searchWarnCallout, check.warningMessage ?? null);
     ctx.emitFilters({ ...ctx.getState(), searchQuery: draftQuery, searchMode: draftMode });
   };
 
@@ -151,7 +133,8 @@ export function buildSearchFilterSection(
   modeField.control.setAttribute('data-filters-search-mode', 'true');
   modeField.mount(sec);
   ctx.panelFields.push(modeField);
-  sec.appendChild(searchCallout);
+  sec.appendChild(searchErrorCallout);
+  sec.appendChild(searchWarnCallout);
 
   const onInput = (): void => {
     draftQuery = searchInput.value;
@@ -163,6 +146,63 @@ export function buildSearchFilterSection(
     searchInput.removeEventListener('input', onInput);
     searchInput.removeEventListener('change', onInput);
   });
+}
+
+function resolveDescriptorForFacet(
+  descriptors: readonly BriqueFilterDescriptor[] | undefined,
+  facetPrefix: string,
+  id?: string
+): BriqueFilterDescriptor | undefined {
+  if (!descriptors) return undefined;
+  return descriptors.find((d) => {
+    if (id && d.id !== id) return false;
+    return d.facetKey === facetPrefix || d.facetKey.startsWith(`${facetPrefix}:`);
+  });
+}
+
+function resolveSortOptionsForPanel(
+  ctx: FiltersSectionBuildCtx,
+  hasPriorites: boolean
+): SortFieldOptionItem[] {
+  const result: SortFieldOptionItem[] = [];
+  const seen = new Set<string>();
+  const pushOpt = (opt: SortFieldOptionItem): void => {
+    const k = `${opt.value}|${opt.facetKey ?? ''}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    result.push(opt);
+  };
+
+  for (const core of CORE_SORT_FIELDS) {
+    if (core.field === 'status') {
+      if (ctx.briqueSortDescriptors !== undefined) {
+        const briqueDescs = [...ctx.briqueSortDescriptors].sort(
+          (a, b) => (a.order ?? 100) - (b.order ?? 100)
+        );
+        for (const desc of briqueDescs) {
+          if (!VALID_SORT_FIELD_SET.has(desc.sortField)) continue;
+          pushOpt({
+            value: desc.sortField as ViewSortBy,
+            label: ctx.t.t(desc.labelKey),
+            defaultDir: desc.defaultDirection,
+            facetKey: desc.sortFacetKey,
+          });
+        }
+      } else {
+        if (hasPriorites) {
+          pushOpt({ value: 'priority', label: ctx.t.t('filters.sort_priority'), defaultDir: 'desc' });
+        }
+        if (hasModuleActive(ctx.enabledModules, 'categories')) {
+          pushOpt({ value: 'categorie', label: ctx.t.t('filters.sort_categorie'), defaultDir: 'asc' });
+        }
+        if (hasModuleActive(ctx.enabledModules, 'durees')) {
+          pushOpt({ value: 'duree', label: ctx.t.t('filters.sort_duree'), defaultDir: 'asc' });
+        }
+      }
+    }
+    pushOpt({ value: core.field, label: ctx.t.t(core.labelKey), defaultDir: 'asc' });
+  }
+  return result;
 }
 
 export function buildDatesAndSortSections(
@@ -191,6 +231,28 @@ export function buildDatesAndSortSections(
     setFilterCalloutMessage(dateCallout, null);
     ctx.emitFilters({ ...ctx.getState(), dateRange: { fromIso: fromNorm, toIso: toNorm } });
   };
+
+  const fieldOpts = ctx.dateFieldOptions && ctx.dateFieldOptions.length > 0
+    ? ctx.dateFieldOptions
+    : [
+        { value: 'any' as const, label: ctx.t.t('filters.date_field_any') },
+        { value: 'primary' as const, label: ctx.t.t('filters.date_field_primary') },
+        { value: 'start' as const, label: ctx.t.t('filters.date_field_start') },
+        { value: 'due' as const, label: ctx.t.t('filters.date_field_due') },
+        { value: 'end' as const, label: ctx.t.t('filters.date_field_end') },
+      ];
+  const dateFieldCtrl = createField({
+    name: 'filters_date_field',
+    label: ctx.t.t('filters.date_field_label'),
+    control: 'select',
+    value: initial.dateField ?? 'any',
+    options: fieldOpts.map((o) => ({ value: o.value, label: o.label })),
+    doc: ctx.doc,
+    onChange: (v) => ctx.emitFilters({ ...ctx.getState(), dateField: String(v) as ViewDateFilterField }),
+  });
+  dateFieldCtrl.control.setAttribute('data-filters-date-field', 'true');
+  dateFieldCtrl.mount(dateSec);
+  ctx.panelFields.push(dateFieldCtrl);
 
   const fromField = createField({
     name: 'filters_date_from',
@@ -223,47 +285,8 @@ export function buildDatesAndSortSections(
   dateSec.appendChild(dateGrid);
   dateSec.appendChild(dateCallout);
 
-  const sortSec = createFiltersSection(ctx.doc, body, 'sort', ctx.t.t('filters.section_sort'));
-  const sortGrid = mkEl(ctx.doc, 'div', 'cami-filters-grid');
-  const sortOptions: Array<{ value: ViewSortBy; label: string }> = [
-    { value: 'primary_date', label: ctx.t.t('filters.sort_primary_date') },
-    { value: 'rank', label: ctx.t.t('filters.sort_rank') },
-    { value: 'due', label: ctx.t.t('filters.sort_due') },
-    { value: 'start', label: ctx.t.t('filters.sort_start') },
-    ...(hasPriorites
-      ? [{ value: 'priority' as const, label: ctx.t.t('filters.sort_priority') }]
-      : []),
-    { value: 'title', label: ctx.t.t('filters.sort_title') },
-    { value: 'updated', label: ctx.t.t('filters.sort_updated') },
-  ];
-  const sortByField = createField({
-    name: 'filters_sort_by',
-    label: ctx.t.t('filters.sort_by_label'),
-    control: 'select',
-    value: initial.sortBy,
-    options: sortOptions,
-    doc: ctx.doc,
-    onChange: (v) => ctx.emitFilters({ ...ctx.getState(), sortBy: String(v) as ViewSortBy }),
-  });
-  sortByField.control.setAttribute('data-filters-sort-by', 'true');
-  sortByField.mount(sortGrid);
-
-  const sortDirField = createField({
-    name: 'filters_sort_dir',
-    label: ctx.t.t('filters.sort_dir_label'),
-    control: 'select',
-    value: initial.sortDir,
-    options: [
-      { value: 'asc', label: ctx.t.t('filters.sort_asc') },
-      { value: 'desc', label: ctx.t.t('filters.sort_desc') },
-    ],
-    doc: ctx.doc,
-    onChange: (v) => ctx.emitFilters({ ...ctx.getState(), sortDir: String(v) as ViewSortDir }),
-  });
-  sortDirField.control.setAttribute('data-filters-sort-dir', 'true');
-  sortDirField.mount(sortGrid);
-  ctx.panelFields.push(sortByField, sortDirField);
-  sortSec.appendChild(sortGrid);
+  const sortOptions = resolveSortOptionsForPanel(ctx, hasPriorites);
+  buildStackedSortSection(ctx, body, sortOptions);
 }
 
 export function buildDisplayTogglesSection(
@@ -296,9 +319,7 @@ export function buildDisplayTogglesSection(
   archivableFld.mount(sec);
 
   ctx.panelFields.push(completedFld, archivableFld);
-  if (!hasRecurrences) {
-    return;
-  }
+  if (!hasRecurrences) return;
   const recurrencesFld = createField({
     name: 'filters_show_recurrences',
     label: ctx.t.t('filters.show_recurrences'),
@@ -317,12 +338,7 @@ export function buildStatusesAndPrioritiesSections(
   body: HTMLElement,
   hasPriorites: boolean
 ): void {
-  const statusSec = createFiltersSection(
-    ctx.doc,
-    body,
-    'statuses',
-    ctx.t.t('filters.section_statuses')
-  );
+  const statusSec = createFiltersSection(ctx.doc, body, 'statuses', ctx.t.t('filters.section_statuses'));
   buildToggleChipGroup(
     ctx,
     statusSec,
@@ -331,14 +347,28 @@ export function buildStatusesAndPrioritiesSections(
     'data-filter-status',
     (nextStatuses) => ctx.emitFilters({ ...ctx.getState(), statusFilter: nextStatuses })
   );
-  if (!hasPriorites) {
-    return;
+  if (ctx.customStatuses && ctx.customStatuses.length > 0) {
+    statusSec.appendChild(mkEl(ctx.doc, 'p', 'cami-filters-sublabel', ctx.t.t('filters.custom_statuses_label')));
+    const customWrap = mkEl(ctx.doc, 'div', 'cami-filters-custom-wrap');
+    customWrap.setAttribute('data-filters-custom-statuses', 'true');
+    buildToggleChipGroup(
+      ctx,
+      customWrap,
+      ctx.customStatuses.map((s) => ({ id: s.id, label: s.label })),
+      ctx.getState().customStatusFilter ?? [],
+      'data-filter-custom-status',
+      (nextCustom) => ctx.emitFilters({ ...ctx.getState(), customStatusFilter: nextCustom })
+    );
+    statusSec.appendChild(customWrap);
   }
+
+  if (!hasPriorites) return;
+  const prioDesc = resolveDescriptorForFacet(ctx.briqueFilterDescriptors, 'priorites');
   const prioSec = createFiltersSection(
     ctx.doc,
     body,
     'priorities',
-    ctx.t.t('filters.section_priorities')
+    ctx.t.t(prioDesc?.labelKey ?? 'filters.section_priorities')
   );
   buildToggleChipGroup(
     ctx,
@@ -348,6 +378,27 @@ export function buildStatusesAndPrioritiesSections(
     'data-filter-priority',
     (nextPrios) => ctx.emitFilters({ ...ctx.getState(), priorityFilter: nextPrios })
   );
+
+  const customPrios: ViewFiltersCustomOption[] =
+    ctx.customPriorities && ctx.customPriorities.length > 0
+      ? [...ctx.customPriorities]
+      : (prioDesc?.options ?? [])
+          .filter((o) => o.value.startsWith('custom:'))
+          .map((o) => ({ id: o.value.slice('custom:'.length), label: o.label ?? o.value }));
+  if (customPrios.length > 0) {
+    prioSec.appendChild(mkEl(ctx.doc, 'p', 'cami-filters-sublabel', ctx.t.t('filters.custom_priorities_label')));
+    const customWrap = mkEl(ctx.doc, 'div', 'cami-filters-custom-wrap');
+    customWrap.setAttribute('data-filters-custom-priorities', 'true');
+    buildToggleChipGroup(
+      ctx,
+      customWrap,
+      customPrios.map((p) => ({ id: p.id, label: p.label })),
+      ctx.getState().customPriorityFilter ?? [],
+      'data-filter-custom-priority',
+      (nextCustom) => ctx.emitFilters({ ...ctx.getState(), customPriorityFilter: nextCustom })
+    );
+    prioSec.appendChild(customWrap);
+  }
 }
 
 export function buildCategoriesFilterSection(
@@ -355,22 +406,106 @@ export function buildCategoriesFilterSection(
   body: HTMLElement,
   categories: readonly ViewFiltersCategoryOption[]
 ): void {
-  const catSec = createFiltersSection(
-    ctx.doc,
-    body,
-    'categories',
-    ctx.t.t('filters.section_categories')
+  const catSec = createFiltersSection(ctx.doc, body, 'categories', ctx.t.t('filters.section_categories'));
+  const catDescs = (ctx.briqueFilterDescriptors ?? []).filter(
+    (d) => d.facetKey === 'categories' || d.facetKey.startsWith('categories:')
   );
-  if (categories.length === 0) {
+  const groups: ViewFiltersCategoryGroup[] =
+    ctx.categoryGroups && ctx.categoryGroups.length > 0
+      ? [...ctx.categoryGroups]
+      : catDescs.length > 0
+        ? catDescs.map((d) => ({
+            facetKey: d.facetKey,
+            label: ctx.t.t(d.labelKey),
+            items: buildCategoryOptionsFromDescriptor(d, ctx.t),
+            allowNoneOption: d.allowNoneOption !== false,
+          }))
+        : categories.length > 0
+          ? [{
+              facetKey: 'categories',
+              label: ctx.t.t('filters.section_categories'),
+              items: categories,
+              allowNoneOption: true,
+            }]
+          : [];
+
+  if (groups.length === 0) {
     catSec.appendChild(mkEl(ctx.doc, 'p', 'cami-editor-empty-hint', ctx.t.t('editor.categories_empty')));
     return;
   }
-  buildToggleChipGroup(
-    ctx,
-    catSec,
-    categories,
-    ctx.getState().categoryFilter,
-    'data-filter-category',
-    (nextCats) => ctx.emitFilters({ ...ctx.getState(), categoryFilter: nextCats })
+
+  for (const group of groups) {
+    const groupWrap = mkEl(ctx.doc, 'div', 'cami-filters-category-group');
+    groupWrap.setAttribute('data-filter-category-facet', group.facetKey);
+    if (groups.length > 1) {
+      groupWrap.appendChild(mkEl(ctx.doc, 'p', 'cami-filters-sublabel', group.label));
+    }
+    const items: ViewFiltersCategoryOption[] = [
+      ...(group.allowNoneOption !== false
+        ? [{ id: '__none__', label: ctx.t.t('filters.category_none') }]
+        : []),
+      ...group.items,
+    ];
+    const currentByFacet = ctx.getState().categoryFilterByFacet ?? {};
+    const selectedForGroup =
+      currentByFacet[group.facetKey] ??
+      (groups.length === 1 ? ctx.getState().categoryFilter : []);
+    buildToggleChipGroup(
+      ctx,
+      groupWrap,
+      items,
+      selectedForGroup,
+      'data-filter-category',
+      (nextForFacet) => {
+        const cur = ctx.getState();
+        const nextByFacet: Record<string, readonly string[]> = { ...(cur.categoryFilterByFacet ?? {}) };
+        if (nextForFacet.length > 0) nextByFacet[group.facetKey] = nextForFacet;
+        else delete nextByFacet[group.facetKey];
+        const flatUnion = Array.from(new Set(Object.values(nextByFacet).flat()));
+        ctx.emitFilters({
+          ...cur,
+          categoryFilterByFacet: nextByFacet,
+          categoryFilter: groups.length === 1 ? nextForFacet : flatUnion,
+        });
+      }
+    );
+    catSec.appendChild(groupWrap);
+  }
+}
+
+/** Construit l'ensemble des sections de filtres et tris pilotées par les descripteurs briques. */
+export function buildAllFilterAndSortSections(
+  ctx: FiltersSectionBuildCtx,
+  body: HTMLElement,
+  categories: readonly ViewFiltersCategoryOption[]
+): void {
+  const hasDescs = ctx.briqueFilterDescriptors !== undefined;
+  const hasPriorites = hasDescs
+    ? Boolean(resolveDescriptorForFacet(ctx.briqueFilterDescriptors, 'priorites'))
+    : hasModuleActive(ctx.enabledModules, 'priorites');
+  const hasCategories = hasDescs
+    ? Boolean(resolveDescriptorForFacet(ctx.briqueFilterDescriptors, 'categories'))
+    : hasModuleActive(ctx.enabledModules, 'categories');
+  const hasRecurrences = hasDescs
+    ? Boolean(resolveDescriptorForFacet(ctx.briqueFilterDescriptors, 'recurrences'))
+    : hasModuleActive(ctx.enabledModules, 'recurrences');
+  const recUnitsDesc = resolveDescriptorForFacet(
+    ctx.briqueFilterDescriptors,
+    'recurrences',
+    'recurrence_units'
   );
+  const dureesDesc = resolveDescriptorForFacet(ctx.briqueFilterDescriptors, 'durees');
+  const hasDurees = hasDescs ? Boolean(dureesDesc) : hasModuleActive(ctx.enabledModules, 'durees');
+
+  buildSearchFilterSection(ctx, body);
+  buildQuickFiltersSection(ctx, body, hasRecurrences, recUnitsDesc);
+  buildStatusesAndPrioritiesSections(ctx, body, hasPriorites);
+  if (hasCategories) {
+    buildCategoriesFilterSection(ctx, body, categories);
+  }
+  if (hasDurees) {
+    buildDureesFilterSection(ctx, body, dureesDesc);
+  }
+  buildDatesAndSortSections(ctx, body, hasPriorites);
+  buildDisplayTogglesSection(ctx, body, hasRecurrences);
 }

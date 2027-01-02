@@ -559,7 +559,7 @@ test('Couture C4-8 — Résolution des 5 tokens CSS manquants et rafraîchisseme
   try {
     const doc = harness.document as unknown as Document;
     const win = harness.window as unknown as Window;
-    const { openTemplateFirstOpenNoticeModal } = await import('../renderer/templateRegistry.ts');
+    const { openTemplateFirstOpenNoticeModal } = await import('../renderer/templateNoticeModal.ts');
     const { createNavigationOverlayStack } = await import('../ui-kit/modalStack.ts');
     const stack = createNavigationOverlayStack({ doc, win });
     const blueprint = {
@@ -607,6 +607,64 @@ test('Couture C4-8 — Résolution des 5 tokens CSS manquants et rafraîchisseme
     );
     await modal.close('programmatic');
     stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('Impression C5-8 — print.css imprimable (.cami-editor-modal valeurs, .cami-list-row, .cami-print-page-break) & @page dynamique', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const printCss = fs.readFileSync(path.join(process.cwd(), 'src/theme/print.css'), 'utf8');
+
+  assert.ok(printCss.includes('.cami-list-row'), 'print.css doit appliquer break-inside: avoid sur .cami-list-row');
+  assert.ok(printCss.includes('.cami-print-page-break'), 'print.css doit exposer .cami-print-page-break');
+  assert.ok(printCss.includes('break-before: page'), 'print.css doit forcer break-before: page sur .cami-print-page-break');
+  assert.ok(
+    printCss.includes('.cami-editor-modal input:not([type="checkbox"])') &&
+      printCss.includes('display: block !important;'),
+    'Les champs saisis dans .cami-editor-modal doivent rester imprimables en style texte plat'
+  );
+  assert.equal(
+    /\.cami-editor-modal input,\s*\.cami-editor-modal textarea,\s*\.cami-editor-modal select\s*\{\s*display:\s*none/i.test(printCss),
+    false
+  );
+
+  const {
+    PRINT_PAGE_STYLE_ELEMENT_ID,
+    buildCarnetPrintPageCss,
+    clearCarnetPrintPageStyle,
+    syncCarnetPrintPageStyle,
+  } = await import('../theme/printSettingsStyle.ts');
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const space = {
+      id: 'c-print',
+      kind: 'carnet' as const,
+      name: 'Impression',
+      templateId: null,
+      payload: {
+        printPaperFormat: 'Letter',
+        printOrientation: 'landscape',
+        printMarginsMm: 18,
+      },
+      fieldHlc: {},
+      schemaVersion: 1,
+      hlcUpdated: '1',
+      deletedAt: null,
+    };
+    assert.equal(
+      buildCarnetPrintPageCss(space),
+      '@media print { @page { size: letter landscape; margin: 18mm; } }'
+    );
+    syncCarnetPrintPageStyle(doc, space);
+    const styleEl = doc.getElementById(PRINT_PAGE_STYLE_ELEMENT_ID);
+    assert.ok(styleEl);
+    assert.equal(styleEl.textContent, '@media print { @page { size: letter landscape; margin: 18mm; } }');
+
+    clearCarnetPrintPageStyle(doc);
+    assert.equal(doc.getElementById(PRINT_PAGE_STYLE_ELEMENT_ID), null);
   } finally {
     harness.cleanup();
   }

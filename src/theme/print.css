@@ -118,6 +118,7 @@
   }
 
   .cami-card,
+  .cami-list-row,
   .cami-badge,
   .cami-callout-explain,
   table,
@@ -128,17 +129,46 @@
     page-break-inside: avoid;
   }
 
+  .cami-print-page-break {
+    break-before: page;
+    page-break-before: always;
+  }
+
   .cami-badge {
     border: 1px solid #000000 !important;
   }
 
   .cami-editor-accordion-btn,
   .cami-editor-reminder-actions,
-  .cami-editor-footer-row,
-  .cami-editor-modal input,
+  .cami-editor-footer-row {
+    display: none !important;
+  }
+
+  .cami-editor-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
   .cami-editor-modal textarea,
   .cami-editor-modal select {
-    display: none !important;
+    display: block !important;
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 2px 0 !important;
+    border: none !important;
+    border-bottom: 1px solid #000000 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font: inherit !important;
+    overflow: visible !important;
+    resize: none !important;
+  }
+
+  .cami-editor-modal input[type="checkbox"],
+  .cami-editor-modal input[type="radio"] {
+    display: inline-block !important;
+    width: auto !important;
+    height: auto !important;
+    appearance: auto !important;
   }
 
   .cami-editor-accordion-panel[hidden] {

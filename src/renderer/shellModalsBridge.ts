@@ -37,7 +37,6 @@ import {
 } from './shellCarnetSettingsMapper.ts';
 import type { ShellModalsDataPort } from './shellModalsBridgeHelpers.ts';
 import type { DeltaSyncRpcDataPort, ShellSyncAndProfileBridgeController } from './shellSyncAndProfileBridge.ts';
-import { loadTemplateBlueprint, openTemplateFirstOpenNoticeModal } from './templateRegistry.ts';
 
 export {
   createDefaultDeviceSettings, DEFAULT_GLOBAL_PREFS, DEVICE_SETTINGS_KV_KEY,
@@ -250,6 +249,10 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     const reopenNotice = options.onReopenTemplateNotice
       ? (id: string) => options.onReopenTemplateNotice!(id)
       : (space.templateId ? async () => {
+        const [{ loadTemplateBlueprint }, { openTemplateFirstOpenNoticeModal }] = await Promise.all([
+          import('./templateRegistry.ts'),
+          import('./templateNoticeModal.ts'),
+        ]);
         const bp = await loadTemplateBlueprint(space.templateId!);
         if (!bp) return;
         const noticeModal = openTemplateFirstOpenNoticeModal({

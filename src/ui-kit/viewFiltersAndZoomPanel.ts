@@ -1,8 +1,8 @@
 /**
  * @file src/ui-kit/viewFiltersAndZoomPanel.ts
- * @description Panneau unifié « Affichage & Filtres » (`G.4` + `I.13`, strict DAG `ui-kit`) :
+ * @description Panneau unifié « Affichage & Filtres » (`G.4` + `I.13` + `Q12`/`Q13`/`C3-14`/`C3-15`) :
  *   popover desktop / bottom-sheet mobile (`<= 640 px`), bloc `createZoomControlPanel`
- *   immédiatement visible dès l'ouverture, recherche 3 voies, filtres Zéro Trace et `ModalStack`.
+ *   immédiatement visible dès l'ouverture, recherche 3 voies, filtres rapides V1, tris empilés et `ModalStack`.
  */
 
 import type { DeviceZoomPrefs } from '../contracts/store.ts';
@@ -15,11 +15,7 @@ import {
   type OverlayCloseReason,
 } from './modalStack.ts';
 import {
-  buildCategoriesFilterSection,
-  buildDatesAndSortSections,
-  buildDisplayTogglesSection,
-  buildSearchFilterSection,
-  buildStatusesAndPrioritiesSections,
+  buildAllFilterAndSortSections,
   createFiltersSection,
   type FiltersSectionBuildCtx,
 } from './viewFiltersSections.ts';
@@ -28,10 +24,10 @@ import {
   countActiveViewFilters,
   createDefaultViewFiltersState,
   detectSmallScreen,
-  hasModuleActive,
   type ViewFiltersAndZoomPanelController,
   type ViewFiltersAndZoomPanelOptions,
   type ViewFiltersCategoryOption,
+  type ViewFiltersDynamicMetadata,
   type ViewFiltersState,
 } from './viewFiltersTypes.ts';
 import {
@@ -40,24 +36,24 @@ import {
 } from './zoomPanelAndPinch.ts';
 
 export {
-  MAX_CARNET_CATEGORY_NAME_LENGTH,
-  buildUserCategoryOverridePatch,
-  normalizeCategoryName,
-  resolveCarnetCategoryForUser,
-} from './carnetCategoriesManager.ts';
-
-export {
   DEFAULT_VIEW_FILTERS,
   countActiveViewFilters,
   createDefaultViewFiltersState,
   type SearchQueryValidationResult,
+  type ViewDateFilterField,
   type ViewFiltersAndZoomPanelController,
   type ViewFiltersAndZoomPanelOptions,
+  type ViewFiltersCategoryGroup,
   type ViewFiltersCategoryOption,
+  type ViewFiltersCustomOption,
+  type ViewFiltersDateFieldOption,
   type ViewFiltersDateRange,
+  type ViewFiltersDynamicMetadata,
   type ViewFiltersState,
+  type ViewQuickDateFilter,
   type ViewSearchMode,
   type ViewSortBy,
+  type ViewSortCriterion,
   type ViewSortDir,
 } from './viewFiltersTypes.ts';
 
@@ -80,6 +76,14 @@ export function createViewFiltersAndZoomPanel(
   let zoomPrefs: DeviceZoomPrefs = { ...options.initialZoomPrefs };
   let enabledModules = [...options.enabledModules];
   let categories = [...(options.categoryOptions ?? [])];
+  let dynamicMeta: ViewFiltersDynamicMetadata = {
+    categoryGroups: options.categoryGroups,
+    customStatuses: options.customStatuses,
+    customPriorities: options.customPriorities,
+    dateFieldOptions: options.dateFieldOptions,
+    briqueFilterDescriptors: options.briqueFilterDescriptors,
+    briqueSortDescriptors: options.briqueSortDescriptors,
+  };
   let pinnedShortcut = Boolean(options.isZoomShortcutPinned);
   let disposed = false;
 
@@ -234,6 +238,13 @@ export function createViewFiltersAndZoomPanel(
     const secCtx: FiltersSectionBuildCtx = {
       doc,
       t,
+      enabledModules,
+      categoryGroups: dynamicMeta.categoryGroups,
+      customStatuses: dynamicMeta.customStatuses,
+      customPriorities: dynamicMeta.customPriorities,
+      dateFieldOptions: dynamicMeta.dateFieldOptions,
+      briqueFilterDescriptors: dynamicMeta.briqueFilterDescriptors,
+      briqueSortDescriptors: dynamicMeta.briqueSortDescriptors,
       getState: () => state,
       emitFilters,
       panelFields,
@@ -241,18 +252,7 @@ export function createViewFiltersAndZoomPanel(
       validateSearchQuery: options.validateSearchQuery,
     };
 
-    buildSearchFilterSection(secCtx, body);
-
-    const hasPriorites = hasModuleActive(enabledModules, 'priorites');
-    buildStatusesAndPrioritiesSections(secCtx, body, hasPriorites);
-
-    if (hasModuleActive(enabledModules, 'categories')) {
-      buildCategoriesFilterSection(secCtx, body, categories);
-    }
-
-    buildDatesAndSortSections(secCtx, body, hasPriorites);
-    const hasRecurrences = hasModuleActive(enabledModules, 'recurrences');
-    buildDisplayTogglesSection(secCtx, body, hasRecurrences);
+    buildAllFilterAndSortSections(secCtx, body, categories);
     panel.appendChild(body);
 
     const footer = mkEl(doc, 'div', 'cami-filters-footer');
@@ -383,10 +383,21 @@ export function createViewFiltersAndZoomPanel(
     },
     setEnabledModules(
       modules: readonly string[],
-      nextCategories?: readonly ViewFiltersCategoryOption[]
+      nextCategories?: readonly ViewFiltersCategoryOption[],
+      metadata?: ViewFiltersDynamicMetadata
     ): void {
       enabledModules = [...modules];
       if (nextCategories !== undefined) categories = [...nextCategories];
+      if (metadata) {
+        dynamicMeta = {
+          categoryGroups: metadata.categoryGroups ?? dynamicMeta.categoryGroups,
+          customStatuses: metadata.customStatuses ?? dynamicMeta.customStatuses,
+          customPriorities: metadata.customPriorities ?? dynamicMeta.customPriorities,
+          dateFieldOptions: metadata.dateFieldOptions ?? dynamicMeta.dateFieldOptions,
+          briqueFilterDescriptors: metadata.briqueFilterDescriptors ?? dynamicMeta.briqueFilterDescriptors,
+          briqueSortDescriptors: metadata.briqueSortDescriptors ?? dynamicMeta.briqueSortDescriptors,
+        };
+      }
       rebuildOpenPanel();
     },
     setPinnedShortcut(pinned: boolean): void {

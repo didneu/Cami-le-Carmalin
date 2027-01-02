@@ -430,10 +430,23 @@ test('Scénario B — CRUD Modale 6 gabarits, SQLite v2, WBS selectedIds et prop
       env.harness.document.querySelector('[data-editor-field="description"]'),
       'Description complète du parent'
     );
-    await waitUntil(() => env.harness.document.querySelector('[data-priorites-field="priorityCode"]') !== null);
-    await waitUntil(() => env.harness.document.querySelector('[data-durees-field="plannedMinutes"]') !== null);
-    setFieldValue(env.harness.document.querySelector('[data-priorites-field="priorityCode"]'), 'faible', 'change');
-    setFieldValue(env.harness.document.querySelector('[data-durees-field="plannedMinutes"]'), '45', 'input');
+    await waitUntil(
+      () => env.harness.document.querySelector('[data-editor-brique-slot="priorites"] .cami-brique-priority-select') !== null
+    );
+    await waitUntil(
+      () => env.harness.document.querySelector('[data-editor-brique-slot="durees"] input[name="plannedMinutes"]') !== null
+    );
+    setFieldValue(
+      env.harness.document.querySelector('[data-editor-brique-slot="priorites"] .cami-brique-priority-select'),
+      'faible',
+      'change'
+    );
+    setFieldValue(
+      env.harness.document.querySelector('[data-editor-brique-slot="durees"] input[name="plannedMinutes"]'),
+      '45',
+      'change'
+    );
+    await flush(15);
 
     // Ajouter un rappel dans la modale
     const addRemBtn = env.harness.document.querySelector(
@@ -1078,11 +1091,24 @@ test('Scénario G — DnD Vue Liste : inside (+9 j descendants & dépli B), root
     await waitUntil(() => env.root.querySelector(`[data-list-record-id="${recA.id}"]`) !== null);
     await waitUntil(() => env.root.querySelector(`[data-list-record-id="${recB.id}"]`) !== null);
 
-    // Activer le verrou d'imbrication via le bouton réel d'en-tête
-    const nestingBtn = env.root.querySelector('[data-action-id="dnd_nesting"]') as unknown as {
+    // Activer le verrou d'imbrication via le bouton réel d'en-tête (ou via le menu débordement … en preset epure)
+    let nestingBtn = env.root.querySelector('[data-action-id="dnd_nesting"]') as unknown as {
       click: () => void;
     } | null;
-    assert.ok(nestingBtn !== null, 'Le bouton dnd_nesting doit être présent dans l’en-tête');
+    if (!nestingBtn) {
+      const overflowBtn = env.root.querySelector('[data-action="toolbar-overflow"]') as unknown as {
+        click: () => void;
+      } | null;
+      assert.ok(overflowBtn !== null, 'Le bouton débordement … doit être présent en preset epure');
+      overflowBtn.click();
+      await waitUntil(
+        () => doc.querySelector('[data-toolbar-overflow-menu="true"] [data-action-id="dnd_nesting"]') !== null
+      );
+      nestingBtn = doc.querySelector('[data-toolbar-overflow-menu="true"] [data-action-id="dnd_nesting"]') as unknown as {
+        click: () => void;
+      } | null;
+    }
+    assert.ok(nestingBtn !== null, 'Le bouton dnd_nesting doit être présent dans l’en-tête ou son débordement');
     nestingBtn.click();
     await waitUntil(
       () => env.root.querySelector('.cami-list-rows')?.getAttribute('data-dnd-nesting') === 'true'

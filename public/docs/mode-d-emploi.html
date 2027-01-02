@@ -345,7 +345,7 @@
       <ul>
         <li><strong>JSONL structuré :</strong> Compréhensible directement par les machines pour des restaurations fidèles et sans perte.</li>
         <li><strong>CSV humains :</strong> Directement lisibles dans n'importe quel tableur (Excel, LibreOffice, Google Sheets).</li>
-        <li><strong>Médias préservés :</strong> Pièces jointes et images stockées dans leur format d'origine sans compression dégradante.</li>
+        <li><strong>Médias préservés :</strong> Pièces jointes et images stockées dans <code>medias/&lt;sha256&gt;.&lt;ext&gt;</code> (déduplication SHA-256 et index <code>data/media_blobs.jsonl</code>) dans leur format binaire d'origine sans compression dégradante.</li>
       </ul>
       <ul>
         <li><strong>Travailler sur plusieurs ordinateurs :</strong> Connectez le même compte Google Drive (ou renseignez la même <em>Adresse e-mail principale</em> dans <em>Préférences générales</em>) pour retrouver vos Carnets en édition complète sur chacun de vos postes, sans blocage en lecture seule.</li>

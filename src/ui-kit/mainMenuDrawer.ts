@@ -16,9 +16,17 @@ export const DEV_MODE_CLICK_TARGET = 5;
 export const DEV_MODE_WINDOW_MS = 2500;
 export const USER_GUIDE_HREF = './docs/mode-d-emploi.html';
 
+export function buildGuideHref(theme?: string): string {
+  const trimmed = typeof theme === 'string' ? theme.trim() : '';
+  return trimmed.length > 0
+    ? `${USER_GUIDE_HREF}?theme=${encodeURIComponent(trimmed)}`
+    : USER_GUIDE_HREF;
+}
+
 export interface MainMenuDrawerProps {
   readonly appVersion: string;
   readonly currentDevMode?: boolean;
+  readonly activeTheme?: string;
   readonly stack?: NavigationOverlayStack;
   readonly i18n?: I18nContract;
   readonly doc?: Document;
@@ -39,6 +47,7 @@ export interface MainMenuDrawerController {
   isOpen(): boolean;
   setDevMode(enabled: boolean): void;
   getDevMode(): boolean;
+  setTheme(theme: string): void;
   dispose(): void;
 }
 
@@ -103,9 +112,10 @@ export function createMainMenuDrawer(props: MainMenuDrawerProps): MainMenuDrawer
   body.appendChild(makeSectionHeading(t.t('menu.section_backup_help')));
   body.appendChild(makeMenuButton('backup-zip', t.t('menu.backup_restore'), props.onOpenBackupZip));
 
+  const guideHref = buildGuideHref(props.activeTheme);
   const guideLink = mkEl(doc, 'a', 'cami-drawer-item', `${t.t('menu.getting_started')} ↗`) as HTMLAnchorElement;
-  guideLink.href = USER_GUIDE_HREF;
-  guideLink.setAttribute('href', USER_GUIDE_HREF);
+  guideLink.href = guideHref;
+  guideLink.setAttribute('href', guideHref);
   guideLink.target = '_blank';
   guideLink.setAttribute('target', '_blank');
   guideLink.rel = 'noopener noreferrer';
@@ -203,6 +213,11 @@ export function createMainMenuDrawer(props: MainMenuDrawerProps): MainMenuDrawer
       versionBtn.setAttribute('data-dev-mode', devMode ? 'true' : 'false');
     },
     getDevMode: (): boolean => devMode,
+    setTheme(theme: string): void {
+      const nextHref = buildGuideHref(theme);
+      guideLink.href = nextHref;
+      guideLink.setAttribute('href', nextHref);
+    },
     dispose(): void {
       close('programmatic');
       versionBtn.removeEventListener('click', onVersionClick);

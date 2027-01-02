@@ -1,37 +1,60 @@
 /**
  * @file src/ui-kit/viewFiltersTypes.ts
  * @description Types partagés et prédicats purs du panneau « Affichage & Filtres »
- *   (`G.4` + `I.13`, strict DAG `ui-kit`, `<= 180` lignes).
+ *   (`G.4` + `I.13` + `Q13`/`C3-14`/`C3-15`, strict DAG `ui-kit`, `<= 220` lignes).
  */
 
 import type { ButtonLabelMode } from '../contracts/core.ts';
+import type { BriqueFilterDescriptor, BriqueSortDescriptor } from '../contracts/plugins.ts';
 import type { DeviceZoomPrefs } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import type { NavigationOverlayStack, OverlayCloseReason } from './modalStack.ts';
-import type {
-  SearchQueryValidationResult,
-  ViewFiltersCategoryOption,
-  ViewFiltersDateRange,
-  ViewFiltersState,
-  ViewSearchMode,
-  ViewSortBy,
-  ViewSortDir,
+import {
+  cloneCategoryFilterByFacet,
+  normalizeSortCriteriaList,
+  type SearchQueryValidationResult,
+  type ViewDateFilterField,
+  type ViewFiltersCategoryGroup,
+  type ViewFiltersCategoryOption,
+  type ViewFiltersCustomOption,
+  type ViewFiltersState,
+  type ViewSearchMode,
 } from './viewFiltersStateHelpers.ts';
 
 export {
   DEFAULT_VIEW_FILTERS,
   countActiveViewFilters,
   createDefaultViewFiltersState,
+  normalizeSortCriteriaList,
   type SearchQueryValidationResult,
+  type ViewDateFilterField,
+  type ViewFiltersCategoryGroup,
   type ViewFiltersCategoryOption,
+  type ViewFiltersCustomOption,
   type ViewFiltersDateRange,
   type ViewFiltersState,
+  type ViewQuickDateFilter,
   type ViewSearchMode,
   type ViewSortBy,
+  type ViewSortCriterion,
   type ViewSortDir,
 } from './viewFiltersStateHelpers.ts';
 
-export interface ViewFiltersAndZoomPanelOptions {
+export interface ViewFiltersDateFieldOption {
+  readonly value: ViewDateFilterField;
+  readonly label: string;
+}
+
+export interface ViewFiltersDynamicMetadata {
+  readonly categoryGroups?: readonly ViewFiltersCategoryGroup[];
+  readonly customStatuses?: readonly ViewFiltersCustomOption[];
+  readonly customPriorities?: readonly ViewFiltersCustomOption[];
+  readonly dateFieldOptions?: readonly ViewFiltersDateFieldOption[];
+  readonly briqueFilterDescriptors?: readonly BriqueFilterDescriptor[];
+  readonly briqueSortDescriptors?: readonly BriqueSortDescriptor[];
+}
+
+export interface ViewFiltersAndZoomPanelOptions extends ViewFiltersDynamicMetadata {
   readonly initialFilters: ViewFiltersState;
   readonly defaultFilters?: ViewFiltersState;
   readonly initialZoomPrefs: DeviceZoomPrefs;
@@ -70,7 +93,8 @@ export interface ViewFiltersAndZoomPanelController {
   setZoomPrefs(next: DeviceZoomPrefs): void;
   setEnabledModules(
     modules: readonly string[],
-    categories?: readonly ViewFiltersCategoryOption[]
+    categories?: readonly ViewFiltersCategoryOption[],
+    metadata?: ViewFiltersDynamicMetadata
   ): void;
   setPinnedShortcut(pinned: boolean): void;
 }
@@ -92,18 +116,28 @@ export function hasModuleActive(enabledModules: readonly string[], key: string):
 }
 
 export function cloneFiltersState(src: ViewFiltersState): ViewFiltersState {
+  const sortCriteria = normalizeSortCriteriaList(src.sortCriteria, src.sortBy, src.sortDir);
   return {
     searchQuery: src.searchQuery,
     searchMode: src.searchMode,
     statusFilter: [...src.statusFilter],
+    customStatusFilter: src.customStatusFilter ? [...src.customStatusFilter] : [],
     priorityFilter: [...src.priorityFilter],
+    customPriorityFilter: src.customPriorityFilter ? [...src.customPriorityFilter] : [],
     categoryFilter: [...src.categoryFilter],
+    categoryFilterByFacet: cloneCategoryFilterByFacet(src.categoryFilterByFacet),
     dateRange: {
       fromIso: src.dateRange?.fromIso ?? null,
       toIso: src.dateRange?.toIso ?? null,
     },
-    sortBy: src.sortBy,
-    sortDir: src.sortDir,
+    dateField: src.dateField ?? 'any',
+    quickDateFilter: src.quickDateFilter ?? null,
+    onlyDuplicates: Boolean(src.onlyDuplicates),
+    hasMedia: Boolean(src.hasMedia),
+    recurrenceUnits: src.recurrenceUnits ? [...src.recurrenceUnits] : [],
+    sortBy: sortCriteria[0].field,
+    sortDir: sortCriteria[0].dir,
+    sortCriteria,
     showCompleted: Boolean(src.showCompleted),
     showArchivable: Boolean(src.showArchivable),
     showRecurrences: Boolean(src.showRecurrences),
@@ -134,10 +168,10 @@ export function fallbackValidateSearchQuery(
     if (ch === '"') quotes += 1;
     if (ch === '(') depth += 1;
     if (ch === ')') depth -= 1;
-    if (depth < 0) return { ok: false, errorMessage: t.t('filters.error_invalid_boolean') };
+    if (depth < 0) return { ok: true, warningMessage: t.t('filters.error_invalid_boolean') };
   }
   if (quotes % 2 !== 0 || depth !== 0) {
-    return { ok: false, errorMessage: t.t('filters.error_invalid_boolean') };
+    return { ok: true, warningMessage: t.t('filters.error_invalid_boolean') };
   }
   return { ok: true };
 }

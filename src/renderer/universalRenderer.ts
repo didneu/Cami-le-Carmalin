@@ -9,6 +9,7 @@
 import type { SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
+import { resolveHideRecurrencesByDefault } from '../compute/moduleKeyUtils.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
 import { DEFAULT_ZOOM_PREFS, getActiveTheme } from '../theme/themeController.ts';
 import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
@@ -271,6 +272,7 @@ export function createUniversalRenderer(
     onOpenCarnetSettings: (carnetId) => { void bridge?.openCarnetModal(carnetId); },
     onRestoreOrSync: () => { syncBridge?.openFirstRunRestoreOrSyncModal(); },
     onOpenBackupModal: () => { bridge?.openBackupModal(); },
+    pwaInstall: options.pwaInstall,
     onRequestRefresh: requestRefresh,
   });
 
@@ -296,7 +298,7 @@ export function createUniversalRenderer(
       activeViewId = normalizeViewId(active.payload?.defaultViewId);
       offset = 0;
     }
-    const hideRec = active.payload?.hideRecurrencesByDefault !== false;
+    const hideRec = resolveHideRecurrencesByDefault(active.payload?.hideRecurrencesByDefault);
     const nextHideRecSig = `${active.id}|${hideRec ? '1' : '0'}`;
     if (nextHideRecSig !== lastHideRecSig) {
       lastHideRecSig = nextHideRecSig;
@@ -344,7 +346,10 @@ export function createUniversalRenderer(
       getDevMode: () => devMode,
       setDevMode: (v) => { devMode = v; },
       setZoomPrefs: (prefs) => { currentZoomPrefs = { ...prefs }; },
-      setCurrentTheme: (theme) => { currentTheme = theme; },
+      setCurrentTheme: (theme) => {
+        currentTheme = theme;
+        menuDrawer?.setTheme(theme);
+      },
       getReadOnly: () => currentReadOnly,
       getIncludeTrashed: () => includeTrashed,
       getActiveCarnetId: () => activeCarnetId,
@@ -452,7 +457,7 @@ export function createUniversalRenderer(
       resetAllFilters: () => {
         searchQuery = '';
         statusFilter = [];
-        const hideRec = lastActiveSpace?.payload?.hideRecurrencesByDefault !== false;
+        const hideRec = resolveHideRecurrencesByDefault(lastActiveSpace?.payload?.hideRecurrencesByDefault);
         filtersState = createDefaultViewFiltersState({ showRecurrences: !hideRec });
         includeArchived = false;
         includeTrashed = false;

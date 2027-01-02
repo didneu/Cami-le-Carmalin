@@ -274,6 +274,11 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
     dataPort: rendererDataPort, commandBus, queryBus, uiActionBus, progressBus, userContext, entitlementGate, crashGuard,
     computeWorkerClient,
     syncOptions: createLazyShellSyncOptions({ dataPort: rendererDataPort, win, doc }),
+    pwaInstall: {
+      canPromptInstall: () => Boolean(pwaController?.canPromptInstall()),
+      promptInstall: () => pwaController?.promptInstall() ?? Promise.resolve('unavailable'),
+      subscribe: (listener) => pwaController?.subscribeInstallAvailability(() => listener()) ?? (() => {}),
+    },
     onBeforeExportBackup: () => pwaController?.refreshDictionaryLabels() ?? Promise.resolve(),
     banners: pwaController.banners, appVersion: APP_VERSION, doc, win, isSmallScreen: options?.isSmallScreen,
   });

@@ -361,13 +361,27 @@ test('mainMenuDrawer — 6 entrées exactes, zéro Santé, lien Guide sécurisé
     assert.equal(entries.length, 6);
     assert.equal(/sant[ée]/i.test(drawer.element.textContent), false, 'Zéro mot Santé dans le menu');
 
-    // Lien Guide sécurisé sans window.open
+    // Lien Guide sécurisé sans window.open + support ?theme=
     const guideLink = drawer.element.querySelector('[data-menu-entry="guide-link"]');
     assert.ok(guideLink);
     assert.equal(guideLink.tagName, 'A');
     assert.equal(guideLink.getAttribute('href'), './docs/mode-d-emploi.html');
     assert.equal(guideLink.getAttribute('target'), '_blank');
     assert.equal(guideLink.getAttribute('rel'), 'noopener noreferrer');
+
+    drawer.setTheme('forest');
+    assert.equal(guideLink.getAttribute('href'), './docs/mode-d-emploi.html?theme=forest');
+    const themedDrawer = createMainMenuDrawer({
+      appVersion: '2.0.0.0',
+      activeTheme: 'forest',
+      stack,
+      doc: harness.document as unknown as Document,
+    });
+    assert.equal(
+      themedDrawer.element.querySelector('[data-menu-entry="guide-link"]')?.getAttribute('href'),
+      './docs/mode-d-emploi.html?theme=forest'
+    );
+    themedDrawer.dispose();
 
     // 4 clics rapides -> rien ; 5e clic rapide (<= 2 500 ms) -> active Mode Dev
     const versionTrigger = drawer.element.querySelector('[data-dev-mode-trigger="true"]') as HTMLElement | null;
@@ -543,13 +557,19 @@ test('firstRunScreen Option 1 — Profil local rapide facultatif, confidentialit
     (screen.element.querySelector('[data-first-run-action="create-carnet"]') as HTMLElement | null)?.click();
     assert.deepEqual(createdDrafts[1], { displayName: 'Marie', email: 'marie@exemple.fr' });
 
-    // 4. Bouton Restaurer / Synchroniser -> appelle onRestoreOrSync en priorité (sans appeler onImportBackup)
+    // 4. 3 CTA distincts : import-backup appelle onImportBackup et restore-sync appelle onRestoreOrSync
+    const importBtn = screen.element.querySelector('[data-first-run-action="import-backup"]') as HTMLElement | null;
+    assert.ok(importBtn, 'Le CTA Importer une sauvegarde (.zip) doit être présent');
+    importBtn.click();
+    assert.equal(importBackupCalls, 1);
+    assert.equal(restoreSyncCalls, 0);
+
     const restoreBtn = screen.element.querySelector('[data-first-run-action="restore-sync"]') as HTMLElement | null;
     assert.ok(restoreBtn);
     assert.equal(restoreBtn.textContent, "J'ai déjà mes données (Restaurer / Synchroniser)");
     restoreBtn.click();
     assert.equal(restoreSyncCalls, 1);
-    assert.equal(importBackupCalls, 0);
+    assert.equal(importBackupCalls, 1);
 
     // 5. Cycle complet mount -> saisie -> unmount -> mount propre sans fuite DOM
     screen.unmount();

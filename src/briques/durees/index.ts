@@ -10,8 +10,10 @@
 import type { JsonObject, JsonValue, UUIDv7 } from '../../contracts/core.ts';
 import type { DataDictionaryEntry } from '../../contracts/extensibility.ts';
 import type {
+  BriqueFilterDescriptor,
   BriqueMountContext,
   BriquePlugin,
+  BriqueSortDescriptor,
   BriqueTransferPreparationResult,
   BriqueUsageReport,
 } from '../../contracts/plugins.ts';
@@ -468,6 +470,28 @@ export const dureesBriquePlugin: DureesBriquePlugin = {
   },
   async purgeZeroTrace(_carnetId: UUIDv7): Promise<void> {
     unmountDurees();
+  },
+  getFilterDescriptors(): readonly BriqueFilterDescriptor[] {
+    return [
+      {
+        id: 'durees',
+        facetKey: 'durees',
+        labelKey: 'filters.section_durees',
+        kind: 'chips',
+        order: 45,
+      },
+    ];
+  },
+  getSortDescriptors(): readonly BriqueSortDescriptor[] {
+    return [
+      {
+        id: 'duree',
+        sortField: 'duree',
+        labelKey: 'filters.sort_duree',
+        defaultDirection: 'asc',
+        order: 60,
+      },
+    ];
   },
   getDataDictionaryEntries: getDictionaryEntries,
   getDictionaryEntries,

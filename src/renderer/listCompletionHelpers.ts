@@ -21,7 +21,7 @@ import type { CommandBus } from '../kernel/commandBus.ts';
 import type { QueryBus } from '../kernel/queryAndUiBus.ts';
 import { createButton, type ButtonController } from '../ui-kit/button.ts';
 import { mkEl } from '../ui-kit/domUtils.ts';
-import { createModal } from '../ui-kit/modal.ts';
+import type { ModalController } from '../ui-kit/modal.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import {
@@ -110,7 +110,7 @@ export function readStatusBeforeComplete(record: CanonicalRecord): SystemStatusC
 }
 
 /** Ouvre la modale accessible de choix de propagation WBS (`×`, `Échap`, `FocusTrap`, zéro `window.confirm`). */
-export function openWbsCompleteChoiceModal(params: {
+export async function openWbsCompleteChoiceModal(params: {
   readonly doc: Document;
   readonly stack: NavigationOverlayStack;
   readonly i18nSvc: I18nContract;
@@ -118,6 +118,7 @@ export function openWbsCompleteChoiceModal(params: {
   readonly activeChildrenCount: number;
 }): Promise<WbsCompleteChoice> {
   const { doc, stack, i18nSvc, parentTitle, activeChildrenCount } = params;
+  const { createModal } = await import('../ui-kit/modal.ts');
   return new Promise<WbsCompleteChoice>((resolve) => {
     let settled = false;
     const buttons: ButtonController[] = [];
