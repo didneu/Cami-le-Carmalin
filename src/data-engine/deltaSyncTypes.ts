@@ -193,6 +193,7 @@ export interface SyncTransportWriteOptions {
 export interface SyncTransportWriteResult {
   readonly etag?: string | null;
   readonly byteSize: number;
+  readonly fallbackRequired?: boolean;
 }
 
 /**

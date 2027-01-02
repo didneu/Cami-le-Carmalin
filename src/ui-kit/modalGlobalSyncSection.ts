@@ -18,6 +18,7 @@ export interface GlobalSyncConnectionState {
   readonly pendingOpsCount?: number;
   readonly lastSuccessAtMs?: number | null;
   readonly needsReconnectDrive?: boolean;
+  readonly needsReauthSaf?: boolean;
   readonly lastErrorMessage?: string | null;
 }
 
@@ -25,6 +26,7 @@ export interface GlobalSyncConnectionOptions extends GlobalSyncConnectionState {
   readonly onChooseLocalFolder?: (
     preferredTransport?: 'local_folder' | 'android_saf'
   ) => void | Promise<void>;
+  readonly onReauthorizeLocalFolder?: () => void | Promise<void>;
   readonly onConnectGoogleDrive?: () => void | Promise<void>;
   readonly onReconnectGoogleDrive?: () => void | Promise<void>;
   readonly onSyncNow?: () => void | Promise<void>;
@@ -47,17 +49,19 @@ function resolveAuthText(
   rootFolderName: string,
   t: I18nContract
 ): { text: string; warn: boolean } {
-  if (conn.needsReconnectDrive || conn.syncState === 'auth_expired') {
-    return { text: t.t('sync.auth_expired'), warn: true };
-  }
-  if (transport === 'local_folder' || transport === 'android_saf') {
+  const isSaf = transport === 'local_folder' || transport === 'android_saf';
+  if (isSaf) {
+    const folder = conn.localFolderName || rootFolderName;
+    if (conn.needsReauthSaf || conn.syncState === 'auth_expired') {
+      return { text: t.t('sync.auth_local_reauth_required', { name: folder }), warn: true };
+    }
     if (conn.hasLocalFolderHandle || conn.localFolderName) {
-      return {
-        text: t.t('sync.auth_local_ready', { name: conn.localFolderName || rootFolderName }),
-        warn: false,
-      };
+      return { text: t.t('sync.auth_local_ready', { name: folder }), warn: false };
     }
     return { text: t.t('sync.auth_local_none'), warn: false };
+  }
+  if (conn.needsReconnectDrive || conn.syncState === 'auth_expired') {
+    return { text: t.t('sync.auth_expired'), warn: true };
   }
   if (conn.authenticated) {
     return {
@@ -75,6 +79,10 @@ function resolveSyncStateText(
   conn: GlobalSyncConnectionState,
   t: I18nContract
 ): { text: string; warn: boolean } {
+  const isSaf = transport === 'local_folder' || transport === 'android_saf';
+  if (isSaf && (conn.needsReauthSaf || conn.syncState === 'auth_expired')) {
+    return { text: t.t('sync.state_saf_reauth_required'), warn: true };
+  }
   if (conn.needsReconnectDrive || conn.syncState === 'auth_expired') {
     return { text: t.t('sync.state_auth_expired'), warn: true };
   }
@@ -231,7 +239,16 @@ export function createGlobalSyncPanel(params: {
       buttons.push(btn);
     };
 
-    if (transport === 'local_folder' || transport === 'android_saf') {
+    const isSafTransport = transport === 'local_folder' || transport === 'android_saf';
+    if (isSafTransport) {
+      if (conn.needsReauthSaf && conn.onReauthorizeLocalFolder) {
+        addBtn(
+          'reauthorize-local-folder',
+          'sync.action_reauthorize_local_folder',
+          'primary',
+          conn.onReauthorizeLocalFolder
+        );
+      }
       const preferredKind: 'local_folder' | 'android_saf' =
         transport === 'android_saf' ? 'android_saf' : 'local_folder';
       addBtn(
@@ -258,12 +275,11 @@ export function createGlobalSyncPanel(params: {
     }
     if (
       (transport === 'google_drive' && conn.authenticated && !conn.needsReconnectDrive) ||
-      ((transport === 'local_folder' || transport === 'android_saf') &&
-        (conn.hasLocalFolderHandle || conn.authenticated))
+      (isSafTransport && !conn.needsReauthSaf && (conn.hasLocalFolderHandle || conn.authenticated))
     ) {
       addBtn('sync-now', 'sync.action_sync_now', 'neutral', conn.onSyncNow);
     }
-    if (conn.authenticated || conn.hasLocalFolderHandle || conn.needsReconnectDrive) {
+    if (conn.authenticated || conn.hasLocalFolderHandle || conn.needsReconnectDrive || conn.needsReauthSaf) {
       addBtn('disconnect', 'sync.action_disconnect', 'danger', conn.onDisconnectSync);
     }
     if (actionsEl.childNodes.length > 0) panel.appendChild(actionsEl);

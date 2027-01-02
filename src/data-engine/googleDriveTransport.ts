@@ -50,6 +50,7 @@ import {
   parseDriveByteSize,
   parseDriveUpdatedAtMs,
   splitDrivePath,
+  toHttpIfMatchEtag,
   validateDriveSegments,
   type DriveFileMeta,
   type DriveListResponse,
@@ -309,7 +310,8 @@ export class GoogleDriveSyncTransport implements SyncTransportAdapter {
       `${this.uploadBaseUrl}/files/${encodeURIComponent(fileId)}` +
       `?uploadType=media&fields=${encodeURIComponent(DRIVE_FILE_FIELDS)}&supportsAllDrives=true`;
     const headers: Record<string, string> = { 'Content-Type': contentType };
-    if (ifMatchEtag) headers['If-Match'] = ifMatchEtag;
+    const httpIfMatch = toHttpIfMatchEtag(ifMatchEtag);
+    if (httpIfMatch) headers['If-Match'] = httpIfMatch;
 
     const resp = await this.authorizedFetch(
       url,

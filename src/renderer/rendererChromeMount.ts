@@ -18,7 +18,7 @@ import type { EntitlementGate } from '../kernel/entitlementGate.ts';
 import { bridgeWorkerProgress, type ProgressBus } from '../kernel/progressBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
 import type { UserContext } from '../kernel/userContext.ts';
-import { applyDensity, applyZoomPrefs, getActiveTheme } from '../theme/themeController.ts';
+import { getActiveTheme } from '../theme/themeController.ts';
 import {
   createFixedContextActionBar,
   type FixedContextActionBarController,
@@ -58,6 +58,7 @@ import {
   detectIsSmallViewport,
   readNonEmptyStr,
 } from './rendererHelpers.ts';
+import { applyAndPersistComfortDevicePrefs } from './rendererPreferences.ts';
 import {
   executeActionBarCommand,
   persistDevModeFlag,
@@ -199,19 +200,18 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     },
     onOpenGlobalModal: async () => { await bridge?.openGlobalModal(); },
     onOpenBackupModal: () => { bridge?.openBackupModal(); },
-    onApplyComfortPrefs: (prefs) => {
-      if (prefs.density) applyDensity(prefs.density, p.doc);
-      if (prefs.zoomPrefs) {
-        p.setZoomPrefs({ ...prefs.zoomPrefs });
-        applyZoomPrefs(prefs.zoomPrefs, p.doc);
-      }
-      if (prefs.buttonLabelMode) {
-        header?.update({ buttonLabelMode: prefs.buttonLabelMode });
-        actionBar?.setLabelMode(prefs.buttonLabelMode);
-      }
-      if (prefs.showUnsecuredBadge !== undefined) {
-        header?.update({ showUnsecuredBadge: prefs.showUnsecuredBadge });
-      }
+    onApplyComfortPrefs: async (prefs) => {
+      await applyAndPersistComfortDevicePrefs({
+        prefs,
+        doc: p.doc,
+        dataPort: p.dataPort,
+        userContext: p.userContext,
+        bridge,
+        header,
+        actionBar,
+        setZoomPrefs: p.setZoomPrefs,
+        setCurrentTheme: p.setCurrentTheme,
+      });
     },
     ...p.syncOptions,
   });

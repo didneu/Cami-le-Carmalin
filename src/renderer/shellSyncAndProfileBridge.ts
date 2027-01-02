@@ -1,7 +1,7 @@
 /**
  * @file src/renderer/shellSyncAndProfileBridge.ts
  * @description Pont synchro `DeltaSync` (Local/SAF & Google Drive), gouverneur d'énergie,
- *   profils d'appareil `Solution 2`, choix First-Run et invalidation `Undo` (`4B`).
+ *   profils d'appareil `Solution 2`, choix First-Run et invalidation `Undo` (`4B`, `C5-6`, `C6-3`).
  */
 
 import type { DeltaSyncState, DeltaSyncStatus, DeltaSyncTransportKind } from '../contracts/workers.ts';
@@ -11,15 +11,11 @@ import type { SafLocalSyncTransport } from '../data-engine/safLocalTransport.ts'
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
 import { createDeviceProfileManager } from '../kernel/deviceProfileManager.ts';
 import type { ModalController } from '../ui-kit/modal.ts';
-import type { DeviceProfilesModalOptions } from '../ui-kit/modalDeviceSettings.ts';
-import type { GlobalSyncConnectionOptions } from '../ui-kit/modalGlobalSyncSection.ts';
 import { navigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
-  classifyLocalFolderError,
   executeRpcSyncCycle,
   hasDeltaSyncRpcs,
   isSyncAbortError,
-  isWindowInIframe,
   persistSyncTransportPreference,
   type DeltaSyncRpcDataPort,
   type HeaderAuthAndSyncSnapshot,
@@ -29,6 +25,26 @@ import {
   type SyncGoogleDriveAuthAdapter,
   type SyncKvDataPort,
 } from './shellDeltaSyncRunner.ts';
+import {
+  buildDeviceProfilesModalOptions,
+  buildGlobalSyncConnectionOptions,
+  buildSyncAuthExpiredToast,
+  createBridgeToastPusher,
+  disconnectSafTransport,
+  executeSafReauthorizationInClickTick,
+  hasPendingOAuthReturnInLocation,
+  inspectSafRootPermission,
+  isSafTransportKind,
+  notifyDriveNotConfiguredToast,
+  notifyManualSyncErrorToast,
+  notifySafReauthDeniedToast,
+  openTrackedFirstRunSyncModal,
+  openTrackedProfileRecoveryModal,
+  pickLocalFolderSafely,
+  pushSyncConflictToasts,
+  resolveHeaderAuthDisplay,
+  startSyncProgressHandle,
+} from './shellSafReauthHelpers.ts';
 
 export type {
   DeltaSyncRpcDataPort, HeaderAuthAndSyncSnapshot, LazyShellSyncProviders,
@@ -45,6 +61,7 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
   const stack = opts.stack ?? navigationOverlayStack;
   const nowFn = opts.now ?? Date.now;
   const getDoc = (): Document => opts.doc ?? opts.win?.document ?? document;
+  const pushToast = createBridgeToastPusher(opts.notificationStack, nowFn);
 
   let safTransport: SafLocalSyncTransport | null = opts.safTransport ?? null;
   let gdriveAuth: SyncGoogleDriveAuthAdapter | null = opts.gdriveAuthSession ?? null;
@@ -77,6 +94,7 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
   let syncTransport: DeltaSyncTransportKind = opts.initialTransport ?? 'none';
   let syncState: DeltaSyncState = 'idle';
   let needsReconnectDrive = false;
+  let needsReauthSaf = false;
   let authenticated = false;
   let accountLabel: string | null = null;
   let accountDisplayName: string | null = null;
@@ -85,23 +103,25 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
   let lastErrorCode: string | undefined = undefined;
 
   const activeAdapter = (): SyncTransportAdapter | null =>
-    (syncTransport === 'local_folder' || syncTransport === 'android_saf')
+    isSafTransportKind(syncTransport)
       ? safTransport
       : (syncTransport === 'google_drive' ? gdriveTransport : null);
 
   const getHeaderSnapshot = (): HeaderAuthAndSyncSnapshot => {
     const folder = safTransport?.getRootHandle() ? safTransport.getFolderKey() : null;
-    const isAuth = syncTransport === 'google_drive'
-      ? (authenticated && !needsReconnectDrive)
-      : (syncTransport === 'local_folder' || syncTransport === 'android_saf') ? Boolean(folder) : authenticated;
-    const label = needsReconnectDrive
-      ? i18nSvc.t('sync.auth_expired')
-      : isAuth
-        ? (accountLabel || (folder ? i18nSvc.t('sync.auth_local_ready', { name: folder }) : i18nSvc.t('nav.auth_connected')))
-        : i18nSvc.t('nav.auth_login');
-    return {
-      authState: { isAuthenticated: isAuth, label },
+    const { authState, hasLocalFolderHandle } = resolveHeaderAuthDisplay({
+      syncTransport,
+      authenticated,
+      accountLabel,
       needsReconnectDrive,
+      needsReauthSaf,
+      localFolderName: folder,
+      i18n: i18nSvc,
+    });
+    return {
+      authState,
+      needsReconnectDrive,
+      needsReauthSaf,
       syncState,
       syncTransport,
       lastSuccessAtMs,
@@ -110,7 +130,7 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
       accountLabel,
       accountDisplayName,
       localFolderName: folder,
-      hasLocalFolderHandle: Boolean(folder),
+      hasLocalFolderHandle,
     };
   };
 
@@ -141,6 +161,7 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
     accountDisplayName = s.accountDisplayName ?? null;
     needsReconnectDrive = s.needsReconnectDrive;
     if (syncTransport === 'google_drive') {
+      needsReauthSaf = false;
       if (s.needsReconnectDrive || s.state === 'auth_expired') syncState = 'auth_expired';
       else if (s.state === 'offline_queued' && syncState !== 'syncing') syncState = 'offline_queued';
       if (s.lastSuccessAtMs !== null) lastSuccessAtMs = s.lastSuccessAtMs;
@@ -218,26 +239,6 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
     });
   };
 
-  const pushToast = (
-    level: 'info' | 'blocked',
-    titleKey: string,
-    extra?: {
-      whyKey?: string;
-      howToUnblockKey?: string;
-      actionLabelKey?: string;
-      onActionId?: string;
-      dedupeKey?: string;
-    }
-  ): void => {
-    opts.notificationStack?.push({
-      id: `${level}-${extra?.dedupeKey ?? titleKey}-${nowFn()}`,
-      level,
-      titleKey,
-      persistent: level === 'blocked',
-      ...extra,
-    });
-  };
-
   async function refreshPendingCount(): Promise<void> {
     if (disposed || !hasDeltaSyncRpcs(dataPort)) return;
     try {
@@ -250,29 +251,22 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
 
   async function maybeOpenProfileRecoveryModal(): Promise<ModalController | null> {
     if (disposed || hasCheckedRecoveryAfterSync) return null;
-    const rec = await profileMgr.detectAvailableProfilesForRecovery();
-    if (!rec.isFreshOpfs || disposed) return null;
-    hasCheckedRecoveryAfterSync = true;
-    const { openDeviceProfileRecoveryModal } = await import('../ui-kit/modalDeviceProfilesSection.ts');
-    if (disposed) return null;
-    const modal = openDeviceProfileRecoveryModal({
-      profiles: rec.availableProfiles,
+    const res = await openTrackedProfileRecoveryModal({
+      profileMgr,
       doc: getDoc(),
       stack,
       i18n: i18nSvc,
-      onResumeProfile: async (id) => { await profileMgr.resumeDeviceProfile(id); },
-      onCopyProfile: async (id) => { await profileMgr.copyDeviceProfileForNewDevice(id); },
-      onStartFreshProfile: async () => { await profileMgr.ensureActiveDeviceProfile(); },
-      onClose: () => { activeModals.delete(modal); },
+      isDisposed: () => disposed,
+      activeModals,
     });
-    activeModals.add(modal);
-    return modal;
+    if (res.checked) hasCheckedRecoveryAfterSync = true;
+    return res.modal;
   }
 
   async function runSyncNow(runOpts?: { readonly manual?: boolean }): Promise<boolean> {
     const manual = runOpts?.manual === true;
     if (disposed || inFlightAbort) return false;
-    if ((syncTransport === 'local_folder' || syncTransport === 'android_saf') && !safTransport) await ensureSafTransport();
+    if (isSafTransportKind(syncTransport) && !safTransport) await ensureSafTransport();
     else if (syncTransport === 'google_drive' && !gdriveTransport) await ensureGoogleDrive();
     const adapter = activeAdapter();
     if (!adapter || !hasDeltaSyncRpcs(dataPort)) {
@@ -284,16 +278,11 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
     syncState = 'syncing';
     lastErrorCode = undefined;
     emitChange();
-    const progHandle = (manual || !hasCheckedRecoveryAfterSync)
-      ? progressBus.start({
-          source: 'data_worker',
-          presentation: 'thin_bar',
-          phaseMode: 'indeterminate',
-          labelKey: 'sync.state_syncing',
-          cancellable: true,
-          onCancel: () => ac.abort(),
-        })
-      : null;
+    const { handle: progHandle, onProgress } = startSyncProgressHandle({
+      enabled: manual || !hasCheckedRecoveryAfterSync,
+      progressBus,
+      abortController: ac,
+    });
     try {
       const res = await executeRpcSyncCycle({
         dataPort,
@@ -302,29 +291,16 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
         vaultLocked: opts.isVaultLocked?.() ?? false,
         nowMs: nowFn(),
         appVersion: opts.appVersion,
-        onProgress: progHandle
-          ? (ev) => {
-              if (!ac.signal.aborted && !ev.done) {
-                progressBus.emit({ ...ev, operationId: progHandle.operationId, presentation: 'thin_bar' });
-              }
-            }
-          : undefined,
+        onProgress,
       });
       if (res.fullReconciledFromPack) commandBus.invalidateAllUndo();
       else if (res.touchedEntityIds.length > 0) commandBus.invalidateForRemoteEntities(res.touchedEntityIds);
-      for (const recordId of res.longTextConflictRecordIds) {
-        pushToast('blocked', 'sync.conflict_title', {
-          whyKey: 'sync.conflict_why',
-          howToUnblockKey: 'sync.conflict_how',
-          actionLabelKey: 'sync.conflict_open_action',
-          onActionId: `open_conflict:${recordId}`,
-          dedupeKey: `sync-conflict-${recordId}`,
-        });
-      }
+      pushSyncConflictToasts(res.longTextConflictRecordIds, pushToast);
       pendingOpsCount = res.pendingOpsCount;
       lastSuccessAtMs = res.lastSuccessAtMs;
       syncState = 'idle';
       needsReconnectDrive = false;
+      needsReauthSaf = false;
       emitChange();
       if (manual) pushToast('info', 'sync.manual_success');
       const changed = res.fullReconciledFromPack || res.appliedCount > 0;
@@ -341,22 +317,14 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
       if (err instanceof SyncTransportError && err.code === 'AUTH_EXPIRED') {
         syncState = 'auth_expired';
         needsReconnectDrive = syncTransport === 'google_drive';
-        lastErrorCode = 'AUTH_EXPIRED';
-        pushToast('blocked', 'sync.auth_expired', {
-          whyKey: 'sync.state_auth_expired',
-          howToUnblockKey: 'sync.manual_error_how',
-          dedupeKey: 'sync-auth-expired',
-        });
+        needsReauthSaf = isSafTransportKind(syncTransport);
+        lastErrorCode = needsReauthSaf ? 'SAF_PERMISSION_REQUIRED' : 'AUTH_EXPIRED';
+        const toast = buildSyncAuthExpiredToast(syncTransport);
+        pushToast('blocked', toast.titleKey, toast);
       } else {
         syncState = 'error';
         lastErrorCode = err instanceof SyncTransportError ? err.code : 'SYNC_ERROR';
-        if (manual) {
-          pushToast('blocked', 'sync.state_error', {
-            whyKey: 'sync.manual_error_why',
-            howToUnblockKey: 'sync.manual_error_how',
-            dedupeKey: 'sync-error',
-          });
-        }
+        if (manual) notifyManualSyncErrorToast(pushToast);
       }
       emitChange();
       return false;
@@ -372,34 +340,20 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
   ): Promise<void> {
     const targetKind: 'local_folder' | 'android_saf' =
       preferredKind ?? (syncTransport === 'android_saf' ? 'android_saf' : 'local_folder');
-    const prePick =
-      !safTransport && opts.lazyProviders?.pickLocalDirectoryNow
-        ? opts.lazyProviders.pickLocalDirectoryNow()
-        : null;
-    try {
-      const pickedHandle = prePick ? await prePick : null;
-      const saf = await ensureSafTransport();
-      if (!saf) {
-        pushToast('info', 'sync.manual_no_transport');
-        return;
-      }
-      saf.setKind(targetKind);
-      if (pickedHandle) await saf.setRootHandle(pickedHandle, true);
-      else await saf.pickDirectory();
-    } catch (err) {
-      const diag = classifyLocalFolderError(err, targetKind, isWindowInIframe(opts.win));
-      if (diag.kind === 'aborted') return;
-      if (!pickOpts?.suppressToast) {
-        pushToast('blocked', diag.titleKey, {
-          whyKey: diag.whyKey,
-          howToUnblockKey: diag.howToUnblockKey,
-          dedupeKey: diag.dedupeKey,
-        });
-      }
-      throw new Error(`${i18nSvc.t(diag.titleKey)} — ${i18nSvc.t(diag.whyKey)} ${i18nSvc.t(diag.howToUnblockKey)}`);
-    }
+    const selected = await pickLocalFolderSafely({
+      targetKind,
+      currentSaf: safTransport,
+      pickLocalDirectoryNow: opts.lazyProviders?.pickLocalDirectoryNow,
+      ensureSafTransport,
+      win: opts.win,
+      i18n: i18nSvc,
+      pushToast,
+      suppressToast: pickOpts?.suppressToast,
+    });
+    if (!selected) return;
     syncTransport = targetKind;
     needsReconnectDrive = false;
+    needsReauthSaf = false;
     syncState = 'idle';
     lastErrorCode = undefined;
     await persistSyncTransportPreference(queryBus, commandBus, syncTransport);
@@ -409,22 +363,37 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
     await runSyncNow({ manual: true });
   }
 
-  function notifyDriveNotConfigured(): void {
-    pushToast('blocked', 'sync.drive_not_configured_title', {
-      whyKey: 'sync.drive_not_configured_why',
-      howToUnblockKey: 'sync.drive_not_configured_how',
-      dedupeKey: 'sync-drive-not-configured',
+  function handleHeaderReauthorizeSaf(): Promise<void> {
+    return executeSafReauthorizationInClickTick({
+      safTransport,
+      isDisposed: () => disposed,
+      onGranted: async () => {
+        needsReauthSaf = false;
+        syncState = 'idle';
+        lastErrorCode = undefined;
+        emitChange();
+        pushToast('info', 'sync.saf_reauth_success');
+        await runSyncNow({ manual: true });
+      },
+      onDenied: () => {
+        needsReauthSaf = true;
+        syncState = 'auth_expired';
+        lastErrorCode = 'SAF_PERMISSION_REQUIRED';
+        emitChange();
+        notifySafReauthDeniedToast(pushToast);
+      },
     });
   }
 
   async function connectGoogleDrive(): Promise<void> {
     await ensureGoogleDrive();
     if (!gdriveAuth) {
-      notifyDriveNotConfigured();
+      notifyDriveNotConfiguredToast(pushToast);
       return;
     }
     await gdriveAuth.startInteractiveAuth?.();
     syncTransport = 'google_drive';
+    needsReauthSaf = false;
     await persistSyncTransportPreference(queryBus, commandBus, 'google_drive');
     pullAuthFromSession();
     await configureGovernorTimers();
@@ -438,7 +407,7 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
   async function handleHeaderReconnectDrive(): Promise<void> {
     await ensureGoogleDrive();
     if (!gdriveAuth) {
-      notifyDriveNotConfigured();
+      notifyDriveNotConfiguredToast(pushToast);
       return;
     }
     const refreshed = await gdriveAuth.refreshSilently?.({ reason: 'on_demand', force: true });
@@ -449,13 +418,17 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
 
   async function disconnectSync(): Promise<void> {
     inFlightAbort?.abort();
+    const wasSaf = isSafTransportKind(syncTransport);
     if (syncTransport === 'google_drive') await gdriveAuth?.signOutAndRevokeBestEffort?.();
+    await disconnectSafTransport(safTransport, ensureSafTransport, wasSaf);
     syncTransport = 'none';
     authenticated = false;
     accountLabel = null;
     accountDisplayName = null;
     needsReconnectDrive = false;
+    needsReauthSaf = false;
     syncState = 'idle';
+    lastErrorCode = undefined;
     await persistSyncTransportPreference(queryBus, commandBus, 'none');
     governor?.setActiveTransportKind('none');
     emitChange();
@@ -467,15 +440,21 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
       void handleHeaderReconnectDrive();
       return;
     }
+    if (needsReauthSaf && isSafTransportKind(syncTransport) && safTransport?.getRootHandle()) {
+      void handleHeaderReauthorizeSaf();
+      return;
+    }
     void opts.onOpenGlobalModal?.();
   }
 
-  async function handleHeaderSyncBadgeClick(): Promise<void> {
-    if (syncTransport === 'none' || needsReconnectDrive) {
-      await opts.onOpenGlobalModal?.();
-      return;
+  function handleHeaderSyncBadgeClick(): Promise<void> {
+    if (needsReauthSaf && isSafTransportKind(syncTransport) && safTransport?.getRootHandle()) {
+      return handleHeaderReauthorizeSaf();
     }
-    await runSyncNow({ manual: true });
+    if (syncTransport === 'none' || needsReconnectDrive) {
+      return Promise.resolve(opts.onOpenGlobalModal?.());
+    }
+    return runSyncNow({ manual: true }).then(() => undefined);
   }
 
   async function hydrate(): Promise<void> {
@@ -483,22 +462,27 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
     const prefs = await queryBus.getSpace('app_global_preferences');
     const saved = prefs?.payload?.syncTransport;
     if (typeof saved === 'string' && VALID_TRANSPORTS.has(saved)) syncTransport = saved as DeltaSyncTransportKind;
-    const loc = opts.win?.location;
-    const hasPendingOAuthReturn = Boolean(
-      loc &&
-        ((loc.search ?? '').includes('state=') || (loc.hash ?? '').includes('state=')) &&
-        ((loc.search ?? '').includes('code=') ||
-          (loc.hash ?? '').includes('access_token=') ||
-          (loc.search ?? '').includes('access_token='))
-    );
-    if (syncTransport === 'local_folder' || syncTransport === 'android_saf') await ensureSafTransport();
-    else if (syncTransport === 'google_drive' || hasPendingOAuthReturn) await ensureGoogleDrive();
+    const hasPendingOAuthReturn = hasPendingOAuthReturnInLocation(opts.win?.location);
+    if (isSafTransportKind(syncTransport)) {
+      const perm = await inspectSafRootPermission(await ensureSafTransport());
+      if (perm === 'prompt' || perm === 'denied') {
+        needsReauthSaf = true;
+        needsReconnectDrive = false;
+        syncState = 'auth_expired';
+        lastErrorCode = 'SAF_PERMISSION_REQUIRED';
+      } else {
+        needsReauthSaf = false;
+      }
+    } else if (syncTransport === 'google_drive' || hasPendingOAuthReturn) {
+      await ensureGoogleDrive();
+    }
     if (gdriveAuth) {
       authUnsub?.();
       authUnsub = gdriveAuth.subscribe(pullAuthFromSession);
       await gdriveAuth.restoreSession?.();
       if (hasPendingOAuthReturn && gdriveAuth.getSnapshot().connected && syncTransport !== 'google_drive') {
         syncTransport = 'google_drive';
+        needsReauthSaf = false;
         await persistSyncTransportPreference(queryBus, commandBus, 'google_drive');
       }
       pullAuthFromSession();
@@ -506,57 +490,6 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
     await refreshPendingCount();
     await configureGovernorTimers();
     emitChange();
-  }
-
-  const getGlobalSyncConnectionOptions = (): GlobalSyncConnectionOptions => {
-    const snap = getHeaderSnapshot();
-    return {
-      syncTransport: snap.syncTransport,
-      authenticated: snap.authState.isAuthenticated,
-      accountLabel: snap.accountLabel,
-      localFolderName: snap.localFolderName,
-      hasLocalFolderHandle: snap.hasLocalFolderHandle,
-      syncState: snap.syncState,
-      pendingOpsCount: snap.pendingOpsCount,
-      lastSuccessAtMs: snap.lastSuccessAtMs,
-      needsReconnectDrive: snap.needsReconnectDrive,
-      lastErrorMessage: snap.lastErrorCode ?? null,
-      onChooseLocalFolder: (kind) => chooseLocalFolder(kind, { suppressToast: true }),
-      onConnectGoogleDrive: connectGoogleDrive,
-      onReconnectGoogleDrive: handleHeaderReconnectDrive,
-      onSyncNow: async () => {
-        await runSyncNow({ manual: true });
-      },
-      onDisconnectSync: disconnectSync,
-    };
-  };
-
-  async function loadDeviceProfilesModalOptions(): Promise<DeviceProfilesModalOptions> {
-    const reloadProfiles = async () => {
-      const [{ profile }, availableProfiles] = await Promise.all([
-        profileMgr.getActiveOrPreviewDeviceProfile(),
-        profileMgr.listRemoteDeviceProfiles(),
-      ]);
-      return { activeProfile: profile, availableProfiles };
-    };
-    const { activeProfile, availableProfiles } = await reloadProfiles();
-    return {
-      activeProfile,
-      availableProfiles,
-      onRenameProfile: async (n) => {
-        await profileMgr.renameActiveDeviceProfile(n);
-      },
-      onResumeProfile: async (id) => {
-        await profileMgr.resumeDeviceProfile(id);
-      },
-      onCopyProfile: async (id) => {
-        await profileMgr.copyDeviceProfileForNewDevice(id);
-      },
-      onDeleteProfile: async (id) => {
-        await profileMgr.deleteDeviceProfile(id);
-      },
-      onReloadProfiles: reloadProfiles,
-    };
   }
 
   return {
@@ -570,30 +503,34 @@ export function createShellSyncAndProfileBridge(opts: ShellSyncAndProfileBridgeO
     },
     handleHeaderAuthClick,
     handleHeaderReconnectDrive,
+    handleHeaderReauthorizeSaf,
     handleHeaderSyncBadgeClick,
     runSyncNow,
     chooseLocalFolder,
     connectGoogleDrive,
     disconnectSync,
-    getGlobalSyncConnectionOptions,
-    loadDeviceProfilesModalOptions,
+    getGlobalSyncConnectionOptions: () => buildGlobalSyncConnectionOptions({
+      snap: getHeaderSnapshot(),
+      onChooseLocalFolder: (kind) => chooseLocalFolder(kind, { suppressToast: true }),
+      onReauthorizeLocalFolder: handleHeaderReauthorizeSaf,
+      onConnectGoogleDrive: connectGoogleDrive,
+      onReconnectGoogleDrive: handleHeaderReconnectDrive,
+      onSyncNow: async () => { await runSyncNow({ manual: true }); },
+      onDisconnectSync: disconnectSync,
+    }),
+    loadDeviceProfilesModalOptions: () => buildDeviceProfilesModalOptions(profileMgr),
     saveActiveDeviceComfortPrefs: async (prefs) => { await profileMgr.saveActiveProfilePrefs(prefs); },
     maybeOpenProfileRecoveryModal,
-    openFirstRunRestoreOrSyncModal: async (): Promise<ModalController | null> => {
-      if (disposed) return null;
-      const { openFirstRunChoiceModal } = await import('./shellBackupHelpers.ts');
-      if (disposed) return null;
-      return openFirstRunChoiceModal({
-        doc: getDoc(),
-        stack,
-        i18n: i18nSvc,
-        onChooseZip: () => opts.onOpenBackupModal?.(),
-        onChooseLocalSync: chooseLocalFolder,
-        onChooseDriveSync: connectGoogleDrive,
-        onTrack: (m) => { activeModals.add(m); },
-        onUntrack: (m) => { activeModals.delete(m); },
-      });
-    },
+    openFirstRunRestoreOrSyncModal: () => openTrackedFirstRunSyncModal({
+      doc: getDoc(),
+      stack,
+      i18n: i18nSvc,
+      isDisposed: () => disposed,
+      activeModals,
+      onChooseZip: () => opts.onOpenBackupModal?.(),
+      onChooseLocalSync: chooseLocalFolder,
+      onChooseDriveSync: connectGoogleDrive,
+    }),
     dispose(): void {
       if (disposed) return;
       disposed = true;

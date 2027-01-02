@@ -5,31 +5,34 @@
  *   Zéro import de `views`, `briques`, `templates`.
  */
 
-import type { CarnetToneId, JsonObject, SystemStatusCode, UUIDv7 } from '../contracts/core.ts';
+import type { CarnetToneId, JsonObject, SystemStatusCode, ThemeId, UUIDv7 } from '../contracts/core.ts';
 import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { AiPilotContract } from '../contracts/aiPilot.ts';
 import type { UserProfile } from '../contracts/extensibility.ts';
 import type { FieldRegistryContract } from '../contracts/plugins.ts';
-import type { CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
+import type { CanonicalSpace, DeviceZoomPrefs, LocalDeviceSettings } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import type { ComputeWorkerClient } from '../compute/computeWorkerClient.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { CrashGuardController } from '../kernel/crashGuard.ts';
+import type { ComfortDevicePrefs } from '../kernel/deviceProfileManager.ts';
 import type { EntitlementGate } from '../kernel/entitlementGate.ts';
 import type { ProgressBus } from '../kernel/progressBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
 import { normalizeUserProfile, type UserContext } from '../kernel/userContext.ts';
-import { applyDensity, applyTheme, applyZoomPrefs } from '../theme/themeController.ts';
+import { applyDensity, applyTheme, applyZoomPrefs, getActiveTheme } from '../theme/themeController.ts';
 import { writeVisualBootCache } from '../theme/visualBootCache.ts';
+import type { FixedContextActionBarController } from '../ui-kit/actionBar.ts';
 import type { PermanentBannerStackController } from '../ui-kit/bannersAndOpfsScreens.ts';
 import type { FirstRunProfileDraft } from '../ui-kit/firstRunScreen.ts';
-import type { HeaderCarnetSummary } from '../ui-kit/headerOptionM1.ts';
+import type { HeaderCarnetSummary, HeaderOptionM1Controller } from '../ui-kit/headerOptionM1.ts';
 import type { MainMenuDrawerController } from '../ui-kit/mainMenuDrawer.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import type { NotificationStackController } from '../ui-kit/notifications.ts';
 import type { ViewPluginLoader } from './carnetViewHost.ts';
 import { isPlainRecord, readNonEmptyStr } from './rendererHelpers.ts';
+import { DEVICE_SETTINGS_KV_KEY, normalizeDeviceSettings } from './shellCarnetSettingsMapper.ts';
 import {
   isCarnetSpaceReadOnly,
   type ShellModalsBridgeController,
@@ -317,6 +320,73 @@ export async function hydrateShellPreferences(params: {
     params.entitlementGate.setDevSimulatedTier(devSettings.devTierSim);
   }
   return { theme, zoomPrefs, devMode: devSettings.devMode, reconciled };
+}
+
+function parseOptionalThemeId(raw: unknown): ThemeId | null {
+  return raw === 'dark' || raw === 'light' || raw === 'forest' || raw === 'leger' ? raw : null;
+}
+
+/**
+ * Applique et persiste durablement tous les champs `ComfortDevicePrefs` (reprise/copie d'un
+ * profil appareil) dans `local_device_kv.device_settings` ET `visualBootCache` avant tout
+ * rechargement de vue (`C5-7`).
+ */
+export async function applyAndPersistComfortDevicePrefs(params: {
+  readonly prefs: ComfortDevicePrefs & { readonly theme?: ThemeId };
+  readonly doc: Document;
+  readonly dataPort: ShellModalsDataPort;
+  readonly userContext: UserContext;
+  readonly bridge: ShellModalsBridgeController | null;
+  readonly header: HeaderOptionM1Controller | null;
+  readonly actionBar: FixedContextActionBarController | null;
+  readonly setZoomPrefs: (prefs: DeviceZoomPrefs) => void;
+  readonly setCurrentTheme?: (theme: string) => void;
+}): Promise<LocalDeviceSettings> {
+  const { prefs, doc, dataPort, userContext, bridge, header, actionBar } = params;
+  const activeUid = userContext.getActiveUser()?.userId ?? null;
+  const current = bridge
+    ? await bridge.readDeviceSettings()
+    : normalizeDeviceSettings(await dataPort.getDeviceKv(DEVICE_SETTINGS_KV_KEY), activeUid);
+
+  const merged: LocalDeviceSettings = {
+    ...current,
+    density: prefs.density ?? current.density,
+    zoomPrefs: prefs.zoomPrefs ? { ...current.zoomPrefs, ...prefs.zoomPrefs } : { ...current.zoomPrefs },
+    buttonLabelMode: prefs.buttonLabelMode ?? current.buttonLabelMode,
+    showUnsecuredBadge:
+      prefs.showUnsecuredBadge !== undefined ? prefs.showUnsecuredBadge : current.showUnsecuredBadge,
+    calendarMonthPrefs: prefs.calendarMonthPrefs
+      ? { ...current.calendarMonthPrefs, ...prefs.calendarMonthPrefs }
+      : { ...current.calendarMonthPrefs },
+    mapProvider: prefs.mapProvider ?? current.mapProvider,
+    interactiveEntitiesHeuristicEnabled:
+      prefs.interactiveEntitiesHeuristicEnabled !== undefined
+        ? prefs.interactiveEntitiesHeuristicEnabled
+        : current.interactiveEntitiesHeuristicEnabled,
+  };
+
+  await dataPort.setDeviceKv(DEVICE_SETTINGS_KV_KEY, merged as unknown as JsonObject);
+
+  const requestedTheme = parseOptionalThemeId((prefs as { theme?: unknown }).theme);
+  if (requestedTheme) {
+    applyTheme(requestedTheme, doc);
+    params.setCurrentTheme?.(requestedTheme);
+  }
+  const activeTheme = requestedTheme ?? parseOptionalThemeId(getActiveTheme(doc));
+  writeVisualBootCache({
+    ...(activeTheme ? { theme: activeTheme } : {}),
+    density: merged.density,
+  });
+
+  applyDensity(merged.density, doc);
+  params.setZoomPrefs({ ...merged.zoomPrefs });
+  applyZoomPrefs(merged.zoomPrefs, doc);
+  header?.update({
+    buttonLabelMode: merged.buttonLabelMode,
+    showUnsecuredBadge: merged.showUnsecuredBadge,
+  });
+  actionBar?.setLabelMode(merged.buttonLabelMode);
+  return merged;
 }
 
 export async function saveFirstRunProfile(params: {

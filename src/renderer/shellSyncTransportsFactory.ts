@@ -147,11 +147,15 @@ function createBrowserSafHostAdapter(win?: Window, nowFn: () => number = Date.no
   };
 }
 
+export interface KvBridgedSqlDriver extends SqlStorageDriver {
+  flushPendingWrites(): Promise<void>;
+}
+
 /**
  * Pont synchrone `SqlStorageDriver` minimaliste sur `local_device_kv` pour héberger
- * `GoogleDriveAuthSession` sur le thread principal en miroir asynchrone vers `DataWorker`.
+ * `GoogleDriveAuthSession` sur le thread principal avec persistance Worker sérialisée et acquittée.
  */
-async function createKvBridgedSqlDriver(dataPort: SyncKvDataPort): Promise<SqlStorageDriver> {
+export async function createKvBridgedSqlDriver(dataPort: SyncKvDataPort): Promise<KvBridgedSqlDriver> {
   const cache = new Map<string, string>();
   for (const key of GDRIVE_PRELOAD_KV_KEYS) {
     try {
@@ -162,7 +166,22 @@ async function createKvBridgedSqlDriver(dataPort: SyncKvDataPort): Promise<SqlSt
     }
   }
 
-  const driver: SqlStorageDriver = {
+  let writeChain: Promise<void> = Promise.resolve();
+  let pendingWrites = 0;
+  const enqueueWrite = (key: string, value: JsonValue): void => {
+    pendingWrites += 1;
+    writeChain = writeChain.then(async () => {
+      try {
+        await dataPort.setDeviceKv(key, value);
+      } catch {
+        // Éviter tout rejet non géré sur écriture pontée
+      } finally {
+        pendingWrites = Math.max(0, pendingWrites - 1);
+      }
+    });
+  };
+
+  const driver: KvBridgedSqlDriver = {
     exec(sql: string, params: readonly SqlBindValue[] = []): void {
       const norm = sql.trim().toUpperCase();
       const key = typeof params[0] === 'string' ? params[0] : '';
@@ -172,13 +191,13 @@ async function createKvBridgedSqlDriver(dataPort: SyncKvDataPort): Promise<SqlSt
         cache.set(key, rawJson);
         try {
           const parsed = JSON.parse(rawJson) as JsonValue;
-          void dataPort.setDeviceKv(key, parsed).catch(() => undefined);
+          enqueueWrite(key, parsed);
         } catch {
           // Valeur non sérialisable ignorée
         }
       } else if (norm.startsWith('DELETE FROM LOCAL_DEVICE_KV')) {
         cache.delete(key);
-        void dataPort.setDeviceKv(key, null).catch(() => undefined);
+        enqueueWrite(key, null);
       }
     },
     query<T extends SqlRow = SqlRow>(sql: string, params: readonly SqlBindValue[] = []): T[] {
@@ -205,6 +224,13 @@ async function createKvBridgedSqlDriver(dataPort: SyncKvDataPort): Promise<SqlSt
     quickCheck: () => 'ok',
     close: () => {
       cache.clear();
+    },
+    async flushPendingWrites(): Promise<void> {
+      for (let pass = 0; pass < 32; pass += 1) {
+        const current = writeChain;
+        await current;
+        if (pendingWrites === 0 && writeChain === current) break;
+      }
     },
   };
   return driver;

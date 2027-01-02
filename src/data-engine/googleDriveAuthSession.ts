@@ -47,6 +47,13 @@ export class GoogleDriveAuthSession {
     this.bindHostEvents();
   }
 
+  private async flushDriverWrites(): Promise<void> {
+    const flushable = this.cfg.driver as { flushPendingWrites?: () => Promise<void> };
+    if (typeof flushable.flushPendingWrites === 'function') {
+      await flushable.flushPendingWrites();
+    }
+  }
+
   private bindHostEvents(): void {
     const h = this.cfg.host;
     if (!h) return;
@@ -196,6 +203,7 @@ export class GoogleDriveAuthSession {
       purgeCorrupted: true,
     });
     if (loaded.corrupted) {
+      await this.flushDriverWrites();
       this.session = null;
       this.clearRefreshTimer();
       this.syncState = 'auth_expired';
@@ -247,6 +255,7 @@ export class GoogleDriveAuthSession {
     };
     this.pendingPkce = pending;
     setDeviceKv(this.cfg.driver, oauth.GDRIVE_PENDING_PKCE_KV_KEY, pending, pending.createdAtMs);
+    await this.flushDriverWrites();
     const authUrl = oauth.buildGoogleDriveAuthUrl({
       clientId: this.cfg.clientId,
       redirectUri: this.cfg.redirectUri,
@@ -266,6 +275,7 @@ export class GoogleDriveAuthSession {
       if (grant && oauth.trimStr(grant.accessToken)) {
         this.pendingPkce = null;
         deleteDeviceKv(this.cfg.driver, oauth.GDRIVE_PENDING_PKCE_KV_KEY);
+        await this.flushDriverWrites();
         await this.applyNewTokenGrant(grant);
       }
     } else if (this.cfg.host?.navigateToAuthUrl) {
@@ -284,6 +294,7 @@ export class GoogleDriveAuthSession {
     if (params.error) {
       this.pendingPkce = null;
       deleteDeviceKv(this.cfg.driver, oauth.GDRIVE_PENDING_PKCE_KV_KEY);
+      await this.flushDriverWrites();
       this.lastErrorCode = `OAUTH_${params.error.toUpperCase()}`;
       this.syncState = 'error';
       this.emitChange();
@@ -296,6 +307,7 @@ export class GoogleDriveAuthSession {
       null;
     this.pendingPkce = null;
     deleteDeviceKv(this.cfg.driver, oauth.GDRIVE_PENDING_PKCE_KV_KEY);
+    await this.flushDriverWrites();
     if (!state || !stored || stored.state !== state) {
       throw new Error('Paramètre OAuth2 state invalide ou absent.');
     }
@@ -333,6 +345,7 @@ export class GoogleDriveAuthSession {
       keyId: this.cfg.keyId,
       nowMs,
     });
+    await this.flushDriverWrites();
     this.session = nextPayload;
     this.needsReconnectDrive = false;
     this.lastErrorCode = undefined;
@@ -505,6 +518,7 @@ export class GoogleDriveAuthSession {
           keyId: this.cfg.keyId,
           nowMs,
         });
+        await this.flushDriverWrites();
       } catch {
         // Préserver la bascule douce
       }
@@ -530,6 +544,7 @@ export class GoogleDriveAuthSession {
       keyId: this.cfg.keyId,
       deleteKey: true,
     });
+    await this.flushDriverWrites();
     this.emitChange();
 
     if (!tokenToRevoke || !this.isOnline()) return { revokedRemotely: false };

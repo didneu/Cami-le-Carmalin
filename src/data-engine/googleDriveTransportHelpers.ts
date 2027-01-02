@@ -36,6 +36,11 @@ const textEncoder = new TextEncoder();
 export interface GoogleDriveAuthSessionLike {
   getValidAccessToken(signal?: AbortSignal): Promise<string | null>;
   notifyHttpAuthFailure(statusCode: 401 | 403, errorCode?: string): Promise<DeltaSyncStatus>;
+  refreshSilently?(options?: {
+    readonly reason?: 'proactive_timer' | 'wake_up' | 'on_demand';
+    readonly force?: boolean;
+    readonly signal?: AbortSignal;
+  }): Promise<boolean>;
 }
 
 /** Options de construction de `GoogleDriveSyncTransport`. */
@@ -118,10 +123,25 @@ export function splitDrivePath(rawPath: string): {
   return { folders, fileName, normalizedPath: parts.join('/') };
 }
 
+const SYNTHETIC_DRIVE_ETAG_RE = /^(?:W\/)?"?(?:v|md5|m):[^"]+"?$/i;
+
 export function normalizeEtagHeader(raw: string | null | undefined): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+/** Indique si un ETag est un marqueur synthétique local (`"v:..."`, `"md5:..."`, `"m:..."`). */
+export function isSyntheticDriveEtag(etag: string | null | undefined): boolean {
+  const normalized = normalizeEtagHeader(etag);
+  return normalized !== null && SYNTHETIC_DRIVE_ETAG_RE.test(normalized);
+}
+
+/** Retourne un vrai ETag HTTP utilisable en en-tête `If-Match`, ou `null` pour tout ETag synthétique. */
+export function toHttpIfMatchEtag(raw: string | null | undefined): string | null {
+  const normalized = normalizeEtagHeader(raw);
+  if (!normalized || isSyntheticDriveEtag(normalized)) return null;
+  return normalized;
 }
 
 export function extractDriveMetaEtag(meta: DriveFileMeta | null | undefined): string | null {
@@ -297,7 +317,10 @@ export interface DriveAuthorizedFetchDeps {
   readonly sleepFn: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
-/** Exécute une requête Google Drive avec Bearer, interception 401/403 et backoff borné 429/503. */
+/**
+ * Exécute une requête Google Drive avec Bearer, 1 réessai silencieux unique sur HTTP 401
+ * (`refreshSilently({ reason: 'on_demand', force: true })`), interception 401/403 et backoff borné 429/503.
+ */
 export async function executeAuthorizedDriveFetch(
   deps: DriveAuthorizedFetchDeps,
   url: string,
@@ -305,15 +328,19 @@ export async function executeAuthorizedDriveFetch(
   signal?: AbortSignal
 ): Promise<Response> {
   assertDriveNotAborted(signal, 'Requête Google Drive annulée.');
-  const token = await deps.authSession.getValidAccessToken(signal);
-  if (!token) {
+  let currentToken = await deps.authSession.getValidAccessToken(signal);
+  if (!currentToken) {
     throw new SyncTransportError('AUTH_EXPIRED', 'Session Google Drive absente ou expirée.', 401);
   }
 
-  for (let attempt = 0; attempt <= deps.maxRetries; attempt += 1) {
+  let authRefreshAttempted = false;
+  let retryCount = 0;
+  const maxSteps = deps.maxRetries + 2;
+
+  for (let step = 0; step < maxSteps; step += 1) {
     assertDriveNotAborted(signal, 'Requête Google Drive annulée.');
     const headers = new Headers(init.headers);
-    headers.set('Authorization', `Bearer ${token}`);
+    headers.set('Authorization', `Bearer ${currentToken}`);
 
     let resp: Response;
     try {
@@ -328,6 +355,23 @@ export async function executeAuthorizedDriveFetch(
       );
     }
 
+    if (resp.status === 401 && !authRefreshAttempted && typeof deps.authSession.refreshSilently === 'function') {
+      authRefreshAttempted = true;
+      const refreshed = await deps.authSession.refreshSilently({
+        reason: 'on_demand',
+        force: true,
+        signal,
+      });
+      assertDriveNotAborted(signal, 'Requête Google Drive annulée.');
+      if (refreshed) {
+        const nextToken = await deps.authSession.getValidAccessToken(signal);
+        if (nextToken) {
+          currentToken = nextToken;
+          continue;
+        }
+      }
+    }
+
     if (resp.status === 401 || resp.status === 403) {
       await deps.authSession.notifyHttpAuthFailure(resp.status, `GDRIVE_HTTP_${resp.status}`);
       throw new SyncTransportError(
@@ -338,7 +382,7 @@ export async function executeAuthorizedDriveFetch(
     }
 
     if (resp.status === 429 || resp.status === 503) {
-      if (attempt < deps.maxRetries) {
+      if (retryCount < deps.maxRetries) {
         const retryAfterMs = parseDriveRetryAfterMs(
           resp.headers.get('Retry-After'),
           deps.nowFn(),
@@ -346,8 +390,9 @@ export async function executeAuthorizedDriveFetch(
         );
         const backoffMs = Math.min(
           deps.maxRetryDelayMs,
-          deps.baseRetryDelayMs * Math.pow(2, attempt)
+          deps.baseRetryDelayMs * Math.pow(2, retryCount)
         );
+        retryCount += 1;
         await deps.sleepFn(retryAfterMs ?? backoffMs, signal);
         continue;
       }

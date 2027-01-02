@@ -18,6 +18,7 @@ import {
 } from './deltaSyncTypes.ts';
 import {
   buildWritableOverrideKey,
+  buildWritableOverridePrefix,
   createInMemorySafHandleStore,
   createSafGestureSessionState,
   DEFAULT_SAF_ROOT_FOLDER_NAME,
@@ -25,6 +26,7 @@ import {
   hasActiveSafGesture,
   isAndroidSafWriteBlockedError,
   isNotFoundError,
+  listFsaFileHandlesByPrefix,
   MAX_SAF_SCAN_ENTRIES,
   normalizeSafRelativePath,
   prepareFsaUserGestureIfActive,
@@ -155,6 +157,37 @@ export class SafLocalSyncTransport implements SyncTransportAdapter {
     await this.idbStore.putFsaHandle(PRIMARY_SAF_DIR_HANDLE_KEY, handle).catch(() => {});
   }
 
+  /** Purge le handle racine, les overrides mémoire et les entrées IndexedDB associées (`C5-6`). */
+  async clearRootHandle(): Promise<void> {
+    const prevRoot =
+      this.rootHandle ?? (await this.idbStore.getFsaHandle(PRIMARY_SAF_DIR_HANDLE_KEY).catch(() => null));
+    this.rootHandle = null;
+    this.writableOverrides.clear();
+    this.hydrationState.hydratedPrefix = null;
+    this.gestureState.manualGestureUntilMs = 0;
+    this.gestureState.sessionAuthorizedReadWrite = false;
+    this.gestureState.degradedSessionDismissed = false;
+    this.gestureState.lastPermissionDenied = false;
+    this.lastMediaFallbackActive = false;
+    await this.idbStore.deleteFsaHandle(PRIMARY_SAF_DIR_HANDLE_KEY).catch(() => {});
+    if (prevRoot) {
+      const entries = await listFsaFileHandlesByPrefix(this.idbStore, buildWritableOverridePrefix(prevRoot));
+      for (const { key } of entries) {
+        await this.idbStore.deleteFsaFileHandle(key).catch(() => {});
+      }
+    }
+  }
+
+  /** Hydrate le handle racine depuis IndexedDB sans solliciter de permission utilisateur (`C5-6`). */
+  async hydrateRootHandleFromIdb(): Promise<SafDirectoryHandleLike | null> {
+    if (this.rootHandle) return this.rootHandle;
+    const persisted = await this.idbStore.getFsaHandle(PRIMARY_SAF_DIR_HANDLE_KEY).catch(() => null);
+    if (!persisted) return null;
+    this.rootHandle = persisted;
+    await ensureWritableOverridesLoaded(persisted, this.idbStore, this.writableOverrides, this.hydrationState);
+    return persisted;
+  }
+
   prepareFsaUserGestureIfActive(options?: {
     readonly forceManual?: boolean;
     readonly durationMs?: number;
@@ -224,13 +257,17 @@ export class SafLocalSyncTransport implements SyncTransportAdapter {
           this.gestureState.sessionAuthorizedReadWrite = false;
           this.gestureState.lastPermissionDenied = true;
           throw new SyncTransportError('AUTH_EXPIRED', 'SAF directory write permission denied.');
-        } else if (
-          perm === 'prompt' &&
-          hasActiveSafGesture(this.gestureState, this.host) &&
-          typeof this.rootHandle.requestPermission === 'function'
-        ) {
-          const granted = await this.resumeFsaSessionOnUserGesture(true);
-          if (!granted) {
+        } else if (perm === 'prompt') {
+          if (
+            hasActiveSafGesture(this.gestureState, this.host) &&
+            typeof this.rootHandle.requestPermission === 'function'
+          ) {
+            const granted = await this.resumeFsaSessionOnUserGesture(true);
+            if (!granted) {
+              throw new SyncTransportError('AUTH_EXPIRED', 'SAF directory write permission required.');
+            }
+          } else {
+            this.gestureState.sessionAuthorizedReadWrite = false;
             throw new SyncTransportError('AUTH_EXPIRED', 'SAF directory write permission required.');
           }
         }
@@ -352,7 +389,11 @@ export class SafLocalSyncTransport implements SyncTransportAdapter {
     const { dirs, filename, normalized } = splitSafRelativePath(path);
     if (dirs.length === 1 && dirs[0] === DELTA_SYNC_MEDIAS_DIR) {
       const mediaResult = await this.writeMediaFile(filename, bytes, options?.signal);
-      return { byteSize: mediaResult.byteSize, etag: null };
+      return {
+        byteSize: mediaResult.byteSize,
+        etag: null,
+        fallbackRequired: mediaResult.fallbackRequired,
+      };
     }
 
     return this.withPathLock(normalized, async () => {

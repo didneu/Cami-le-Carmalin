@@ -10,6 +10,7 @@ import type { HlcTimestamp, JsonObject, JsonValue, UUIDv7 } from '../contracts/c
 import type { SyncJournalEntry } from '../contracts/store.ts';
 import type {
   DataWorkerSyncApplyRemoteOpsResponse,
+  DataWorkerSyncCompactJournalResponse,
   DataWorkerSyncExportPackResponse,
   DataWorkerSyncGetStateResponse,
   DataWorkerSyncImportPackResponse,
@@ -82,6 +83,7 @@ export interface LazyShellSyncProviders {
 export interface HeaderAuthAndSyncSnapshot {
   readonly authState: HeaderAuthState;
   readonly needsReconnectDrive: boolean;
+  readonly needsReauthSaf: boolean;
   readonly syncState: DeltaSyncState;
   readonly syncTransport: DeltaSyncTransportKind;
   readonly lastSuccessAtMs: number | null;
@@ -126,6 +128,7 @@ export interface ShellSyncAndProfileBridgeController {
   subscribe(listener: (snap: HeaderAuthAndSyncSnapshot) => void): () => void;
   handleHeaderAuthClick(): void;
   handleHeaderReconnectDrive(): Promise<void>;
+  handleHeaderReauthorizeSaf?(): Promise<void>;
   handleHeaderSyncBadgeClick(): Promise<void>;
   runSyncNow(opts?: { readonly manual?: boolean }): Promise<boolean>;
   chooseLocalFolder(
@@ -171,6 +174,9 @@ export interface DeltaSyncRpcDataPort {
   getSyncState(
     transportId?: string
   ): Promise<Omit<DataWorkerSyncGetStateResponse, 'requestId' | 'kind' | 'ok'>>;
+  compactSyncJournal?(
+    beforeHlc: HlcTimestamp
+  ): Promise<Omit<DataWorkerSyncCompactJournalResponse, 'requestId' | 'kind' | 'ok'>>;
 }
 
 export interface SyncKvDataPort extends Partial<DeltaSyncRpcDataPort> {
@@ -256,9 +262,23 @@ export async function executeRpcSyncCycle(params: {
   readonly vaultLocked: boolean;
   readonly nowMs: number;
   readonly appVersion?: string;
+  readonly compactionMinOps?: number;
+  readonly compactionMinBytes?: number;
+  readonly allowCompaction?: boolean;
   readonly onProgress?: (event: ProgressEvent) => void;
 }): Promise<RpcSyncCycleResult> {
-  const { dataPort, adapter, signal, vaultLocked, nowMs, appVersion, onProgress } = params;
+  const {
+    dataPort,
+    adapter,
+    signal,
+    vaultLocked,
+    nowMs,
+    appVersion,
+    compactionMinOps,
+    compactionMinBytes,
+    allowCompaction,
+    onProgress,
+  } = params;
   const { runDeltaSyncCycleWithStore } = await import('../data-engine/deltaSyncEngine.ts');
 
   const rpcStore: DeltaSyncEngineStore = {
@@ -318,11 +338,19 @@ export async function executeRpcSyncCycle(params: {
         tombstoneHorizonHlc: exp.tombstoneHorizonHlc,
       };
     },
+    compactJournal: async (beforeHlc) => {
+      if (typeof dataPort.compactSyncJournal === 'function') {
+        await dataPort.compactSyncJournal(beforeHlc);
+      }
+    },
   };
 
   const cycleRes = await runDeltaSyncCycleWithStore(rpcStore, adapter, {
     appVersion,
     vaultLocked,
+    compactionMinOps,
+    compactionMinBytes,
+    allowCompaction,
     now: () => nowMs,
     onProgress,
     signal,
