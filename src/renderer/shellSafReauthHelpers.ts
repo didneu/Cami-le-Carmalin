@@ -209,11 +209,15 @@ export function resolveHeaderAuthDisplay(input: HeaderAuthDisplayInput): {
     input;
   const hasFolder = Boolean(localFolderName);
   if (isSafTransportKind(syncTransport)) {
+    const locationLabel = syncTransport === 'android_saf'
+      ? (hasFolder ? i18n.t('nav.location_android_saf_named', { name: localFolderName! }) : i18n.t('nav.location_android_saf'))
+      : (hasFolder ? i18n.t('nav.location_local_folder_named', { name: localFolderName! }) : i18n.t('nav.location_local_folder'));
     if (hasFolder && needsReauthSaf) {
       return {
         authState: {
           isAuthenticated: false,
           label: i18n.t('sync.auth_local_reauth_required', { name: localFolderName! }),
+          locationLabel,
         },
         hasLocalFolderHandle: true,
       };
@@ -223,25 +227,33 @@ export function resolveHeaderAuthDisplay(input: HeaderAuthDisplayInput): {
         authState: {
           isAuthenticated: true,
           label: i18n.t('sync.auth_local_ready', { name: localFolderName! }),
+          locationLabel,
         },
         hasLocalFolderHandle: true,
       };
     }
     return {
-      authState: { isAuthenticated: false, label: i18n.t('nav.auth_login') },
+      authState: { isAuthenticated: false, label: i18n.t('nav.auth_login'), locationLabel },
       hasLocalFolderHandle: false,
     };
   }
+  const driveLocation = accountLabel
+    ? i18n.t('nav.location_google_drive_account', { account: accountLabel })
+    : i18n.t('nav.location_google_drive');
   if (needsReconnectDrive) {
     return {
-      authState: { isAuthenticated: false, label: i18n.t('sync.auth_expired') },
+      authState: { isAuthenticated: false, label: i18n.t('sync.auth_expired'), locationLabel: driveLocation },
       hasLocalFolderHandle: hasFolder,
     };
   }
+  const locationLabel = syncTransport === 'google_drive'
+    ? driveLocation
+    : (syncTransport === 'none' ? i18n.t('nav.location_opfs') : undefined);
   return {
     authState: {
       isAuthenticated: authenticated,
       label: authenticated ? accountLabel || i18n.t('nav.auth_connected') : i18n.t('nav.auth_login'),
+      locationLabel,
     },
     hasLocalFolderHandle: hasFolder,
   };

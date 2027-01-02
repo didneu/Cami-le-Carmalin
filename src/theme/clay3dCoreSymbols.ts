@@ -1,12 +1,12 @@
 /**
  * @file src/theme/clay3dCoreSymbols.ts
  * @description Noyau vectoriel Clay 3D monté immédiatement au démarrage :
- *   dégradés partagés, 4 symboles système permanents et 19 icônes du premier écran.
+ *   dégradés partagés, 4 symboles système permanents et 21 icônes du premier écran.
  */
 
 export const CLAY3D_CORE_ICON_IDS = [
-  '1B', '2B', '3B', '4B', '5B', '6B', '8B', '9B', '10B', '11B',
-  '13B', '17B', '18B', '25B', '26B', '29B', '33B', '57B', '73B',
+  '1B', '2B', '3B', '4B', '5B', '6B', '8B', '9B', '10B', '11B', '11B_unlocked',
+  '13B', '13B_collapse', '17B', '18B', '25B', '26B', '29B', '33B', '57B', '73B',
 ] as const;
 
 export type CoreClay3dIconId = (typeof CLAY3D_CORE_ICON_IDS)[number];
@@ -60,6 +60,8 @@ export const CLAY3D_MOTIFS = {
     `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#clayAcc_${acc})" stroke="#fff" stroke-width="1.6"/><path d="M${x - r * 0.42} ${y} L${x - r * 0.1} ${y + r * 0.34} L${x + r * 0.46} ${y - r * 0.34}" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
   plusBadge: (acc: ClayPaletteKey, x = 45, y = 44, r = 10): string =>
     `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#clayAcc_${acc})" stroke="#fff" stroke-width="1.6"/><path d="M${x} ${y - r * 0.48} V${y + r * 0.48} M${x - r * 0.48} ${y} H${x + r * 0.48}" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>`,
+  minusBadge: (acc: ClayPaletteKey, x = 45, y = 44, r = 10): string =>
+    `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#clayAcc_${acc})" stroke="#fff" stroke-width="1.6"/><path d="M${x - r * 0.48} ${y} H${x + r * 0.48}" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/>`,
   docSheet: (x = 16, y = 12, w = 30, h = 38): string =>
     `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="url(#clayWhite)"/><path d="M${x + w - 9} ${y} L${x + w} ${y + 9} H${x + w - 7} A2 2 0 0 1 ${x + w - 9} ${y + 7} Z" fill="#cbd5e1"/>`,
   calBase: (headerFill = '#ef4444'): string =>
@@ -98,7 +100,9 @@ const CORE_SPECS: Record<CoreClay3dIconId, ClayIconDef> = {
   '9B': { bg: 'violet', motif: `<path d="M18 27 V24 A6 6 0 0 1 24 18 H42" fill="none" stroke="url(#clayWhite)" stroke-width="5.5" stroke-linecap="round"/><polygon points="40,12 49,18 40,24" fill="url(#clayWhite)"/><path d="M46 37 V40 A6 6 0 0 1 40 46 H22" fill="none" stroke="url(#clayAcc_amber)" stroke-width="5.5" stroke-linecap="round"/><polygon points="24,40 15,46 24,52" fill="url(#clayAcc_amber)"/>` },
   '10B': { bg: 'blue', motif: `<rect x="20" y="13" width="30" height="30" rx="8" fill="#93c5fd" opacity="0.75"/><rect x="14" y="20" width="30" height="30" rx="8" fill="url(#clayAcc_emerald)"/><path d="M21 35 L27.5 41.5 L38 29" fill="none" stroke="#fff" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>` },
   '11B': { bg: 'slate', motif: `<rect x="13" y="14" width="20" height="11" rx="4" fill="url(#clayWhite)"/><path d="M21 25 V39 H30" fill="none" stroke="#93c5fd" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><rect x="28" y="33" width="22" height="12" rx="4" fill="#60a5fa"/><rect x="39" y="15" width="12" height="10" rx="3" fill="url(#clayAcc_amber)"/><path d="M42 15 V12.5 A3 3 0 0 1 48 12.5 V15" fill="none" stroke="#fde68a" stroke-width="2.4"/>` },
+  '11B_unlocked': { bg: 'emerald', motif: `<rect x="13" y="14" width="20" height="11" rx="4" fill="url(#clayWhite)"/><path d="M21 25 V39 H30" fill="none" stroke="#a7f3d0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><rect x="28" y="33" width="22" height="12" rx="4" fill="#6ee7b7"/>${M.checkBadge('amber', 45, 20, 7.5)}` },
   '13B': { bg: 'blue', motif: `<path d="M24 24 L14 14 M13 22 V13 H22" fill="none" stroke="url(#clayWhite)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 24 L50 14 M42 13 H51 V22" fill="none" stroke="url(#clayAcc_amber)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 40 L14 50 M13 42 V51 H22" fill="none" stroke="url(#clayAcc_amber)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 40 L50 50 M42 51 H51 V42" fill="none" stroke="url(#clayWhite)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="27" y="27" width="10" height="10" rx="3" fill="url(#clayWhite)"/>` },
+  '13B_collapse': { bg: 'indigo', motif: `<path d="M13 13 L23 23 M15 24 H24 V15" fill="none" stroke="url(#clayWhite)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M51 13 L41 23 M49 24 H40 V15" fill="none" stroke="url(#clayAcc_amber)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 51 L23 41 M15 40 H24 V49" fill="none" stroke="url(#clayAcc_amber)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M51 51 L41 41 M49 40 H40 V49" fill="none" stroke="url(#clayWhite)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="27.5" y="27.5" width="9" height="9" rx="2.8" fill="url(#clayWhite)"/>` },
   '17B': { bg: 'blue', motif: `<path d="M13 16 H51 L36 33 V47 L28 43 V33 Z" fill="url(#clayWhite)" stroke="#bfdbfe" stroke-width="1"/><ellipse cx="32" cy="16" rx="19" ry="4" fill="#93c5fd"/><circle cx="45" cy="43" r="8" fill="url(#clayAcc_amber)" stroke="#fff" stroke-width="1.6"/>` },
   '18B': { bg: 'indigo', motif: `<rect x="13" y="16" width="22" height="6.5" rx="3.2" fill="url(#clayWhite)"/><rect x="13" y="28.5" width="16" height="6.5" rx="3.2" fill="#c7d2fe"/><rect x="13" y="41" width="10" height="6.5" rx="3.2" fill="#93c5fd"/><line x1="43" y1="15" x2="43" y2="43" stroke="url(#clayAcc_amber)" stroke-width="5" stroke-linecap="round"/><polygon points="35.5,39 43,50 50.5,39" fill="url(#clayAcc_amber)"/>` },
   '25B': { bg: 'emerald', motif: `<circle cx="32" cy="32" r="18" fill="url(#clayWhite)"/><path d="M32 21 V43 M21 32 H43" stroke="#059669" stroke-width="6" stroke-linecap="round"/>` },

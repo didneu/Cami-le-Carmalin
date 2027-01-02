@@ -141,22 +141,24 @@ export interface FixedContextActionBarController {
 
 function defaultIndividualActions(i18nSvc: I18nContract): readonly ActionBarItem[] {
   return [
-    { id: 'edit', label: i18nSvc.t('action.edit'), variant: 'primary', requiresWrite: true },
-    { id: 'sub_element', label: i18nSvc.t('action.add_sub_item'), variant: 'neutral', requiresWrite: true },
-    { id: 'duplicate', label: i18nSvc.t('action.duplicate'), variant: 'neutral', requiresWrite: true },
-    { id: 'transfer_ics', label: i18nSvc.t('action.transfer_ics'), variant: 'ghost', requiresWrite: false },
-    { id: 'move', label: i18nSvc.t('action.move'), variant: 'ghost', requiresWrite: true },
-    { id: 'archive', label: i18nSvc.t('action.archive'), variant: 'ghost', requiresWrite: true },
+    { id: 'edit', label: i18nSvc.t('action.edit'), iconId: '5B', variant: 'primary', requiresWrite: true },
+    { id: 'sub_element', label: i18nSvc.t('action.add_sub_item'), iconId: '37B', variant: 'neutral', requiresWrite: true },
+    { id: 'move_up', label: i18nSvc.t('action.move_up'), iconId: '35B', variant: 'ghost', requiresWrite: true },
+    { id: 'move_down', label: i18nSvc.t('action.move_down'), iconId: '36B', variant: 'ghost', requiresWrite: true },
+    { id: 'duplicate', label: i18nSvc.t('action.duplicate'), iconId: '72B', variant: 'neutral', requiresWrite: true },
+    { id: 'transfer_ics', label: i18nSvc.t('action.transfer_ics'), iconId: '73B', variant: 'ghost', requiresWrite: false },
+    { id: 'move', label: i18nSvc.t('action.move'), iconId: '38B', variant: 'ghost', requiresWrite: true },
+    { id: 'archive', label: i18nSvc.t('action.archive'), iconId: '53B', variant: 'ghost', requiresWrite: true },
     { id: 'delete', label: i18nSvc.t('action.remove'), trashIcon: true, variant: 'danger', requiresWrite: true },
   ];
 }
 
 function defaultBatchActions(i18nSvc: I18nContract): readonly ActionBarItem[] {
   return [
-    { id: 'export', label: i18nSvc.t('action.export'), variant: 'neutral', requiresWrite: false },
-    { id: 'print', label: i18nSvc.t('action.print'), variant: 'ghost', requiresWrite: false },
-    { id: 'move', label: i18nSvc.t('action.move'), variant: 'neutral', requiresWrite: true },
-    { id: 'archive', label: i18nSvc.t('action.archive'), variant: 'ghost', requiresWrite: true },
+    { id: 'export', label: i18nSvc.t('action.export'), iconId: '49B', variant: 'neutral', requiresWrite: false },
+    { id: 'print', label: i18nSvc.t('action.print'), iconId: '29B', variant: 'ghost', requiresWrite: false },
+    { id: 'move', label: i18nSvc.t('action.move'), iconId: '38B', variant: 'neutral', requiresWrite: true },
+    { id: 'archive', label: i18nSvc.t('action.archive'), iconId: '53B', variant: 'ghost', requiresWrite: true },
     { id: 'delete', label: i18nSvc.t('action.delete'), trashIcon: true, variant: 'danger', requiresWrite: true },
   ];
 }
@@ -281,7 +283,8 @@ export function createFixedContextActionBar(props: FixedContextActionBarProps): 
   }
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || currentState.activeRecordId === null) return;
+    if (event.key !== 'Escape') return;
+    if (currentState.activeRecordId === null && currentState.selectedIds.size === 0) return;
     if (
       navigationOverlayStack.getDepth() > 0 ||
       activeDoc.querySelector('.cami-modal-backdrop, .cami-modal, .cami-drawer-backdrop, .cami-popover-backdrop') ||
@@ -289,7 +292,8 @@ export function createFixedContextActionBar(props: FixedContextActionBarProps): 
     ) {
       return;
     }
-    deactivateRecord();
+    if (currentState.activeRecordId !== null) deactivateRecord();
+    else clearSelection();
   };
 
   function toggleKeydown(attach: boolean): void {

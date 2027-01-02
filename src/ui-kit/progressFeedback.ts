@@ -37,6 +37,7 @@ interface OperationDomNodes {
   readonly progressbar: HTMLDivElement;
   readonly fill: HTMLDivElement;
   readonly percentEl: HTMLSpanElement;
+  cancelBtn: HTMLButtonElement | null;
 }
 
 interface OperationState {
@@ -144,7 +145,6 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
     const isIndeterminate = event.phaseMode === 'indeterminate' && !state.finishing;
 
     dom.wrapper.setAttribute('data-operation-id', state.operationId);
-    dom.wrapper.setAttribute('data-presentation', event.presentation);
     dom.progressbar.setAttribute('aria-label', labelText);
 
     if (isIndeterminate) {
@@ -163,12 +163,39 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
       );
       dom.percentEl.textContent = `${rounded} %`;
     }
+
+    const canCancel = event.cancellable === true && !state.finishing;
+    const cancelText = translator.t('action.cancel');
+    const cancelAria = `${cancelText} — ${labelText}`;
+    if (canCancel && !dom.cancelBtn) {
+      const btn = doc.createElement('button') as HTMLButtonElement;
+      btn.type = 'button';
+      btn.className = 'cami-btn cami-btn--ghost cami-progress-cancel-btn';
+      btn.textContent = cancelText;
+      btn.setAttribute('title', cancelAria);
+      btn.setAttribute('aria-label', cancelAria);
+      btn.addEventListener('click', () => {
+        if (state.finishing) return;
+        const bus = attachedBus as (ProgressBusContract & { requestCancel?: (id: string) => unknown }) | null;
+        if (typeof bus?.requestCancel === 'function') bus.requestCancel(state.operationId);
+        else bus?.cancel?.(state.operationId);
+        options.onCancel?.(state.operationId);
+      });
+      dom.wrapper.appendChild(btn);
+      dom.cancelBtn = btn;
+    } else if (canCancel && dom.cancelBtn) {
+      dom.cancelBtn.textContent = cancelText;
+      dom.cancelBtn.setAttribute('title', cancelAria);
+      dom.cancelBtn.setAttribute('aria-label', cancelAria);
+    } else if (!canCancel && dom.cancelBtn) {
+      if (dom.cancelBtn.parentNode) dom.cancelBtn.parentNode.removeChild(dom.cancelBtn);
+      dom.cancelBtn = null;
+    }
   }
 
   function buildOpDom(state: OperationState): OperationDomNodes {
     const wrapper = mkDiv(doc, 'cami-progress-row');
     wrapper.setAttribute('data-operation-id', state.operationId);
-    wrapper.setAttribute('data-presentation', state.event.presentation);
 
     const progressbar = mkDiv(doc, 'cami-progress-track');
     progressbar.setAttribute('role', 'progressbar');
@@ -187,7 +214,7 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
     wrapper.appendChild(percentEl);
     root.appendChild(wrapper);
 
-    return { wrapper, progressbar, fill, percentEl };
+    return { wrapper, progressbar, fill, percentEl, cancelBtn: null };
   }
 
   function revealOperation(state: OperationState): void {
@@ -300,7 +327,6 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
         continue;
       }
 
-      const presentationChanged = state.event.presentation !== event.presentation;
       state.event = event;
       if (event.phaseMode === 'determinate') {
         state.targetPercent = Math.max(state.targetPercent, state.displayedPercent, clampPercent(event.percent));
@@ -318,9 +344,6 @@ export function createProgressFeedback(options: ProgressFeedbackOptions = {}): P
         continue;
       }
       if (state.visible) {
-        if (presentationChanged && state.dom) {
-          state.dom.wrapper.setAttribute('data-presentation', event.presentation);
-        }
         syncOpDom(state);
         ensureRafRunning();
       }

@@ -358,6 +358,7 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
     securityState: 'unsecured',
     authState: initialHeaderSync.authState,
     syncStatus: initialHeaderSync.syncStatus,
+    appVersion: p.appVersion,
     stack: p.stack,
     i18n: p.i18nSvc,
     doc: p.doc,

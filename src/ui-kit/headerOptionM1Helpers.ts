@@ -30,6 +30,8 @@ export interface HeaderCarnetSummary {
 export interface HeaderAuthState {
   readonly isAuthenticated: boolean;
   readonly label?: string;
+  readonly locationLabel?: string;
+  readonly tooltip?: string;
 }
 
 export interface HeaderToolbarAction {
@@ -79,6 +81,7 @@ export interface HeaderOptionM1Props {
   readonly showToolbar?: boolean;
   readonly toolbarCollapsed?: boolean;
   readonly trashCount?: number;
+  readonly appVersion?: string;
   readonly menuPrefs?: UserMenuPreferences;
   readonly buttonLabelMode?: ButtonLabelMode;
   readonly maxVisibleToolbarActions?: number;
@@ -118,7 +121,9 @@ export type AddHeaderPopoverBtn = (
   attrs: Record<string, string>,
   iconId?: string,
   trashIcon?: boolean,
-  pressed?: boolean
+  pressed?: boolean,
+  disabled?: boolean,
+  title?: string
 ) => ButtonController;
 
 export const DEFAULT_MOBILE_MAX_ACTIONS = 4;
@@ -179,23 +184,70 @@ export function defaultToolbarActions(
   ];
 }
 
+export interface OrderedToolbarActions {
+  readonly visible: HeaderToolbarAction[];
+  readonly overflow: HeaderToolbarAction[];
+}
+
 export function orderToolbarActions(
   rawActions: readonly HeaderToolbarAction[],
   menuPrefs?: UserMenuPreferences,
-  readOnly = false
-): HeaderToolbarAction[] {
-  const visible = rawActions.filter((a) => !(readOnly && a.requiresWrite === true));
-  if (!menuPrefs || menuPrefs.actionOrder.length === 0) return [...visible];
-  const orderIndex = new Map<string, number>();
-  menuPrefs.actionOrder.forEach((id, idx) => orderIndex.set(id, idx));
-  return [...visible].sort((a, b) => {
-    const aIdx = orderIndex.get(a.id);
-    const bIdx = orderIndex.get(b.id);
-    if (aIdx !== undefined && bIdx !== undefined) return aIdx - bIdx;
-    if (aIdx !== undefined) return -1;
-    if (bIdx !== undefined) return 1;
-    return 0;
-  });
+  readOnly = false,
+  maxVisible?: number
+): OrderedToolbarActions {
+  const filtered = rawActions.filter(
+    (a) => !(readOnly && (a.requiresWrite === true || a.id === 'quick_voice'))
+  );
+  let sorted: HeaderToolbarAction[];
+  if (!menuPrefs || menuPrefs.actionOrder.length === 0) {
+    sorted = [...filtered];
+  } else {
+    const orderIndex = new Map<string, number>();
+    menuPrefs.actionOrder.forEach((id, idx) => orderIndex.set(id, idx));
+    sorted = [...filtered].sort((a, b) => {
+      const aIdx = orderIndex.get(a.id);
+      const bIdx = orderIndex.get(b.id);
+      if (aIdx !== undefined && bIdx !== undefined) return aIdx - bIdx;
+      if (aIdx !== undefined) return -1;
+      if (bIdx !== undefined) return 1;
+      return 0;
+    });
+  }
+
+  const quickVoice = sorted.find((a) => a.id === 'quick_voice') ?? null;
+  const rest = sorted.filter((a) => a.id !== 'quick_voice');
+
+  let visibleRest: HeaderToolbarAction[];
+  let overflow: HeaderToolbarAction[];
+
+  if (!menuPrefs || menuPrefs.preset === 'complet') {
+    visibleRest = rest;
+    overflow = [];
+  } else if (menuPrefs.preset === 'personnalise') {
+    const pinned = new Set(menuPrefs.pinnedActionIds);
+    visibleRest = rest.filter((a) => pinned.has(a.id));
+    overflow = rest.filter((a) => !pinned.has(a.id));
+  } else {
+    const pinned = new Set(
+      menuPrefs.pinnedActionIds.length > 0
+        ? menuPrefs.pinnedActionIds
+        : rest.filter((a) => a.essential).map((a) => a.id)
+    );
+    visibleRest = rest.filter((a) => pinned.has(a.id));
+    overflow = rest.filter((a) => !pinned.has(a.id));
+  }
+
+  if (typeof maxVisible === 'number') {
+    const cap = Math.max(1, Math.trunc(maxVisible));
+    const maxRest = quickVoice ? Math.max(0, cap - 1) : cap;
+    if (visibleRest.length > maxRest) {
+      overflow = [...visibleRest.slice(maxRest), ...overflow];
+      visibleRest = visibleRest.slice(0, maxRest);
+    }
+  }
+
+  const visible = quickVoice ? [...visibleRest, quickVoice] : visibleRest;
+  return { visible, overflow };
 }
 
 export function formatSyncLabel(status: DeltaSyncStatus | undefined, t: I18nContract): string {
@@ -207,6 +259,42 @@ export function formatSyncLabel(status: DeltaSyncStatus | undefined, t: I18nCont
     return t.t('nav.sync_offline', { count: status.pendingOpsCount });
   }
   return t.t('nav.sync_error');
+}
+
+export function formatHeaderLocationTooltip(
+  opts: {
+    readonly authState?: HeaderAuthState;
+    readonly syncStatus?: DeltaSyncStatus;
+    readonly appVersion?: string;
+  },
+  t: I18nContract
+): string {
+  const explicit = opts.authState?.locationLabel?.trim();
+  let storage = explicit || '';
+  if (!storage) {
+    const transport = opts.syncStatus?.transport ?? 'none';
+    if (transport === 'local_folder') {
+      storage = t.t('nav.location_local_folder');
+    } else if (transport === 'android_saf') {
+      storage = t.t('nav.location_android_saf');
+    } else if (transport === 'google_drive') {
+      const acc = opts.authState?.isAuthenticated && opts.authState.label
+        ? opts.authState.label.trim()
+        : '';
+      storage = acc
+        ? t.t('nav.location_google_drive_account', { account: acc })
+        : t.t('nav.location_google_drive');
+    } else if (transport === 'none') {
+      storage = t.t('nav.location_opfs');
+    } else {
+      storage = transport;
+    }
+  }
+  const base = t.t('nav.header_location_tooltip', {
+    storage,
+    version: opts.appVersion ?? '2.0.0.0',
+  });
+  return opts.authState?.tooltip ? `${opts.authState.tooltip} · ${base}` : base;
 }
 
 export function renderCarnetOptionBtn(

@@ -6,6 +6,7 @@
  */
 
 import type { UUIDv7 } from '../contracts/core.ts';
+import type { ProjectedListOccurrenceMeta } from '../contracts/plugins.ts';
 import type { CanonicalRecord } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import type {
@@ -20,11 +21,13 @@ export interface V1HeaderToolbarContext {
   readonly readOnly: boolean;
   readonly showCompleted: boolean;
   readonly showRecurrences: boolean;
+  readonly recurrencesEnabled?: boolean;
   readonly allSelected: boolean;
   readonly dndNestingEnabled: boolean;
   readonly allExpanded: boolean;
   readonly hasExpandableParents: boolean;
   readonly canLockNow: boolean;
+  readonly vaultActive?: boolean;
   readonly onOpenTrash: () => void;
 }
 
@@ -50,17 +53,6 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
       variant: 'primary',
       requiresWrite: true,
       essential: true,
-    },
-    {
-      id: 'quick_voice',
-      label: t.t('nav.quick_voice'),
-      title: t.t('nav.quick_voice_title'),
-      iconId: '26B',
-      variant: 'icon-only',
-      className: 'cami-voice-btn',
-      requiresWrite: true,
-      essential: true,
-      disabled: ctx.includeTrashed,
     },
     {
       id: 'display_filters',
@@ -100,27 +92,31 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
       pressed: ctx.showCompleted,
       requiresWrite: false,
     },
-    {
-      id: 'show_recurrences',
-      label: t.t('nav.show_recurrences'),
-      iconId: '9B',
-      variant: 'ghost',
-      pressed: ctx.showRecurrences,
-      requiresWrite: false,
-    },
+    ...(ctx.recurrencesEnabled
+      ? [
+          {
+            id: 'show_recurrences',
+            label: t.t('nav.show_recurrences'),
+            iconId: '9B',
+            variant: 'ghost' as const,
+            pressed: ctx.showRecurrences,
+            requiresWrite: false,
+          },
+        ]
+      : []),
     {
       id: 'select_all',
       label: t.t('nav.select_all'),
       iconId: '10B',
       variant: 'ghost',
       pressed: ctx.allSelected,
-      requiresWrite: true,
+      requiresWrite: false,
     },
     {
       id: 'dnd_nesting',
       label: t.t('nav.dnd_nesting'),
       title: ctx.dndNestingEnabled ? t.t('nav.dnd_nesting_on') : t.t('nav.dnd_nesting_off'),
-      iconId: '11B',
+      iconId: ctx.dndNestingEnabled ? '11B_unlocked' : '11B',
       variant: 'ghost',
       className: ctx.dndNestingEnabled ? undefined : 'is-nesting-locked',
       pressed: ctx.dndNestingEnabled,
@@ -129,7 +125,7 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
     {
       id: 'toggle_expand_all',
       label: ctx.allExpanded ? t.t('nav.collapse_all') : t.t('nav.expand_all'),
-      iconId: '13B',
+      iconId: ctx.allExpanded ? '13B_collapse' : '13B',
       variant: 'ghost',
       pressed: ctx.allExpanded,
       disabled: !ctx.hasExpandableParents,
@@ -156,13 +152,17 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
       variant: 'ghost',
       requiresWrite: false,
     },
-    {
-      id: 'vault_lock',
-      label: t.t('nav.vault_lock'),
-      iconId: '3B',
-      variant: 'ghost',
-      requiresWrite: false,
-    },
+    ...(ctx.vaultActive || ctx.canLockNow
+      ? [
+          {
+            id: 'vault_lock',
+            label: t.t('nav.vault_lock'),
+            iconId: '3B',
+            variant: 'ghost' as const,
+            requiresWrite: false,
+          },
+        ]
+      : []),
     {
       id: 'trash',
       label: t.t('nav.trash'),
@@ -174,26 +174,35 @@ export function buildV1HeaderToolbarActions(ctx: V1HeaderToolbarContext): Header
       pressed: ctx.includeTrashed,
       onClick: ctx.onOpenTrash,
     },
+    ...(!ctx.readOnly && !ctx.includeTrashed
+      ? [
+          {
+            id: 'quick_voice',
+            label: t.t('nav.quick_voice'),
+            title: t.t('nav.quick_voice_title'),
+            iconId: '26B',
+            variant: 'icon-only' as const,
+            className: 'cami-voice-btn',
+            requiresWrite: true,
+            essential: true,
+          },
+        ]
+      : []),
   ];
   return ctx.readOnly ? actions.filter((a) => !a.requiresWrite) : actions;
 }
 
-/** Construit le sélecteur de vue compact de l'en-tête (`Liste` active, vues futures annotées). */
+/** Construit le sélecteur de vue compact de l'en-tête (uniquement les vues livrées). */
 export function buildHeaderViewSelector(
   i18nSvc: I18nContract,
   activeViewId: string,
   onChange: (viewId: string) => void
 ): HeaderViewSelector {
-  const futureTag = i18nSvc.t('nav.view_selector_future');
   return {
     activeViewId,
     ariaLabel: i18nSvc.t('view.list'),
     options: [
       { id: 'list', label: i18nSvc.t('view.list') },
-      { id: 'calendars', label: `${i18nSvc.t('nav.calendars')} (${futureTag})`, disabled: true, title: futureTag },
-      { id: 'table', label: `${i18nSvc.t('nav.table')} (${futureTag})`, disabled: true, title: futureTag },
-      { id: 'tree', label: `${i18nSvc.t('nav.tree')} (${futureTag})`, disabled: true, title: futureTag },
-      { id: 'combined', label: `${i18nSvc.t('nav.combined_carnet')} (${futureTag})`, disabled: true, title: futureTag },
     ],
     onChange,
   };
@@ -211,9 +220,12 @@ export interface WorkspaceHeaderUpdateParams {
   readonly includeTrashed: boolean;
   readonly readOnly: boolean;
   readonly items: readonly CanonicalRecord[];
+  readonly projectedOccurrences?: Readonly<Record<string, ProjectedListOccurrenceMeta>>;
   readonly selectedCount: number;
   readonly showCompleted: boolean;
   readonly showRecurrences: boolean;
+  readonly recurrencesEnabled?: boolean;
+  readonly vaultActive?: boolean;
   readonly dndNestingEnabled: boolean;
   readonly expandedWbsIds: ReadonlySet<string>;
   readonly activeViewId: string;
@@ -225,6 +237,9 @@ export function buildWorkspaceHeaderUpdate(
   p: WorkspaceHeaderUpdateParams
 ): Partial<import('../ui-kit/headerOptionM1Helpers.ts').HeaderOptionM1Props> {
   const parents = collectWbsParentIds(p.items);
+  const selectableItems = p.projectedOccurrences
+    ? p.items.filter((r) => !p.projectedOccurrences?.[r.id]?.isVirtualOccurrence)
+    : p.items;
   return {
     activeCarnet: p.activeSummary,
     carnets: p.summaries,
@@ -248,11 +263,13 @@ export function buildWorkspaceHeaderUpdate(
       readOnly: p.readOnly,
       showCompleted: p.showCompleted,
       showRecurrences: p.showRecurrences,
-      allSelected: p.items.length > 0 && p.selectedCount >= p.items.length,
+      recurrencesEnabled: p.recurrencesEnabled ?? false,
+      allSelected: selectableItems.length > 0 && p.selectedCount >= selectableItems.length,
       dndNestingEnabled: p.dndNestingEnabled,
       allExpanded: parents.length > 0 && parents.every((id) => p.expandedWbsIds.has(id)),
       hasExpandableParents: parents.length > 0,
       canLockNow: false,
+      vaultActive: p.vaultActive ?? false,
       onOpenTrash: p.onOpenTrash,
     }),
     viewSelector: buildHeaderViewSelector(p.i18nSvc, p.activeViewId, p.onSelectView),

@@ -405,14 +405,21 @@ test('ProgressFeedback — opération < 250 ms invisible (0 flash), >= 250 ms vi
   }
 });
 
-test('ProgressFeedback — rendu minimaliste unifié, indeterminate -> determinate, zéro bouton Annuler et prefers-reduced-motion', () => {
+test('ProgressFeedback — rendu minimaliste Q7, zéro code mort panel, bouton [ Annuler ] si cancellable: true et reduced-motion', () => {
   const harness = installDomHarness({
     mediaMatches: { '(prefers-reduced-motion: reduce)': true },
   });
   try {
     let clock = 5000;
     const cancelledFromCallback: string[] = [];
-    const bus = createFakeProgressBus();
+    const requestedCancels: string[] = [];
+    const bus = createFakeProgressBus() as ReturnType<typeof createFakeProgressBus> & {
+      requestCancel?: (operationId: string) => boolean;
+    };
+    bus.requestCancel = (operationId: string) => {
+      requestedCancels.push(operationId);
+      return bus.cancel(operationId);
+    };
 
     const pf = createProgressFeedback({
       win: harness.window as unknown as Window,
@@ -424,8 +431,8 @@ test('ProgressFeedback — rendu minimaliste unifié, indeterminate -> determina
     const detach = pf.attachBus(bus);
     assert.equal(pf.element.getAttribute('data-reduced-motion'), 'true');
 
-    // Deux opérations simultanées : thin_bar (indeterminate) + panel (cancellable: true)
-    const thinOp: ProgressEvent = {
+    // Deux opérations simultanées : cancellable: false vs cancellable: true
+    const syncOp: ProgressEvent = {
       operationId: 'op-sync',
       source: 'data_worker',
       presentation: 'thin_bar',
@@ -433,7 +440,7 @@ test('ProgressFeedback — rendu minimaliste unifié, indeterminate -> determina
       labelKey: 'progress.indeterminate',
       cancellable: false,
     };
-    const panelOp: ProgressEvent = {
+    const importOp: ProgressEvent = {
       operationId: 'op-import',
       source: 'data_worker',
       presentation: 'panel',
@@ -442,16 +449,22 @@ test('ProgressFeedback — rendu minimaliste unifié, indeterminate -> determina
       cancellable: true,
     };
 
-    bus.emitEvents([thinOp, panelOp]);
+    bus.emitEvents([syncOp, importOp]);
     clock += 300;
-    bus.emitEvents([thinOp, panelOp]);
+    bus.emitEvents([syncOp, importOp]);
 
     const opSyncRow = pf.element.querySelector('[data-operation-id="op-sync"]')!;
     const opImportRow = pf.element.querySelector('[data-operation-id="op-import"]')!;
-    assert.ok(opSyncRow && opImportRow, 'thin_bar et panel simultanés doivent coexister sans se masquer');
+    assert.ok(opSyncRow && opImportRow, 'Les opérations simultanées doivent coexister sans se masquer');
+    assert.equal(opSyncRow.getAttribute('data-presentation'), null, 'Code mort panel purgé');
+    assert.equal(opImportRow.getAttribute('data-presentation'), null, 'Code mort panel purgé');
 
-    // Zéro bouton Annuler dans le rendu minimaliste unifié
-    assert.equal(pf.element.querySelectorAll('.cami-progress-cancel-btn').length, 0, 'Zéro bouton Annuler dans le rendu minimaliste');
+    // Bouton [ Annuler ] uniquement sur la ligne cancellable: true (à droite sur la même ligne)
+    assert.equal(opSyncRow.querySelector('.cami-progress-cancel-btn'), null, 'Aucun bouton si cancellable: false');
+    const cancelBtn = opImportRow.querySelector('.cami-progress-cancel-btn') as HTMLButtonElement | null;
+    assert.ok(cancelBtn, 'Un bouton [ Annuler ] doit être affiché si cancellable: true');
+    assert.equal(cancelBtn.textContent, 'Annuler');
+    assert.ok(opImportRow.lastElementChild === cancelBtn, 'Le bouton [ Annuler ] doit être à droite sur la même ligne');
 
     // Phase indeterminate : aucun aria-valuenow ni faux pourcentage, .cami-progress-percent vide
     const opSyncTrack = opSyncRow.querySelector('[role="progressbar"]')!;
@@ -466,8 +479,8 @@ test('ProgressFeedback — rendu minimaliste unifié, indeterminate -> determina
 
     // Transition indeterminate -> determinate (en reduced-motion, mise à jour directe sans saccade rAF)
     bus.emitEvents([
-      { ...thinOp, phaseMode: 'determinate', percent: 50 },
-      { ...panelOp, phaseMode: 'determinate', labelKey: 'progress.backup_import_apply', percent: 72 },
+      { ...syncOp, phaseMode: 'determinate', percent: 50 },
+      { ...importOp, phaseMode: 'determinate', labelKey: 'progress.backup_import_apply', percent: 72 },
     ]);
     assert.equal(opSyncRow.hasAttribute('data-indeterminate'), false);
     assert.equal(opSyncTrack.getAttribute('aria-valuenow'), '50');
@@ -477,8 +490,13 @@ test('ProgressFeedback — rendu minimaliste unifié, indeterminate -> determina
     assert.equal(opImportTrack.getAttribute('aria-valuenow'), '72');
     assert.equal(opImportRow.querySelector('.cami-progress-percent')?.textContent, '72 %');
 
-    // Zéro bouton Annuler même en déterminé
-    assert.equal(pf.element.querySelectorAll('.cami-progress-cancel-btn').length, 0);
+    // Clic sur [ Annuler ] -> déclenche requestCancel/cancel sur le bus + callback onCancel
+    const cancelBtnDet = opImportRow.querySelector('.cami-progress-cancel-btn') as HTMLButtonElement | null;
+    assert.ok(cancelBtnDet);
+    cancelBtnDet.click();
+    assert.deepEqual(requestedCancels, ['op-import']);
+    assert.deepEqual(bus.cancelledIds, ['op-import']);
+    assert.deepEqual(cancelledFromCallback, ['op-import']);
 
     detach();
     pf.unmount();

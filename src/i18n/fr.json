@@ -1306,5 +1306,14 @@
   "workspace.backup_preview_meta": "Format v{{formatVersion}} · Version {{appVersion}} · Créée le {{createdAt}}",
   "workspace.backup_preview_vault_note": "Contient {{vaultCarnets}} Carnet(s) protégé(s) par code PIN ({{vaultRecords}} élément(s) chiffré(s)).",
   "workspace.backup_preview_invalid": "Archive .zip invalide ou endommagée : vérifiez le fichier sélectionné.",
-  "workspace.backup_export_error_inline": "Impossible de générer la sauvegarde .zip pour le moment."
+  "workspace.backup_export_error_inline": "Impossible de générer la sauvegarde .zip pour le moment.",
+  "action.move_up": "Monter",
+  "action.move_down": "Descendre",
+  "nav.location_opfs": "Stockage local navigateur (OPFS)",
+  "nav.location_local_folder": "Dossier local",
+  "nav.location_local_folder_named": "Dossier local ({{name}})",
+  "nav.location_android_saf": "Dossier Android SAF",
+  "nav.location_android_saf_named": "Dossier Android SAF ({{name}})",
+  "nav.location_google_drive": "Compte Google Drive",
+  "nav.location_google_drive_account": "Compte Google Drive ({{account}})"
 }

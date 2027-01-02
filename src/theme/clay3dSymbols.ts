@@ -24,13 +24,22 @@ export const CLAY3D_ICON_IDS = [
 
 export type Clay3dIconId = (typeof CLAY3D_ICON_IDS)[number];
 
+export const CLAY3D_VARIANT_ICON_IDS = ['11B_unlocked', '13B_collapse', '39B_collapse'] as const;
+
+export const ALL_CLAY3D_ICON_IDS = [
+  ...CLAY3D_ICON_IDS,
+  ...CLAY3D_VARIANT_ICON_IDS,
+] as const;
+
+export type AllClay3dIconId = (typeof ALL_CLAY3D_ICON_IDS)[number];
+
 export {
   CLAY3D_SHARED_DEFS_MARKUP,
   SYSTEM_SYMBOL_MARKUP,
   type SystemSymbolId,
 };
 
-export const CLAY3D_SYMBOL_MARKUP: Readonly<Record<Clay3dIconId, string>> = Object.freeze({
+export const CLAY3D_SYMBOL_MARKUP: Readonly<Record<AllClay3dIconId, string>> = Object.freeze({
   ...CLAY3D_CORE_SYMBOL_MARKUP,
   ...CLAY3D_EXTENDED_SYMBOL_MARKUP,
-} as Record<Clay3dIconId, string>);
+} as Record<AllClay3dIconId, string>);

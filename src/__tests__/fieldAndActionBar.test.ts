@@ -350,11 +350,15 @@ test('ActionBar fixe — Préservation totale de selectedIds, [ ← Sélection (
     const host = harness.document.createElement('div');
     harness.document.body.appendChild(host);
 
+    let clearedCount = 0;
     const bar = createFixedContextActionBar({
       state: {
         activeRecordId: null,
         expandedIds: new Set(),
         selectedIds: new Set(['r1', 'r2', 'r3']),
+      },
+      onClearSelection: () => {
+        clearedCount += 1;
       },
     });
     bar.mount(host as unknown as HTMLElement);
@@ -366,12 +370,18 @@ test('ActionBar fixe — Préservation totale de selectedIds, [ ← Sélection (
       '52px'
     );
     assert.ok(bar.element.textContent?.includes('3 éléments sélectionnés'));
+    assert.ok(bar.element.querySelector('[data-action-id="export"] [data-clay-icon="49B"]'));
+    assert.ok(bar.element.querySelector('[data-action-id="move"] [data-clay-icon="38B"]'));
 
     // Déplier un élément r2 (présent dans la sélection de 3) pendant la sélection en cours
     bar.expandRecord('r2', 'Dossier Fiscal');
     assert.equal(bar.element.getAttribute('data-bar-mode'), 'active');
     assert.equal(bar.getState().selectedIds.size, 3, 'selectedIds ne doit jamais être vidé');
     assert.equal(bar.getState().expandedIds.has('r2'), true);
+    assert.ok(bar.element.querySelector('[data-action-id="edit"] [data-clay-icon="5B"]'));
+    assert.ok(bar.element.querySelector('[data-action-id="sub_element"] [data-clay-icon="37B"]'));
+    assert.ok(bar.element.querySelector('[data-action-id="move_up"] [data-clay-icon="35B"]'));
+    assert.ok(bar.element.querySelector('[data-action-id="move_down"] [data-clay-icon="36B"]'));
 
     // Bouton [ ← Sélection (3) ] affiché à gauche avec compteur exact 3
     const backBtn = bar.element.querySelector('[data-action-id="back-to-selection"]') as HTMLButtonElement | null;
@@ -399,7 +409,7 @@ test('ActionBar fixe — Préservation totale de selectedIds, [ ← Sélection (
     assert.equal(bar.getState().selectedIds.size, 3);
     assert.equal(bar.getState().expandedIds.has('r2'), true);
 
-    // Touche Échap (hors modale) libère uniquement activeRecordId
+    // Touche Échap (hors modale) libère d'abord activeRecordId, puis vide selectedIds (C2-9)
     bar.activateRecord('r4', 'Note Réunion');
     const modal = harness.document.createElement('div');
     modal.className = 'cami-modal';
@@ -409,11 +419,13 @@ test('ActionBar fixe — Préservation totale de selectedIds, [ ← Sélection (
     modal.remove();
 
     harness.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
-    assert.equal(bar.getState().activeRecordId, null, 'Échap libère activeRecordId hors modale');
+    assert.equal(bar.getState().activeRecordId, null, '1er Échap libère uniquement activeRecordId');
     assert.equal(bar.getState().selectedIds.size, 3);
 
-    // Vider la sélection -> barre masquée et --cami-active-bar-height: 0px
-    bar.clearSelection();
+    // 2e Échap sans activeRecordId vide selectedIds (C2-9)
+    harness.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
+    assert.equal(bar.getState().selectedIds.size, 0, '2e Échap vide selectedIds');
+    assert.equal(clearedCount, 1);
     assert.equal(bar.element.getAttribute('data-bar-mode'), 'hidden');
     assert.equal(host.querySelector('.cami-action-bar--fixed'), null, 'Aucun nœud encombrant quand masquée');
     assert.equal(
@@ -441,11 +453,13 @@ test('ActionBar fixe — Mode readOnly: true retire du DOM tous les contrôles d
     bar.mount(host as unknown as HTMLElement);
 
     const text = bar.element.textContent ?? '';
-    for (const forbidden of ['Modifier', '+ Sous-élément', 'Dupliquer', 'Supprimer']) {
+    for (const forbidden of ['Modifier', '+ Sous-élément', 'Monter', 'Descendre', 'Dupliquer', 'Supprimer']) {
       assert.equal(text.includes(forbidden), false, `Action d écriture interdite trouvée : ${forbidden}`);
     }
     assert.equal(bar.element.querySelector('[data-action-id="edit"]'), null);
     assert.equal(bar.element.querySelector('[data-action-id="sub_element"]'), null);
+    assert.equal(bar.element.querySelector('[data-action-id="move_up"]'), null);
+    assert.equal(bar.element.querySelector('[data-action-id="move_down"]'), null);
     assert.equal(bar.element.querySelector('[data-action-id="duplicate"]'), null);
     assert.equal(bar.element.querySelector('[data-action-id="delete"]'), null);
 

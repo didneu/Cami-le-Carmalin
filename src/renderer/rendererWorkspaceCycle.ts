@@ -21,6 +21,8 @@ import {
   type ViewPluginLoader,
 } from './carnetViewHost.ts';
 import { buildWorkspaceHeaderUpdate, collectWbsParentIds } from './headerToolbarBuilder.ts';
+import { isRecurrencesModuleEnabled } from './listRecurrenceProjection.ts';
+import { extractEnabledModules } from './rendererHelpers.ts';
 import { toHeaderSummary } from './rendererPreferences.ts';
 import { buildListViewDataPayload, queryAndProjectPluginView } from './rendererWorkspaceCycleHelpers.ts';
 import {
@@ -421,8 +423,10 @@ export function createWorkspaceCycleController(d: WorkspaceCycleDeps): Workspace
         multiUserEnabled: d.userContext.listUsers().length > 1,
         trashCount: tc, totalElementsCount: tot, includeTrashed, readOnly,
         items: liveViewCache?.items ?? [],
+        projectedOccurrences: liveViewCache?.projectedOccurrences,
         selectedCount: d.getActionBar()?.getState().selectedIds.size ?? 0,
         showCompleted: flt.showCompleted, showRecurrences: flt.showRecurrences,
+        recurrencesEnabled: isRecurrencesModuleEnabled(extractEnabledModules(activeSpace)),
         dndNestingEnabled, expandedWbsIds,
         activeViewId: normalizeViewId(d.getActiveViewId()),
         onOpenTrash: () => { void d.uiActionBus.dispatchUiAction({ kind: 'apply_filters', includeTrashed: !d.getIncludeTrashed() }); },

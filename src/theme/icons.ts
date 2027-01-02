@@ -1,7 +1,7 @@
 /**
  * @file src/theme/icons.ts
  * @description Montage idempotent du sprite SVG unique (#cami-svg-sprite) avec noyau
- *   immédiat (19 icônes + 4 symboles système) et injection différée des 54 icônes étendues.
+ *   immédiat (21 icônes + 4 symboles système) et injection différée des 55 icônes étendues.
  */
 
 import {
@@ -16,8 +16,8 @@ export const SVG_NS = 'http://www.w3.org/2000/svg';
 export const SPRITE_ELEMENT_ID = 'cami-svg-sprite';
 export const FALLBACK_ICON_SYMBOL_ID = 'cami-ico-1B';
 
-const CLAY3D_ICON_IDS: readonly string[] = Array.from({ length: 73 }, (_, i) => `${i + 1}B`);
-const CLAY3D_ICON_ID_SET: ReadonlySet<string> = new Set<string>(CLAY3D_ICON_IDS);
+export const ALL_CLAY3D_ICON_IDS: readonly string[] = [...Array.from({ length: 73 }, (_, i) => `${i + 1}B`), '11B_unlocked', '13B_collapse', '39B_collapse'];
+const CLAY3D_ICON_ID_SET: ReadonlySet<string> = new Set<string>(ALL_CLAY3D_ICON_IDS);
 const CLAY3D_CORE_ICON_ID_SET: ReadonlySet<string> = new Set<string>(CLAY3D_CORE_ICON_IDS);
 
 const SYSTEM_VIEWBOX_BY_ID: Record<SystemSymbolId, string> = {

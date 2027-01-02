@@ -21,13 +21,20 @@ import type { UserMenuPreferences } from '../contracts/extensibility.ts';
 import { MockEvent, installDomHarness } from './helpers/domTestHarness.ts';
 import { createNavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import { createHeaderOptionM1, type HeaderCarnetSummary } from '../ui-kit/headerOptionM1.ts';
-import { orderToolbarActions } from '../ui-kit/headerOptionM1Helpers.ts';
+import {
+  formatHeaderLocationTooltip,
+  orderToolbarActions,
+} from '../ui-kit/headerOptionM1Helpers.ts';
 import { createMainMenuDrawer } from '../ui-kit/mainMenuDrawer.ts';
 import { createFirstRunScreen, type FirstRunProfileDraft } from '../ui-kit/firstRunScreen.ts';
 import type { BriquePlugin } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
-import { buildV1HeaderToolbarActions } from '../renderer/headerToolbarBuilder.ts';
+import {
+  buildHeaderViewSelector,
+  buildV1HeaderToolbarActions,
+  buildWorkspaceHeaderUpdate,
+} from '../renderer/headerToolbarBuilder.ts';
 import { createCarnetToolsAndShareBridge } from '../renderer/carnetToolsAndShareBridge.ts';
 import type { ShellModalsBridgeController } from '../renderer/shellModalsBridge.ts';
 import { createShellSyncAndProfileBridge } from '../renderer/shellSyncAndProfileBridge.ts';
@@ -96,6 +103,16 @@ test('headerOptionM1 — Découplage auth/sync, Reconnecter Drive, badge partage
     assert.notEqual(authBtn, syncBadge);
     assert.ok(reconnectBtn, 'Reconnecter Drive doit apparaître quand needsReconnectDrive: true');
     assert.equal(reconnectBtn.textContent?.includes('Reconnecter Drive'), true);
+    assert.equal(authBtn.getAttribute('title')?.includes('Google Drive (Alice)'), true);
+    assert.equal(syncBadge.getAttribute('title')?.includes('Google Drive (Alice)'), true);
+    assert.equal(
+      formatHeaderLocationTooltip({ syncStatus: { transport: 'none', state: 'idle', lastSuccessAtMs: null, pendingOpsCount: 0, needsReconnectDrive: false } }, defaultI18n).includes('OPFS'),
+      true
+    );
+    assert.equal(
+      formatHeaderLocationTooltip({ syncStatus: { transport: 'local_folder', state: 'idle', lastSuccessAtMs: null, pendingOpsCount: 0, needsReconnectDrive: false } }, defaultI18n).includes('Dossier local'),
+      true
+    );
     authBtn.click();
     reconnectBtn.click();
     syncBadge.click();
@@ -166,7 +183,7 @@ test('headerOptionM1 — Sélecteur 5A liste plate (<= 3) vs sections pliables A
     const menuPrefs: UserMenuPreferences = {
       preset: 'personnalise',
       pinnedActionIds: ['new_element', 'display_filters'],
-      actionOrder: ['new_element', 'display_filters', 'tools', 'export_csv', 'print', 'trash'],
+      actionOrder: ['new_element', 'display_filters', 'tools', 'toggle_expand_all', 'print', 'trash', 'quick_voice'],
     };
     const prefsSnapshot = JSON.stringify(menuPrefs);
 
@@ -176,15 +193,17 @@ test('headerOptionM1 — Sélecteur 5A liste plate (<= 3) vs sections pliables A
       securityState: 'carnet_encrypted',
       trashCount: 3,
       menuPrefs,
-      maxVisibleToolbarActions: 3,
+      buttonLabelMode: 'icon_text',
+      maxVisibleToolbarActions: 5,
       isSmallScreen: true,
       toolbarActions: [
         { id: 'new_element', label: 'Nouvel élément', iconId: '1B', requiresWrite: true, essential: true },
         { id: 'display_filters', label: 'Affichage & Filtres', iconId: '2B', essential: true },
         { id: 'tools', label: 'Outils', iconId: '3B', essential: true },
-        { id: 'export_csv', label: 'Exporter CSV', iconId: '4B', requiresWrite: false },
+        { id: 'toggle_expand_all', label: 'Tout déplier', iconId: '13B', disabled: true, requiresWrite: false },
         { id: 'print', label: 'Imprimer', iconId: '5B', requiresWrite: false },
         { id: 'trash', label: 'Corbeille', trashIcon: true, requiresWrite: true, essential: true, counter: 3 },
+        { id: 'quick_voice', label: 'Dicter', title: 'Saisie vocale rapide', iconId: '26B', className: 'cami-voice-btn', requiresWrite: true, essential: true },
       ],
       stack,
       doc: harness.document as unknown as Document,
@@ -223,20 +242,40 @@ test('headerOptionM1 — Sélecteur 5A liste plate (<= 3) vs sections pliables A
     assert.equal(itemsDiv.hasAttribute('hidden'), true);
     header.closePopovers();
 
-    // 4. Débordement … sans jamais muter menuPrefs + zéro emoji 🗑️
-    const directBtns = harness.document.querySelectorAll('.cami-header-toolbar-items button[data-action-id]');
-    assert.equal(directBtns.length, 3, 'Doit plafonner les boutons directs à maxVisibleToolbarActions');
+    // 4. Q2/C2-1/Q6 : Ligne 2 strictement icon_only + pinnedActionIds réduit Ligne 2 + quick_voice en extrême droite
+    const itemsHost = harness.document.querySelector('.cami-header-toolbar-items')!;
+    const directBtns = Array.from(itemsHost.querySelectorAll('button[data-action-id]'));
+    assert.deepEqual(
+      directBtns.map((b) => b.getAttribute('data-action-id')),
+      ['new_element', 'display_filters', 'quick_voice'],
+      'pinnedActionIds (2) + micro quick_voice en extrême droite'
+    );
+    assert.ok(itemsHost.lastElementChild === directBtns[directBtns.length - 1], 'quick_voice doit être à l’extrême droite');
+    for (const btn of directBtns) {
+      assert.equal(btn.querySelector('.cami-btn-label'), null, 'Ligne 2 strictement icon_only (Q2)');
+      assert.ok(btn.getAttribute('title'), 'Chaque bouton Ligne 2 doit porter une infobulle title');
+      assert.ok(btn.getAttribute('aria-label'), 'Chaque bouton Ligne 2 doit porter un aria-label');
+    }
+
+    // Popover … conserve disabled et compteur (3) sur Corbeille (C2-8) sans jamais muter menuPrefs
     const overflowBtn = harness.document.querySelector('[data-action="toolbar-overflow"]');
     assert.ok(overflowBtn, 'Le bouton … de débordement doit être affiché');
     overflowBtn.click();
     const overflowMenu = harness.document.querySelector('[data-toolbar-overflow-menu="true"]');
     assert.ok(overflowMenu);
+    const trashOv = overflowMenu.querySelector('[data-action-id="trash"]');
+    assert.ok(trashOv);
+    assert.equal(trashOv.getAttribute('data-action-counter'), '3');
+    assert.equal(trashOv.textContent?.includes('(3)'), true);
+    const expandOv = overflowMenu.querySelector('[data-action-id="toggle_expand_all"]') as HTMLButtonElement | null;
+    assert.ok(expandOv);
+    assert.equal(expandOv.disabled, true, 'Le popover … doit conserver disabled');
     assert.ok(overflowMenu.querySelector('.trash-icon-svg'), 'La Corbeille doit utiliser .trash-icon-svg');
     assert.equal(harness.document.body.innerHTML.includes('🗑️'), false, 'Zéro emoji corbeille dans le DOM');
     assert.equal(JSON.stringify(menuPrefs), prefsSnapshot, 'menuPrefs ne doit jamais être muté');
     header.closePopovers();
 
-    // 5. Mode Lecture seule -> retrait complet des contrôles d'écriture + mention Lecture seule
+    // 5. Mode Lecture seule -> retrait complet des contrôles d'écriture + quick_voice absent + mention Lecture seule
     //    Arbitrage 1A : + Nouveau Carnet reste piloté uniquement par canCreateCarnet (découplé de activeCarnet.readOnly)
     header.update({
       activeCarnet: { ...SAMPLE_CARNETS[0], readOnly: true },
@@ -247,6 +286,7 @@ test('headerOptionM1 — Sélecteur 5A liste plate (<= 3) vs sections pliables A
     assert.equal(harness.document.querySelector('[data-action="carnet-settings"]'), null);
     assert.equal(harness.document.querySelector('[data-action-id="new_element"]'), null);
     assert.equal(harness.document.querySelector('[data-action-id="trash"]'), null);
+    assert.equal(harness.document.querySelector('[data-action-id="quick_voice"]'), null, 'Micro 26B absent en Lecture seule');
     harness.document.querySelector('.cami-header-cartouche')?.click();
     assert.ok(
       harness.document.querySelector('[data-action="new-carnet"]'),
@@ -828,7 +868,7 @@ test('Lot 4.1d.8 — shellSyncAndProfileBridge : état découplé Auth vs Synchr
   }
 });
 
-test('headerOptionM1 (Prompt 4) — zéro chevron, clic #brand-logo démonte Ligne 2, 8 icônes v1 & ordre libre', () => {
+test('headerOptionM1 (Prompt 4 & Prompt 10) — zéro chevron, clic #brand-logo, variantes 11B/13B, preset epure, zéro (Bientôt)/vault_lock/9B hors brique', () => {
   const harness = installDomHarness();
   try {
     const doc = harness.document as unknown as Document;
@@ -840,11 +880,13 @@ test('headerOptionM1 (Prompt 4) — zéro chevron, clic #brand-logo démonte Lig
       readOnly: false,
       showCompleted: false,
       showRecurrences: false,
+      recurrencesEnabled: true,
       allSelected: false,
       dndNestingEnabled: false,
       allExpanded: false,
       hasExpandableParents: false,
       canLockNow: false,
+      vaultActive: false,
       onOpenTrash: () => {},
     });
     const iconById = new Map(builtLocked.map((a) => [a.id, a.iconId]));
@@ -855,18 +897,98 @@ test('headerOptionM1 (Prompt 4) — zéro chevron, clic #brand-logo démonte Lig
     assert.equal(iconById.get('show_recurrences'), '9B');
     assert.equal(iconById.get('select_all'), '10B');
     assert.equal(iconById.get('dnd_nesting'), '11B');
+    assert.equal(iconById.get('toggle_expand_all'), '13B');
     assert.equal(iconById.get('print'), '29B');
+    assert.equal(iconById.get('quick_voice'), '26B');
+    assert.equal(iconById.has('vault_lock'), false, 'vault_lock absent tant que le coffre est inactif');
     const nestingLocked = builtLocked.find((a) => a.id === 'dnd_nesting');
     assert.equal(nestingLocked?.className, 'is-nesting-locked');
     assert.equal(nestingLocked?.title, defaultI18n.t('nav.dnd_nesting_off'));
 
+    // Sans brique récurrences ni coffre actif, + mode Corbeille (micro absent) + variantes débloquées/repli
+    const builtNoRec = buildV1HeaderToolbarActions({
+      i18nSvc: defaultI18n,
+      trashCount: 2,
+      includeTrashed: true,
+      readOnly: false,
+      showCompleted: true,
+      showRecurrences: false,
+      recurrencesEnabled: false,
+      allSelected: false,
+      dndNestingEnabled: true,
+      allExpanded: true,
+      hasExpandableParents: true,
+      canLockNow: false,
+      vaultActive: false,
+      onOpenTrash: () => {},
+    });
+    const noRecMap = new Map(builtNoRec.map((a) => [a.id, a]));
+    assert.equal(noRecMap.has('show_recurrences'), false, 'show_recurrences absent si recurrencesEnabled: false (C1-15)');
+    assert.equal(noRecMap.has('quick_voice'), false, 'quick_voice absent en mode Corbeille (Q6)');
+    assert.equal(noRecMap.get('dnd_nesting')?.iconId, '11B_unlocked');
+    assert.equal(noRecMap.get('toggle_expand_all')?.iconId, '13B_collapse');
+
+    // Mode Lecture seule : select_all conservé (C2-7) et allSelected ignore occurrences virtuelles
+    const wsReadOnly = buildWorkspaceHeaderUpdate({
+      i18nSvc: defaultI18n,
+      activeSummary: SAMPLE_CARNETS[0],
+      summaries: SAMPLE_CARNETS.slice(0, 2),
+      canCreateCarnet: false,
+      multiUserEnabled: false,
+      trashCount: 0,
+      includeTrashed: false,
+      readOnly: true,
+      items: [
+        { id: 'rec-real', title: 'Réel' } as CanonicalRecord,
+        { id: 'rec-virt', title: 'Virtuel' } as CanonicalRecord,
+      ],
+      projectedOccurrences: {
+        'rec-virt': {
+          displayId: 'rec-virt',
+          seriesRecordId: 'rec-real',
+          occurrenceKey: '2026-06-01#0' as never,
+          isVirtualOccurrence: true,
+        },
+      },
+      selectedCount: 1,
+      showCompleted: false,
+      showRecurrences: false,
+      recurrencesEnabled: false,
+      dndNestingEnabled: false,
+      expandedWbsIds: new Set(),
+      activeViewId: 'list',
+      onOpenTrash: () => {},
+      onSelectView: () => {},
+    });
+    const roSelectAll = wsReadOnly.toolbarActions?.find((a) => a.id === 'select_all');
+    assert.ok(roSelectAll, 'select_all autorisé en Lecture seule (C2-7)');
+    assert.equal(roSelectAll.pressed, true, 'allSelected ignore les occurrences virtuelles (C2-7)');
+    assert.equal(wsReadOnly.toolbarActions?.some((a) => a.id === 'quick_voice'), false);
+
+    // Sélecteur de vues : zéro option (Bientôt) / disabled (C2-3)
+    const viewSel = buildHeaderViewSelector(defaultI18n, 'list', () => {});
+    assert.equal(viewSel.options.some((o) => o.disabled || o.label.includes('Bientôt')), false);
+
+    // orderToolbarActions : preset epure réduit aux essentiels + quick_voice toujours à la fin (C2-1, Q6)
+    const orderedEpure = orderToolbarActions(builtLocked, {
+      preset: 'epure',
+      pinnedActionIds: [],
+      actionOrder: [],
+    });
+    assert.equal(orderedEpure.visible.length < builtLocked.length, true, 'preset: epure réduit les boutons visibles');
+    assert.ok(orderedEpure.overflow.length > 0);
+    assert.equal(orderedEpure.visible[orderedEpure.visible.length - 1].id, 'quick_voice');
+
     const customOrder = ['trash', 'dnd_nesting', 'print', 'new_element'];
-    const ordered = orderToolbarActions(builtLocked, {
+    const orderedCustom = orderToolbarActions(builtLocked, {
       preset: 'personnalise',
-      pinnedActionIds: ['new_element', 'display_filters'],
+      pinnedActionIds: customOrder,
       actionOrder: customOrder,
     });
-    assert.deepEqual(ordered.slice(0, 4).map((a) => a.id), customOrder);
+    assert.deepEqual(
+      orderedCustom.visible.map((a) => a.id),
+      [...customOrder, 'quick_voice']
+    );
 
     const toggled: boolean[] = [];
     const header = createHeaderOptionM1({
@@ -874,6 +996,7 @@ test('headerOptionM1 (Prompt 4) — zéro chevron, clic #brand-logo démonte Lig
       carnets: SAMPLE_CARNETS.slice(0, 2),
       securityState: 'unsecured',
       toolbarActions: builtLocked,
+      viewSelector: viewSel,
       stack,
       doc,
       onToggleToolbar: (c) => toggled.push(c),
@@ -883,6 +1006,7 @@ test('headerOptionM1 (Prompt 4) — zéro chevron, clic #brand-logo démonte Lig
     assert.equal(doc.querySelector('.cami-toolbar-toggle'), null, 'Zéro chevron ▴/▾ dans le DOM');
     assert.notEqual(doc.querySelector('.cami-header-toolbar'), null);
     assert.equal(header.element.getAttribute('data-toolbar-collapsed'), 'false');
+    assert.equal(doc.querySelectorAll('.cami-header-view-select option[disabled]').length, 0);
 
     const brandBtn = doc.querySelector('.cami-header-brand-btn[data-action="toggle-toolbar"]') as HTMLElement;
     assert.ok(brandBtn);

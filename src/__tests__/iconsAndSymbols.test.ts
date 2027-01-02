@@ -12,11 +12,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  ALL_CLAY3D_ICON_IDS,
   CLAY3D_ICON_IDS,
   CLAY3D_SYMBOL_MARKUP,
+  CLAY3D_VARIANT_ICON_IDS,
   SYSTEM_SYMBOL_MARKUP,
 } from '../theme/clay3dSymbols.ts';
 import {
+  ALL_CLAY3D_ICON_IDS as ICONS_ALL_CLAY3D_IDS,
   FALLBACK_ICON_SYMBOL_ID,
   SPRITE_ELEMENT_ID,
   createBrandLogoSvg,
@@ -30,8 +33,12 @@ import {
 } from '../theme/icons.ts';
 import { installDomHarness } from './helpers/domTestHarness.ts';
 
-test('Clay 3D & Symboles système — 73 icônes (1B–72B + 73B) + 4 symboles système sans doublon', () => {
+test('Clay 3D & Symboles système — 73 icônes (1B–72B + 73B), 3 variantes V1 et 4 symboles système sans doublon', () => {
   assert.equal(CLAY3D_ICON_IDS.length, 73);
+  assert.deepEqual(CLAY3D_VARIANT_ICON_IDS, ['11B_unlocked', '13B_collapse', '39B_collapse']);
+  assert.equal(ALL_CLAY3D_ICON_IDS.length, 76);
+  assert.deepEqual(ICONS_ALL_CLAY3D_IDS, ALL_CLAY3D_ICON_IDS);
+
   for (let i = 1; i <= 73; i++) {
     const expectedId = `${i}B`;
     assert.equal(CLAY3D_ICON_IDS[i - 1], expectedId, `Identifiant attendu à l'index ${i - 1} : ${expectedId}`);
@@ -40,6 +47,17 @@ test('Clay 3D & Symboles système — 73 icônes (1B–72B + 73B) + 4 symboles s
     assert.ok(markup.startsWith(`<symbol id="cami-ico-${expectedId}"`), `Symbole manquant pour ${expectedId}`);
     assert.ok(markup.endsWith('</symbol>'));
   }
+
+  for (const variantId of ['11B_unlocked', '13B_collapse', '39B_collapse'] as const) {
+    assert.equal(isKnownClay3dIconId(variantId), true, `Variante ${variantId} doit être reconnue`);
+    assert.equal(resolveIconSymbolId(variantId), `cami-ico-${variantId}`);
+    const markup = CLAY3D_SYMBOL_MARKUP[variantId];
+    assert.ok(markup.startsWith(`<symbol id="cami-ico-${variantId}"`), `Symbole manquant pour ${variantId}`);
+    assert.ok(markup.endsWith('</symbol>'));
+  }
+  assert.notEqual(CLAY3D_SYMBOL_MARKUP['11B_unlocked'], CLAY3D_SYMBOL_MARKUP['11B']);
+  assert.notEqual(CLAY3D_SYMBOL_MARKUP['13B_collapse'], CLAY3D_SYMBOL_MARKUP['13B']);
+  assert.notEqual(CLAY3D_SYMBOL_MARKUP['39B_collapse'], CLAY3D_SYMBOL_MARKUP['39B']);
 
   // Distinction visuelle 73B vs 38B / 42B
   assert.notEqual(CLAY3D_SYMBOL_MARKUP['73B'], CLAY3D_SYMBOL_MARKUP['38B']);
@@ -60,7 +78,7 @@ test('Clay 3D & Symboles système — 73 icônes (1B–72B + 73B) + 4 symboles s
   }
   assert.ok(SYSTEM_SYMBOL_MARKUP['cami-ico-trash'].includes('currentColor'));
 
-  // Aucun doublon d'ID parmi les 77 symboles
+  // Aucun doublon d'ID parmi les 80 symboles
   const allSymbolMarkups = [
     ...Object.values(CLAY3D_SYMBOL_MARKUP),
     ...Object.values(SYSTEM_SYMBOL_MARKUP),
@@ -70,8 +88,8 @@ test('Clay 3D & Symboles système — 73 icônes (1B–72B + 73B) + 4 symboles s
     assert.ok(match, `Attribut id manquant dans ${m}`);
     return match[1];
   });
-  assert.equal(extractedIds.length, 77);
-  assert.equal(new Set(extractedIds).size, 77, 'Tous les IDs de <symbol> doivent être uniques');
+  assert.equal(extractedIds.length, 80);
+  assert.equal(new Set(extractedIds).size, 80, 'Tous les IDs de <symbol> doivent être uniques');
 });
 
 test('Icônes — Conformité volumétrie, zéro import v1 et zéro emoji corbeille dans src/theme/*.ts', () => {
@@ -98,7 +116,7 @@ test('Icônes — Conformité volumétrie, zéro import v1 et zéro emoji corbei
   assert.equal(iconsLines <= 280, true, `icons.ts doit être <= 280 l. (actuel : ${iconsLines})`);
 });
 
-test('Sprite SVG — Montage noyau idempotent puis injection différée des 77 symboles', async () => {
+test('Sprite SVG — Montage noyau idempotent puis injection différée des 80 symboles', async () => {
   assert.equal(ensureIconSpriteMounted(undefined), null);
   assert.equal(await ensureExtendedIconsMounted(undefined), false);
 
@@ -118,26 +136,30 @@ test('Sprite SVG — Montage noyau idempotent puis injection différée des 77 s
     assert.equal(second, first);
     assert.equal(document.querySelectorAll(`#${SPRITE_ELEMENT_ID}`).length, 1);
 
-    // Noyau synchrone monté immédiatement : 19 icônes + 4 symboles système = 23 symboles
+    // Noyau synchrone monté immédiatement : 21 icônes (dont 11B_unlocked, 13B_collapse) + 4 symboles système = 25 symboles
     const coreSymbols = first.querySelectorAll('symbol');
-    assert.equal(coreSymbols.length, 23);
+    assert.equal(coreSymbols.length, 25);
     assert.ok(first.querySelector('defs'));
     assert.ok(document.getElementById('cami-ico-1B'));
+    assert.ok(document.getElementById('cami-ico-11B_unlocked'));
+    assert.ok(document.getElementById('cami-ico-13B_collapse'));
     assert.ok(document.getElementById('cami-ico-73B'));
     assert.ok(document.getElementById('cami-ico-trash'));
     assert.ok(document.getElementById('cami-ico-recurrence'));
     assert.ok(document.getElementById('cami-ico-recurrence-exception'));
     assert.ok(document.getElementById('cami-ico-brand-logo'));
     assert.equal(document.getElementById('cami-ico-48B'), null);
+    assert.equal(document.getElementById('cami-ico-39B_collapse'), null);
 
-    // Injection différée idempotente : atteint exactement 77 symboles sans doublon
+    // Injection différée idempotente : atteint exactement 80 symboles sans doublon
     assert.equal(await ensureExtendedIconsMounted(document as unknown as Document), true);
     assert.equal(await ensureExtendedIconsMounted(document as unknown as Document), true);
     const mountedSymbols = first.querySelectorAll('symbol');
-    assert.equal(mountedSymbols.length, 77);
+    assert.equal(mountedSymbols.length, 80);
     const mountedIds = Array.from(mountedSymbols).map((el) => el.getAttribute('id'));
-    assert.equal(new Set(mountedIds).size, 77);
+    assert.equal(new Set(mountedIds).size, 80);
     assert.ok(document.getElementById('cami-ico-48B'));
+    assert.ok(document.getElementById('cami-ico-39B_collapse'));
   } finally {
     harness.cleanup();
   }
@@ -146,6 +168,9 @@ test('Sprite SVG — Montage noyau idempotent puis injection différée des 77 s
 test('Fabriques SVG — Repli défensif, .trash-icon-svg, récurrence/exception, #brand-logo et sécurité', () => {
   assert.equal(isKnownClay3dIconId('1B'), true);
   assert.equal(isKnownClay3dIconId('73B'), true);
+  assert.equal(isKnownClay3dIconId('11B_unlocked'), true);
+  assert.equal(isKnownClay3dIconId('13B_collapse'), true);
+  assert.equal(isKnownClay3dIconId('39B_collapse'), true);
   assert.equal(isKnownClay3dIconId('unknown'), false);
   assert.equal(isKnownClay3dIconId(''), false);
 

@@ -23,6 +23,7 @@ import {
   buildSecurityPanelPopover,
   defaultToolbarActions,
   detectSmallViewport,
+  formatHeaderLocationTooltip,
   formatSyncLabel,
   orderToolbarActions,
   type HeaderAuthState,
@@ -153,7 +154,9 @@ export function createHeaderOptionM1(
     attrs: Record<string, string>,
     iconId?: string,
     trashIcon?: boolean,
-    pressed?: boolean
+    pressed?: boolean,
+    disabled?: boolean,
+    title?: string
   ): ButtonController {
     const btn = createButton({
       label,
@@ -162,6 +165,9 @@ export function createHeaderOptionM1(
       trashIcon,
       className: pressed ? 'cami-toolbar-action--active' : undefined,
       labelMode: 'icon_text',
+      title: title ?? label,
+      ariaLabel: title ?? label,
+      disabled,
       doc,
       onClick,
     });
@@ -224,22 +230,30 @@ export function createHeaderOptionM1(
     toolbarWrap.setAttribute('role', 'toolbar');
     const baseActions =
       props.toolbarActions ?? defaultToolbarActions(t, props.trashCount ?? 0, props.onOpenTrash);
-    const ordered = orderToolbarActions(baseActions, props.menuPrefs, readOnly);
     const defaultCap = detectSmallViewport(props.isSmallScreen)
       ? DEFAULT_MOBILE_MAX_ACTIONS
-      : ordered.length;
-    const cap = Math.max(1, props.maxVisibleToolbarActions ?? defaultCap);
-    const directActions = ordered.length > cap ? ordered.slice(0, cap) : ordered;
-    const overflowActions = ordered.length > cap ? ordered.slice(cap) : [];
-    const labelMode = props.buttonLabelMode ?? 'icon_text';
+      : undefined;
+    const cap =
+      props.maxVisibleToolbarActions !== undefined
+        ? Math.max(1, props.maxVisibleToolbarActions)
+        : defaultCap;
+    const { visible: directActions, overflow: overflowActions } = orderToolbarActions(
+      baseActions,
+      props.menuPrefs,
+      readOnly,
+      cap
+    );
     const itemsHost = mkEl(doc, 'div', 'cami-header-toolbar-items');
+    const regularDirect = directActions.filter((a) => a.id !== 'quick_voice');
+    const voiceDirect = directActions.find((a) => a.id === 'quick_voice') ?? null;
 
-    for (const item of directActions) {
-      const hasTrashCount =
-        item.trashIcon && typeof item.counter === 'number' && item.counter > 0;
-      const label = hasTrashCount ? `${item.label} (${item.counter})` : item.label;
-      const hasIcon = Boolean(item.iconId || item.trashIcon);
-      const tooltip = item.title ?? label;
+    const mountDirectActionBtn = (item: HeaderToolbarAction): void => {
+      const hasCounter = typeof item.counter === 'number' && item.counter > 0;
+      const hasTrashCount = Boolean(item.trashIcon && hasCounter);
+      const label = hasCounter ? `${item.label} (${item.counter})` : item.label;
+      const tooltip = item.title
+        ? (hasCounter && !item.title.includes(`(${item.counter})`) ? `${item.title} (${item.counter})` : item.title)
+        : label;
       const cls = [item.className, item.pressed ? 'cami-toolbar-action--active' : '']
         .filter(Boolean)
         .join(' ');
@@ -248,7 +262,7 @@ export function createHeaderOptionM1(
         iconId: item.iconId,
         trashIcon: item.trashIcon,
         variant: item.variant ?? 'neutral',
-        labelMode: hasIcon || item.variant === 'icon-only' ? 'icon_only' : labelMode,
+        labelMode: 'icon_only',
         className: cls || undefined,
         title: tooltip,
         ariaLabel: tooltip,
@@ -275,6 +289,10 @@ export function createHeaderOptionM1(
       }
       btn.mount(itemsHost);
       mountedButtons.push(btn);
+    };
+
+    for (const item of regularDirect) {
+      mountDirectActionBtn(item);
     }
 
     if (overflowActions.length > 0) {
@@ -292,19 +310,28 @@ export function createHeaderOptionM1(
             (panel) => {
               panel.setAttribute('data-toolbar-overflow-menu', 'true');
               for (const ov of overflowActions) {
+                const hasCounter = typeof ov.counter === 'number' && ov.counter > 0;
+                const ovLabel = hasCounter ? `${ov.label} (${ov.counter})` : ov.label;
+                const ovTitle = ov.title
+                  ? (hasCounter && !ov.title.includes(`(${ov.counter})`) ? `${ov.title} (${ov.counter})` : ov.title)
+                  : ovLabel;
+                const ovAttrs: Record<string, string> = { 'data-action-id': ov.id };
+                if (hasCounter) ovAttrs['data-action-counter'] = String(ov.counter);
                 addPopoverBtn(
                   panel,
-                  ov.label,
+                  ovLabel,
                   'ghost',
                   () => {
                     closePopovers();
                     ov.onClick?.();
                     props.onToolbarAction?.(ov.id);
                   },
-                  { 'data-action-id': ov.id },
+                  ovAttrs,
                   ov.iconId,
                   ov.trashIcon,
-                  ov.pressed
+                  ov.pressed,
+                  ov.disabled,
+                  ovTitle
                 );
               }
             },
@@ -334,8 +361,16 @@ export function createHeaderOptionM1(
       itemsHost.appendChild(selectEl);
     }
 
+    if (voiceDirect) {
+      mountDirectActionBtn(voiceDirect);
+    }
+
     if (directActions.length > 1) {
-      let currentOrder = ordered.map((a) => a.id);
+      let currentOrder = [
+        ...regularDirect,
+        ...overflowActions,
+        ...(voiceDirect ? [voiceDirect] : []),
+      ].map((a) => a.id);
       listenerCleanups.push(
         bindLazyMenuDrag({
           doc,
@@ -498,11 +533,17 @@ export function createHeaderOptionM1(
     const authLabel =
       props.authState?.label ??
       (props.authState?.isAuthenticated ? t.t('nav.auth_connected') : t.t('nav.auth_login'));
+    const locationTooltip = formatHeaderLocationTooltip(
+      { authState: props.authState, syncStatus: props.syncStatus, appVersion: props.appVersion },
+      t
+    );
     const authBtn = createButton({
       id: 'btn-header-auth',
       label: authLabel,
       variant: 'neutral',
       labelMode: props.buttonLabelMode ?? 'icon_text',
+      title: locationTooltip,
+      ariaLabel: `${authLabel} — ${locationTooltip}`,
       doc,
       onClick: () => props.onAuthClick?.(),
     });
@@ -521,16 +562,20 @@ export function createHeaderOptionM1(
       mountedButtons.push(reconnectBtn);
     }
 
+    const syncLabel = formatSyncLabel(props.syncStatus, t);
     const syncBadge = mkEl(
       doc,
       'button',
       'cami-badge cami-header-sync-badge',
-      formatSyncLabel(props.syncStatus, t)
+      syncLabel
     ) as HTMLButtonElement;
     syncBadge.type = 'button';
     syncBadge.id = 'header-sync-badge';
     syncBadge.setAttribute('data-sync-state', props.syncStatus?.state ?? 'idle');
     syncBadge.setAttribute('data-sync-transport', props.syncStatus?.transport ?? 'none');
+    const syncTooltip = `${syncLabel} — ${locationTooltip}`;
+    syncBadge.setAttribute('title', syncTooltip);
+    syncBadge.setAttribute('aria-label', syncTooltip);
     listen(syncBadge, 'click', () => props.onSyncBadgeClick?.());
     rightZone.appendChild(syncBadge);
 

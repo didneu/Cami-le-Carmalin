@@ -1,6 +1,6 @@
 /**
  * @file src/theme/clay3dExtendedSymbols.ts
- * @description Jeu étendu des 54 icônes Clay 3D chargées en différé après le premier écran.
+ * @description Jeu étendu des 55 icônes Clay 3D chargées en différé après le premier écran.
  */
 
 import {
@@ -11,7 +11,7 @@ import {
 
 export const CLAY3D_EXTENDED_ICON_IDS = [
   '7B', '12B', '14B', '15B', '16B', '19B', '20B', '21B', '22B', '23B', '24B', '27B',
-  '28B', '30B', '31B', '32B', '34B', '35B', '36B', '37B', '38B', '39B', '40B', '41B',
+  '28B', '30B', '31B', '32B', '34B', '35B', '36B', '37B', '38B', '39B', '39B_collapse', '40B', '41B',
   '42B', '43B', '44B', '45B', '46B', '47B', '48B', '49B', '50B', '51B', '52B', '53B',
   '54B', '55B', '56B', '58B', '59B', '60B', '61B', '62B', '63B', '64B', '65B', '66B',
   '67B', '68B', '69B', '70B', '71B', '72B',
@@ -42,6 +42,7 @@ const EXTENDED_SPECS: Record<ExtendedClay3dIconId, ClayIconDef> = {
   '37B': { bg: 'emerald', motif: `<rect x="14" y="14" width="36" height="36" rx="12" fill="url(#clayWhite)"/><path d="M32 21 V43 M21 32 H43" stroke="#059669" stroke-width="5.8" stroke-linecap="round"/>${M.plusBadge('amber', 46, 18, 7.5)}` },
   '38B': { bg: 'violet', motif: `<rect x="12" y="16" width="18" height="26" rx="4" fill="url(#clayWhite)"/><rect x="34" y="22" width="18" height="26" rx="4" fill="#c4b5fd"/><path d="M24 27 H41 M36 22 L42 27 L36 32" fill="none" stroke="url(#clayAcc_amber)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>` },
   '39B': { bg: 'slate', motif: `<rect x="15" y="15" width="34" height="34" rx="9" fill="url(#clayWhite)"/><line x1="22" y1="24" x2="42" y2="24" stroke="#334155" stroke-width="3.5" stroke-linecap="round"/><line x1="22" y1="32" x2="36" y2="32" stroke="#64748b" stroke-width="3.5" stroke-linecap="round"/>${M.plusBadge('cyan', 43, 41, 8.5)}` },
+  '39B_collapse': { bg: 'indigo', motif: `<rect x="15" y="15" width="34" height="34" rx="9" fill="url(#clayWhite)"/><line x1="22" y1="24" x2="42" y2="24" stroke="#334155" stroke-width="3.5" stroke-linecap="round"/><line x1="22" y1="32" x2="36" y2="32" stroke="#64748b" stroke-width="3.5" stroke-linecap="round"/>${M.minusBadge('amber', 43, 41, 8.5)}` },
   '40B': { bg: 'emerald', motif: `<circle cx="32" cy="32" r="18" fill="url(#clayWhite)"/><path d="M23 32.5 L29.5 39 L42 25.5" fill="none" stroke="#059669" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round"/>` },
   '41B': { bg: 'amber', motif: `<path d="M21 25 A14 14 0 1 1 19 37" fill="none" stroke="url(#clayWhite)" stroke-width="5.8" stroke-linecap="round"/><polygon points="13,27 20,16 28,26" fill="url(#clayWhite)"/>` },
   '42B': { bg: 'blue', motif: `${M.calBase('#2563eb')}<path d="M22 36 H40 M35 31 L41 36 L35 41" fill="none" stroke="#d97706" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>` },
