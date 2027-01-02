@@ -1,30 +1,29 @@
 /**
  * @file src/ui-kit/modalDeviceSettings.ts
- * @description Modale 2 — Réglages de cet appareil & Diagnostic (portée appareil, `<= 18 Ko`,
- *   aéré 0 multi-instructions, section Entités & Cartes et transaction `A4`).
+ * @description Modale 2 — Réglages de cet appareil & Diagnostic (`Q2`, `Q8`, `Q19`, `Q20`, `Q22`, `C4-3`, `C4-7`, `C5-10`).
  */
 
-import type { ButtonLabelMode, CalendarHeightMode, DensityId, UUIDv7 } from '../contracts/core.ts';
+import type { ButtonLabelMode, DensityId, ThemeId, UUIDv7 } from '../contracts/core.ts';
 import type { LicenseTier } from '../contracts/entitlements.ts';
 import type { MapProviderId } from '../contracts/shareAndEntities.ts';
 import type { DeviceProfileEntry, LocalDeviceSettings } from '../contracts/store.ts';
 import type { AnonymizedDiagnosticReport, I18nContract } from '../contracts/workers.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
-import { applyDensity, applyZoomPrefs } from '../theme/themeController.ts';
+import { applyDensity, applyTheme, applyZoomPrefs, getActiveTheme } from '../theme/themeController.ts';
 import { createButton, type ButtonController } from './button.ts';
-import { clampInt, mkEl, resolveDoc } from './domUtils.ts';
+import { mkEl, resolveDoc } from './domUtils.ts';
 import { createField, type FieldController } from './field.ts';
 import { createModal, type ModalController } from './modal.ts';
+import { createDeviceProfilesSection, type DeviceProfilesSectionController } from './modalDeviceProfilesSection.ts';
 import {
-  createDeviceProfilesSection,
-  type DeviceProfilesSectionController,
-} from './modalDeviceProfilesSection.ts';
-import {
-  navigationOverlayStack,
-  type NavigationOverlayStack,
-  type OverlayCloseReason,
-} from './modalStack.ts';
+  buildDeviceDiagnosticSection,
+  mergeProfilePrefsIntoDraft,
+  type PwaUpdateCheckResult,
+} from './modalDeviceSettingsHelpers.ts';
+import { navigationOverlayStack, type NavigationOverlayStack, type OverlayCloseReason } from './modalStack.ts';
 import { createZoomControlPanel } from './zoomPanelAndPinch.ts';
+
+export type { PwaUpdateCheckResult };
 
 type FieldOpts = Parameters<typeof createField>[0];
 type ButtonOpts = Parameters<typeof createButton>[0];
@@ -33,8 +32,8 @@ export interface DeviceProfilesModalOptions {
   readonly activeProfile: DeviceProfileEntry | null;
   readonly availableProfiles: readonly DeviceProfileEntry[];
   readonly onRenameProfile?: (nextName: string) => void | Promise<void>;
-  readonly onResumeProfile?: (profileId: UUIDv7) => void | Promise<void>;
-  readonly onCopyProfile?: (profileId: UUIDv7) => void | Promise<void>;
+  readonly onResumeProfile?: (profileId: UUIDv7) => void | DeviceProfileEntry | Promise<void | DeviceProfileEntry>;
+  readonly onCopyProfile?: (profileId: UUIDv7) => void | DeviceProfileEntry | Promise<void | DeviceProfileEntry>;
   readonly onDeleteProfile?: (profileId: UUIDv7) => void | Promise<void>;
   readonly onReloadProfiles?: () => Promise<{
     readonly activeProfile: DeviceProfileEntry | null;
@@ -47,9 +46,12 @@ export interface DeviceSettingsModalOptions {
   readonly diagnosticReport: AnonymizedDiagnosticReport;
   readonly schemaVersion?: number;
   readonly deviceProfiles?: DeviceProfilesModalOptions;
-  readonly onSave: (next: LocalDeviceSettings) => void | Promise<void>;
+  readonly onSave: (next: LocalDeviceSettings) => void | boolean | Promise<void | boolean>;
+  readonly onThemePreview?: (theme: ThemeId) => void;
   readonly onToggleDevMode?: (enabled: boolean) => void;
   readonly onCopyDiagnosticReport?: (report: AnonymizedDiagnosticReport) => void | Promise<void>;
+  readonly onCheckPwaUpdate?: () => PwaUpdateCheckResult | Promise<PwaUpdateCheckResult>;
+  readonly onClearAppCache?: () => void | boolean | Promise<void | boolean>;
   readonly onExportBackupZip?: () => void;
   readonly onRestoreOpfsBackup?: () => void;
   readonly onClose?: (reason: OverlayCloseReason) => void;
@@ -58,25 +60,20 @@ export interface DeviceSettingsModalOptions {
   readonly i18n?: I18nContract;
 }
 
+const THEME_DEFS: ReadonlyArray<readonly [ThemeId, string]> = [
+  ['dark', 'modal1.theme_dark'],
+  ['light', 'modal1.theme_light'],
+  ['forest', 'modal1.theme_forest'],
+  ['leger', 'modal1.theme_leger'],
+];
+
 function makeDeviceSection(doc: Document, title: string): HTMLElement {
   const sec = mkEl(doc, 'section', 'cami-settings-section');
   sec.appendChild(mkEl(doc, 'h3', 'cami-settings-section-title', title));
   return sec;
 }
 
-function formatBytesSize(bytes: number): string {
-  const safe = Number.isFinite(bytes) && bytes >= 0 ? bytes : 0;
-  if (safe >= 1024 * 1024) {
-    return `${(safe / (1024 * 1024)).toFixed(1)} Mo`;
-  }
-  return `${Math.round(safe / 1024)} Ko`;
-}
-
-function mountDeviceField(
-  host: HTMLElement,
-  list: FieldController[],
-  opts: FieldOpts
-): FieldController {
+function mountDeviceField(host: HTMLElement, list: FieldController[], opts: FieldOpts): FieldController {
   const field = createField(opts);
   list.push(field);
   field.mount(host);
@@ -91,9 +88,7 @@ function addDeviceButton(
   attr?: [string, string]
 ): ButtonController {
   const btn = createButton({ doc, ...opts });
-  if (attr) {
-    btn.element.setAttribute(attr[0], attr[1]);
-  }
+  if (attr) btn.element.setAttribute(attr[0], attr[1]);
   btn.mount(host);
   list.push(btn);
   return btn;
@@ -105,12 +100,15 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
   const t = options.i18n ?? defaultI18n;
   const stack = options.stack ?? navigationOverlayStack;
 
-  const initialDensity = options.settings.density;
-  const initialZoomPrefs = { ...options.settings.zoomPrefs };
+  let initialTheme: ThemeId = options.settings.theme ?? getActiveTheme(doc);
+  let initialDensity = options.settings.density;
+  let initialZoomPrefs = { ...options.settings.zoomPrefs };
   const initialDevMode = options.settings.devMode;
 
+  // Pass-Through strict : showUnsecuredBadge (déplacé Modale 1 Q20) & calendarMonthPrefs (masqué Q19)
   let draft: LocalDeviceSettings = {
     ...options.settings,
+    theme: initialTheme,
     zoomPrefs: { ...options.settings.zoomPrefs },
     calendarMonthPrefs: { ...options.settings.calendarMonthPrefs },
     sensorConsents: { ...options.settings.sensorConsents },
@@ -120,6 +118,7 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
   let dirty = false;
   let saved = false;
   let inFlight = false;
+  let closed = false;
 
   const content = mkEl(doc, 'div', 'cami-modal-form') as HTMLDivElement;
   const footer = mkEl(doc, 'div', 'cami-modal-actions') as HTMLDivElement;
@@ -130,6 +129,38 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
   saveErrorEl.setAttribute('role', 'alert');
   saveErrorEl.setAttribute('data-save-error', 'true');
   saveErrorEl.setAttribute('hidden', '');
+
+  let densityField!: FieldController;
+  let labelModeField!: FieldController;
+  let mapProviderField!: FieldController;
+  let entitiesHeuristicField!: FieldController;
+  const themeButtons = new Map<ThemeId, ButtonController>();
+
+  const syncThemeBtns = (): void => {
+    for (const [id, ctrl] of themeButtons.entries()) {
+      const active = id === draft.theme;
+      ctrl.element.setAttribute('aria-checked', active ? 'true' : 'false');
+      ctrl.element.classList.toggle('cami-btn--primary', active);
+    }
+  };
+
+  let zoomPanel!: ReturnType<typeof createZoomControlPanel>;
+  const resyncFromProfile = (profile: DeviceProfileEntry): void => {
+    draft = mergeProfilePrefsIntoDraft(draft, profile.prefs);
+    initialTheme = draft.theme ?? initialTheme;
+    initialDensity = draft.density;
+    initialZoomPrefs = { ...draft.zoomPrefs };
+    dirty = false;
+    densityField.setValue(draft.density);
+    labelModeField.setValue(draft.buttonLabelMode);
+    mapProviderField.setValue(draft.mapProvider ?? 'openstreetmap');
+    entitiesHeuristicField.setValue(Boolean(draft.interactiveEntitiesHeuristicEnabled));
+    zoomPanel.setPrefs(draft.zoomPrefs);
+    syncThemeBtns();
+    applyTheme(initialTheme, doc, false);
+    applyDensity(draft.density, doc, false);
+    applyZoomPrefs(draft.zoomPrefs, doc);
+  };
 
   let profilesSection: DeviceProfilesSectionController | null = null;
   if (options.deviceProfiles) {
@@ -146,12 +177,43 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
       onCopyProfile: options.deviceProfiles.onCopyProfile,
       onDeleteProfile: options.deviceProfiles.onDeleteProfile,
       onReloadProfiles: options.deviceProfiles.onReloadProfiles,
+      onProfileApplied: (profile) => resyncFromProfile(profile),
     });
     profilesSection.mount(content);
   }
 
+  // 1. Thème de couleurs indépendant par appareil (Q20 / Q8 — aperçu sans persist localStorage)
+  const themeSec = makeDeviceSection(doc, t.t('modal2.theme_section'));
+  const themeGroup = mkEl(doc, 'div', 'cami-theme-selector');
+  themeGroup.setAttribute('role', 'radiogroup');
+  for (const [id, key] of THEME_DEFS) {
+    const b = addDeviceButton(
+      doc,
+      themeGroup,
+      btns,
+      {
+        label: t.t(key),
+        variant: id === draft.theme ? 'primary' : 'neutral',
+        onClick: () => {
+          draft = { ...draft, theme: id };
+          dirty = true;
+          applyTheme(id, doc, false);
+          options.onThemePreview?.(id);
+          syncThemeBtns();
+        },
+      },
+      ['data-theme-choice', id]
+    );
+    b.element.setAttribute('role', 'radio');
+    themeButtons.set(id, b);
+  }
+  syncThemeBtns();
+  themeSec.appendChild(themeGroup);
+  content.appendChild(themeSec);
+
+  // 2. Densité & Libellés (persist = false en aperçu C4-7, précision Q2 sur Ligne 2)
   const dispSec = makeDeviceSection(doc, t.t('modal2.density_section'));
-  mountDeviceField(dispSec, fields, {
+  densityField = mountDeviceField(dispSec, fields, {
     name: 'density',
     label: t.t('modal2.density_section'),
     control: 'select',
@@ -166,12 +228,13 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
       const nextDensity = String(v) as DensityId;
       draft = { ...draft, density: nextDensity };
       dirty = true;
-      applyDensity(nextDensity, doc);
+      applyDensity(nextDensity, doc, false);
     },
   });
-  mountDeviceField(dispSec, fields, {
+  labelModeField = mountDeviceField(dispSec, fields, {
     name: 'button_label_mode',
     label: t.t('modal2.button_labels_section'),
+    helpText: t.t('modal2.button_labels_help'),
     control: 'select',
     value: draft.buttonLabelMode,
     doc,
@@ -185,20 +248,10 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
       dirty = true;
     },
   });
-  mountDeviceField(dispSec, fields, {
-    name: 'show_unsecured_badge',
-    label: t.t('modal2.security_badge_toggle'),
-    control: 'switch',
-    value: draft.showUnsecuredBadge,
-    doc,
-    onChange: (v) => {
-      draft = { ...draft, showUnsecuredBadge: Boolean(v) };
-      dirty = true;
-    },
-  });
   content.appendChild(dispSec);
 
-  const zoomPanel = createZoomControlPanel({
+  // 3. Agrandissement dissocié (2 zooms conservés Q8)
+  zoomPanel = createZoomControlPanel({
     initialPrefs: draft.zoomPrefs,
     doc,
     i18n: t,
@@ -209,53 +262,10 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
   });
   zoomPanel.mount(content);
 
-  const calSec = makeDeviceSection(doc, t.t('modal2.calendar_prefs_section'));
-  mountDeviceField(calSec, fields, {
-    name: 'calendar_height_mode',
-    label: t.t('modal2.cal_height_label'),
-    control: 'select',
-    value: draft.calendarMonthPrefs.heightMode,
-    doc,
-    options: [
-      { value: 'adaptive_week', label: t.t('modal2.cal_height_adaptive') },
-      { value: 'weighted_month', label: t.t('modal2.cal_height_weighted') },
-      { value: 'fixed', label: t.t('modal2.cal_height_fixed') },
-    ],
-    onChange: (v) => {
-      draft = {
-        ...draft,
-        calendarMonthPrefs: {
-          ...draft.calendarMonthPrefs,
-          heightMode: String(v) as CalendarHeightMode,
-        },
-      };
-      dirty = true;
-    },
-  });
-  mountDeviceField(calSec, fields, {
-    name: 'calendar_max_items',
-    label: t.t('modal2.cal_max_items'),
-    control: 'number',
-    value: draft.calendarMonthPrefs.maxItemsPerCell ?? 4,
-    min: 1,
-    max: 20,
-    doc,
-    onChange: (v) => {
-      draft = {
-        ...draft,
-        calendarMonthPrefs: {
-          ...draft.calendarMonthPrefs,
-          maxItemsPerCell: clampInt(String(v), 1, 20, 4),
-        },
-      };
-      dirty = true;
-    },
-  });
-  content.appendChild(calSec);
-
+  // 4. Entités interactives & Cartes (Calendrier Mensuel masqué Q19 en Pass-Through)
   const entitiesSec = makeDeviceSection(doc, t.t('modal2.entities_section'));
   entitiesSec.setAttribute('data-entities-section', 'true');
-  mountDeviceField(entitiesSec, fields, {
+  mapProviderField = mountDeviceField(entitiesSec, fields, {
     name: 'map_provider',
     label: t.t('modal2.map_provider_label'),
     control: 'select',
@@ -271,7 +281,7 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
       dirty = true;
     },
   });
-  mountDeviceField(entitiesSec, fields, {
+  entitiesHeuristicField = mountDeviceField(entitiesSec, fields, {
     name: 'interactive_entities_heuristic',
     label: t.t('modal2.entities_heuristic_label'),
     helpText: t.t('modal2.entities_heuristic_help'),
@@ -285,6 +295,7 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
   });
   content.appendChild(entitiesSec);
 
+  // 5. Mode Développeur local
   const devSec = makeDeviceSection(doc, t.t('modal2.dev_mode_label'));
   const devInspectorHost = doc.createElement('div');
   let tierField: FieldController | null = null;
@@ -316,8 +327,7 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
     });
     tierField.mount(box);
     const schemaVer = options.schemaVersion ?? options.diagnosticReport.dbSchemaVersion;
-    const metaText = `schemaVersion: ${schemaVer} · storageMode: ${options.diagnosticReport.storageMode}`;
-    box.appendChild(mkEl(doc, 'p', 'cami-field-help', metaText));
+    box.appendChild(mkEl(doc, 'p', 'cami-field-help', `schemaVersion: ${schemaVer} · storageMode: ${options.diagnosticReport.storageMode}`));
     devInspectorHost.appendChild(box);
   };
   const devSwitch = mountDeviceField(devSec, fields, {
@@ -339,82 +349,21 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
   devSec.appendChild(devInspectorHost);
   content.appendChild(devSec);
 
-  const diagSec = makeDeviceSection(doc, t.t('modal2.diagnostic_title'));
-  diagSec.setAttribute('data-diagnostic-panel', 'true');
-  const rep = options.diagnosticReport;
-  const storageScopeKey = rep.storagePersisted
-    ? 'modal2.storage_persistent'
-    : 'modal2.storage_temporary';
-  const rows: Array<[string, string]> = [
-    [t.t('modal2.diagnostic_version'), rep.appVersion],
-    [t.t('modal2.diagnostic_opfs'), `${rep.storageMode} (${t.t(storageScopeKey)})`],
-    [t.t('modal2.diagnostic_quick_check'), rep.quickCheckStatus],
-    [
-      t.t('modal2.diagnostic_quota'),
-      t.t('modal2.quota_summary', {
-        sqlite: formatBytesSize(rep.quotaUsageBytes.sqliteBytes),
-        media: formatBytesSize(rep.quotaUsageBytes.mediaBytes),
-      }),
-    ],
-    [t.t('modal2.diagnostic_sw'), rep.swState],
-    [t.t('modal1.sync_transport_label'), rep.syncTransportType],
-  ];
-  for (const [k, v] of rows) {
-    diagSec.appendChild(mkEl(doc, 'p', 'cami-diag-row', `${k} : ${v}`));
-  }
-  const errTitleText = t.t('modal2.diagnostic_errors', { count: rep.recentErrors.length });
-  diagSec.appendChild(mkEl(doc, 'p', 'cami-diag-errors-title', errTitleText));
-  const errList = mkEl(doc, 'ul', 'cami-diag-errors-list');
-  for (const err of rep.recentErrors.slice(0, 20)) {
-    errList.appendChild(mkEl(doc, 'li', undefined, `${err.source} · ${err.code}`));
-  }
-  diagSec.appendChild(errList);
-
-  const diagActions = mkEl(doc, 'div', 'cami-diag-actions');
-  addDeviceButton(
-    doc,
-    diagActions,
-    btns,
-    {
-      label: t.t('modal2.diagnostic_copy'),
-      variant: 'neutral',
-      onClick: () => {
-        if (options.onCopyDiagnosticReport) {
-          void Promise.resolve(options.onCopyDiagnosticReport(rep)).catch(() => undefined);
-          return;
-        }
-        const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
-        if (clip && typeof clip.writeText === 'function') {
-          void clip.writeText(JSON.stringify(rep, null, 2)).catch(() => undefined);
-        }
-      },
-    },
-    ['data-action', 'copy-diagnostic']
+  // 6. Diagnostic & Maintenance PWA/Cache (Q22 / C5-10)
+  content.appendChild(
+    buildDeviceDiagnosticSection({
+      doc,
+      t,
+      report: options.diagnosticReport,
+      btns,
+      isClosed: () => closed,
+      onCopyDiagnosticReport: options.onCopyDiagnosticReport,
+      onCheckPwaUpdate: options.onCheckPwaUpdate,
+      onClearAppCache: options.onClearAppCache,
+      onExportBackupZip: options.onExportBackupZip,
+      onRestoreOpfsBackup: options.onRestoreOpfsBackup,
+    })
   );
-  addDeviceButton(
-    doc,
-    diagActions,
-    btns,
-    {
-      label: t.t('modal2.diagnostic_export_zip'),
-      variant: 'neutral',
-      onClick: () => options.onExportBackupZip?.(),
-    },
-    ['data-action', 'export-zip']
-  );
-  addDeviceButton(
-    doc,
-    diagActions,
-    btns,
-    {
-      label: t.t('modal2.diagnostic_restore_opfs'),
-      variant: 'neutral',
-      onClick: () => options.onRestoreOpfsBackup?.(),
-    },
-    ['data-action', 'restore-opfs']
-  );
-  diagSec.appendChild(diagActions);
-  content.appendChild(diagSec);
   content.appendChild(saveErrorEl);
 
   let saveBtn!: ButtonController;
@@ -433,7 +382,12 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
     saveErrorEl.setAttribute('hidden', '');
     saveErrorEl.textContent = '';
     try {
-      await options.onSave(draft);
+      const result = await options.onSave(draft);
+      if (result === false) {
+        saveErrorEl.textContent = t.t('modal2.save_error_inline');
+        saveErrorEl.removeAttribute('hidden');
+        return;
+      }
       if (profilesSection && options.deviceProfiles?.activeProfile && profilesSection.isDirty()) {
         await options.deviceProfiles.onRenameProfile?.(profilesSection.getDraftName());
       }
@@ -441,10 +395,7 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
       dirty = false;
       await modal.close('programmatic');
     } catch (err) {
-      const msg =
-        err instanceof Error && err.message.trim().length > 0
-          ? err.message.trim()
-          : t.t('app.unknown_error');
+      const msg = err instanceof Error && err.message.trim().length > 0 ? err.message.trim() : t.t('modal2.save_error_inline');
       saveErrorEl.textContent = msg;
       saveErrorEl.removeAttribute('hidden');
     } finally {
@@ -480,22 +431,18 @@ export function openDeviceSettingsModal(options: DeviceSettingsModalOptions): Mo
     isDirty: () => dirty,
     onSaveShortcut: () => void submitSave(),
     onClose: (reason) => {
+      closed = true;
       if (!saved) {
-        applyDensity(initialDensity, doc);
+        applyTheme(initialTheme, doc, false);
+        applyDensity(initialDensity, doc, false);
         applyZoomPrefs(initialZoomPrefs, doc);
-        if (draft.devMode !== initialDevMode) {
-          options.onToggleDevMode?.(initialDevMode);
-        }
+        if (draft.devMode !== initialDevMode) options.onToggleDevMode?.(initialDevMode);
       }
       profilesSection?.dispose();
       zoomPanel.dispose();
       tierField?.unmount();
-      for (const f of fields) {
-        f.unmount();
-      }
-      for (const b of btns) {
-        b.unmount();
-      }
+      for (const f of fields) f.unmount();
+      for (const b of btns) b.unmount();
       options.onClose?.(reason);
     },
     doc,

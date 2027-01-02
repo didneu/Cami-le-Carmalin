@@ -23,9 +23,10 @@ export interface DeviceProfilesSectionOptions {
   readonly activeProfile: DeviceProfileEntry | null;
   readonly availableProfiles: readonly DeviceProfileEntry[];
   readonly onRenameDraftChange?: (nextName: string, valid: boolean) => void;
-  readonly onResumeProfile?: (profileId: UUIDv7) => void | Promise<void>;
-  readonly onCopyProfile?: (profileId: UUIDv7) => void | Promise<void>;
+  readonly onResumeProfile?: (profileId: UUIDv7) => void | DeviceProfileEntry | Promise<void | DeviceProfileEntry>;
+  readonly onCopyProfile?: (profileId: UUIDv7) => void | DeviceProfileEntry | Promise<void | DeviceProfileEntry>;
   readonly onDeleteProfile?: (profileId: UUIDv7) => void | Promise<void>;
+  readonly onProfileApplied?: (profile: DeviceProfileEntry, action: 'resume' | 'copy') => void;
   readonly onReloadProfiles?: () => Promise<{
     readonly activeProfile: DeviceProfileEntry | null;
     readonly availableProfiles: readonly DeviceProfileEntry[];
@@ -262,19 +263,43 @@ export function createDeviceProfilesSection(opts: DeviceProfilesSectionOptions):
       lstHost.appendChild(empty);
       return;
     }
+    const isProfileEntry = (v: unknown): v is DeviceProfileEntry =>
+      v !== null && typeof v === 'object' && typeof (v as DeviceProfileEntry).deviceProfileId === 'string';
+    const resolveApplied = (
+      ret: void | DeviceProfileEntry,
+      targetId: UUIDv7,
+      action: 'resume' | 'copy'
+    ): DeviceProfileEntry | null => {
+      if (isProfileEntry(ret)) return ret;
+      if (opts.onReloadProfiles && active) return active;
+      return action === 'resume' ? (avail.find((p) => p.deviceProfileId === targetId) ?? null) : active;
+    };
+    const handleApply = async (id: UUIDv7, action: 'resume' | 'copy'): Promise<void> => {
+      const fn = action === 'resume' ? opts.onResumeProfile : opts.onCopyProfile;
+      const ret = await fn?.(id);
+      await refreshFromHost();
+      const applied = resolveApplied(ret, id, action);
+      if (applied && !disposed) {
+        if (!opts.onReloadProfiles && (action === 'resume' || isProfileEntry(ret))) {
+          active = applied;
+          if (!avail.some((p) => p.deviceProfileId === applied.deviceProfileId)) {
+            avail = [applied, ...avail];
+          }
+          initName = applied.deviceName;
+          draftName = initName;
+          renderActive();
+          renderList();
+        }
+        opts.onProfileApplied?.(applied, action);
+      }
+    };
     lstHost.appendChild(
       renderProfileListEl(doc, 'cami-device-profile-list', 'data-device-profile-id', others, t, (acts, entry, id) => {
         putBtn(acts, 'resume', 'action_resume', 'neutral', () => {
-          void runAsync(async () => {
-            await opts.onResumeProfile?.(id);
-            await refreshFromHost();
-          });
+          void runAsync(() => handleApply(id, 'resume'));
         });
         putBtn(acts, 'copy', 'action_copy', 'neutral', () => {
-          void runAsync(async () => {
-            await opts.onCopyProfile?.(id);
-            await refreshFromHost();
-          });
+          void runAsync(() => handleApply(id, 'copy'));
         });
         putBtn(acts, 'delete', 'action_delete', 'danger', () => {
           void runAsync(async () => {

@@ -259,25 +259,22 @@ test('Modale 1 (Global) — Portée globale, 4 thèmes immédiats, menus ↑/↓
       onSave: (res) => { savedResult = res; },
     });
 
-    // Badge portée global + pré-remplissage .ics
+    // Badge portée global + champ .ics masqué en Pass-Through (Q19)
     assert.equal(modal.element.querySelector('.cami-badge--scope')?.textContent, 'Synchronisé sur tous vos appareils');
-    const icsInput = modal.element.querySelector('input[name="ics_target"]') as HTMLInputElement;
-    assert.equal(icsInput.value, 'alice@example.org');
+    assert.equal(modal.element.querySelector('input[name="ics_target"]'), null);
 
-    // Absence stricte de sélecteur de langue, Mode Expert, Offre/Licence
+    // Absence stricte de sélecteur de langue, Mode Expert, Offre/Licence & thème (déplacé Modale 2 Q20)
     const fullText = modal.element.textContent ?? '';
     assert.equal(/mode expert/i.test(fullText), false);
     assert.equal(/mon offre|licence/i.test(fullText), false);
     assert.equal(modal.element.querySelector('select[name="locale"]'), null);
+    assert.equal(modal.element.querySelectorAll('[data-theme-choice]').length, 0);
 
-    // Bascule immédiate des 4 thèmes
-    for (const themeId of ['light', 'forest', 'leger', 'dark'] as const) {
-      const btn = modal.element.querySelector(`[data-theme-choice="${themeId}"]`) as HTMLElement;
-      assert.ok(btn);
-      btn.click();
-      assert.equal(harness.document.documentElement.getAttribute('data-theme'), themeId);
-    }
-    (modal.element.querySelector('[data-theme-choice="forest"]') as HTMLElement).click();
+    // Bascule pastille sécurité non chiffré (Q20 : Global Modale 1)
+    const h1Toggle = modal.element.querySelector('input[name="show_unsecured_badge"]') as HTMLInputElement;
+    assert.ok(h1Toggle);
+    h1Toggle.checked = false;
+    h1Toggle.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
 
     // Réordonnancement ↑ / ↓ des menus (quick_zoom passe au-dessus de tools, zéro bouton Ligne 1 figé)
     const quickZoomRow = modal.element.querySelector('[data-menu-order-id="quick_zoom"]')!;
@@ -286,7 +283,7 @@ test('Modale 1 (Global) — Portée globale, 4 thèmes immédiats, menus ↑/↓
       el.getAttribute('data-menu-order-id')
     );
     assert.ok(orderAfter.indexOf('quick_zoom') < orderAfter.indexOf('tools'));
-    assert.equal(orderAfter.length, 16);
+    assert.equal(orderAfter.length, 14);
     assert.equal(modal.element.querySelector('[data-menu-order-id="menu_main"]'), null);
     assert.equal(modal.element.querySelector('[data-action="reset-menu-order"]') !== null, true);
 
@@ -309,7 +306,9 @@ test('Modale 1 (Global) — Portée globale, 4 thèmes immédiats, menus ↑/↓
     await flushMicrotasks();
     assert.equal(modal.isOpen(), false);
     const saved = savedResult as { profile: UserProfile; globalPrefs: GlobalAppPreferences } | null;
-    assert.equal(saved?.globalPrefs.theme, 'forest');
+    assert.equal(saved?.globalPrefs.showUnsecuredBadge, false);
+    assert.equal(saved?.globalPrefs.theme, 'dark');
+    assert.equal(saved?.profile.icsOwnCalendarTarget, undefined);
     assert.equal(saved?.profile.menuPrefs.preset, 'personnalise');
     stack.dispose();
   } finally {
@@ -317,13 +316,13 @@ test('Modale 1 (Global) — Portée globale, 4 thèmes immédiats, menus ↑/↓
   }
 });
 
-test('Lot 3.3.8 — Micro-Retouche Modale 1 : Libellé .ics, placeholder, aide, mention de confidentialité et 3 catégories négatives', async () => {
+test('Lot 3.3.8 — Modale 1 : Masquage .ics non livré (Q19), mention de confidentialité et 3 catégories négatives', async () => {
   const harness = installDomHarness();
   try {
     const doc = harness.document as unknown as Document;
     const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
 
-    // 1. Rendu conforme : libellé, placeholder, aide, mention de confidentialité et ordre visuel exact
+    // 1. Champs .ics non livrés masqués (Pass-Through Q19) + mention de confidentialité conservée après email
     let savedResult: { profile: UserProfile; globalPrefs: GlobalAppPreferences } | null = null;
     const modal = openGlobalSettingsModal({
       profile: sampleProfile(),
@@ -333,29 +332,9 @@ test('Lot 3.3.8 — Micro-Retouche Modale 1 : Libellé .ics, placeholder, aide, 
       onSave: (res) => { savedResult = res; },
     });
 
-    const icsInput = modal.element.querySelector('input[name="ics_target"]') as HTMLInputElement;
-    assert.ok(icsInput, 'Champ ics_target présent');
-    const icsFieldContainer = icsInput.closest('.cami-field') as HTMLElement;
-    assert.ok(icsFieldContainer);
-    const icsLabel = icsFieldContainer.querySelector('label') as HTMLLabelElement;
-    assert.equal(icsLabel.textContent, 'Adresse e-mail de votre calendrier (.ics)');
+    assert.equal(modal.element.querySelector('input[name="ics_target"]'), null, 'Champ ics_target masqué (Q19)');
+    assert.equal(modal.element.querySelector('input[name="ics_prefer_local"]'), null, 'Case ics_prefer_local masquée (Q19)');
 
-    // Placeholder contenant "identique à l'e-mail principal si vide"
-    const placeholder = icsInput.getAttribute('placeholder') ?? '';
-    assert.ok(
-      placeholder.includes("identique à l'e-mail principal si vide"),
-      `Placeholder attendu, reçu : ${placeholder}`
-    );
-
-    // Texte d'aide .cami-field-help expliquant Google Calendar / Outlook / Apple
-    const icsHelp = icsFieldContainer.querySelector('.cami-field-help');
-    assert.ok(icsHelp, 'Texte d aide .cami-field-help présent');
-    assert.ok(
-      icsHelp.textContent?.includes('Google Calendar, Outlook, Apple'),
-      `Aide attendue mentionnant Google Calendar / Outlook / Apple, reçu : ${icsHelp.textContent}`
-    );
-
-    // Mention de confidentialité placée immédiatement après email et avant ics_target
     const emailInput = modal.element.querySelector('input[name="email"]') as HTMLInputElement;
     assert.ok(emailInput, 'Champ email présent');
     const emailFieldContainer = emailInput.closest('.cami-field') as HTMLElement;
@@ -364,13 +343,10 @@ test('Lot 3.3.8 — Micro-Retouche Modale 1 : Libellé .ics, placeholder, aide, 
     assert.ok(privacyNotice.classList.contains('cami-profile-privacy-notice'));
     assert.ok(privacyNotice.textContent?.includes('restent strictement dans votre application'));
     assert.ok(emailFieldContainer.nextElementSibling === privacyNotice, 'Mention placée immédiatement après le champ email');
-    assert.ok(privacyNotice.nextElementSibling === icsFieldContainer, 'Mention placée immédiatement avant le champ ics_target');
 
-    // Négatif 1 : Modification d'email/ics_target puis clic sur Annuler -> rollback sans appel onSave
+    // Négatif 1 : Modification d'email puis clic sur Annuler -> rollback sans appel onSave
     emailInput.value = 'modifie@example.org';
     emailInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
-    icsInput.value = 'modifie-ics@example.org';
-    icsInput.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
 
     const cancelBtn = Array.from(modal.element.querySelectorAll('.cami-modal-actions button')).find(
       (b) => b.textContent?.trim() === 'Annuler'
@@ -386,25 +362,24 @@ test('Lot 3.3.8 — Micro-Retouche Modale 1 : Libellé .ics, placeholder, aide, 
     assert.equal(savedResult, null, 'Rollback sans appel onSave');
     assert.equal(modal.isOpen(), false, 'Modale fermée après confirmation abandon');
 
-    // Négatif 2 : Champ ics_target laissé vide lorsque email est vide -> sauvegarde autorisée sans blocage
-    let emptySaved: { profile: UserProfile; globalPrefs: GlobalAppPreferences } | null = null;
-    const emptyModal = openGlobalSettingsModal({
-      profile: { ...sampleProfile(), email: '', icsOwnCalendarTarget: '' },
+    // Négatif 2 : Pass-Through préserve icsOwnCalendarTarget quand email change sans clobber
+    let ptSaved: { profile: UserProfile; globalPrefs: GlobalAppPreferences } | null = null;
+    const ptModal = openGlobalSettingsModal({
+      profile: { ...sampleProfile(), email: 'a@ex.org', icsOwnCalendarTarget: 'cal@ex.org' },
       globalPrefs: sampleGlobalPrefs(),
       doc,
       stack,
-      onSave: (res) => { emptySaved = res; },
+      onSave: (res) => { ptSaved = res; },
     });
-    const saveBtn = emptyModal.element.querySelector('[data-action="save-global-settings"]') as unknown as HTMLElement;
-    assert.ok(saveBtn, 'Bouton Enregistrer présent');
-    saveBtn.click();
+    const ptEmail = ptModal.element.querySelector('input[name="email"]') as HTMLInputElement;
+    ptEmail.value = 'nouveau@ex.org';
+    ptEmail.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    (ptModal.element.querySelector('[data-action="save-global-settings"]') as unknown as HTMLElement).click();
     await flushMicrotasks();
-
-    const result = emptySaved as { profile: UserProfile; globalPrefs: GlobalAppPreferences } | null;
-    assert.ok(result, 'Sauvegarde autorisée sans blocage');
-    assert.equal(result?.profile.email, '');
-    assert.equal(result?.profile.icsOwnCalendarTarget, '');
-    assert.equal(emptyModal.isOpen(), false);
+    const result = ptSaved as { profile: UserProfile; globalPrefs: GlobalAppPreferences } | null;
+    assert.equal(result?.profile.email, 'nouveau@ex.org');
+    assert.equal(result?.profile.icsOwnCalendarTarget, 'cal@ex.org');
+    assert.equal(ptModal.isOpen(), false);
 
     // Négatif 3 : Cycle complet ouvrir Modale 1 -> fermer -> rouvrir -> présence unique de la mention (zéro doublon DOM)
     assert.equal(harness.document.querySelectorAll('[data-privacy-notice="profile-local"]').length, 0);
@@ -466,9 +441,12 @@ test('Modale 2 (Appareil) — Densité, libellés, pastille H1, Mode Dev conditi
     lblSel.value = 'icon_only';
     lblSel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
 
-    const h1Toggle = modal.element.querySelector('input[name="show_unsecured_badge"]') as HTMLInputElement;
-    h1Toggle.checked = false;
-    h1Toggle.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    // Thème par appareil (Q20) & absence stricte de show_unsecured_badge (déplacé Modale 1)
+    assert.equal(modal.element.querySelector('input[name="show_unsecured_badge"]'), null);
+    const forestBtn = modal.element.querySelector('[data-theme-choice="forest"]') as HTMLElement;
+    assert.ok(forestBtn);
+    forestBtn.click();
+    assert.equal(harness.document.documentElement.getAttribute('data-theme'), 'forest');
 
     // Copier rapport anonymisé
     (modal.element.querySelector('[data-action="copy-diagnostic"]') as HTMLElement).click();
@@ -480,7 +458,7 @@ test('Modale 2 (Appareil) — Densité, libellés, pastille H1, Mode Dev conditi
     const devSaved = savedDevice as LocalDeviceSettings | null;
     assert.equal(devSaved?.density, 'compact');
     assert.equal(devSaved?.buttonLabelMode, 'icon_only');
-    assert.equal(devSaved?.showUnsecuredBadge, false);
+    assert.equal(devSaved?.theme, 'forest');
     assert.equal(devSaved?.devMode, true);
     assert.equal(devSaved?.devTierSim, 'complet');
     stack.dispose();
@@ -589,13 +567,19 @@ test('Modale 4 (Référentiels partagés) — Portée partagée, 2 Annuaires + L
       },
       doc: harness.document as unknown as Document,
       stack,
-      onAddPhysicalPerson: (facet) => { addedPersonName = `${facet.firstName} ${facet.lastName}`; },
-      onAddLegalEntity: (facet) => { addedLegalName = facet.legalName ?? ''; },
+      onAddPhysicalPerson: (facet) => {
+        addedPersonName = `${facet.firstName} ${facet.lastName}`;
+        return '01950000-0000-7000-8000-00000000aa01';
+      },
+      onAddLegalEntity: (facet) => {
+        addedLegalName = facet.legalName ?? '';
+        return '01950000-0000-7000-8000-00000000aa02';
+      },
     });
 
     assert.equal(modal.element.querySelector('.cami-badge--scope')?.textContent, 'Partagé entre tous vos Carnets');
     const tabs = Array.from(modal.element.querySelectorAll('[role="tab"]')).map((el) => el.getAttribute('data-tab-id'));
-    assert.deepEqual(tabs, ['person_physical', 'person_legal', 'shared_lists']);
+    assert.deepEqual(tabs, ['person_physical', 'person_legal', 'carnet_categories', 'ics_recipients']);
     assert.equal(/ressources partag[ée]es/i.test(modal.element.textContent ?? ''), false, '3e onglet Ressources partagées interdit avant Étape 5');
 
     // Vue miroir des affiliés sur Personne morale
@@ -608,11 +592,13 @@ test('Modale 4 (Référentiels partagés) — Portée partagée, 2 Annuaires + L
     firstInput.value = 'Claire';
     lastInput.value = 'Martin';
     (modal.element.querySelector('[data-action="add-physical-person"]') as HTMLElement).click();
+    await flushMicrotasks();
     assert.equal(addedPersonName, 'Claire Martin');
 
     const legalInput = modal.element.querySelector('input[name="legal_name"]') as HTMLInputElement;
     legalInput.value = 'Studio Sud';
     (modal.element.querySelector('[data-action="add-legal-entity"]') as HTMLElement).click();
+    await flushMicrotasks();
     assert.equal(addedLegalName, 'Studio Sud');
 
     await modal.close('programmatic');
@@ -692,6 +678,7 @@ test('P0.5 & P1.5 — Rollback Modale 2 à l annulation, validation Modale 3 & M
       },
       doc,
       stack,
+      onAddPhysicalPerson: () => '01950000-0000-7000-8000-00000000cafe',
       onUpdateSharedLists: (next) => { lastLists = next; },
     });
     // Pas de séparateur "· " si email vide
@@ -702,14 +689,17 @@ test('P0.5 & P1.5 — Rollback Modale 2 à l annulation, validation Modale 3 & M
     (m4.element.querySelector('[data-action="add-physical-person"]') as HTMLElement).click();
     assert.equal(m4.element.querySelector('input[name="phys_first"]')?.getAttribute('aria-invalid'), 'true');
 
-    // Ajout personne avec affiliation + vérification reset des champs & compteur miroir
+    // Ajout personne avec affiliation (multi-affiliations N-à-N) + vérification reset des champs & compteur miroir
     const pf = m4.element.querySelector('input[name="phys_first"]') as HTMLInputElement;
     const pl = m4.element.querySelector('input[name="phys_last"]') as HTMLInputElement;
-    const affSel = m4.element.querySelector('select[name="phys_affiliated_entity"]') as HTMLSelectElement;
+    const affCb = m4.element.querySelector('input[data-affiliation-checkbox="pl-1"]') as HTMLInputElement;
+    assert.ok(affCb);
     pf.value = 'Lina';
     pl.value = 'Moreau';
-    affSel.value = 'pl-1';
+    affCb.checked = true;
+    affCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
     (m4.element.querySelector('[data-action="add-physical-person"]') as HTMLElement).click();
+    await flushMicrotasks();
     assert.equal(pf.value, '', 'Champ prénom réinitialisé');
     assert.equal(pl.value, '', 'Champ nom réinitialisé');
     assert.ok((m4.element.querySelector('[data-catalog-list="person_legal"]')?.textContent ?? '').includes('1 affilié(s)'));
@@ -769,21 +759,22 @@ test('P0.2 — Modale 4 : UUIDv7 réel propagé aux affiliations enchaînées et
     await flushMicrotasks();
     assert.equal(addLegalBtn.disabled, false, 'Bouton réactivé après résolution');
 
-    const affSel = modal.element.querySelector('select[name="phys_affiliated_entity"]') as HTMLSelectElement;
-    const affOptions = Array.from(affSel.querySelectorAll('option')) as HTMLOptionElement[];
+    const affCheckboxes = Array.from(modal.element.querySelectorAll('input[data-affiliation-checkbox]')) as HTMLInputElement[];
     assert.ok(
-      affOptions.some((o) => o.value === realEntityId),
-      `L option d affiliation doit contenir le vrai UUIDv7 ${realEntityId}`
+      affCheckboxes.some((c) => c.getAttribute('data-affiliation-checkbox') === realEntityId),
+      `Les affiliations doivent contenir le vrai UUIDv7 ${realEntityId}`
     );
     assert.equal(
-      affOptions.some((o) => o.value === 'pl-1'),
+      affCheckboxes.some((c) => c.getAttribute('data-affiliation-checkbox') === 'pl-1'),
       false,
       'Aucun faux ID pl-1 ne doit être exposé'
     );
 
     const pf = modal.element.querySelector('input[name="phys_first"]') as HTMLInputElement;
     pf.value = 'Marc';
-    affSel.value = realEntityId;
+    const targetAffCb = modal.element.querySelector(`input[data-affiliation-checkbox="${realEntityId}"]`) as HTMLInputElement;
+    targetAffCb.checked = true;
+    targetAffCb.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
     (modal.element.querySelector('[data-action="add-physical-person"]') as HTMLElement).click();
     await flushMicrotasks();
     await flushMicrotasks();
@@ -1231,10 +1222,13 @@ test('Lot 4.1d.7 — Modale 2 Solution 2 : A4 Annuler, ConfirmDialog suppression
     const rowTab = mCancel.element.querySelector(`[data-device-profile-id="${profiles[2].deviceProfileId}"]`) as HTMLElement;
     (rowTab.querySelector('[data-profile-action="resume"]') as HTMLElement).click();
     await flushMicrotasks();
-    (rowTab.querySelector('[data-profile-action="copy"]') as HTMLElement).click();
+    // C4-7 : profiles[2] devient actif ; profiles[0] passe dans la liste des autres profils
+    const rowPrev = mCancel.element.querySelector(`[data-device-profile-id="${profiles[0].deviceProfileId}"]`) as HTMLElement;
+    assert.ok(rowPrev, 'Ancien profil actif déplacé dans Autres profils après Reprendre');
+    (rowPrev.querySelector('[data-profile-action="copy"]') as HTMLElement).click();
     await flushMicrotasks();
     assert.deepEqual(resumed, [profiles[2].deviceProfileId]);
-    assert.deepEqual(copied, [profiles[2].deviceProfileId]);
+    assert.deepEqual(copied, [profiles[0].deviceProfileId]);
 
     // Modification nom puis Annuler -> rollback A4
     const nameInput = mCancel.element.querySelector('input[name="device_profile_name"]') as HTMLInputElement;

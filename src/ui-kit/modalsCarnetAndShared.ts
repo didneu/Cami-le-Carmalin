@@ -33,6 +33,7 @@ import {
   openSharedCatalogsModal,
   type LegalEntityRecord,
   type PhysicalPersonRecord,
+  type SharedCatalogListsPayload,
   type SharedCatalogsData,
   type SharedCatalogsModalOptions,
 } from './modalSharedCatalogs.ts';
@@ -49,6 +50,7 @@ export type {
   LegalEntityRecord,
   OptionalModuleOption,
   PhysicalPersonRecord,
+  SharedCatalogListsPayload,
   SharedCatalogsData,
   SharedCatalogsModalOptions,
 };

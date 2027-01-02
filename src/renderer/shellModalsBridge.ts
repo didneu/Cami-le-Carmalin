@@ -175,7 +175,7 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         if (pushBlocked(await commandBus.dispatch({
           kind: 'space.upsert',
           space: createSpaceShell('app_global_preferences', 'app_global_preferences', 'App Global Preferences', mergedPrefs),
-        }))) return;
+        }))) return false;
         const mergedProfile: JsonObject = {
           ...(isPlainObj(matched?.payload) ? matched.payload : {}),
           ...(next.profile as unknown as JsonObject),
@@ -183,10 +183,8 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         if (pushBlocked(await commandBus.dispatch({
           kind: 'space.upsert',
           space: createSpaceShell(next.profile.userId, 'user_profile', next.profile.displayName, mergedProfile),
-        }))) return;
+        }))) return false;
         userContext.upsertUser(next.profile);
-        applyTheme(next.globalPrefs.theme, getDoc());
-        writeVisualBootCache({ theme: next.globalPrefs.theme });
         await syncBridge?.hydrate();
         pushInfo('notify.saved');
         await (options.onAfterProfileSaved ? options.onAfterProfileSaved() : options.onReloadView?.());
@@ -241,9 +239,10 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
         await dataPort.setDeviceKv(DEVICE_SETTINGS_KV_KEY, next as unknown as JsonObject);
         await dataPort.setDeviceKv('active_user_id', next.activeUserId ?? null);
         await syncBridge?.saveActiveDeviceComfortPrefs(extractComfortDevicePrefs(next));
+        if (next.theme) applyTheme(next.theme, targetDoc);
         applyDensity(next.density, targetDoc);
         applyZoomPrefs(next.zoomPrefs, targetDoc);
-        writeVisualBootCache({ density: next.density });
+        writeVisualBootCache({ ...(next.theme ? { theme: next.theme } : {}), density: next.density });
         entitlementGate.setDevSimulatedTier(next.devTierSim);
         options.getMenuDrawer?.()?.setDevMode(next.devMode);
         pushInfo('notify.saved');

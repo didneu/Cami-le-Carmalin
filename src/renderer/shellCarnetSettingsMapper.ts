@@ -30,7 +30,7 @@ export const SHARED_CATALOG_LISTS_ID = 'shared_catalog_lists';
 export const DEFAULT_CARNET1_TEMPLATE_ID = '01-carnet-echeances';
 
 export const DEFAULT_GLOBAL_PREFS: GlobalAppPreferences = {
-  theme: 'dark', rootFolderName: 'Cami-le-Carmalin', syncTransport: 'none',
+  showUnsecuredBadge: true, rootFolderName: 'Cami-le-Carmalin', syncTransport: 'none',
   syncHeartbeatSeconds: 30, maxLocalBackups: 10, vaultAutoLockMinutes: 15,
 };
 
@@ -97,13 +97,17 @@ export function isCarnetSpaceReadOnly(space: CanonicalSpace, userContext: UserCo
 
 export function normalizeGlobalPrefs(raw: unknown): GlobalAppPreferences {
   if (!isPlainObj(raw)) return { ...DEFAULT_GLOBAL_PREFS };
+  const rawTheme = raw.theme === 'dark' || raw.theme === 'light' || raw.theme === 'forest' || raw.theme === 'leger'
+    ? raw.theme
+    : undefined;
   return {
-    theme: oneOf(raw.theme, ['dark', 'light', 'forest', 'leger'] as const, 'dark'),
+    showUnsecuredBadge: readBool(raw.showUnsecuredBadge, true),
+    ...(rawTheme ? { theme: rawTheme } : {}),
     rootFolderName: readStr(raw.rootFolderName, DEFAULT_GLOBAL_PREFS.rootFolderName),
     syncTransport: oneOf(raw.syncTransport, ['none', 'local_folder', 'google_drive', 'android_saf', 'onedrive', 'php_server'] as const, 'none'),
-    syncHeartbeatSeconds: readNum(raw.syncHeartbeatSeconds, DEFAULT_GLOBAL_PREFS.syncHeartbeatSeconds),
-    maxLocalBackups: readNum(raw.maxLocalBackups, DEFAULT_GLOBAL_PREFS.maxLocalBackups),
-    vaultAutoLockMinutes: readNum(raw.vaultAutoLockMinutes, DEFAULT_GLOBAL_PREFS.vaultAutoLockMinutes),
+    syncHeartbeatSeconds: readNum(raw.syncHeartbeatSeconds, DEFAULT_GLOBAL_PREFS.syncHeartbeatSeconds ?? 30),
+    maxLocalBackups: readNum(raw.maxLocalBackups, DEFAULT_GLOBAL_PREFS.maxLocalBackups ?? 10),
+    vaultAutoLockMinutes: readNum(raw.vaultAutoLockMinutes, DEFAULT_GLOBAL_PREFS.vaultAutoLockMinutes ?? 15),
   };
 }
 
@@ -117,9 +121,13 @@ export function normalizeDeviceSettings(raw: unknown, activeUserId: UUIDv7 | nul
     for (const [k, v] of Object.entries(raw.sensorConsents)) if (typeof v === 'boolean') sensors[k] = v;
   }
   const sim = oneOf(raw.devTierSim, ['gratuit', 'plus', 'complet', 'expert'] as const, '' as never) || null;
+  const rawTheme = raw.theme === 'dark' || raw.theme === 'light' || raw.theme === 'forest' || raw.theme === 'leger'
+    ? raw.theme
+    : undefined;
   return {
     deviceId: readStr(raw.deviceId, base.deviceId),
     activeUserId: typeof raw.activeUserId === 'string' ? raw.activeUserId : activeUserId,
+    ...(rawTheme ? { theme: rawTheme } : {}),
     density: oneOf(raw.density, ['compact', 'normal', 'comfort'] as const, base.density),
     zoomPrefs: {
       dataScalePct: readNum(rawZoom.dataScalePct, DEFAULT_ZOOM_PREFS.dataScalePct),

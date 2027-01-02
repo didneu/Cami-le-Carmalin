@@ -1,13 +1,12 @@
-/** @file src/ui-kit/modalsGlobalAndDevice.ts — Modale 1 (`global`) et ré-export Modale 2 (`modalDeviceSettings.ts`). */
+/** @file src/ui-kit/modalsGlobalAndDevice.ts — Modale 1 (`global`, Q19/Q20/C2-1/C4-3/C4-18) et ré-export Modale 2. */
 
 import type { ThemeId } from '../contracts/core.ts';
 import type { UserMenuPreferences, UserMenuPreset, UserProfile } from '../contracts/extensibility.ts';
 import type { DeltaSyncTransportKind, I18nContract } from '../contracts/workers.ts';
 import { i18n as defaultI18n, isLanguageSelectorVisible } from '../i18n/i18n.ts';
 import { createIconSvg, createTrashIconSvg } from '../theme/icons.ts';
-import { applyTheme } from '../theme/themeController.ts';
 import { createButton, type ButtonController } from './button.ts';
-import { clampInt, mkEl, resolveDoc } from './domUtils.ts';
+import { mkEl, resolveDoc } from './domUtils.ts';
 import { createField, type FieldController } from './field.ts';
 import { bindLazyMenuDrag } from './headerOptionM1Helpers.ts';
 import { createModal, type ModalController } from './modal.ts';
@@ -35,12 +34,17 @@ type FieldOpts = Parameters<typeof createField>[0];
 type ButtonOpts = Parameters<typeof createButton>[0];
 
 export interface GlobalAppPreferences {
-  readonly theme: ThemeId;
+  readonly showUnsecuredBadge?: boolean;
+  /** @deprecated Déplacé vers les réglages Appareil (`LocalDeviceSettings.theme`, `Q20`, Pass-Through). */
+  readonly theme?: ThemeId;
   readonly rootFolderName: string;
   readonly syncTransport: DeltaSyncTransportKind;
-  readonly syncHeartbeatSeconds: number;
-  readonly maxLocalBackups: number;
-  readonly vaultAutoLockMinutes: number;
+  /** @deprecated Masqué tant que le lot correspondant n'est pas livré (`Q19`, Pass-Through). */
+  readonly syncHeartbeatSeconds?: number;
+  /** @deprecated Masqué tant que le lot correspondant n'est pas livré (`Q19`, Pass-Through). */
+  readonly maxLocalBackups?: number;
+  /** @deprecated Masqué tant que le lot correspondant n'est pas livré (`Q19`, Pass-Through). */
+  readonly vaultAutoLockMinutes?: number;
 }
 
 export interface MenuActionDescriptor {
@@ -60,7 +64,8 @@ export interface GlobalSettingsModalOptions {
   readonly onSave: (next: {
     profile: UserProfile;
     globalPrefs: GlobalAppPreferences;
-  }) => void | Promise<void>;
+  }) => void | boolean | Promise<void | boolean>;
+  /** @deprecated Le sélecteur de thème a été déplacé en Modale 2 (`Q20`). */
   readonly onThemePreview?: (theme: ThemeId) => void;
   readonly onOpenDeviceLabelsSettings?: () => void;
   readonly onOpenBackupZip?: () => void;
@@ -70,36 +75,44 @@ export interface GlobalSettingsModalOptions {
   readonly i18n?: I18nContract;
 }
 
+const CORE_ESSENTIAL_ACTION_IDS: ReadonlySet<string> = new Set([
+  'new_element',
+  'display_filters',
+  'tools',
+  'trash',
+]);
+
+/** Actions socles par défaut uniquement — zéro action de brique optionnelle ou non livrée (`C4-18`, `Q19`). */
 const DEFAULT_MENU_DEFS: ReadonlyArray<{
   readonly id: string;
   readonly key: string;
   readonly iconId?: string;
   readonly trashIcon?: boolean;
+  readonly locked?: boolean;
 }> = [
-  { id: 'new_element', key: 'action.new_element', iconId: '25B' },
+  { id: 'new_element', key: 'action.new_element', iconId: '25B', locked: true },
   { id: 'quick_voice', key: 'nav.quick_voice', iconId: '26B' },
-  { id: 'display_filters', key: 'nav.display_filters', iconId: '17B' },
-  { id: 'tools', key: 'nav.tools', iconId: '57B' },
+  { id: 'display_filters', key: 'nav.display_filters', iconId: '17B', locked: true },
+  { id: 'tools', key: 'nav.tools', iconId: '57B', locked: true },
   { id: 'rename_carnet', key: 'nav.rename_carnet', iconId: '5B' },
   { id: 'save_now', key: 'nav.save_now', iconId: '6B' },
   { id: 'show_completed', key: 'nav.show_completed', iconId: '8B' },
-  { id: 'show_recurrences', key: 'nav.show_recurrences', iconId: '9B' },
   { id: 'select_all', key: 'nav.select_all', iconId: '10B' },
   { id: 'dnd_nesting', key: 'nav.dnd_nesting', iconId: '11B' },
   { id: 'toggle_expand_all', key: 'nav.expand_all', iconId: '13B' },
   { id: 'sort_order', key: 'nav.sort_order', iconId: '18B' },
   { id: 'quick_zoom', key: 'nav.quick_zoom', iconId: '33B' },
   { id: 'print', key: 'nav.print', iconId: '29B' },
-  { id: 'vault_lock', key: 'nav.vault_lock', iconId: '3B' },
-  { id: 'trash', key: 'nav.trash', trashIcon: true },
+  { id: 'trash', key: 'nav.trash', trashIcon: true, locked: true },
 ];
 
-const THEME_DEFS: ReadonlyArray<readonly [ThemeId, string]> = [
-  ['dark', 'modal1.theme_dark'],
-  ['light', 'modal1.theme_light'],
-  ['forest', 'modal1.theme_forest'],
-  ['leger', 'modal1.theme_leger'],
-];
+export function computeEpurePinnedActionIds(catalog: readonly MenuActionDescriptor[]): string[] {
+  const lockedIds = catalog.filter((a) => a.locked === true).map((a) => a.id);
+  if (lockedIds.length > 0) return lockedIds;
+  const essentialIds = catalog.filter((a) => CORE_ESSENTIAL_ACTION_IDS.has(a.id)).map((a) => a.id);
+  if (essentialIds.length > 0) return essentialIds;
+  return catalog.slice(0, 1).map((a) => a.id);
+}
 
 function mkSection(doc: Document, title: string): HTMLElement {
   const sec = mkEl(doc, 'section', 'cami-settings-section');
@@ -107,12 +120,11 @@ function mkSection(doc: Document, title: string): HTMLElement {
   return sec;
 }
 
-/** Modale 1 — Préférences générales & Synchronisation (portée globale). */
+/** Modale 1 — Préférences générales & Synchronisation (portée globale, `Q19`/`Q20`). */
 export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): ModalController {
   const doc = resolveDoc(options.doc, 'openGlobalSettingsModal');
   const t = options.i18n ?? defaultI18n;
   const stack = options.stack ?? navigationOverlayStack;
-  const initialTheme = options.globalPrefs.theme;
   const catalog: readonly MenuActionDescriptor[] =
     options.availableMenuActions ??
     DEFAULT_MENU_DEFS.map((d) => ({
@@ -120,13 +132,12 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
       label: t.t(d.key),
       iconId: d.iconId,
       trashIcon: d.trashIcon,
-      locked: false,
+      locked: d.locked === true,
     }));
 
+  // Pass-Through strict des champs masqués Q19 (icsOwnCalendarTarget, icsPreferLocalOpen, theme, heartbeat, backups, vault)
   let draftProfile: UserProfile = {
     ...options.profile,
-    icsOwnCalendarTarget: options.profile.icsOwnCalendarTarget ?? options.profile.email ?? '',
-    icsPreferLocalOpen: options.profile.icsPreferLocalOpen ?? true,
     menuPrefs: {
       preset: options.profile.menuPrefs.preset,
       pinnedActionIds: [...options.profile.menuPrefs.pinnedActionIds],
@@ -135,14 +146,10 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
   };
   let draftPrefs: GlobalAppPreferences = {
     ...options.globalPrefs,
+    showUnsecuredBadge: options.globalPrefs.showUnsecuredBadge ?? true,
     rootFolderName: options.globalPrefs.rootFolderName || 'Cami-le-Carmalin',
   };
-  let icsTouched = Boolean(
-    options.profile.icsOwnCalendarTarget &&
-      options.profile.icsOwnCalendarTarget !== options.profile.email
-  );
   let dirty = false;
-  let saved = false;
   let inFlight = false;
 
   const content = mkEl(doc, 'div', 'cami-modal-form') as HTMLDivElement;
@@ -169,7 +176,7 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
     return b;
   };
 
-  // 1. Profil utilisateur
+  // 1. Profil utilisateur (champs .ics masqués en Pass-Through Q19)
   const profileSec = mkSection(doc, t.t('modal1.profile_section'));
   pushField(profileSec, {
     name: 'display_name',
@@ -180,46 +187,18 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
       dirty = true;
     },
   });
-  let icsField!: FieldController;
   pushField(profileSec, {
     name: 'email',
     label: t.t('modal1.email'),
     value: draftProfile.email ?? '',
     onChange: (v) => {
-      const emailVal = String(v);
-      draftProfile = { ...draftProfile, email: emailVal };
-      if (!icsTouched) {
-        icsField.setValue(emailVal);
-        draftProfile = { ...draftProfile, icsOwnCalendarTarget: emailVal };
-      }
+      draftProfile = { ...draftProfile, email: String(v) };
       dirty = true;
     },
   });
   const privacyNotice = mkEl(doc, 'p', 'cami-profile-privacy-notice', t.t('profile.local_privacy_notice'));
   privacyNotice.setAttribute('data-privacy-notice', 'profile-local');
   profileSec.appendChild(privacyNotice);
-  icsField = pushField(profileSec, {
-    name: 'ics_target',
-    label: t.t('modal1.ics_target'),
-    placeholder: t.t('modal1.ics_target_placeholder'),
-    helpText: t.t('modal1.ics_target_help'),
-    value: draftProfile.icsOwnCalendarTarget ?? '',
-    onChange: (v) => {
-      icsTouched = true;
-      draftProfile = { ...draftProfile, icsOwnCalendarTarget: String(v) };
-      dirty = true;
-    },
-  });
-  pushField(profileSec, {
-    name: 'ics_prefer_local',
-    label: t.t('modal1.ics_prefer_local'),
-    control: 'switch',
-    value: Boolean(draftProfile.icsPreferLocalOpen),
-    onChange: (v) => {
-      draftProfile = { ...draftProfile, icsPreferLocalOpen: Boolean(v) };
-      dirty = true;
-    },
-  });
   if (isLanguageSelectorVisible()) {
     pushField(profileSec, {
       name: 'locale',
@@ -231,38 +210,7 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
   }
   content.appendChild(profileSec);
 
-  // 2. Apparence : 4 thèmes officiels
-  const themeSec = mkSection(doc, t.t('modal1.theme_section'));
-  const themeGroup = mkEl(doc, 'div', 'cami-theme-selector');
-  themeGroup.setAttribute('role', 'radiogroup');
-  const themeButtons = new Map<ThemeId, ButtonController>();
-  const syncThemeBtns = (): void => {
-    for (const [id, ctrl] of themeButtons.entries()) {
-      const active = id === draftPrefs.theme;
-      ctrl.element.setAttribute('aria-checked', active ? 'true' : 'false');
-      ctrl.element.classList.toggle('cami-btn--primary', active);
-    }
-  };
-  for (const [id, key] of THEME_DEFS) {
-    const b = pushBtn(themeGroup, {
-      label: t.t(key),
-      variant: id === draftPrefs.theme ? 'primary' : 'neutral',
-      onClick: () => {
-        draftPrefs = { ...draftPrefs, theme: id };
-        dirty = true;
-        applyTheme(id, doc, false);
-        options.onThemePreview?.(id);
-        syncThemeBtns();
-      },
-    }, ['data-theme-choice', id]);
-    b.element.setAttribute('role', 'radio');
-    themeButtons.set(id, b);
-  }
-  syncThemeBtns();
-  themeSec.appendChild(themeGroup);
-  content.appendChild(themeSec);
-
-  // 3. Personnalisation des menus (Ligne 2 uniquement — Ligne 1 figée)
+  // 2. Personnalisation des menus (Ligne 2 uniquement — Ligne 1 figée, catalogue dynamique C4-18)
   const menuSec = mkSection(doc, t.t('modal1.menu_custom_section'));
   const orderListHost = mkEl(doc, 'div', 'cami-menu-order-list');
   let rowButtons: ButtonController[] = [];
@@ -294,7 +242,7 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
         preset === 'complet'
           ? catalog.map((a) => a.id)
           : preset === 'epure'
-            ? catalog.filter((a) => a.locked).map((a) => a.id)
+            ? computeEpurePinnedActionIds(catalog)
             : draftProfile.menuPrefs.pinnedActionIds;
       updateMenuPrefs({ preset, pinnedActionIds: pinned });
       renderMenuOrderList();
@@ -388,7 +336,7 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
   menuSec.appendChild(menuActionsRow);
   content.appendChild(menuSec);
 
-  // 4. Dossier externe, Synchronisation & Sécurité
+  // 3. Dossier externe, Synchronisation & Sécurité (showUnsecuredBadge global Q20)
   const syncSec = mkSection(doc, t.t('modal1.sync_section'));
   let transportField: FieldController | null = null;
   const syncPanel = createGlobalSyncPanel({
@@ -439,25 +387,17 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
   syncPanel.render(draftPrefs.syncTransport, draftPrefs.rootFolderName);
   syncSec.appendChild(syncPanel.element);
 
-  const numSyncFields = [
-    ['sync_heartbeat', 'modal1.sync_heartbeat_label', 'syncHeartbeatSeconds', 5, 3600, 30],
-    ['max_local_backups', 'modal1.max_backups', 'maxLocalBackups', 1, 50, 10],
-    ['vault_autolock', 'modal1.vault_autolock_label', 'vaultAutoLockMinutes', 1, 240, 15],
-  ] as const;
-  for (const [name, key, prop, min, max, fallback] of numSyncFields) {
-    pushField(syncSec, {
-      name,
-      label: t.t(key),
-      control: 'number',
-      value: draftPrefs[prop],
-      min,
-      max,
-      onChange: (v) => {
-        draftPrefs = { ...draftPrefs, [prop]: clampInt(String(v), min, max, fallback) };
-        dirty = true;
-      },
-    });
-  }
+  pushField(syncSec, {
+    name: 'show_unsecured_badge',
+    label: t.t('modal1.security_badge_toggle'),
+    control: 'switch',
+    value: draftPrefs.showUnsecuredBadge ?? true,
+    onChange: (v) => {
+      draftPrefs = { ...draftPrefs, showUnsecuredBadge: Boolean(v) };
+      dirty = true;
+    },
+  });
+
   pushBtn(syncSec, {
     label: t.t('menu.backup_restore'),
     variant: 'neutral',
@@ -474,12 +414,16 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
     saveErrorEl.setAttribute('hidden', '');
     saveErrorEl.textContent = '';
     try {
-      await options.onSave({ profile: draftProfile, globalPrefs: draftPrefs });
-      saved = true;
+      const result = await options.onSave({ profile: draftProfile, globalPrefs: draftPrefs });
+      if (result === false) {
+        saveErrorEl.textContent = t.t('modal1.save_error_inline');
+        saveErrorEl.removeAttribute('hidden');
+        return;
+      }
       dirty = false;
       await modal.close('programmatic');
     } catch (err) {
-      const msg = err instanceof Error && err.message.trim() ? err.message.trim() : t.t('app.unknown_error');
+      const msg = err instanceof Error && err.message.trim() ? err.message.trim() : t.t('modal1.save_error_inline');
       saveErrorEl.textContent = msg;
       saveErrorEl.removeAttribute('hidden');
     } finally {
@@ -507,7 +451,6 @@ export function openGlobalSettingsModal(options: GlobalSettingsModalOptions): Mo
     onClose: (reason) => {
       unbindModalDnd();
       syncPanel.dispose();
-      if (!saved) applyTheme(initialTheme, doc, false);
       for (const f of fields) f.unmount();
       for (const b of [...btns, ...rowButtons]) b.unmount();
       options.onClose?.(reason);
