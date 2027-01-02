@@ -1,7 +1,8 @@
 /**
  * @file src/ui-kit/elementEditorModal.ts
  * @description Modale d'édition d'élément responsive 6 gabarits (`G.1` + `Choix D1`,
- *   strict DAG `ui-kit`, `Ctrl+S`/`Cmd+S`, garde dirty, Lecture seule strict).
+ *   strict DAG `ui-kit`, `0` import `recurrenceSummary*.ts` `C1-17`, verrou hiérarchique
+ *   `C3-3`, soumission `Enter` `Q10`, capacité `carnetPrimaryDateField`).
  */
 
 import type { CarnetToneId } from '../contracts/core.ts';
@@ -9,8 +10,7 @@ import type { FieldDefinition } from '../contracts/extensibility.ts';
 import type { FieldRegistryContract } from '../contracts/plugins.ts';
 import type { RecurrenceAnchorKey } from '../contracts/workerQueries.ts';
 import { i18n } from '../i18n/i18n.ts';
-import { readRecurrenceSummaryInput } from '../i18n/recurrenceSummary.ts';
-import { createButton, type ButtonController } from './button.ts';
+import type { ButtonController } from './button.ts';
 import { mkEl, resolveDoc } from './domUtils.ts';
 import {
   createElementEditorDraftBanner,
@@ -23,11 +23,13 @@ import {
 } from './elementEditorFields.ts';
 import { buildEditorSections } from './elementEditorSections.ts';
 import {
+  buildElementEditorFooter,
   cloneEditorDraft,
   createReadOnlyRow,
   hasEditorModule,
   mountBoundField,
-  toDraftAnchorSummaryRecord,
+  resolveDraftPrimaryDateIso,
+  validateElementEditorDraft,
   type ElementCategoryOption,
   type ElementEditorBriqueMounter,
   type ElementEditorDraft,
@@ -70,11 +72,14 @@ export interface ElementEditorModalOptions {
   readonly parentCandidates?: readonly ElementParentCandidate[];
   readonly descendantIds?: readonly string[];
   readonly categoryOptions?: readonly ElementCategoryOption[];
+  readonly categoryInstanceLabels?: Readonly<Record<string, string>>;
   readonly links?: readonly ElementLinkSummary[];
+  readonly allowCascadeDelete?: boolean;
   readonly onSave: (draft: ElementEditorDraft) => void | Promise<void>;
   readonly onDelete?: () => void | Promise<void>;
   readonly onEvaluateCapacity?: (dateLocal: string | null) => ElementEditorCapacityNotice | null;
   readonly onMountBriqueSection?: ElementEditorBriqueMounter;
+  readonly onFormatRecurrenceSummary?: (draft: ElementEditorDraft) => string | null;
   readonly onOpenLinkedRecord?: (recordId: string) => void;
   readonly onShare?: (draft: ElementEditorDraft) => void;
   readonly onCheckNearDuplicates?: (
@@ -99,10 +104,10 @@ export interface ElementEditorModalController {
   close(reason?: OverlayCloseReason): Promise<boolean>;
   isOpen(): boolean;
   getDraft(): ElementEditorDraft;
+  syncRecurrenceSummary(): void;
   readonly modal: ModalController;
 }
 
-const MAX_DURATION_MINUTES = 525_600;
 let editorSeq = 0;
 
 export function createElementEditorModal(
@@ -115,6 +120,8 @@ export function createElementEditorModal(
   const initialSnapshot = JSON.stringify(draft);
   const hasPriorites = hasEditorModule(options.enabledModules, 'priorites');
   const hasDurees = hasEditorModule(options.enabledModules, 'durees');
+  const primaryDateField: RecurrenceAnchorKey = options.carnetPrimaryDateField ?? 'start';
+  const activeDescendantCount = options.mode === 'edit' ? (options.descendantIds?.length ?? 0) : 0;
   const cleanups: Array<() => void> = [];
   const tzCleanups: Array<() => void> = [];
   const mountedButtons: ButtonController[] = [];
@@ -129,6 +136,7 @@ export function createElementEditorModal(
   let draftBanner: ElementEditorDraftBannerHandle | null = null;
   const dateListeners = new Set<() => void>();
   let sectionsHandle: ReturnType<typeof buildEditorSections> | null = null;
+
   const subscribeDatesChange = (listener: () => void): (() => void) => {
     dateListeners.add(listener);
     return () => {
@@ -137,16 +145,18 @@ export function createElementEditorModal(
   };
   const notifyDatesChange = (): void => {
     sectionsHandle?.syncRecurrenceSummary();
-    for (const listener of Array.from(dateListeners)) {
-      listener();
-    }
+    for (const listener of Array.from(dateListeners)) listener();
   };
   const notifyDraftChange = (): void => {
     if (!readOnly && !savedFlag && !disposed) {
       options.onDraftChange?.(cloneEditorDraft(draft));
     }
   };
-
+  const applyDraftPatch = (patch: Partial<ElementEditorDraft>): void => {
+    Object.assign(draft, patch);
+    saveErrorEl.setAttribute('hidden', '');
+    notifyDraftChange();
+  };
   const isDirty = (): boolean => !readOnly && !savedFlag && JSON.stringify(draft) !== initialSnapshot;
 
   const formRoot = mkEl(activeDoc, 'div', 'cami-editor-form') as HTMLDivElement;
@@ -155,11 +165,7 @@ export function createElementEditorModal(
   const essential = mkEl(activeDoc, 'div', 'cami-editor-essential') as HTMLDivElement;
   const grid = mkEl(activeDoc, 'div', 'cami-editor-grid') as HTMLDivElement;
   const tzRow = mkEl(activeDoc, 'div', 'cami-editor-tz-row') as HTMLDivElement;
-  const saveErrorEl = mkEl(
-    activeDoc,
-    'p',
-    'cami-callout-explain cami-editor-save-error'
-  ) as HTMLParagraphElement;
+  const saveErrorEl = mkEl(activeDoc, 'p', 'cami-callout-explain cami-editor-save-error') as HTMLParagraphElement;
   saveErrorEl.setAttribute('role', 'alert');
   saveErrorEl.setAttribute('hidden', '');
 
@@ -209,7 +215,8 @@ export function createElementEditorModal(
   };
 
   const updateCapacity = (): void => {
-    const notice = options.onEvaluateCapacity?.(draft.startLocal || draft.dueLocal || null) ?? null;
+    const primaryIso = resolveDraftPrimaryDateIso(draft, primaryDateField);
+    const notice = options.onEvaluateCapacity?.(primaryIso) ?? null;
     if (!notice) {
       capacityEl.setAttribute('hidden', '');
       capacityEl.textContent = '';
@@ -222,12 +229,7 @@ export function createElementEditorModal(
     capacityEl.removeAttribute('hidden');
   };
 
-  let refs: EssentialFieldRefs = {
-    titleField: null,
-    endField: null,
-    plannedField: null,
-    actualField: null,
-  };
+  let refs: EssentialFieldRefs = { titleField: null, endField: null };
   let sections!: ReturnType<typeof buildEditorSections>;
   let nearDupSlot: HTMLElement | null = null;
   let entitiesSlot: HTMLElement | null = null;
@@ -261,6 +263,19 @@ export function createElementEditorModal(
   };
 
   const mountFormBody = (): void => {
+    if (!readOnly && activeDescendantCount > 0) {
+      const hintEl = mkEl(
+        activeDoc,
+        'p',
+        'cami-callout-explain cami-editor-callout-warn',
+        i18n.t('editor.hierarchy_lock_hint', { count: activeDescendantCount })
+      );
+      hintEl.id = 'element-form-hierarchy-lock-hint';
+      hintEl.setAttribute('role', 'note');
+      hintEl.setAttribute('data-editor-hierarchy-lock-hint', 'true');
+      essential.appendChild(hintEl);
+    }
+
     const fieldsCtx = {
       doc: activeDoc,
       grid,
@@ -268,10 +283,16 @@ export function createElementEditorModal(
       readOnly,
       hasPriorites,
       hasDurees,
+      activeDescendantCount,
       statusOptions: options.statusOptions,
       priorityOptions: options.priorityOptions,
       cleanups,
+      onMountBriqueSection: options.onMountBriqueSection,
+      onPatch: applyDraftPatch,
       onTimeModeChange: () => {
+        if (draft.timeMode === 'none') {
+          refs.endField?.setError(null);
+        }
         renderTzRow();
         notifyDatesChange();
       },
@@ -279,13 +300,19 @@ export function createElementEditorModal(
         updateCapacity();
         notifyDatesChange();
       },
-      onDatesChange: notifyDatesChange,
+      onDatesChange: () => {
+        updateCapacity();
+        notifyDatesChange();
+      },
+      onSubmitTitle: () => {
+        void handleSave();
+      },
       onMutate: () => {
         saveErrorEl.setAttribute('hidden', '');
         notifyDraftChange();
       },
     };
-    refs = { titleField: null, endField: null, plannedField: null, actualField: null };
+    refs = { titleField: null, endField: null };
     if (readOnly) renderEssentialReadOnly(fieldsCtx);
     else refs = renderEssentialEditable(fieldsCtx);
 
@@ -363,21 +390,23 @@ export function createElementEditorModal(
       draft,
       readOnly,
       enabledModules: options.enabledModules,
-      carnetPrimaryDateField: options.carnetPrimaryDateField,
+      carnetPrimaryDateField: primaryDateField,
       parentCandidates: options.parentCandidates ?? [],
       descendantIds: new Set(options.descendantIds ?? []),
       categoryOptions: options.categoryOptions ?? [],
+      categoryInstanceLabels: options.categoryInstanceLabels,
       customFields: options.customFields ?? [],
       fieldRegistry: options.fieldRegistry,
       links: options.links ?? [],
       onMountBriqueSection: options.onMountBriqueSection,
+      onFormatRecurrenceSummary: options.onFormatRecurrenceSummary,
       subscribeDatesChange,
-      onDatesChange: notifyDatesChange,
-      onOpenLinkedRecord: options.onOpenLinkedRecord,
-      onPatch: (patch) => {
-        Object.assign(draft, patch);
-        notifyDraftChange();
+      onDatesChange: () => {
+        updateCapacity();
+        notifyDatesChange();
       },
+      onOpenLinkedRecord: options.onOpenLinkedRecord,
+      onPatch: applyDraftPatch,
       onMutate: () => {
         saveErrorEl.setAttribute('hidden', '');
         notifyDraftChange();
@@ -424,60 +453,22 @@ export function createElementEditorModal(
     );
   }
 
+  const showSaveError = (msg: string): void => {
+    saveErrorEl.textContent = msg;
+    saveErrorEl.removeAttribute('hidden');
+  };
+
   const validate = (): boolean => {
-    let ok = true;
     saveErrorEl.setAttribute('hidden', '');
     sections.setReminderError(null);
     refs.titleField?.setError(null);
     refs.endField?.setError(null);
-    refs.plannedField?.setError(null);
-    refs.actualField?.setError(null);
-    if (draft.title.trim().length === 0) {
-      refs.titleField?.setError(i18n.t('editor.error_title_required'));
-      ok = false;
-    }
-    if (draft.startLocal && draft.endLocal && draft.endLocal < draft.startLocal) {
-      refs.endField?.setError(i18n.t('editor.error_end_before_start'));
-      ok = false;
-    }
-    const invalidRem = draft.reminders.some(
-      (r) => r.kind === 'relative' && (typeof r.value !== 'number' || !Number.isFinite(r.value) || r.value < 0)
-    );
-    if (invalidRem) {
-      sections.setReminderError(i18n.t('editor.error_reminder_negative'));
-      ok = false;
-    }
-    if (hasDurees && draft.plannedMinutes != null) {
-      if (!Number.isFinite(draft.plannedMinutes) || draft.plannedMinutes < 0) {
-        refs.plannedField?.setError(i18n.t('editor.error_duration_negative'));
-        ok = false;
-      } else if (draft.plannedMinutes > MAX_DURATION_MINUTES) {
-        refs.plannedField?.setError(i18n.t('editor.error_duration_max', { max: MAX_DURATION_MINUTES }));
-        ok = false;
-      }
-    }
-    if (hasDurees && draft.actualMinutes != null) {
-      if (!Number.isFinite(draft.actualMinutes) || draft.actualMinutes < 0) {
-        refs.actualField?.setError(i18n.t('editor.error_duration_negative'));
-        ok = false;
-      } else if (draft.actualMinutes > MAX_DURATION_MINUTES) {
-        refs.actualField?.setError(i18n.t('editor.error_duration_max', { max: MAX_DURATION_MINUTES }));
-        ok = false;
-      }
-    }
-    if (hasEditorModule(options.enabledModules, 'recurrences')) {
-      const recCheck = readRecurrenceSummaryInput(
-        toDraftAnchorSummaryRecord(draft),
-        undefined,
-        options.carnetPrimaryDateField ?? 'start'
-      );
-      if (recCheck.input !== null && !recCheck.anchorDateIso) {
-        saveErrorEl.textContent = i18n.t('brique.recurrences.error_anchor_required');
-        saveErrorEl.removeAttribute('hidden');
-        ok = false;
-      }
-    }
-    return ok;
+    const res = validateElementEditorDraft(draft, options.enabledModules, primaryDateField);
+    if (res.titleError) refs.titleField?.setError(res.titleError);
+    if (res.endError) refs.endField?.setError(res.endError);
+    if (res.reminderError) sections.setReminderError(res.reminderError);
+    if (res.globalError) showSaveError(res.globalError);
+    return res.ok;
   };
 
   const handleSave = async (): Promise<void> => {
@@ -494,64 +485,24 @@ export function createElementEditorModal(
       savedFlag = true;
       await modalCtrl?.close('programmatic');
     } catch {
-      saveErrorEl.textContent = i18n.t('editor.error_save_failed');
-      saveErrorEl.removeAttribute('hidden');
+      showSaveError(i18n.t('editor.error_save_failed'));
     } finally {
       savingFlag = false;
     }
   };
 
-  const footer = mkEl(activeDoc, 'div', 'cami-editor-footer-row') as HTMLDivElement;
-  const hasFooter = !readOnly || Boolean(options.onShare);
-  if (hasFooter) {
-    const left = mkEl(activeDoc, 'div', 'cami-editor-footer-left');
-    const right = mkEl(activeDoc, 'div', 'cami-editor-footer-right');
-    if (!readOnly && options.mode === 'edit' && options.onDelete) {
-      const delBtn = createButton({
-        label: i18n.t('editor.delete_button'),
-        variant: 'danger',
-        trashIcon: true,
-        doc: activeDoc,
-        onClick: () => void options.onDelete?.(),
-      });
-      delBtn.element.setAttribute('data-editor-action', 'delete');
-      delBtn.mount(left);
-      mountedButtons.push(delBtn);
-    }
-    if (options.onShare) {
-      const shareBtn = createButton({
-        label: i18n.t('action.share'),
-        variant: 'neutral',
-        doc: activeDoc,
-        onClick: () => options.onShare?.(cloneEditorDraft(draft)),
-      });
-      shareBtn.element.setAttribute('data-editor-action', 'share');
-      shareBtn.mount(left);
-      mountedButtons.push(shareBtn);
-    }
-    if (!readOnly) {
-      const cancelBtn = createButton({
-        label: i18n.t('action.cancel'),
-        variant: 'neutral',
-        doc: activeDoc,
-        onClick: () => void modalCtrl?.close('close_button'),
-      });
-      cancelBtn.element.setAttribute('data-editor-action', 'cancel');
-      cancelBtn.mount(right);
-      mountedButtons.push(cancelBtn);
-      const saveBtn = createButton({
-        label: i18n.t('action.save'),
-        variant: 'primary',
-        doc: activeDoc,
-        onClick: () => void handleSave(),
-      });
-      saveBtn.element.setAttribute('data-editor-action', 'save');
-      saveBtn.mount(right);
-      mountedButtons.push(saveBtn);
-    }
-    footer.appendChild(left);
-    footer.appendChild(right);
-  }
+  const footer = buildElementEditorFooter({
+    doc: activeDoc,
+    readOnly,
+    mode: options.mode,
+    activeDescendantCount,
+    allowCascadeDelete: options.allowCascadeDelete,
+    mountedButtons,
+    onDelete: options.onDelete ? () => void options.onDelete?.() : undefined,
+    onShare: options.onShare ? () => options.onShare?.(cloneEditorDraft(draft)) : undefined,
+    onCancel: () => void modalCtrl?.close('close_button'),
+    onSave: () => void handleSave(),
+  });
 
   const cleanupAll = (): void => {
     if (disposed) return;
@@ -579,7 +530,7 @@ export function createElementEditorModal(
     title: i18n.t(titleKey),
     contextStamp,
     content: formRoot,
-    footer: hasFooter ? footer : undefined,
+    footer,
     className: 'cami-editor-modal',
     toneId: options.carnetToneId,
     isFormModal: !readOnly,
@@ -609,6 +560,9 @@ export function createElementEditorModal(
     ),
     isOpen: () => Boolean(modalCtrl?.isOpen()),
     getDraft: () => cloneEditorDraft(draft),
+    syncRecurrenceSummary: () => {
+      sectionsHandle?.syncRecurrenceSummary();
+    },
     get modal(): ModalController {
       return modalCtrl!;
     },

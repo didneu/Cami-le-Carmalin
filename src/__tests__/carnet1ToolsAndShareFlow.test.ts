@@ -506,14 +506,39 @@ test('4.1c.8 — Entités 6 langues, vCard 3.0, Partage (sms:/1500/vault_scope) 
     assert.equal(overLimit.uri, null);
     assert.equal(overLimit.requiresCopyFallback, true);
 
-    // 2. Carnet réel + fiche avec téléphone/adresse/URL + Modale 2 (mapProvider = google)
+    // 2. Carnet réel + champs personnalisés typés (C3-4) + texte libre non-heuristique en édition (C5-14)
     const space = await createRealCarnet(env);
-    const rec = makeRecord(
+    const spaceWithFields: CanonicalSpace = {
+      ...space,
+      payload: {
+        ...(space.payload ?? {}),
+        customFields: [
+          { fieldId: 'cf_tel', customLabel: 'Téléphone', type: 'phone', order: 0 },
+          { fieldId: 'cf_addr', customLabel: 'Adresse', type: 'address', order: 1 },
+        ],
+      },
+    };
+    assert.equal((await env.commandBus.dispatch({ kind: 'space.upsert', space: spaceWithFields })).ok, true);
+    const baseRec = makeRecord(
       space.id,
       'Plombier Martin',
       '2026-07-01',
-      'Tel +33 6 11 22 33 44 · 12 rue de la Paix, 75002 Paris · https://martin.example.fr'
+      'Texte libre ignoré en mode edit : https://heuristique-interdite.example.fr'
     );
+    const rec: CanonicalRecord = {
+      ...baseRec,
+      facets: {
+        ...baseRec.facets,
+        core: {
+          ...(baseRec.facets.core as JsonObject),
+          notes: 'Note libre ignorée : contact@interdit.example.fr',
+        },
+        custom: {
+          cf_tel: '+33 6 11 22 33 44',
+          cf_addr: '12 rue de la Paix, 75002 Paris',
+        },
+      },
+    };
     assert.equal((await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: space.id, record: rec })).ok, true);
 
     renderer = createRenderer(env);
@@ -546,7 +571,7 @@ test('4.1c.8 — Entités 6 langues, vCard 3.0, Partage (sms:/1500/vault_scope) 
     assert.equal(reopenedMapSel?.value, 'google');
     await reopened?.close('programmatic');
 
-    // Ouvrir la fiche via Arbitrage n°25 (clic titre -> actif + déplié, puis Modifier) -> vérifier puces entités + Partager
+    // Ouvrir la fiche -> vérifier puces typées (C3-4) et ZERO heuristique sur description/notes (C5-14)
     const titleBtn = env.root.querySelector('[data-list-title="true"]') as HTMLElement | null;
     assert.ok(titleBtn, 'Bouton titre de fiche présent dans ListView');
     titleBtn.click();
@@ -556,13 +581,24 @@ test('4.1c.8 — Entités 6 langues, vCard 3.0, Partage (sms:/1500/vault_scope) 
     editBtn.click();
     await waitUntil('modale fiche ouverte', () => env.harness.document.querySelector('.cami-editor-modal') !== null);
     await waitUntil(
-      'puces entités montées avec Google Maps',
+      'puces entités typées montées avec Google Maps',
       () => {
         const html = env.harness.document.querySelector('[data-editor-entities-host="true"]')?.innerHTML ?? '';
         return html.includes('google.com/maps') && html.includes('tel:');
       },
       80,
       15
+    );
+    const entitiesHtml = env.harness.document.querySelector('[data-editor-entities-host="true"]')?.innerHTML ?? '';
+    assert.equal(
+      entitiesHtml.includes('heuristique-interdite.example.fr'),
+      false,
+      'C5-14 : aucune détection heuristique sur description en mode edit'
+    );
+    assert.equal(
+      entitiesHtml.includes('interdit.example.fr'),
+      false,
+      'C5-14 : aucune détection heuristique sur notes en mode edit'
     );
 
     // Clic [ Partager ] dans la modale d'édition -> ouvre ShareChannelsPanel

@@ -22,6 +22,7 @@ import type { ViewFiltersState } from '../ui-kit/viewFiltersStateHelpers.ts';
 import type { CarnetViewHostController } from './carnetViewHost.ts';
 import { handleActionBarToggleDone } from './listCompletionHelpers.ts';
 import { buildDuplicateRecord, normalizeViewId } from './rendererHelpers.ts';
+import { buildCapacityEvaluator } from './rendererWorkspaceCycleHelpers.ts';
 import { createSpaceShell, isPlainObj } from './shellCarnetSettingsMapper.ts';
 import type { ShellModalsBridgeController } from './shellModalsBridge.ts';
 
@@ -139,26 +140,14 @@ export function executeActionBarCommand(deps: ActionBarDispatchDeps): void {
         readOnly: deps.readOnly,
         parentCandidates: items.map((r) => ({ id: r.id, title: r.title })),
         descendantIds,
+        onEvaluateCapacity: buildCapacityEvaluator(deps.space, items, deps.i18nSvc, rec.id),
         onSaved: (nextTitle) => {
           deps.actionBar?.activateRecord(recId, nextTitle);
         },
-        onDelete: deps.readOnly
-          ? undefined
-          : async () => {
-            const res = await deps.runInternalDispatch(() => deps.commandBus.dispatch({
-              kind: 'record.trash',
-              targetCarnetId: deps.activeCarnetId,
-              recordIds: [rec.id],
-            }));
-            if (!res.ok) {
-              deps.pushBlockedResult(res);
-              throw new Error(res.code);
-            }
-            deps.actionBar?.deactivateRecord();
-            deps.actionBar?.clearSelection();
-            deps.pushUndoToast('workspace.element_trashed');
-            await deps.requestRefresh();
-          },
+        onDeleted: () => {
+          deps.actionBar?.deactivateRecord();
+          deps.actionBar?.clearSelection();
+        },
       });
     });
     return;

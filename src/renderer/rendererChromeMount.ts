@@ -53,11 +53,8 @@ import {
   createCarnetViewHost,
   type CarnetViewHostController,
 } from './carnetViewHost.ts';
-import {
-  createBlankCanonicalRecord,
-  detectIsSmallViewport,
-  readNonEmptyStr,
-} from './rendererHelpers.ts';
+import { detectIsSmallViewport } from './rendererHelpers.ts';
+import { buildCapacityEvaluator } from './rendererWorkspaceCycleHelpers.ts';
 import { applyAndPersistComfortDevicePrefs } from './rendererPreferences.ts';
 import {
   executeActionBarCommand,
@@ -408,15 +405,21 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
           includeTrashed: false,
           limit: 80,
           offset: 0,
-        }).then((pageRes) => {
+        }).then(async (pageRes) => {
           if (p.isDisposed()) return;
+          const { buildInheritedCategoryFilterMap } = await import('./carnetEditorToolsHelpers.ts');
+          if (p.isDisposed()) return;
+          const items = pageRes.page.items;
+          const filtersState = p.getFiltersState();
           viewHost.openEditorModal({
             doc: p.doc,
             mode: 'create',
             space,
             activeTableId: p.getActiveTableId(),
             readOnly: false,
-            parentCandidates: pageRes.page.items.map((r) => ({ id: r.id, title: r.title })),
+            inheritedCategoryIdsByFacet: buildInheritedCategoryFilterMap(space, filtersState.categoryFilter),
+            parentCandidates: items.map((r) => ({ id: r.id, title: r.title })),
+            onEvaluateCapacity: buildCapacityEvaluator(space, items, p.i18nSvc),
           });
         });
       } else if (actionId === 'quick_voice' && !p.getReadOnly() && !p.getIncludeTrashed() && space) {
@@ -424,18 +427,32 @@ export function buildShellChrome(p: BuildShellChromeParams): BuiltShellChrome {
         void import('./quickVoiceCreate.ts').then(({ startQuickVoiceCreate }) => {
           if (p.isDisposed()) return;
           return startQuickVoiceCreate({
-            win: p.win, doc: p.doc, stack: p.stack, i18nService: p.i18nSvc, triggerEl,
+            win: p.win,
+            doc: p.doc,
+            stack: p.stack,
+            i18nService: p.i18nSvc,
+            triggerEl,
+            onNotifyError: (reasonKey) => {
+              notifications.push({
+                id: `voice-err-${p.nowFn()}`,
+                level: 'blocked',
+                titleKey: reasonKey,
+                persistent: false,
+              });
+            },
             onCreateNouveau: async (title) => {
               const clean = title.trim();
               if (!clean) return false;
-              const rec = createBlankCanonicalRecord({
-                ownerCarnetId: space.id,
-                tableId: p.getActiveTableId(),
+              const { buildQuickCreateCanonicalRecord } = await import('./carnetEditorToolsHelpers.ts');
+              const rec = buildQuickCreateCanonicalRecord({
+                space,
+                activeTableId: p.getActiveTableId(),
                 title: clean,
                 statusCode: 'nouveau',
-                priorityCode: readNonEmptyStr(space.payload?.defaultPriority, 'normale') as CanonicalRecord['priorityCode'],
                 actorId: p.userContext.getActiveUser()?.userId ?? null,
                 timestampMs: p.nowFn(),
+                categoryFilter: p.getFiltersState().categoryFilter,
+                applyPrefillAndFilter: true,
               });
               const out = await p.runInternalDispatch(() => p.commandBus.dispatch({
                 kind: 'record.create',

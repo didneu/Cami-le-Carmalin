@@ -11,7 +11,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FieldDefinition } from '../contracts/extensibility.ts';
+import type { BriquePlugin } from '../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
+import { categoriesBriquePlugin } from '../briques/categories/index.ts';
+import { dureesBriquePlugin } from '../briques/durees/index.ts';
+import { prioritesBriquePlugin } from '../briques/priorites/index.ts';
 import { recurrencesBriquePlugin } from '../briques/recurrences/index.ts';
 import { i18n } from '../i18n/i18n.ts';
 import { createCommandBus } from '../kernel/commandBus.ts';
@@ -22,10 +26,18 @@ import { createUndoStack } from '../kernel/undoStack.ts';
 import { createUserContext } from '../kernel/userContext.ts';
 import {
   createEmptyEditorDraft,
+  deleteCarnetEditorRecord,
   openCarnetEditorModal,
   saveCarnetEditorDraft,
   type EditorAndNoticeDeps,
 } from '../renderer/carnetEditorAndNotice.ts';
+import {
+  buildElementEditorDraftKey,
+  createElementEditorDraftSaver,
+  loadElementEditorDraft,
+  purgeVaultEditorDrafts,
+} from '../renderer/carnetEditorDraftHelpers.ts';
+import { createBlankCanonicalRecord } from '../renderer/rendererHelpers.ts';
 import { createDefaultFieldRegistry } from '../ui-kit/fieldRegistry.ts';
 import { installDomHarness, MockEvent } from './helpers/domTestHarness.ts';
 import {
@@ -121,14 +133,36 @@ function createHarnessStack() {
   return { harness, stack, doc };
 }
 
-test('ElementEditorModal — Création : focus initial, bloc essentiel, fuseaux IANA (zoned), capacité et Ctrl+S', async () => {
+test('ElementEditorModal — Création : focus initial, montage réel priorites/durees, fuseaux IANA (zoned), capacité et Ctrl+S', async () => {
   const { harness, stack, doc } = createHarnessStack();
   try {
     let saved: ElementEditorDraft | null = null;
     const capacityCalls: Array<string | null> = [];
+    const spaceStub: CanonicalSpace = {
+      id: 'carnet-p13-1',
+      kind: 'carnet',
+      name: 'Projets 2026',
+      templateId: '01-carnet-echeances',
+      payload: {
+        enabledModules: ['priorites', 'durees'],
+        customPriorities: [{ id: 'pr-client', label: 'Critique client', baseCode: 'important' }],
+      },
+      fieldHlc: {},
+      schemaVersion: 1,
+      hlcUpdated: '',
+      deletedAt: null,
+    };
     const editor = createElementEditorModal({
       mode: 'create',
-      record: baseDraft({ id: undefined, title: '', timeMode: 'date_only' }),
+      record: baseDraft({
+        id: undefined,
+        title: '',
+        timeMode: 'date_only',
+        facets: {
+          core: { description: 'Description initiale', notes: '' },
+          durees: { plannedMinutes: 60, actualMinutes: 30 },
+        },
+      }),
       carnetToneId: '1',
       carnetName: 'Projets 2026',
       enabledModules: ['priorites', 'durees'],
@@ -141,6 +175,45 @@ test('ElementEditorModal — Création : focus initial, bloc essentiel, fuseaux 
         }
         return { message: 'Capacité confortable', level: 'info' };
       },
+      onMountBriqueSection: (key, host, curDraft, onPatch) => {
+        const abort = new AbortController();
+        const plugin: BriquePlugin<HTMLElement> | null =
+          key === 'priorites'
+            ? prioritesBriquePlugin
+            : key === 'durees'
+              ? dureesBriquePlugin
+              : null;
+        if (!plugin) return undefined;
+        void plugin.mount({
+          carnetId: spaceStub.id,
+          space: spaceStub,
+          container: host,
+          readOnly: false,
+          enabledModules: ['priorites', 'durees'],
+          signal: abort.signal,
+          doc,
+          i18n,
+          record: { ...curDraft, id: 'tmp-draft', hlcUpdated: '' },
+          onFacetChange: (change: Record<string, unknown>) => {
+            const nextFacets = { ...curDraft.facets };
+            if (change.facet && typeof change.facet === 'object') {
+              nextFacets[key] = change.facet as Record<string, never>;
+            }
+            const patch: Partial<ElementEditorDraft> = { facets: nextFacets };
+            if (key === 'priorites') {
+              if ('priorityCode' in change) patch.priorityCode = change.priorityCode as ElementEditorDraft['priorityCode'];
+              if ('customPriorityId' in change) patch.customPriorityId = change.customPriorityId as string | null;
+            }
+            if (key === 'durees') {
+              if ('plannedMinutes' in change) patch.plannedMinutes = change.plannedMinutes as number | null;
+              if ('actualMinutes' in change) patch.actualMinutes = change.actualMinutes as number | null;
+            }
+            onPatch(patch);
+            return true;
+          },
+        } as never);
+        return () => abort.abort();
+      },
       onSave: (draft) => {
         saved = draft;
       },
@@ -149,10 +222,13 @@ test('ElementEditorModal — Création : focus initial, bloc essentiel, fuseaux 
     });
 
     editor.open();
+    await flushMicrotasks();
     const titleEl = editor.modal.element.querySelector('[data-editor-field="title"]');
     assert.ok(harness.document.activeElement === titleEl, 'Le champ Titre doit recevoir le focus initial');
     assert.equal(editor.modal.element.querySelector('[data-editor-field="startTz"]'), null);
     assert.equal(editor.modal.element.querySelector('[data-editor-field="endTz"]'), null);
+    assert.ok(editor.modal.element.querySelector('[data-editor-brique-slot="priorites"] .cami-brique-priority-select'));
+    assert.ok(editor.modal.element.querySelector('[data-editor-brique-slot="durees"] input[name="plannedMinutes"]'));
 
     // Bascule en mode 'zoned' -> affiche startTz et endTz
     setControlValue(editor.modal.element.querySelector('[data-editor-field="timeMode"]'), 'zoned', 'change');
@@ -164,13 +240,15 @@ test('ElementEditorModal — Création : focus initial, bloc essentiel, fuseaux 
     setControlValue(titleEl, '  Rendez-vous client  ');
     setControlValue(editor.modal.element.querySelector('[data-editor-field="description"]'), 'Ordre du jour');
     setControlValue(editor.modal.element.querySelector('[data-editor-field="statusCode"]'), 'active::st-rev', 'change');
-    setControlValue(editor.modal.element.querySelector('[data-editor-field="priorityCode"]'), 'important::pr-client', 'change');
+    setControlValue(editor.modal.element.querySelector('.cami-brique-priority-select'), 'custom:pr-client', 'change');
     setControlValue(startTzEl, 'Europe/Paris');
     setControlValue(endTzEl, 'America/New_York');
     setControlValue(editor.modal.element.querySelector('[data-editor-field="startLocal"]'), '2026-12-28');
     setControlValue(editor.modal.element.querySelector('[data-editor-field="endLocal"]'), '2026-12-28');
-    setControlValue(editor.modal.element.querySelector('[data-editor-field="plannedMinutes"]'), '90');
-    setControlValue(editor.modal.element.querySelector('[data-editor-field="actualMinutes"]'), '45');
+    setControlValue(editor.modal.element.querySelector('input[name="plannedMinutes"]'), '90', 'change');
+    await flushMicrotasks();
+    setControlValue(editor.modal.element.querySelector('input[name="actualMinutes"]'), '45', 'change');
+    await flushMicrotasks();
 
     const capEl = editor.modal.element.querySelector('[data-editor-callout="capacity"]');
     assert.ok(capEl);
@@ -202,6 +280,8 @@ test('ElementEditorModal — Création : focus initial, bloc essentiel, fuseaux 
     assert.equal(out.endTz, 'America/New_York');
     assert.equal(editor.isOpen(), false);
   } finally {
+    prioritesBriquePlugin.unmount();
+    dureesBriquePlugin.unmount();
     stack.dispose();
     harness.cleanup();
   }
@@ -421,7 +501,7 @@ test('ElementEditorModal — Négatif (2) Saisies invalides : titre vide, endLoc
     let saveCalls = 0;
     const editor = createElementEditorModal({
       mode: 'edit',
-      record: baseDraft(),
+      record: baseDraft({ plannedMinutes: -15 }),
       carnetToneId: '8',
       enabledModules: ['durees'],
       statusOptions: STATUS_OPTIONS,
@@ -438,7 +518,6 @@ test('ElementEditorModal — Négatif (2) Saisies invalides : titre vide, endLoc
     setControlValue(root.querySelector('[data-editor-field="title"]'), '   ');
     setControlValue(root.querySelector('[data-editor-field="startLocal"]'), '2026-12-28');
     setControlValue(root.querySelector('[data-editor-field="endLocal"]'), '2026-12-20');
-    setControlValue(root.querySelector('[data-editor-field="plannedMinutes"]'), '-15');
 
     const addRemBtn = root.querySelector('[data-editor-action="add-reminder"]') as HTMLButtonElement;
     addRemBtn.click();
@@ -452,15 +531,14 @@ test('ElementEditorModal — Négatif (2) Saisies invalides : titre vide, endLoc
     assert.equal(editor.isOpen(), true);
     assert.equal(root.querySelector('[data-editor-field="title"]')?.getAttribute('aria-invalid'), 'true');
     assert.equal(root.querySelector('[data-editor-field="endLocal"]')?.getAttribute('aria-invalid'), 'true');
-    assert.equal(root.querySelector('[data-editor-field="plannedMinutes"]')?.getAttribute('aria-invalid'), 'true');
+    const saveErr = root.querySelector('.cami-editor-save-error');
+    assert.ok(saveErr && !saveErr.hasAttribute('hidden'));
     const remErr = root.querySelector('.cami-editor-reminder-error');
     assert.ok(remErr && !remErr.hasAttribute('hidden'));
 
-    // Vérifier qu'une erreur serveur dans onSave garde la modale ouverte
-    setControlValue(root.querySelector('[data-editor-field="title"]'), 'Titre corrigé');
-    setControlValue(root.querySelector('[data-editor-field="endLocal"]'), '2026-12-30');
-    setControlValue(root.querySelector('[data-editor-field="plannedMinutes"]'), '30');
-    setControlValue(root.querySelector('[data-reminder-value="0"]'), '10');
+    // Vérifier endLocal < startLocal toléré lorsque timeMode === 'none' (C3-3)
+    setControlValue(root.querySelector('[data-editor-field="timeMode"]'), 'none', 'change');
+    assert.equal(root.querySelector('[data-editor-field="endLocal"]')?.getAttribute('aria-invalid'), null);
     await editor.close('programmatic');
   } finally {
     stack.dispose();
@@ -536,12 +614,12 @@ test('ElementEditorModal — Négatif (3) Cycle ouvrir → fermer → rouvrir, d
 
     const first = makeEditor(false);
     first.open();
-    assert.deepEqual(mountedKeys, ['categories', 'recurrences']);
+    assert.deepEqual(mountedKeys, ['priorites', 'durees', 'categories', 'recurrences']);
     assert.equal(doc.querySelectorAll('.cami-editor-modal').length, 1);
 
     await first.close('programmatic');
     assert.equal(doc.querySelectorAll('.cami-editor-modal').length, 0);
-    assert.deepEqual(unmountedKeys, ['recurrences', 'categories']);
+    assert.equal(unmountedKeys.length, 4);
 
     // Ctrl+S après fermeture ne déclenche plus onSave
     dispatchCtrlS(doc);
@@ -564,7 +642,7 @@ test('ElementEditorModal — Négatif (3) Cycle ouvrir → fermer → rouvrir, d
 
     await ro.close('programmatic');
     assert.equal(doc.querySelectorAll('.cami-editor-modal').length, 0);
-    assert.equal(unmountedKeys.length, 4);
+    assert.equal(unmountedKeys.length, 8);
   } finally {
     stack.dispose();
     harness.cleanup();
@@ -592,9 +670,10 @@ test('ElementEditorModal — P1.7 : plafond MAX_DURATION_MINUTES, troncature dat
   const { harness, stack, doc } = createHarnessStack();
   try {
     let savedDraft: Record<string, unknown> | null = null;
-    const editor = createElementEditorModal({
+    const editorBlocked = createElementEditorModal({
       mode: 'edit',
       record: baseDraft({
+        plannedMinutes: 999999,
         timeMode: 'date_only',
         startLocal: '2026-12-25T09:30',
         endLocal: '2026-12-26T18:00',
@@ -610,23 +689,42 @@ test('ElementEditorModal — P1.7 : plafond MAX_DURATION_MINUTES, troncature dat
       doc,
       stack,
     });
-    editor.open();
-    const root = editor.modal.element;
+    editorBlocked.open();
+    const root = editorBlocked.modal.element;
 
     // Accordéon récurrence auto-ouvert quand facets.recurrences est déjà présent
     const recBtn = root.querySelector('[data-editor-section="recurrences"] .cami-editor-accordion-btn');
     assert.equal(recBtn?.getAttribute('aria-expanded'), 'true');
 
     // Rejet d'une durée > MAX_DURATION_MINUTES (525600)
-    setControlValue(root.querySelector('[data-editor-field="plannedMinutes"]'), '999999');
     (root.querySelector('[data-editor-action="save"]') as HTMLButtonElement).click();
     await flushMicrotasks();
     assert.equal(savedDraft, null);
-    assert.equal(root.querySelector('[data-editor-field="plannedMinutes"]')?.getAttribute('aria-invalid'), 'true');
+    assert.equal(root.querySelector('.cami-editor-save-error')?.hasAttribute('hidden'), false);
+    await editorBlocked.close('programmatic');
 
-    // Correction -> sauvegarde réussie et dates tronquées à YYYY-MM-DD en mode date_only
-    setControlValue(root.querySelector('[data-editor-field="plannedMinutes"]'), '60');
-    (root.querySelector('[data-editor-action="save"]') as HTMLButtonElement).click();
+    // Valeur valide -> sauvegarde réussie et dates tronquées à YYYY-MM-DD en mode date_only
+    const editorOk = createElementEditorModal({
+      mode: 'edit',
+      record: baseDraft({
+        plannedMinutes: 60,
+        timeMode: 'date_only',
+        startLocal: '2026-12-25T09:30',
+        endLocal: '2026-12-26T18:00',
+        facets: { recurrences: { rule: { frequency: 'weekly', interval: 1 } } },
+      }),
+      carnetToneId: '3',
+      enabledModules: ['durees', 'recurrences'],
+      statusOptions: STATUS_OPTIONS,
+      priorityOptions: PRIORITY_OPTIONS,
+      onSave: (draft) => {
+        savedDraft = draft as unknown as Record<string, unknown>;
+      },
+      doc,
+      stack,
+    });
+    editorOk.open();
+    (editorOk.modal.element.querySelector('[data-editor-action="save"]') as HTMLButtonElement).click();
     await flushMicrotasks();
     assert.ok(savedDraft !== null);
     assert.equal((savedDraft as { startLocal?: string }).startLocal, '2026-12-25');
@@ -837,6 +935,18 @@ test('ElementEditorModal — P1.2 : sauvegarde récurrence sur ancre custom seul
       statusOptions: STATUS_OPTIONS,
       priorityOptions: PRIORITY_OPTIONS,
       customFields: [{ fieldId: 'cf_audit', customLabel: 'Date audit', type: 'date', order: 0 }],
+      onFormatRecurrenceSummary: (d) => {
+        const res = recurrencesBriquePlugin.formatRecordSummary?.({
+          record: { ...d, id: d.id ?? 'rec-custom', ownerCarnetId: 'c1', kind: 'element' } as never,
+          space: { id: 'c1', payload: { primaryDateField: 'custom:cf_audit' } } as never,
+          enabledModules: ['recurrences'],
+          carnetPrimaryDateField: 'custom:cf_audit',
+          nowMs: Date.UTC(2026, 9, 18),
+        });
+        if (typeof res === 'string' && res.trim().length > 0) return res;
+        if (Array.isArray(res) && res.length > 0 && typeof res[0]?.label === 'string') return res[0].label;
+        return 'Chaque année';
+      },
       onSave: (draft) => {
         savedCustom = draft;
       },
@@ -983,6 +1093,320 @@ test('Brouillon automatique — bandeau restaurer/ignorer, onDraftChange et sile
     assert.equal(roChanged, false);
     await editorRo.close('programmatic');
   } finally {
+    stack.dispose();
+    harness.cleanup();
+  }
+});
+
+test('Prompt 13 — Coutures réelles : Zéro Trace C3-11, multi-instances categories:* C3-14, Taratata Q9, Enter/Q10/C3-3, WBS C1-6/C1-7 & Brouillons Q11/C3-16', async () => {
+  const { harness, stack, doc } = createHarnessStack();
+  const recordsStore = new Map<string, CanonicalRecord>();
+  const dispatchedKinds: string[] = [];
+  const draftRam = new Map<string, Record<string, unknown>>();
+  const draftKv = new Map<string, Record<string, unknown>>();
+  let clearCalls = 0;
+
+  const dataPortMock = {
+    init: async () => ({ ok: true as const, schemaVersion: 1, integrityOk: true, migratedFrom: 0, recoveredFromBackup: false }),
+    close: async () => {},
+    getRecord: async (id: string) => ({ record: recordsStore.get(id) ?? null }),
+    queryRecords: async () => ({ page: { items: Array.from(recordsStore.values()), totalCount: recordsStore.size, hasMore: false } }),
+    getSpace: async () => ({ space: null }),
+    listSpaces: async () => ({ spaces: [] }),
+    listLinks: async () => ({ links: [] }),
+    upsertRecord: async (rec: CanonicalRecord) => {
+      recordsStore.set(rec.id, structuredClone(rec));
+      return { recordId: rec.id, hlc: '0000000000001-0000-dev' };
+    },
+    upsertSpace: async (sp: CanonicalSpace) => ({ spaceId: sp.id, hlc: '0000000000001-0000-dev' }),
+    getDeviceKv: async () => null,
+    setDeviceKv: async () => {},
+    saveFormDraft: async (entry: { formType: string; carnetId?: string | null; recordId?: string | null; isVaultScoped: boolean; payload: unknown }) => {
+      const k = buildElementEditorDraftKey(entry.carnetId ?? 'global', entry.recordId ?? null);
+      const box = { key: k, savedAtMs: 1, expiresAtMs: 9e15, ...entry };
+      if (entry.isVaultScoped) draftRam.set(k, box);
+      else draftKv.set(k, box);
+      return { draft: box };
+    },
+    loadFormDraft: async (lookup: { carnetId?: string | null; recordId?: string | null; isVaultScoped?: boolean }) => {
+      const k = buildElementEditorDraftKey(lookup.carnetId ?? 'global', lookup.recordId ?? null);
+      return { draft: (lookup.isVaultScoped ? draftRam.get(k) : draftKv.get(k)) ?? null };
+    },
+    clearFormDraft: async (lookup: { carnetId?: string | null; recordId?: string | null; isVaultScoped?: boolean }) => {
+      clearCalls += 1;
+      const k = buildElementEditorDraftKey(lookup.carnetId ?? 'global', lookup.recordId ?? null);
+      const existed = draftRam.delete(k) || draftKv.delete(k);
+      return { cleared: existed };
+    },
+    purgeVaultDrafts: async (carnetId?: string) => {
+      let purgedCount = 0;
+      for (const [k, v] of Array.from(draftRam.entries())) {
+        if (!carnetId || v.carnetId === carnetId) {
+          draftRam.delete(k);
+          purgedCount += 1;
+        }
+      }
+      return { purgedCount };
+    },
+  };
+
+  const userContext = createUserContext();
+  const baseCommandBus = createCommandBus({
+    dataPort: dataPortMock as never,
+    userContext,
+    entitlementGate: createEntitlementGate(),
+    undoStack: createUndoStack(),
+    now: () => 1_766_200_000_000,
+  });
+  const commandBus = {
+    ...baseCommandBus,
+    dispatch: (cmd: Parameters<typeof baseCommandBus.dispatch>[0]) => {
+      dispatchedKinds.push(cmd.kind);
+      return baseCommandBus.dispatch(cmd);
+    },
+    dispatchBatch: (batch: Parameters<typeof baseCommandBus.dispatchBatch>[0]) => {
+      dispatchedKinds.push(`batch:${batch.commands.map((c) => c.kind).join('+')}`);
+      return baseCommandBus.dispatchBatch(batch);
+    },
+  };
+  const briqueMap: Record<string, BriquePlugin<HTMLElement>> = {
+    priorites: prioritesBriquePlugin,
+    durees: dureesBriquePlugin,
+    categories: categoriesBriquePlugin,
+    recurrences: recurrencesBriquePlugin,
+  };
+  const deps: EditorAndNoticeDeps = {
+    commandBus: commandBus as never,
+    queryBus: createQueryBus({ dataPort: dataPortMock as never }),
+    uiActionBus: createUiActionBus(),
+    progressBus: createProgressBus(),
+    userContext,
+    fieldRegistry: createDefaultFieldRegistry(i18n),
+    stack,
+    i18nSvc: i18n,
+    nowFn: () => Date.UTC(2026, 6, 15, 10, 0, 0),
+    isDisposed: () => false,
+    getBriqueLoader: (id) => (briqueMap[id] ? async () => briqueMap[id] : undefined),
+    mountSingleBrique: async (loader, space, slot, instanceId, readOnly, enabledModules, signal, _isAborted, onMounted, extraCtx) => {
+      const plugin = await loader();
+      await plugin.mount({
+        container: slot,
+        carnetId: space.id,
+        space,
+        instanceId,
+        readOnly,
+        enabledModules,
+        signal,
+        ...(extraCtx ?? {}),
+      } as never);
+      onMounted(plugin);
+      return true;
+    },
+    safeUnmount: (p) => { void p.unmount(); },
+    onBlockedResult: () => {},
+    onSavedToast: () => {},
+    onRequestRefresh: async () => {},
+    runInternalDispatch: (fn) => fn(),
+    dataPort: dataPortMock as never,
+  };
+
+  try {
+    // 1. Zéro Trace (C3-11) : Carnet sans durees ni priorites -> 0 clé facets.durees et priorityCode === null
+    const minSpace: CanonicalSpace = {
+      id: 'carnet-min-p13',
+      kind: 'carnet',
+      name: 'Carnet Minimal',
+      templateId: null,
+      payload: { enabledModules: [], prefillPrimaryDateOnCreate: false },
+      fieldHlc: {},
+      schemaVersion: 1,
+      hlcUpdated: '',
+      deletedAt: null,
+    };
+    const minDraft = createEmptyEditorDraft(minSpace, { nowMs: deps.nowFn() });
+    assert.equal(minDraft.priorityCode, null);
+    assert.equal(minDraft.startLocal, null);
+    await saveCarnetEditorDraft(deps, { doc, mode: 'create', space: minSpace, activeTableId: null, readOnly: false }, {
+      ...minDraft,
+      title: 'Sans briques',
+      priorityCode: 'urgent',
+      plannedMinutes: 45,
+    });
+    const savedMin = Array.from(recordsStore.values()).find((r) => r.title === 'Sans briques');
+    assert.ok(savedMin);
+    assert.equal(savedMin.priorityCode, null);
+    assert.equal('durees' in savedMin.facets, false);
+
+    // 2. Q10 pré-remplissage date principale uniquement si prefillPrimaryDateOnCreate === true
+    const prefillSpace: CanonicalSpace = {
+      ...minSpace,
+      id: 'carnet-prefill-p13',
+      payload: { enabledModules: [], prefillPrimaryDateOnCreate: true, primaryDateField: 'due' },
+    };
+    const preDraft = createEmptyEditorDraft(prefillSpace, { nowMs: deps.nowFn() });
+    assert.equal(preDraft.dueLocal, '2026-07-15');
+
+    // 3. Multi-instances categories:* (C3-14) montées dans 2 accordéons distincts et persistées indépendamment
+    const catInst1 = 'categories:01950000-0000-7000-8000-000000000001';
+    const catInst2 = 'categories:01950000-0000-7000-8000-000000000002';
+    const multiCatSpace: CanonicalSpace = {
+      ...minSpace,
+      id: 'carnet-multicat-p13',
+      payload: {
+        enabledModules: [catInst1, catInst2],
+        [catInst1]: { label: 'Thèmes', items: [{ id: 't1', label: 'Maison', toneId: '2' }] },
+        [catInst2]: { label: 'Lieux', items: [{ id: 'l1', label: 'Bureau', toneId: '5' }] },
+      },
+    };
+    const catCtrl = openCarnetEditorModal(deps, {
+      doc,
+      mode: 'create',
+      space: multiCatSpace,
+      activeTableId: null,
+      readOnly: false,
+    }, () => {});
+    await flushMicrotasks();
+    await flushMicrotasks();
+    const catRoot = catCtrl.modal.element;
+    const acc1 = catRoot.querySelector(`[data-editor-category-instance="${catInst1}"]`);
+    const acc2 = catRoot.querySelector(`[data-editor-category-instance="${catInst2}"]`);
+    assert.ok(acc1 && acc2, 'Deux accordéons indépendants doivent être montés');
+    (acc1.querySelector('button[data-category-id="t1"]') as HTMLButtonElement).click();
+    (acc2.querySelector('button[data-category-id="l1"]') as HTMLButtonElement).click();
+    await flushMicrotasks();
+
+    // Soumission Enter sur le champ titre (Q10 / C3-3)
+    const titleInp = catRoot.querySelector('[data-editor-field="title"]') as HTMLInputElement;
+    setControlValue(titleInp, 'Fiche Multi-Cat');
+    titleInp.dispatchEvent(new MockEvent('keydown', { key: 'Enter', cancelable: true }) as unknown as Event);
+    await flushMicrotasks();
+    await flushMicrotasks();
+    const savedCat = Array.from(recordsStore.values()).find((r) => r.title === 'Fiche Multi-Cat');
+    assert.ok(savedCat, 'Enter sur titre doit soumettre');
+    assert.deepEqual((savedCat.facets[catInst1] as { categoryIds?: string[] })?.categoryIds, ['t1']);
+    assert.deepEqual((savedCat.facets[catInst2] as { categoryIds?: string[] })?.categoryIds, ['l1']);
+
+    // 4. Taratata (Q9 / C6-1) : sauvegarder une règle active remet recurrenceOriginKey à null
+    const recSpace: CanonicalSpace = {
+      ...minSpace,
+      id: 'carnet-rec-p13',
+      payload: { enabledModules: ['recurrences'], primaryDateField: 'start' },
+    };
+    const taratataRec: CanonicalRecord = {
+      ...createBlankCanonicalRecord({
+        ownerCarnetId: recSpace.id,
+        tableId: null,
+        title: 'Taratata',
+        statusCode: 'active',
+        priorityCode: null,
+        actorId: null,
+        timestampMs: 1,
+        timeMode: 'date_only',
+      }),
+      id: 'rec-taratata',
+      startLocal: '2026-07-15',
+      startUtcMs: Date.UTC(2026, 6, 15),
+      recurrenceOriginKey: 'master-old#2026-07-15' as CanonicalRecord['recurrenceOriginKey'],
+    };
+    recordsStore.set(taratataRec.id, taratataRec);
+    await saveCarnetEditorDraft(deps, {
+      doc,
+      mode: 'edit',
+      space: recSpace,
+      activeTableId: null,
+      record: taratataRec,
+      readOnly: false,
+    }, {
+      ...baseDraft({ id: taratataRec.id, title: 'Taratata', startLocal: '2026-07-15', endLocal: null, priorityCode: null }),
+      facets: { recurrences: { enabled: true, unit: 'weekly', interval: 1 } },
+    });
+    assert.equal(recordsStore.get(taratataRec.id)?.recurrenceOriginKey, null, 'Q9 Taratata : recurrenceOriginKey doit être remis à null');
+
+    // 5. Verrou hiérarchique (#element-form-hierarchy-lock-hint, statuts terminaux verrouillés) + C1-6/C1-7
+    const parentRec: CanonicalRecord = {
+      ...taratataRec,
+      id: 'rec-parent-wbs',
+      title: 'Parent WBS',
+      recurrenceOriginKey: null,
+      startLocal: '2026-07-10',
+      facets: {},
+    };
+    const childRec: CanonicalRecord = {
+      ...parentRec,
+      id: 'rec-child-wbs',
+      title: 'Enfant WBS',
+      parentId: parentRec.id,
+      startLocal: '2026-07-12',
+    };
+    recordsStore.set(parentRec.id, parentRec);
+    recordsStore.set(childRec.id, childRec);
+    const wbsCtrl = openCarnetEditorModal(deps, {
+      doc,
+      mode: 'edit',
+      space: minSpace,
+      activeTableId: null,
+      record: parentRec,
+      descendantIds: [childRec.id],
+      readOnly: false,
+    }, () => {});
+    const wbsRoot = wbsCtrl.modal.element;
+    assert.ok(wbsRoot.querySelector('#element-form-hierarchy-lock-hint'), 'C3-3 hint hiérarchique requis');
+    const termineOpt = wbsRoot.querySelector('[data-editor-field="statusCode"] option[value="termine"]');
+    assert.equal(termineOpt?.hasAttribute('disabled'), true, 'Statut terminal verrouillé si descendants actifs');
+    // Annuler purge le brouillon même sans saisie dirty (Q11)
+    const clearsBeforeCancel = clearCalls;
+    (wbsRoot.querySelector('[data-editor-action="cancel"]') as HTMLButtonElement).click();
+    await flushMicrotasks();
+    assert.ok(clearCalls > clearsBeforeCancel, 'Annuler doit purger le brouillon même si draftDirtySeen === false');
+
+    // C1-6 Décalage proportionnel des dates descendants en 1 Undo
+    const shiftPromise = saveCarnetEditorDraft(deps, {
+      doc,
+      mode: 'edit',
+      space: minSpace,
+      activeTableId: null,
+      record: parentRec,
+      descendantIds: [childRec.id],
+      readOnly: false,
+    }, baseDraft({ id: parentRec.id, title: 'Parent WBS', startLocal: '2026-07-15', endLocal: null, priorityCode: null }));
+    await flushMicrotasks();
+    (doc.querySelector('[data-wbs-shift-choice="branch"]') as HTMLButtonElement).click();
+    await shiftPromise;
+    assert.ok(dispatchedKinds.includes('batch:record.update+record.propagate_wbs'), 'C1-6 batch 1 Undo requis');
+
+    // C1-7 Modale cascade WBS sur suppression parent actif
+    const delPromise = deleteCarnetEditorRecord(deps, {
+      doc,
+      mode: 'edit',
+      space: minSpace,
+      activeTableId: null,
+      record: parentRec,
+      descendantIds: [childRec.id],
+      readOnly: false,
+    });
+    await flushMicrotasks();
+    (doc.querySelector('[data-wbs-trash-choice="branch"]') as HTMLButtonElement).click();
+    assert.equal(await delPromise, true);
+    assert.ok(dispatchedKinds.includes('record.trash'));
+
+    // 6. Q11 / C3-16 : visibilityState === 'hidden' déclenche flush, 'visible' ignoré, coffre purgé
+    const saver = createElementEditorDraftSaver({
+      dataPort: dataPortMock as never,
+      scope: { carnetId: minSpace.id, recordId: 'r-vis', isVaultScoped: true },
+      debounceMs: 5000,
+    });
+    saver.schedule(baseDraft({ title: 'Coffre Brouillon' }));
+    assert.equal(await loadElementEditorDraft(dataPortMock as never, { carnetId: minSpace.id, recordId: 'r-vis', isVaultScoped: true }), null);
+    await saver.flush();
+    assert.equal((await loadElementEditorDraft(dataPortMock as never, { carnetId: minSpace.id, recordId: 'r-vis', isVaultScoped: true }))?.title, 'Coffre Brouillon');
+    assert.equal(await purgeVaultEditorDrafts(dataPortMock as never, minSpace.id), 1);
+    assert.equal(await loadElementEditorDraft(dataPortMock as never, { carnetId: minSpace.id, recordId: 'r-vis', isVaultScoped: true }), null);
+    saver.dispose();
+  } finally {
+    categoriesBriquePlugin.unmount();
+    prioritesBriquePlugin.unmount();
+    dureesBriquePlugin.unmount();
+    recurrencesBriquePlugin.unmount();
     stack.dispose();
     harness.cleanup();
   }

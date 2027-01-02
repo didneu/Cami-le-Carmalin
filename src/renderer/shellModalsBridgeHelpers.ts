@@ -21,8 +21,14 @@ import type {
   PhysicalPersonFacet,
   RecordKind,
   SpaceKind,
+  StoredFormDraftSnapshot,
 } from '../contracts/store.ts';
-import type { AnonymizedDiagnosticReport, DataWorkerRequest, DiagnosticRuntimeInfo, I18nContract } from '../contracts/workers.ts';
+import type {
+  AnonymizedDiagnosticReport,
+  DataWorkerRequest,
+  DiagnosticRuntimeInfo,
+  I18nContract,
+} from '../contracts/workers.ts';
 import {
   isAlwaysActiveBrique,
   isMultiInstanceBrique,
@@ -54,6 +60,26 @@ import type { DeltaSyncRpcDataPort } from './shellSyncAndProfileBridge.ts';
 export interface ShellModalsDataPort extends Partial<DeltaSyncRpcDataPort> {
   getDeviceKv<T extends JsonValue = JsonValue>(key: string): Promise<T | undefined>;
   setDeviceKv(key: string, value: JsonValue): Promise<void>;
+  saveFormDraft?(params: {
+    readonly formType: string;
+    readonly carnetId?: UUIDv7 | null;
+    readonly recordId?: UUIDv7 | null;
+    readonly isVaultScoped: boolean;
+    readonly payload: JsonValue;
+  }): Promise<{ readonly draft: StoredFormDraftSnapshot }>;
+  loadFormDraft?(params: {
+    readonly formType: string;
+    readonly carnetId?: UUIDv7 | null;
+    readonly recordId?: UUIDv7 | null;
+    readonly isVaultScoped?: boolean;
+  }): Promise<{ readonly draft: StoredFormDraftSnapshot | null }>;
+  clearFormDraft?(params: {
+    readonly formType: string;
+    readonly carnetId?: UUIDv7 | null;
+    readonly recordId?: UUIDv7 | null;
+    readonly isVaultScoped?: boolean;
+  }): Promise<{ readonly cleared: boolean }>;
+  purgeVaultDrafts?(carnetId?: UUIDv7): Promise<{ readonly purgedCount: number }>;
   getDiagnosticReport(runtimeInfo?: DiagnosticRuntimeInfo): Promise<{ readonly report: AnonymizedDiagnosticReport }>;
   exportBackupZip(
     params?: Omit<Extract<DataWorkerRequest, { kind: 'export_backup_zip' }>, 'requestId' | 'kind'>

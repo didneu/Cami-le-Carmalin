@@ -35,6 +35,7 @@ import {
   buildSpaceWithDismissedPair,
   computeMergedSurvivorLocal,
   countActiveDescendants,
+  findNearDuplicateCandidates,
   isPlainObject,
   keepBothDuplicatePair,
   keepOnlyOneDuplicate,
@@ -42,6 +43,7 @@ import {
   mergeDuplicatePair,
   mergeDuplicatePairsBatch,
   readDismissedPairs,
+  type FindNearDuplicatesOptions,
   type NearDuplicateCandidate,
 } from './dedupMergeHelpers.ts';
 
@@ -103,6 +105,17 @@ export interface DeduplicationBriquePlugin extends BriquePlugin<HTMLElement> {
   readonly briqueId: 'deduplication';
   mount(ctx: DeduplicationMountContext): Promise<void>;
   unmount(container?: HTMLElement): void;
+  findNearDuplicateCandidates(
+    draft: CanonicalRecord,
+    existingRecords: readonly CanonicalRecord[],
+    options?: FindNearDuplicatesOptions
+  ): readonly NearDuplicateCandidate[];
+  renderNearDuplicateCallout(
+    container: HTMLElement,
+    candidates: readonly NearDuplicateCandidate[],
+    i18nSvc?: I18nContract,
+    docOverride?: Document
+  ): HTMLElement | null;
 }
 
 interface MountedDedupSession {
@@ -433,6 +446,8 @@ export const deduplicationBriquePlugin: DeduplicationBriquePlugin = {
   allowMultipleInstances: false,
   mount: mountDedup,
   unmount: unmountDedup,
+  findNearDuplicateCandidates,
+  renderNearDuplicateCallout,
   detecterUsageDansDonnees(
     _records: readonly CanonicalRecord[],
     space: CanonicalSpace

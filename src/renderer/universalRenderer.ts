@@ -426,6 +426,12 @@ export function createUniversalRenderer(
       getActiveCarnetId: () => activeCarnetId,
       setHomeMode: (v) => { homeMode = v; },
       setActiveCarnet: (cid, tid) => {
+        if (activeCarnetId && activeCarnetId !== cid) {
+          const prevCarnetId = activeCarnetId;
+          void import('./carnetEditorDraftHelpers.ts')
+            .then(({ purgeVaultEditorDrafts }) => purgeVaultEditorDrafts(options.dataPort, prevCarnetId))
+            .catch(() => {});
+        }
         activeCarnetId = cid;
         activeTableId = tid;
       },
@@ -458,6 +464,11 @@ export function createUniversalRenderer(
         void requestRefresh();
       }
     }));
+    cleanups.push(userContext.subscribe(() => {
+      void import('./carnetEditorDraftHelpers.ts')
+        .then(({ purgeVaultEditorDrafts }) => purgeVaultEditorDrafts(options.dataPort))
+        .catch(() => {});
+    }));
     await hydrateInitialPreferences();
     await syncBridge?.hydrate();
     if (syncBridge?.getHeaderSnapshot().accountLabel) {
@@ -467,6 +478,9 @@ export function createUniversalRenderer(
   }
 
   function unmount(): void {
+    void import('./carnetEditorDraftHelpers.ts')
+      .then(({ purgeVaultEditorDrafts }) => purgeVaultEditorDrafts(options.dataPort))
+      .catch(() => {});
     disposed = true;
     mounted = false;
     activeCarnetId = null;

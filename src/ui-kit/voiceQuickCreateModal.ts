@@ -24,6 +24,8 @@ export type VoiceFallbackReason =
   | 'offline'
   | 'timeout'
   | 'start-error'
+  | 'unsupported'
+  | 'stopped'
   | 'unknown';
 
 const REASON_KEY_MAP: Readonly<Record<VoiceFallbackReason, string>> = {
@@ -35,6 +37,8 @@ const REASON_KEY_MAP: Readonly<Record<VoiceFallbackReason, string>> = {
   offline: 'voice.reason_offline',
   timeout: 'voice.reason_timeout',
   'start-error': 'voice.reason_start_error',
+  unsupported: 'voice.reason_unsupported',
+  stopped: 'voice.reason_stopped',
   unknown: 'voice.reason_unknown',
 };
 
@@ -52,6 +56,7 @@ export interface VoiceQuickCreateModalOptions {
   readonly i18nService?: I18nContract;
   readonly signal?: AbortSignal;
   readonly onCreate: (title: string) => Promise<boolean | void> | boolean | void;
+  readonly onRetryMic?: () => void;
   readonly onCancel?: () => void;
 }
 
@@ -90,6 +95,7 @@ export function openVoiceQuickCreateModal(options: VoiceQuickCreateModalOptions)
     let inFlight = false;
     let closingAfterSave = false;
     let modal: ModalController | null = null;
+    let retryBtn: ButtonController | null = null;
     let cancelBtn: ButtonController | null = null;
     let submitBtn: ButtonController | null = null;
 
@@ -99,6 +105,7 @@ export function openVoiceQuickCreateModal(options: VoiceQuickCreateModalOptions)
       options.signal?.removeEventListener('abort', onExternalAbort);
       input.removeEventListener('keydown', onInputKeyDown);
       input.removeEventListener('input', onInputChange);
+      retryBtn?.unmount();
       cancelBtn?.unmount();
       submitBtn?.unmount();
       if (!created) {
@@ -160,6 +167,7 @@ export function openVoiceQuickCreateModal(options: VoiceQuickCreateModalOptions)
       inFlight = busy;
       input.disabled = busy;
       submitBtn?.setLoading(busy);
+      retryBtn?.setDisabled(busy);
       cancelBtn?.setDisabled(busy);
     };
 
@@ -227,6 +235,27 @@ export function openVoiceQuickCreateModal(options: VoiceQuickCreateModalOptions)
     };
 
     const footer = mkEl(doc, 'div', 'cami-voice-fallback-footer');
+    if (options.onRetryMic) {
+      retryBtn = createButton({
+        label: i18nSvc.t('voice.fallback_retry_mic'),
+        variant: 'neutral',
+        iconId: '26B',
+        doc,
+        onClick: () => {
+          if (settled || inFlight) return;
+          inFlight = true;
+          options.onRetryMic?.();
+          if (modal) {
+            void modal.close('programmatic');
+          } else {
+            finish(false);
+          }
+        },
+      });
+      retryBtn.element.setAttribute('data-voice-fallback-retry', 'true');
+      retryBtn.mount(footer);
+    }
+
     cancelBtn = createButton({
       label: i18nSvc.t('voice.fallback_cancel'),
       variant: 'neutral',

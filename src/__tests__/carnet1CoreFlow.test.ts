@@ -430,8 +430,10 @@ test('Scénario B — CRUD Modale 6 gabarits, SQLite v2, WBS selectedIds et prop
       env.harness.document.querySelector('[data-editor-field="description"]'),
       'Description complète du parent'
     );
-    setFieldValue(env.harness.document.querySelector('[data-editor-field="priorityCode"]'), 'faible', 'change');
-    setFieldValue(env.harness.document.querySelector('[data-editor-field="plannedMinutes"]'), '45', 'input');
+    await waitUntil(() => env.harness.document.querySelector('[data-priorites-field="priorityCode"]') !== null);
+    await waitUntil(() => env.harness.document.querySelector('[data-durees-field="plannedMinutes"]') !== null);
+    setFieldValue(env.harness.document.querySelector('[data-priorites-field="priorityCode"]'), 'faible', 'change');
+    setFieldValue(env.harness.document.querySelector('[data-durees-field="plannedMinutes"]'), '45', 'input');
 
     // Ajouter un rappel dans la modale
     const addRemBtn = env.harness.document.querySelector(
@@ -1277,10 +1279,9 @@ test('Couture Prompt 5 — recherche WBS auto-dépliante (restauration à l’ef
     (doc.querySelector('[data-editor-action="save"]') as unknown as HTMLButtonElement).click();
     await waitUntil(() => doc.querySelector('[data-editor-field="title"]') === null);
     const purgedStd = await env.client.getDeviceKv(draftKey);
-    assert.equal(purgedStd, null, 'Le brouillon doit être purgé après enregistrement réussi');
+    assert.equal(purgedStd ?? null, null, 'Le brouillon doit être purgé après enregistrement réussi');
 
-    // 4. Carnet chiffré (vaultScope != null) : zéro lecture/écriture local_device_kv (RAM uniquement)
-    purgeVaultEditorDrafts();
+    // 4. Carnet chiffré (vaultScope != null) : zéro lecture/écriture local_device_kv (RAM Worker uniquement via form_draft_*)
     const vaultCarnet: CanonicalSpace = {
       ...carnet,
       id: generateUuidV7(9000),
@@ -1301,7 +1302,12 @@ test('Couture Prompt 5 — recherche WBS auto-dépliante (restauration à l’ef
         kvCalls += 1;
         await env.client.setDeviceKv(k, v);
       },
+      saveFormDraft: (entry: Parameters<typeof env.client.saveFormDraft>[0]) => env.client.saveFormDraft(entry),
+      loadFormDraft: (lookup: Parameters<typeof env.client.loadFormDraft>[0]) => env.client.loadFormDraft(lookup),
+      clearFormDraft: (lookup: Parameters<typeof env.client.clearFormDraft>[0]) => env.client.clearFormDraft(lookup),
+      purgeVaultDrafts: (carnetId?: string) => env.client.purgeVaultDrafts(carnetId),
     };
+    await purgeVaultEditorDrafts(spyPort);
     await saveElementEditorDraftNow(
       spyPort,
       { carnetId: vaultCarnet.id, recordId: vaultRec.id, isVaultScoped: true },
@@ -1329,7 +1335,7 @@ test('Couture Prompt 5 — recherche WBS auto-dépliante (restauration à l’ef
     );
     assert.equal(ramLoaded?.title, 'Note secrète modifiée');
     assert.equal(kvCalls, 0, 'Zéro lecture local_device_kv en coffre chiffré');
-    purgeVaultEditorDrafts(vaultCarnet.id);
+    await purgeVaultEditorDrafts(spyPort, vaultCarnet.id);
   } finally {
     teardownEnv(env, renderer, true);
   }

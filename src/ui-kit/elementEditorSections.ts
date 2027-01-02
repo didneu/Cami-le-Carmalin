@@ -1,22 +1,21 @@
 /**
  * @file src/ui-kit/elementEditorSections.ts
  * @description Sections repliables accessibles (boutons aria-expanded + hidden)
- *   de la modale d'édition d'élément (REGLES_UI_UX.md §6.1 / §7, strict DAG ui-kit).
+ *   de la modale d'édition d'élément : multi-instances `categories:<uuidv7>` (`C3-14`),
+ *   `0` import statique `recurrenceSummary*.ts` (`C1-17`), strict DAG `ui-kit`.
  */
 
 import { i18n } from '../i18n/i18n.ts';
-import {
-  formatRecordRecurrenceShortLabel,
-  readRecurrenceSummaryInput,
-} from '../i18n/recurrenceSummary.ts';
 import { mkEl } from './domUtils.ts';
 import { buildRemindersSection, createAccordion } from './elementEditorReminders.ts';
 import {
   createReadOnlyRow,
+  hasDraftActiveRecurrence,
   hasEditorModule,
+  listEditorModuleInstances,
   mountBoundField,
   readCoreFacetString,
-  toDraftAnchorSummaryRecord,
+  readDraftCategoryIdsForKey,
   writeCoreFacetString,
   type EditorSectionsContext,
 } from './elementEditorTypes.ts';
@@ -49,20 +48,32 @@ export interface EditorSectionsHandle {
   dispose(): void;
 }
 
-function buildCategoriesSection(ctx: EditorSectionsContext, cleanups: Array<() => void>): HTMLElement {
-  const selectedIds = ctx.draft.categoryIds ?? [];
+function buildCategoriesInstanceSection(
+  ctx: EditorSectionsContext,
+  facetKey: string,
+  allowLegacyFallback: boolean,
+  cleanups: Array<() => void>
+): HTMLElement {
+  const selectedIds = readDraftCategoryIdsForKey(ctx.draft, facetKey, allowLegacyFallback);
+  const label = ctx.categoryInstanceLabels?.[facetKey]?.trim() || i18n.t('editor.section_categories');
   const acc = createAccordion(
     ctx,
-    'categories',
-    i18n.t('editor.section_categories'),
+    facetKey,
+    label,
     selectedIds.length > 0,
     selectedIds.length,
     cleanups
   );
+  acc.element.setAttribute('data-editor-category-instance', facetKey);
   if (ctx.onMountBriqueSection) {
     const host = mkEl(ctx.doc, 'div', 'cami-editor-brique-host');
     acc.panel.appendChild(host);
-    const unmount = ctx.onMountBriqueSection('categories', host, ctx.draft, ctx.onPatch);
+    const patchedOnPatch = (patch: Partial<typeof ctx.draft>): void => {
+      ctx.onPatch(patch);
+      const nextCount = readDraftCategoryIdsForKey(ctx.draft, facetKey, false).length;
+      acc.setCount(nextCount);
+    };
+    const unmount = ctx.onMountBriqueSection(facetKey, host, ctx.draft, patchedOnPatch);
     if (typeof unmount === 'function') cleanups.push(unmount);
     return acc.element;
   }
@@ -90,7 +101,18 @@ function buildCategoriesSection(ctx: EditorSectionsContext, cleanups: Array<() =
     const onClick = (): void => {
       if (set.has(opt.id)) set.delete(opt.id);
       else set.add(opt.id);
-      ctx.draft.categoryIds = Array.from(set);
+      const nextIds = Array.from(set);
+      const prevSlot = ctx.draft.facets[facetKey];
+      const baseSlot = prevSlot && typeof prevSlot === 'object' && !Array.isArray(prevSlot)
+        ? { ...prevSlot }
+        : {};
+      ctx.draft.facets = {
+        ...ctx.draft.facets,
+        [facetKey]: { ...baseSlot, categoryIds: nextIds },
+      };
+      if (allowLegacyFallback) {
+        ctx.draft.categoryIds = nextIds;
+      }
       pill.setAttribute('aria-pressed', set.has(opt.id) ? 'true' : 'false');
       acc.setCount(set.size);
       ctx.onMutate();
@@ -249,17 +271,17 @@ export function buildEditorSections(ctx: EditorSectionsContext): EditorSectionsH
   }
   root.appendChild(wbsAcc.element);
 
-  if (hasEditorModule(ctx.enabledModules, 'categories')) {
-    root.appendChild(buildCategoriesSection(ctx, cleanups));
+  const categoryKeys = listEditorModuleInstances(ctx.enabledModules, 'categories');
+  const allowLegacyCatFallback = categoryKeys.length === 1;
+  for (const catKey of categoryKeys) {
+    root.appendChild(buildCategoriesInstanceSection(ctx, catKey, allowLegacyCatFallback, cleanups));
   }
+
   let syncRecurrenceSummary = (): void => {
     /* noop if recurrences disabled */
   };
   if (hasEditorModule(ctx.enabledModules, 'recurrences')) {
-    const primaryDateField = ctx.carnetPrimaryDateField ?? 'start';
-    const hasRecurrenceRule =
-      readRecurrenceSummaryInput(toDraftAnchorSummaryRecord(ctx.draft), undefined, primaryDateField)
-        .input !== null;
+    const hasRecurrenceRule = hasDraftActiveRecurrence(ctx.draft);
     const recAcc = createAccordion(
       ctx,
       'recurrences',
@@ -269,12 +291,7 @@ export function buildEditorSections(ctx: EditorSectionsContext): EditorSectionsH
       cleanups
     );
     syncRecurrenceSummary = (): void => {
-      const label = formatRecordRecurrenceShortLabel(
-        toDraftAnchorSummaryRecord(ctx.draft),
-        i18n,
-        undefined,
-        primaryDateField
-      );
+      const label = ctx.onFormatRecurrenceSummary?.(ctx.draft) ?? null;
       recAcc.setSummary(label);
     };
     syncRecurrenceSummary();

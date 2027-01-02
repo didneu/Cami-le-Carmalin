@@ -1,27 +1,113 @@
 /**
  * @file src/renderer/carnetEditorToolsHelpers.ts
- * @description Helpers d'intégration `4.1c` de la modale d'édition (`src/renderer/`) :
- *   prévisualisation du brouillon, pré-alerte doublon paresseuse (`analyzeDuplicates` +
- *   `.cami-callout-explain` Fail-Closed), et montage paresseux `interactive-entities`
- *   avec `mapProvider`/`interactiveEntitiesHeuristicEnabled` et `unmount(container)`.
- *   Zéro import statique `src/briques/`.
+ * @description Helpers d'intégration de la modale d'édition (`src/renderer/`) :
+ *   - `extractTypedEntities` lit `draft.customFieldValues` + `facets.custom` (`C3-4`) ;
+ *   - `mountEditorInteractiveEntities` force strictement `mode: 'edit'` sans `sourceText` heuristique (`C5-14`) ;
+ *   - `checkEditorNearDuplicates` délègue intégralement au module chargé `briques/deduplication` (`C5-14`, `0` import statique `src/briques/`).
  */
 
-import type { JsonObject } from '../contracts/core.ts';
+import type {
+  CarnetToneId,
+  JsonObject,
+  PriorityCode,
+  RecurrenceIdempotencyKey,
+  SystemStatusCode,
+  TimeMode,
+  UUIDv7,
+} from '../contracts/core.ts';
+import type { CommandExecutionResult } from '../contracts/commands.ts';
 import type { FieldDefinition } from '../contracts/extensibility.ts';
-import type { BriquePlugin } from '../contracts/plugins.ts';
+import type { BriquePlugin, FieldRegistryContract } from '../contracts/plugins.ts';
 import type { InteractiveEntityKind, MapProviderId } from '../contracts/shareAndEntities.ts';
 import type { CanonicalRecord, CanonicalSpace, DismissedDuplicatePair } from '../contracts/store.ts';
+import type { RecurrenceAnchorKey } from '../contracts/workerQueries.ts';
 import type { I18nContract } from '../contracts/workers.ts';
+import { localIsoToUtcMs } from '../compute/dateTimeMath.ts';
+import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
+import { normalizePrimaryDateField, parseCustomAnchorFieldKey } from '../compute/primaryDateMath.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { ProgressBus } from '../kernel/progressBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
 import type { UserContext } from '../kernel/userContext.ts';
-import { mkEl } from '../ui-kit/domUtils.ts';
-import type { ElementEditorDraft } from '../ui-kit/elementEditorModal.ts';
-import { createBlankCanonicalRecord, draftToFacets } from './rendererHelpers.ts';
+import type {
+  ElementEditorCapacityNotice,
+  ElementEditorDraft,
+  ElementLinkSummary,
+} from '../ui-kit/elementEditorModal.ts';
+import { hasEditorModule } from '../ui-kit/elementEditorTypes.ts';
+import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
+import { draftToFacets, type EditorDraftDataPort } from './carnetEditorDraftHelpers.ts';
+import {
+  createBlankCanonicalRecord,
+  extractEnabledModules,
+  formatLocalDateIso,
+  readNonEmptyStr,
+} from './rendererHelpers.ts';
 
 export type EditorBriqueLoaderFn = () => Promise<BriquePlugin<HTMLElement>>;
+export type BriqueLoaderFn = EditorBriqueLoaderFn;
+
+export interface CarnetEditorOpenParams {
+  readonly doc: Document;
+  readonly mode: 'create' | 'edit';
+  readonly space: CanonicalSpace;
+  readonly activeTableId: UUIDv7 | null;
+  readonly record?: CanonicalRecord;
+  readonly parentRecord?: CanonicalRecord | null;
+  readonly inheritedCategoryIdsByFacet?: Readonly<Record<string, readonly string[]>>;
+  readonly restorableDraft?: ElementEditorDraft | null;
+  readonly occurrenceKey?: RecurrenceIdempotencyKey | null;
+  readonly readOnly: boolean;
+  readonly customFields?: readonly FieldDefinition[];
+  readonly parentCandidates?: readonly { readonly id: string; readonly title: string }[];
+  readonly descendantIds?: readonly string[];
+  readonly categoryOptions?: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly toneId: CarnetToneId;
+  }[];
+  readonly links?: readonly ElementLinkSummary[];
+  readonly onEvaluateCapacity?: (dateLocal: string | null) => ElementEditorCapacityNotice | null;
+  readonly onOpenLinkedRecord?: (recordId: string) => void;
+  readonly onShare?: (records: readonly CanonicalRecord[], space: CanonicalSpace) => void;
+  readonly onSaved?: (title: string, mode: 'create' | 'edit') => void;
+  readonly onDeleted?: () => void;
+  readonly onDelete?: () => Promise<void>;
+}
+
+export interface EditorAndNoticeDeps {
+  readonly commandBus: CommandBus;
+  readonly queryBus: QueryBus;
+  readonly uiActionBus: UiActionBus;
+  readonly progressBus: ProgressBus;
+  readonly userContext: UserContext;
+  readonly fieldRegistry: FieldRegistryContract<HTMLElement>;
+  readonly stack: NavigationOverlayStack;
+  readonly i18nSvc: I18nContract;
+  readonly nowFn: () => number;
+  readonly isDisposed: () => boolean;
+  readonly getBriqueLoader: (briqueId: string) => BriqueLoaderFn | undefined;
+  readonly mountSingleBrique: (
+    loader: BriqueLoaderFn,
+    space: CanonicalSpace,
+    slot: HTMLElement,
+    instanceId: string | undefined,
+    readOnly: boolean,
+    enabledModules: readonly string[],
+    signal: AbortSignal,
+    isAborted: () => boolean,
+    onMounted: (plugin: BriquePlugin<HTMLElement>) => void,
+    extraCtx?: Record<string, unknown>
+  ) => Promise<boolean>;
+  readonly safeUnmount: (plugin: { unmount(): void | Promise<void> }) => void;
+  readonly onBlockedResult: (res: CommandExecutionResult) => void;
+  readonly onSavedToast: (titleKey: string) => void;
+  readonly onRequestRefresh: () => Promise<void>;
+  readonly runInternalDispatch: <T>(fn: () => Promise<T>) => Promise<T>;
+  readonly onShareRecords?: (records: readonly CanonicalRecord[], space: CanonicalSpace) => void;
+  readonly readEntityPreferences?: () => Promise<EditorEntityPrefs>;
+  readonly dataPort?: EditorDraftDataPort;
+}
 
 export interface EditorEntityPrefs {
   readonly mapProvider: MapProviderId;
@@ -63,6 +149,24 @@ export interface EditorEntitiesMountContext {
   readonly getBriqueLoader: (briqueId: string) => EditorBriqueLoaderFn | undefined;
   readonly readEntityPreferences?: () => Promise<EditorEntityPrefs>;
   readonly buildPreviewRecord: (draft: ElementEditorDraft) => CanonicalRecord;
+}
+
+interface LoadedDedupPluginLike extends BriquePlugin<HTMLElement> {
+  readonly findNearDuplicateCandidates?: (
+    draft: CanonicalRecord,
+    existingRecords: readonly CanonicalRecord[],
+    options?: {
+      readonly carnetId?: string;
+      readonly dismissedPairs?: readonly DismissedDuplicatePair[];
+      readonly signal?: AbortSignal;
+    }
+  ) => ReadonlyArray<{ readonly record: CanonicalRecord }>;
+  readonly renderNearDuplicateCallout?: (
+    container: HTMLElement,
+    candidates: ReadonlyArray<{ readonly record: CanonicalRecord }>,
+    i18nSvc?: I18nContract,
+    docOverride?: Document
+  ) => HTMLElement | null;
 }
 
 function isPlainObj(value: unknown): value is JsonObject {
@@ -127,20 +231,27 @@ export function extractEntitySourceText(draft: ElementEditorDraft): string {
   return parts.filter((s) => s.trim().length > 0).join('\n');
 }
 
+/** Extrait les champs typés (`url`, `email`, `phone`, `address`) depuis `draft.customFieldValues` + `facets.custom` (`C3-4`). */
 export function extractTypedEntities(
   draft: ElementEditorDraft,
   customFieldDefs: readonly FieldDefinition[]
 ): Array<{ readonly kind: InteractiveEntityKind; readonly value: string; readonly label?: string }> {
-  const cf = draft.facets.customFields;
-  const cfObj = cf && typeof cf === 'object' && !Array.isArray(cf) ? (cf as JsonObject) : null;
-  if (!cfObj) return [];
+  const customFacet = isPlainObj(draft.facets?.custom) ? draft.facets.custom : null;
+  const legacyFacet = isPlainObj(draft.facets?.customFields) ? draft.facets.customFields : null;
+  const liveValues = isPlainObj(draft.customFieldValues) ? draft.customFieldValues : null;
+  if (!liveValues && !customFacet && !legacyFacet) return [];
+
   const allowed = new Set<InteractiveEntityKind>(['url', 'email', 'phone', 'address']);
   const out: Array<{ readonly kind: InteractiveEntityKind; readonly value: string; readonly label?: string }> = [];
   for (const def of customFieldDefs) {
     if (!allowed.has(def.type as InteractiveEntityKind)) continue;
-    const val = cfObj[def.fieldId];
-    if (typeof val === 'string' && val.trim().length > 0) {
-      out.push({ kind: def.type as InteractiveEntityKind, value: val.trim(), label: def.labelKey ?? def.customLabel });
+    const raw = liveValues?.[def.fieldId] ?? customFacet?.[def.fieldId] ?? legacyFacet?.[def.fieldId];
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      out.push({
+        kind: def.type as InteractiveEntityKind,
+        value: raw.trim(),
+        label: def.customLabel ?? def.labelKey,
+      });
     }
   }
   return out;
@@ -173,6 +284,7 @@ function safeUnmountWithContainer(plugin: BriquePlugin<HTMLElement>, container: 
   }
 }
 
+/** Pré-alerte doublons déléguée intégralement au module chargé `briques/deduplication` (`C5-14`). */
 export function checkEditorNearDuplicates(
   ctx: EditorNearDupContext,
   draft: ElementEditorDraft,
@@ -185,58 +297,37 @@ export function checkEditorNearDuplicates(
   if (!loader) return undefined;
   const abort = new AbortController();
   void (async () => {
-    const [, engine] = await Promise.all([loader(), import('../compute/deduplicationEngine.ts')]);
+    const plugin = (await loader()) as LoadedDedupPluginLike;
     if (abort.signal.aborted || ctx.isDisposed()) return;
-    const draftId = '__draft_near_dup__';
+    if (
+      typeof plugin.findNearDuplicateCandidates !== 'function' ||
+      typeof plugin.renderNearDuplicateCallout !== 'function'
+    ) {
+      return;
+    }
     const preview = ctx.buildPreviewRecord(draft);
     if (preview.vaultScope !== null || preview.encryptedPayload !== null) return;
-    const res = await ctx.queryBus.queryRecords({
+    const { queryAllRecordsUnbounded } = await import('./shellModalsBridgeHelpers.ts');
+    if (abort.signal.aborted || ctx.isDisposed()) return;
+    const existing = await queryAllRecordsUnbounded(ctx.queryBus, {
       ownerCarnetId: ctx.space.id,
       includeArchived: false,
       includeTrashed: false,
-      limit: 80,
-      offset: 0,
     });
     if (abort.signal.aborted || ctx.isDisposed()) return;
     const draftRec: CanonicalRecord = {
       ...preview,
-      id: draftId,
+      id: '__draft_near_dup__',
       deletedAt: null,
       encryptedPayload: null,
     };
-    const scoped = [
-      draftRec,
-      ...res.page.items.filter(
-        (r) => r.deletedAt === null && r.encryptedPayload === null && r.vaultScope === null
-      ),
-    ];
-    if (scoped.length < 2) return;
-    const matches = engine.analyzeDuplicates({
-      records: scoped,
+    const candidates = plugin.findNearDuplicateCandidates(draftRec, existing, {
       carnetId: ctx.space.id,
       dismissedPairs: readDismissedPairs(ctx.space),
-      includeDismissed: false,
       signal: abort.signal,
     });
-    const hit = matches.find(
-      (m) =>
-        m.classification !== 'valid_distinct' &&
-        (m.recordIdA === draftId || m.recordIdB === draftId)
-    );
-    if (!hit || abort.signal.aborted || ctx.isDisposed()) return;
-    const otherId = hit.recordIdA === draftId ? hit.recordIdB : hit.recordIdA;
-    const other = res.page.items.find((r) => r.id === otherId);
-    if (!other) return;
-    slot.replaceChildren();
-    const box = mkEl(ctx.doc, 'div', 'cami-callout-explain');
-    box.setAttribute('role', 'status');
-    box.setAttribute('aria-live', 'polite');
-    box.setAttribute('data-dedup-near-callout', 'true');
-    box.appendChild(
-      mkEl(ctx.doc, 'strong', undefined, ctx.i18nSvc.t('dedup.near_duplicate_why', { title: other.title }))
-    );
-    box.appendChild(mkEl(ctx.doc, 'p', undefined, ctx.i18nSvc.t('dedup.near_duplicate_how')));
-    slot.appendChild(box);
+    if (abort.signal.aborted || ctx.isDisposed()) return;
+    plugin.renderNearDuplicateCallout(slot, candidates, ctx.i18nSvc, ctx.doc);
   })().catch(() => {
     /* ignore near-duplicate lookup error */
   });
@@ -246,6 +337,7 @@ export function checkEditorNearDuplicates(
   };
 }
 
+/** Monte `interactive-entities` en éditeur strictement en `mode: 'edit'` sans `sourceText` heuristique (`C5-14`). */
 export function mountEditorInteractiveEntities(
   ctx: EditorEntitiesMountContext,
   slot: HTMLElement,
@@ -273,7 +365,6 @@ export function mountEditorInteractiveEntities(
     }
     mountedPlugin = plugin;
     const previewRec = ctx.buildPreviewRecord(draft);
-    const enableReadHeuristic = ctx.mode === 'edit' && Boolean(ctx.record);
     await plugin.mount({
       carnetId: ctx.space.id,
       space: ctx.space,
@@ -285,12 +376,12 @@ export function mountEditorInteractiveEntities(
       queryBus: ctx.queryBus,
       uiActionBus: ctx.uiActionBus,
       signal: abort.signal,
-      mode: enableReadHeuristic ? 'read' : 'edit',
-      sourceText: enableReadHeuristic ? extractEntitySourceText(draft) : undefined,
+      mode: 'edit',
+      sourceText: undefined,
       typedFields: extractTypedEntities(draft, ctx.customFieldDefs),
       record: previewRec,
       mapProvider: prefs.mapProvider,
-      heuristicEnabled: prefs.interactiveEntitiesHeuristicEnabled,
+      heuristicEnabled: false,
       doc: ctx.doc,
       i18n: ctx.i18nSvc,
     } as unknown as Parameters<BriquePlugin<HTMLElement>['mount']>[0]);
@@ -306,5 +397,183 @@ export function mountEditorInteractiveEntities(
       safeUnmountWithContainer(p, slot);
     }
     slot.replaceChildren();
+  };
+}
+
+function extractYmdIso(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw.trim());
+  return match ? match[1] : null;
+}
+
+export function readExactDraftAnchorIso(draft: ElementEditorDraft, anchor: RecurrenceAnchorKey): string {
+  const customKey = parseCustomAnchorFieldKey(anchor);
+  if (customKey) {
+    const liveVal = draft.customFieldValues?.[customKey];
+    if (typeof liveVal === 'string') return extractYmdIso(liveVal) ?? '';
+    const customObj = draft.facets.custom as Record<string, unknown> | undefined;
+    const cfObj = draft.facets.customFields as Record<string, unknown> | undefined;
+    const raw = customObj?.[customKey] ?? cfObj?.[customKey] ?? draft.facets[customKey];
+    if (typeof raw === 'string') return extractYmdIso(raw) ?? '';
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const obj = raw as Record<string, unknown>;
+      const cand = obj.value ?? obj.date ?? obj.local;
+      if (typeof cand === 'string') return extractYmdIso(cand) ?? '';
+    }
+    return '';
+  }
+  if (anchor === 'start') return extractYmdIso(draft.startLocal) ?? '';
+  if (anchor === 'end') return extractYmdIso(draft.endLocal) ?? '';
+  return extractYmdIso(draft.dueLocal) ?? '';
+}
+
+export function buildPassThroughClearedFacet(
+  briqueId: string,
+  prevEntry: JsonObject | undefined
+): JsonObject {
+  const base = isPlainObj(prevEntry) ? { ...prevEntry } : {};
+  if (briqueId === 'recurrences') return { ...base, enabled: false };
+  if (briqueId === 'categories') return { ...base, categoryIds: [] };
+  if (briqueId === 'durees') return { ...base, plannedMinutes: null, actualMinutes: null };
+  if (briqueId === 'priorites') return { ...base, customPriorityId: null };
+  return { ...base, enabled: false };
+}
+
+export function resolveMountInstanceArg(
+  parsed: ReturnType<typeof parseBriqueModuleKey>,
+  enabledModules: readonly string[]
+): { readonly facetKey: string; readonly instanceId: string | undefined } {
+  if (parsed.instanceId) {
+    return { facetKey: parsed.fullKey, instanceId: parsed.fullKey };
+  }
+  const matched = enabledModules.find((k) => parseBriqueModuleKey(k).briqueId === parsed.briqueId);
+  if (matched) {
+    const mp = parseBriqueModuleKey(matched);
+    return { facetKey: mp.fullKey, instanceId: mp.instanceId ? mp.fullKey : undefined };
+  }
+  return { facetKey: parsed.briqueId, instanceId: undefined };
+}
+
+export function buildDraftPluginRecord(
+  draft: ElementEditorDraft,
+  sourceRecord?: CanonicalRecord
+): Record<string, unknown> {
+  if (sourceRecord) {
+    return {
+      ...sourceRecord,
+      title: draft.title,
+      statusCode: draft.statusCode,
+      priorityCode: draft.priorityCode,
+      timeMode: draft.timeMode,
+      startLocal: draft.startLocal,
+      endLocal: draft.endLocal,
+      dueLocal: draft.dueLocal,
+      facets: draft.facets,
+    };
+  }
+  return {
+    id: draft.id ?? '',
+    title: draft.title,
+    statusCode: draft.statusCode,
+    priorityCode: draft.priorityCode,
+    timeMode: draft.timeMode,
+    startLocal: draft.startLocal,
+    endLocal: draft.endLocal,
+    dueLocal: draft.dueLocal,
+    facets: draft.facets,
+    hlcUpdated: '',
+  };
+}
+
+/** Construit la table d'héritage catégorie depuis le filtre actif du Carnet (`C3-3`/`C3-5`). */
+export function buildInheritedCategoryFilterMap(
+  space: CanonicalSpace,
+  categoryFilter: string | readonly string[] | null | undefined
+): Readonly<Record<string, readonly string[]>> | undefined {
+  const rawList = Array.isArray(categoryFilter)
+    ? categoryFilter
+    : (typeof categoryFilter === 'string' ? [categoryFilter] : []);
+  const cleanIds = rawList
+    .map((v) => (typeof v === 'string' ? v.trim() : ''))
+    .filter((v) => v.length > 0);
+  if (cleanIds.length === 0) return undefined;
+  const enabledModules = extractEnabledModules(space);
+  const firstCatKey = enabledModules.find((m) => m === 'categories' || m.startsWith('categories:'));
+  if (!firstCatKey) return undefined;
+  return { [firstCatKey]: cleanIds };
+}
+
+/** Construit une fiche rapide (saisie rapide / dictée vocale) avec `Q10` pré-remplissage date, catégorie filtrée et Zéro Trace (`C3-5`/`C3-11`). */
+export function buildQuickCreateCanonicalRecord(params: {
+  readonly space: CanonicalSpace;
+  readonly activeTableId: UUIDv7 | null;
+  readonly title: string;
+  readonly statusCode: SystemStatusCode;
+  readonly actorId: UUIDv7 | null;
+  readonly timestampMs: number;
+  readonly categoryFilter?: string | readonly string[] | null;
+  readonly applyPrefillAndFilter?: boolean;
+}): CanonicalRecord {
+  const enabledModules = extractEnabledModules(params.space);
+  const hasPriorites = hasEditorModule(enabledModules, 'priorites');
+  const priorityCode: PriorityCode | null = hasPriorites
+    ? (readNonEmptyStr(params.space.payload?.defaultPriority, 'normale') as PriorityCode)
+    : null;
+  const facets: Record<string, JsonObject> = {};
+  let timeMode: TimeMode = 'none';
+  let startLocal: string | null = null;
+  let endLocal: string | null = null;
+  let dueLocal: string | null = null;
+  let startUtcMs: number | null = null;
+  let endUtcMs: number | null = null;
+  let dueUtcMs: number | null = null;
+
+  if (params.applyPrefillAndFilter) {
+    const inherited = buildInheritedCategoryFilterMap(params.space, params.categoryFilter);
+    if (inherited) {
+      for (const [key, ids] of Object.entries(inherited)) {
+        facets[key] = { categoryIds: [...ids] };
+      }
+    }
+    if (params.space.payload?.prefillPrimaryDateOnCreate === true) {
+      const todayYmd = formatLocalDateIso(params.timestampMs);
+      const primaryDateField = normalizePrimaryDateField(params.space.payload?.primaryDateField);
+      const customKey = parseCustomAnchorFieldKey(primaryDateField);
+      if (customKey) {
+        facets.custom = { [customKey]: todayYmd };
+      } else if (primaryDateField === 'due') {
+        dueLocal = todayYmd;
+        dueUtcMs = localIsoToUtcMs(todayYmd, null, '23:59:59');
+      } else if (primaryDateField === 'end') {
+        timeMode = 'date_only';
+        endLocal = todayYmd;
+        endUtcMs = localIsoToUtcMs(todayYmd, null, '23:59:59');
+      } else {
+        timeMode = 'date_only';
+        startLocal = todayYmd;
+        startUtcMs = localIsoToUtcMs(todayYmd, null, '00:00:00');
+      }
+    }
+  }
+
+  const base = createBlankCanonicalRecord({
+    ownerCarnetId: params.space.id,
+    tableId: params.activeTableId,
+    title: params.title.trim(),
+    statusCode: params.statusCode,
+    priorityCode,
+    actorId: params.actorId,
+    timestampMs: params.timestampMs,
+    timeMode,
+    facets,
+  });
+  return {
+    ...base,
+    startLocal,
+    endLocal,
+    dueLocal,
+    startUtcMs,
+    endUtcMs,
+    dueUtcMs,
   };
 }

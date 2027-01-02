@@ -6,7 +6,6 @@
  */
 
 import type {
-  PriorityCode,
   RecurrenceIdempotencyKey,
   SystemStatusCode,
   UUIDv7,
@@ -36,11 +35,9 @@ import {
   tryReabsorbExceptionOnDrop,
 } from './recurrenceExceptionDndHelpers.ts';
 import {
-  createBlankCanonicalRecord,
   extractCarnetCatalogs,
   extractEnabledModules,
   isPlainRecord,
-  readNonEmptyStr,
 } from './rendererHelpers.ts';
 
 export { buildHierarchyMoveRecordPatches } from './hierarchyMoveHelpers.ts';
@@ -184,21 +181,25 @@ export interface BuildListViewDataParams {
 /** Construit les données et callbacks de `ViewPlugin` Liste (`4.1` correctif). */
 export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetViewLiveData {
   const catalogs = extractCarnetCatalogs(p.activeSpace, p.i18nSvc);
-  const defaultPrio = readNonEmptyStr(p.activeSpace.payload?.defaultPriority, 'normale');
   const supportsVoiceInput = !p.readOnly && !p.includeTrashed;
 
-  const createQuickRecord = async (title: string, statusCode: SystemStatusCode): Promise<boolean> => {
+  const createQuickRecord = async (
+    title: string,
+    statusCode: SystemStatusCode,
+    applyPrefillAndFilter = false
+  ): Promise<boolean> => {
     const cleanTitle = title.trim();
     if (cleanTitle.length === 0) return false;
-    const ts = p.nowFn();
-    const rec = createBlankCanonicalRecord({
-      ownerCarnetId: p.activeSpace.id,
-      tableId: p.activeTableId,
+    const { buildQuickCreateCanonicalRecord } = await import('./carnetEditorToolsHelpers.ts');
+    const rec = buildQuickCreateCanonicalRecord({
+      space: p.activeSpace,
+      activeTableId: p.activeTableId,
       title: cleanTitle,
       statusCode,
-      priorityCode: defaultPrio as PriorityCode,
       actorId: p.userContext.getActiveUser()?.userId ?? null,
-      timestampMs: ts,
+      timestampMs: p.nowFn(),
+      categoryFilter: p.filters.categoryFilter,
+      applyPrefillAndFilter,
     });
     const out = await p.runInternalDispatch(() => p.commandBus.dispatch({
       kind: 'record.create',
@@ -278,7 +279,8 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
             i18nService: p.i18nSvc,
             signal,
             triggerEl,
-            onCreateNouveau: (title: string) => createQuickRecord(title, 'nouveau'),
+            onNotifyError: p.pushInfo ? (reasonKey) => p.pushInfo?.(reasonKey) : undefined,
+            onCreateNouveau: (title: string) => createQuickRecord(title, 'nouveau', true),
           });
         })
         .catch(() => {
@@ -309,7 +311,9 @@ export function buildListViewDataPayload(p: BuildListViewDataParams): CarnetView
           readOnly: p.readOnly,
           customFields: catalogs.customFields,
           categoryOptions: catalogs.categoryOptions,
-          parentCandidates: p.items.map((r) => ({ id: r.id, title: r.title })),
+          parentCandidates: p.items
+            .filter((r) => !projectedOccurrencesSafe[r.id]?.isVirtualOccurrence)
+            .map((r) => ({ id: r.id, title: r.title })),
           descendantIds: collectDescendantIds(p.items, target.id),
           onEvaluateCapacity: buildCapacityEvaluator(p.activeSpace, p.items, p.i18nSvc, target.id),
         });

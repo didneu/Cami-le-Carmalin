@@ -1,12 +1,14 @@
 /**
  * @file src/renderer/carnetEditorDraftHelpers.ts
- * @description Brouillons éditeur (`draft:element_editor:<carnetId>:<recordId|new>`,
- *   debounce `400 ms`, TTL `14 j`) : `local_device_kv` ou Map RAM en coffre chiffré.
+ * @description Client fin des brouillons éditeur (`C3-6`, `C3-16`, `Q11`) :
+ *   délègue intégralement le stockage, le TTL (`14 j`) et l'isolation RAM coffre-fort
+ *   aux RPC `form_draft_*` (`formDraftsStore.ts` côté `DataWorker`, `0` seconde `Map` RAM).
  */
 
-import type { JsonValue, UUIDv7 } from '../contracts/core.ts';
+import type { JsonObject, JsonValue, UUIDv7 } from '../contracts/core.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { ElementEditorDraft } from '../ui-kit/elementEditorModal.ts';
+import { isPlainRecord, readNonEmptyStr } from './rendererHelpers.ts';
 import type { ShellModalsDataPort } from './shellModalsBridge.ts';
 
 export const ELEMENT_EDITOR_DRAFT_FORM_TYPE = 'element_editor';
@@ -14,14 +16,10 @@ export const ELEMENT_EDITOR_DRAFT_KEY_PREFIX = 'draft:';
 export const ELEMENT_EDITOR_DRAFT_DEBOUNCE_MS = 400;
 export const ELEMENT_EDITOR_DRAFT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
-interface DraftEnvelope {
-  readonly formType: string;
-  readonly carnetId: UUIDv7;
-  readonly recordId: UUIDv7 | null;
-  readonly payload: ElementEditorDraft;
-  readonly savedAtMs: number;
-  readonly expiresAtMs: number;
-}
+export type EditorDraftDataPort = Pick<
+  ShellModalsDataPort,
+  'saveFormDraft' | 'loadFormDraft' | 'clearFormDraft' | 'purgeVaultDrafts'
+> & Partial<Pick<ShellModalsDataPort, 'getDeviceKv' | 'setDeviceKv'>>;
 
 export interface EditorDraftScopeParams {
   readonly carnetId: UUIDv7;
@@ -30,7 +28,7 @@ export interface EditorDraftScopeParams {
 }
 
 export interface ElementEditorDraftSaverOptions {
-  readonly dataPort: Pick<ShellModalsDataPort, 'getDeviceKv' | 'setDeviceKv'>;
+  readonly dataPort: EditorDraftDataPort;
   readonly scope: EditorDraftScopeParams;
   readonly debounceMs?: number;
   readonly nowFn?: () => number;
@@ -45,9 +43,6 @@ export interface ElementEditorDraftSaver {
   hasPending(): boolean;
   dispose(): void;
 }
-
-/** Stockage RAM de session strictement réservé aux Carnets chiffrés (`isVaultScoped === true`). */
-const vaultEditorDraftsRam = new Map<string, DraftEnvelope>();
 
 function sanitizeKeySegment(raw: string | null | undefined, fallback: string): string {
   if (typeof raw !== 'string') return fallback;
@@ -113,34 +108,6 @@ export function doesDraftDifferFromRecord(
   return normalizeForCompare(draft) !== normalizeForCompare(baseline);
 }
 
-function isEnvelopeExpired(env: DraftEnvelope, nowMs: number): boolean {
-  return nowMs - env.savedAtMs > ELEMENT_EDITOR_DRAFT_TTL_MS || nowMs > env.expiresAtMs;
-}
-
-function parseEnvelope(raw: unknown): DraftEnvelope | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const obj = raw as Record<string, unknown>;
-  if (
-    obj.formType !== ELEMENT_EDITOR_DRAFT_FORM_TYPE ||
-    typeof obj.carnetId !== 'string' ||
-    typeof obj.savedAtMs !== 'number' ||
-    typeof obj.expiresAtMs !== 'number' ||
-    !obj.payload ||
-    typeof obj.payload !== 'object' ||
-    Array.isArray(obj.payload)
-  ) {
-    return null;
-  }
-  return {
-    formType: ELEMENT_EDITOR_DRAFT_FORM_TYPE,
-    carnetId: obj.carnetId,
-    recordId: typeof obj.recordId === 'string' ? obj.recordId : null,
-    payload: obj.payload as ElementEditorDraft,
-    savedAtMs: obj.savedAtMs,
-    expiresAtMs: obj.expiresAtMs,
-  };
-}
-
 function cloneDraftSafe(draft: ElementEditorDraft): ElementEditorDraft {
   try {
     return structuredClone(draft);
@@ -149,93 +116,80 @@ function cloneDraftSafe(draft: ElementEditorDraft): ElementEditorDraft {
   }
 }
 
-/** Lit un brouillon actif (RAM si coffre, `local_device_kv` sinon) et purge tout brouillon expiré. */
-export async function loadElementEditorDraft(
-  dataPort: Pick<ShellModalsDataPort, 'getDeviceKv' | 'setDeviceKv'>,
-  scope: EditorDraftScopeParams,
-  nowMs: number = Date.now()
-): Promise<ElementEditorDraft | null> {
-  const key = buildElementEditorDraftKey(scope.carnetId, scope.recordId);
-  if (scope.isVaultScoped) {
-    const ramEnv = vaultEditorDraftsRam.get(key);
-    if (!ramEnv) return null;
-    if (isEnvelopeExpired(ramEnv, nowMs)) {
-      vaultEditorDraftsRam.delete(key);
-      return null;
-    }
-    return cloneDraftSafe(ramEnv.payload);
-  }
+function extractDraftPayload(raw: unknown): ElementEditorDraft | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.title !== 'string' || typeof obj.statusCode !== 'string') return null;
+  return cloneDraftSafe(raw as ElementEditorDraft);
+}
 
-  let raw: JsonValue | undefined;
+/** Lit un brouillon actif via RPC `form_draft_load` (`formDraftsStore.ts` source unique). */
+export async function loadElementEditorDraft(
+  dataPort: EditorDraftDataPort,
+  scope: EditorDraftScopeParams,
+  _nowMs: number = Date.now()
+): Promise<ElementEditorDraft | null> {
+  if (typeof dataPort.loadFormDraft !== 'function') {
+    return null;
+  }
   try {
-    raw = await dataPort.getDeviceKv<JsonValue>(key);
+    const res = await dataPort.loadFormDraft({
+      formType: ELEMENT_EDITOR_DRAFT_FORM_TYPE,
+      carnetId: scope.carnetId,
+      recordId: scope.recordId ?? null,
+      isVaultScoped: scope.isVaultScoped,
+    });
+    return res.draft ? extractDraftPayload(res.draft.payload) : null;
   } catch {
     return null;
   }
-  if (raw === undefined || raw === null) return null;
-  const env = parseEnvelope(raw);
-  if (!env || isEnvelopeExpired(env, nowMs)) {
-    try {
-      await dataPort.setDeviceKv(key, null);
-    } catch {
-      /* ignore purge error */
-    }
-    return null;
-  }
-  return cloneDraftSafe(env.payload);
 }
 
-/** Enregistre immédiatement un brouillon (RAM uniquement en coffre chiffré). */
+/** Enregistre immédiatement un brouillon via RPC `form_draft_save` (RAM si coffre, KV sinon). */
 export async function saveElementEditorDraftNow(
-  dataPort: Pick<ShellModalsDataPort, 'setDeviceKv'>,
+  dataPort: EditorDraftDataPort,
   scope: EditorDraftScopeParams,
   draft: ElementEditorDraft,
-  nowMs: number = Date.now()
+  _nowMs: number = Date.now()
 ): Promise<void> {
-  const key = buildElementEditorDraftKey(scope.carnetId, scope.recordId);
-  const safeNow = Math.trunc(nowMs);
-  const envelope: DraftEnvelope = {
+  if (typeof dataPort.saveFormDraft !== 'function') return;
+  await dataPort.saveFormDraft({
     formType: ELEMENT_EDITOR_DRAFT_FORM_TYPE,
     carnetId: scope.carnetId,
     recordId: scope.recordId ?? null,
-    payload: cloneDraftSafe(draft),
-    savedAtMs: safeNow,
-    expiresAtMs: safeNow + ELEMENT_EDITOR_DRAFT_TTL_MS,
-  };
-  if (scope.isVaultScoped) {
-    vaultEditorDraftsRam.set(key, envelope);
-    return;
-  }
-  vaultEditorDraftsRam.delete(key);
-  await dataPort.setDeviceKv(key, envelope as unknown as JsonValue);
+    isVaultScoped: scope.isVaultScoped,
+    payload: cloneDraftSafe(draft) as unknown as JsonValue,
+  });
 }
 
-/** Supprime immédiatement un brouillon (RAM et, hors coffre chiffré, `local_device_kv`). */
+/** Supprime immédiatement un brouillon via RPC `form_draft_clear`. */
 export async function clearElementEditorDraft(
-  dataPort: Pick<ShellModalsDataPort, 'setDeviceKv'>,
+  dataPort: EditorDraftDataPort,
   scope: EditorDraftScopeParams
 ): Promise<void> {
-  const key = buildElementEditorDraftKey(scope.carnetId, scope.recordId);
-  vaultEditorDraftsRam.delete(key);
-  if (scope.isVaultScoped) return;
-  await dataPort.setDeviceKv(key, null);
+  if (typeof dataPort.clearFormDraft !== 'function') return;
+  await dataPort.clearFormDraft({
+    formType: ELEMENT_EDITOR_DRAFT_FORM_TYPE,
+    carnetId: scope.carnetId,
+    recordId: scope.recordId ?? null,
+    isVaultScoped: scope.isVaultScoped,
+  });
 }
 
-/** Purge de la RAM les brouillons de coffre chiffré (ciblé par Carnet ou session entière). */
-export function purgeVaultEditorDrafts(carnetId?: UUIDv7): number {
-  if (carnetId === undefined) {
-    const count = vaultEditorDraftsRam.size;
-    vaultEditorDraftsRam.clear();
-    return count;
+/** Purge côté `formDraftsStore.ts` (RPC `form_draft_purge_vault`) les brouillons RAM de coffre chiffré. */
+export async function purgeVaultEditorDrafts(
+  dataPort?: Pick<ShellModalsDataPort, 'purgeVaultDrafts'> | null,
+  carnetId?: UUIDv7
+): Promise<number> {
+  if (!dataPort || typeof dataPort.purgeVaultDrafts !== 'function') {
+    return 0;
   }
-  let purged = 0;
-  for (const [key, env] of vaultEditorDraftsRam.entries()) {
-    if (env.carnetId === carnetId) {
-      vaultEditorDraftsRam.delete(key);
-      purged += 1;
-    }
+  try {
+    const res = await dataPort.purgeVaultDrafts(carnetId);
+    return res.purgedCount;
+  } catch {
+    return 0;
   }
-  return purged;
 }
 
 /** Crée un sauvegardeur debouncé (`400 ms`) sans timer zombie après `dispose()`. */
@@ -300,3 +254,186 @@ export function createElementEditorDraftSaver(
     },
   };
 }
+
+/** Extrait les libellés d'instances `categories` / `categories:<uuidv7>` déclarées sur un Carnet. */
+export function extractCategoryInstanceLabels(space: CanonicalSpace): Record<string, string> {
+  const labels: Record<string, string> = {};
+  const payload = space.payload;
+  if (!isPlainRecord(payload)) return labels;
+  for (const [key, val] of Object.entries(payload)) {
+    if (key !== 'categories' && !key.startsWith('categories:')) continue;
+    if (!isPlainRecord(val)) continue;
+    const rawLabel =
+      readNonEmptyStr(val.instanceLabel, '') ||
+      readNonEmptyStr(val.label, '') ||
+      readNonEmptyStr(val.name, '');
+    if (rawLabel) labels[key] = rawLabel;
+  }
+  return labels;
+}
+
+/** Résout la clé canonique Option M1 (`categories:<uuidv7>` ou `categories`) d'un Carnet. */
+export function resolveActiveCategoriesFacetKey(
+  enabledModules: readonly string[] = [],
+  facets?: Readonly<Record<string, JsonObject>>
+): string {
+  const activeInstance = enabledModules.find((k) => k.startsWith('categories:'));
+  if (activeInstance) return activeInstance;
+  if (enabledModules.includes('categories')) return 'categories';
+  if (facets) {
+    const existingInstance = Object.keys(facets).find((k) => k.startsWith('categories:'));
+    if (existingInstance) return existingInstance;
+  }
+  return 'categories';
+}
+
+function readCategoryIdsFromFacets(
+  facets: Readonly<Record<string, JsonObject>>,
+  enabledModules: readonly string[]
+): string[] {
+  const primaryKey = resolveActiveCategoriesFacetKey(enabledModules, facets);
+  const candidates: Array<JsonObject | undefined> = [facets[primaryKey]];
+  for (const [key, val] of Object.entries(facets)) {
+    if (key !== primaryKey && (key === 'categories' || key.startsWith('categories:'))) {
+      candidates.push(val);
+    }
+  }
+  for (const entry of candidates) {
+    if (!isPlainRecord(entry)) continue;
+    const raw = Array.isArray(entry.categoryIds)
+      ? entry.categoryIds
+      : (Array.isArray(entry.ids) ? entry.ids : null);
+    if (raw) {
+      return raw.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+    }
+  }
+  return [];
+}
+
+/** Hydrate un brouillon d'éditeur à partir d'un enregistrement canonique (Zéro Trace `C3-11`/`C3-14`). */
+export function recordToEditorDraft(
+  rec: CanonicalRecord,
+  enabledModules: readonly string[] = []
+): ElementEditorDraft {
+  const facets = isPlainRecord(rec.facets)
+    ? (structuredClone(rec.facets) as Record<string, JsonObject>)
+    : {};
+  const hasDurees = enabledModules.some((m) => m === 'durees' || m.startsWith('durees:'));
+  const hasPriorites = enabledModules.some((m) => m === 'priorites' || m.startsWith('priorites:'));
+  const catInstances = enabledModules.filter((m) => m === 'categories' || m.startsWith('categories:'));
+  const durees = facets.durees;
+  const custom = facets.custom;
+  const statuts = facets.statuts;
+  const priorites = facets.priorites;
+  const planned = typeof durees?.plannedMinutes === 'number' ? durees.plannedMinutes : null;
+  const actual = typeof durees?.actualMinutes === 'number' ? durees.actualMinutes : null;
+  return {
+    id: rec.id,
+    title: rec.title,
+    statusCode: rec.statusCode,
+    customStatusId: typeof statuts?.customStatusId === 'string' ? statuts.customStatusId : null,
+    priorityCode: hasPriorites ? rec.priorityCode : null,
+    customPriorityId:
+      hasPriorites && typeof priorites?.customPriorityId === 'string'
+        ? priorites.customPriorityId
+        : null,
+    timeMode: rec.timeMode,
+    startLocal: rec.startLocal,
+    endLocal: rec.endLocal,
+    startTz: rec.startTz,
+    endTz: rec.endTz,
+    dueLocal: rec.dueLocal,
+    reminders: structuredClone(rec.reminders ?? []),
+    parentId: rec.parentId,
+    ...(hasDurees || planned !== null || actual !== null
+      ? { plannedMinutes: planned, actualMinutes: actual }
+      : {}),
+    ...(catInstances.length <= 1
+      ? { categoryIds: readCategoryIdsFromFacets(facets, enabledModules) }
+      : {}),
+    customFieldValues: isPlainRecord(custom)
+      ? { ...(custom as Record<string, JsonValue>) }
+      : {},
+    facets,
+    createdAtMs: rec.createdAtMs,
+    updatedAtMs: rec.updatedAtMs,
+  };
+}
+
+/** Sérialise un brouillon d'éditeur vers `facets` en respectant Zéro Trace (`C3-11`, `C3-14`, `G-4`). */
+export function draftToFacets(
+  draft: ElementEditorDraft,
+  enabledModules: readonly string[] = []
+): Record<string, JsonObject> {
+  const next = structuredClone(draft.facets ?? {});
+  const hasDurees = enabledModules.some((m) => m === 'durees' || m.startsWith('durees:'));
+  const hasPriorites = enabledModules.some((m) => m === 'priorites' || m.startsWith('priorites:'));
+  const catInstances = enabledModules.filter((m) => m === 'categories' || m.startsWith('categories:'));
+
+  if (hasDurees) {
+    const planned = draft.plannedMinutes ?? null;
+    const actual = draft.actualMinutes ?? null;
+    const prevDurees = isPlainRecord(next.durees) ? { ...next.durees } : null;
+    if (planned !== null || actual !== null) {
+      next.durees = {
+        ...(prevDurees ?? {}),
+        ...(planned !== null ? { plannedMinutes: planned } : {}),
+        ...(actual !== null ? { actualMinutes: actual } : {}),
+      };
+      if (planned === null) delete next.durees.plannedMinutes;
+      if (actual === null) delete next.durees.actualMinutes;
+    } else if (prevDurees) {
+      delete prevDurees.plannedMinutes;
+      delete prevDurees.actualMinutes;
+      if (Object.keys(prevDurees).length > 0) next.durees = prevDurees;
+      else delete next.durees;
+    }
+  } else if (isPlainRecord(next.durees)) {
+    const hasNonNullVal =
+      next.durees.plannedMinutes != null ||
+      next.durees.actualMinutes != null ||
+      Object.keys(next.durees).some((k) => k !== 'plannedMinutes' && k !== 'actualMinutes');
+    if (!hasNonNullVal) delete next.durees;
+  }
+
+  if (catInstances.length <= 1 && draft.categoryIds !== undefined) {
+    const catKey = resolveActiveCategoriesFacetKey(enabledModules, next);
+    const hasCatMod = catInstances.length === 1;
+    const cleaned = draft.categoryIds.filter((v) => typeof v === 'string' && v.trim().length > 0);
+    if (cleaned.length > 0 && hasCatMod) {
+      const prevEntry = isPlainRecord(next[catKey]) ? { ...next[catKey] } : {};
+      delete prevEntry.ids;
+      next[catKey] = { ...prevEntry, categoryIds: cleaned };
+    } else if (cleaned.length === 0 && isPlainRecord(next[catKey])) {
+      const copy = { ...next[catKey] };
+      delete copy.ids;
+      delete copy.categoryIds;
+      if (Object.keys(copy).length > 0) next[catKey] = copy;
+      else delete next[catKey];
+    }
+  }
+
+  if (draft.customStatusId) {
+    next.statuts = { ...(next.statuts ?? {}), customStatusId: draft.customStatusId };
+  } else if (isPlainRecord(next.statuts) && 'customStatusId' in next.statuts) {
+    const copy = { ...next.statuts };
+    delete copy.customStatusId;
+    if (Object.keys(copy).length === 0) delete next.statuts;
+    else next.statuts = copy;
+  }
+
+  if (hasPriorites && draft.customPriorityId) {
+    next.priorites = { ...(next.priorites ?? {}), customPriorityId: draft.customPriorityId };
+  } else if (isPlainRecord(next.priorites) && 'customPriorityId' in next.priorites) {
+    const copy = { ...next.priorites };
+    delete copy.customPriorityId;
+    if (Object.keys(copy).length === 0) delete next.priorites;
+    else next.priorites = copy;
+  }
+
+  if (draft.customFieldValues && Object.keys(draft.customFieldValues).length > 0) {
+    next.custom = { ...(next.custom ?? {}), ...draft.customFieldValues };
+  }
+  return next;
+}
+

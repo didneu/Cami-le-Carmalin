@@ -29,7 +29,6 @@ import { compileSafeRegexQuery, compileSearchQuery, validateSafeRegexPattern } f
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import type {
   ElementCategoryOption,
-  ElementEditorDraft,
   ElementEditorPriorityOption,
   ElementEditorStatusOption,
 } from '../ui-kit/elementEditorModal.ts';
@@ -154,6 +153,14 @@ export function extractEnabledModules(space: CanonicalSpace): string[] {
   return raw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
 }
 
+export function formatLocalDateIso(nowMs: number = Date.now()): string {
+  const d = new Date(nowMs);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export function extractCategoryLabelsFromSpace(space: CanonicalSpace): Record<string, string> {
   const labels: Record<string, string> = {};
   const payload = space.payload;
@@ -259,21 +266,6 @@ export function extractCarnetCatalogs(
     categoryLabels,
     customFields,
   };
-}
-
-/** Résout la clé canonique Option M1 (`categories:<uuidv7>` ou `categories`) d'un Carnet. */
-export function resolveActiveCategoriesFacetKey(
-  enabledModules: readonly string[] = [],
-  facets?: Readonly<Record<string, JsonObject>>
-): string {
-  const activeInstance = enabledModules.find((k) => k.startsWith('categories:'));
-  if (activeInstance) return activeInstance;
-  if (enabledModules.includes('categories')) return 'categories';
-  if (facets) {
-    const existingInstance = Object.keys(facets).find((k) => k.startsWith('categories:'));
-    if (existingInstance) return existingInstance;
-  }
-  return 'categories';
 }
 
 export function detectIsSmallViewport(override?: boolean, win?: Window): boolean {
@@ -414,122 +406,3 @@ export function buildDuplicateRecord(
   };
 }
 
-function readCategoryIdsFromFacets(
-  facets: Readonly<Record<string, JsonObject>>,
-  enabledModules: readonly string[]
-): string[] {
-  const primaryKey = resolveActiveCategoriesFacetKey(enabledModules, facets);
-  const candidates: Array<JsonObject | undefined> = [facets[primaryKey]];
-  for (const [key, val] of Object.entries(facets)) {
-    if (key !== primaryKey && (key === 'categories' || key.startsWith('categories:'))) {
-      candidates.push(val);
-    }
-  }
-  for (const entry of candidates) {
-    if (!isPlainRecord(entry)) continue;
-    const raw = Array.isArray(entry.categoryIds)
-      ? entry.categoryIds
-      : (Array.isArray(entry.ids) ? entry.ids : null);
-    if (raw) {
-      return raw.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
-    }
-  }
-  return [];
-}
-
-export function recordToEditorDraft(
-  rec: CanonicalRecord,
-  enabledModules: readonly string[] = []
-): ElementEditorDraft {
-  const facets = isPlainRecord(rec.facets)
-    ? (structuredClone(rec.facets) as Record<string, JsonObject>)
-    : {};
-  const durees = facets.durees;
-  const custom = facets.custom;
-  const statuts = facets.statuts;
-  const priorites = facets.priorites;
-  return {
-    id: rec.id,
-    title: rec.title,
-    statusCode: rec.statusCode,
-    customStatusId: typeof statuts?.customStatusId === 'string' ? statuts.customStatusId : null,
-    priorityCode: rec.priorityCode,
-    customPriorityId: typeof priorites?.customPriorityId === 'string' ? priorites.customPriorityId : null,
-    timeMode: rec.timeMode,
-    startLocal: rec.startLocal,
-    endLocal: rec.endLocal,
-    startTz: rec.startTz,
-    endTz: rec.endTz,
-    dueLocal: rec.dueLocal,
-    reminders: structuredClone(rec.reminders ?? []),
-    parentId: rec.parentId,
-    plannedMinutes: typeof durees?.plannedMinutes === 'number' ? durees.plannedMinutes : null,
-    actualMinutes: typeof durees?.actualMinutes === 'number' ? durees.actualMinutes : null,
-    categoryIds: readCategoryIdsFromFacets(facets, enabledModules),
-    customFieldValues: isPlainRecord(custom)
-      ? { ...(custom as Record<string, JsonValue>) }
-      : {},
-    facets,
-    createdAtMs: rec.createdAtMs,
-    updatedAtMs: rec.updatedAtMs,
-  };
-}
-
-export function draftToFacets(
-  draft: ElementEditorDraft,
-  enabledModules: readonly string[] = []
-): Record<string, JsonObject> {
-  const next = structuredClone(draft.facets ?? {});
-  if (draft.plannedMinutes !== undefined || draft.actualMinutes !== undefined) {
-    next.durees = {
-      ...(next.durees ?? {}),
-      plannedMinutes: draft.plannedMinutes ?? null,
-      actualMinutes: draft.actualMinutes ?? null,
-    };
-  }
-  if (draft.categoryIds !== undefined) {
-    const catKey = resolveActiveCategoriesFacetKey(enabledModules, next);
-    const cleaned = draft.categoryIds.filter((v) => typeof v === 'string' && v.trim().length > 0);
-    if (cleaned.length > 0) {
-      const prevEntry = isPlainRecord(next[catKey]) ? { ...next[catKey] } : {};
-      delete prevEntry.ids;
-      next[catKey] = { ...prevEntry, categoryIds: cleaned };
-      if (catKey !== 'categories' && isPlainRecord(next.categories)) {
-        const bareCopy = { ...next.categories };
-        delete bareCopy.ids;
-        delete bareCopy.categoryIds;
-        if (Object.keys(bareCopy).length === 0) delete next.categories;
-        else next.categories = bareCopy;
-      }
-    } else {
-      for (const k of Object.keys(next)) {
-        if (k !== 'categories' && !k.startsWith('categories:')) continue;
-        const copy = isPlainRecord(next[k]) ? { ...next[k] } : {};
-        delete copy.ids;
-        delete copy.categoryIds;
-        if (Object.keys(copy).length === 0) delete next[k];
-        else next[k] = copy;
-      }
-    }
-  }
-  if (draft.customStatusId) {
-    next.statuts = { ...(next.statuts ?? {}), customStatusId: draft.customStatusId };
-  } else if (isPlainRecord(next.statuts) && 'customStatusId' in next.statuts) {
-    const copy = { ...next.statuts };
-    delete copy.customStatusId;
-    if (Object.keys(copy).length === 0) delete next.statuts;
-    else next.statuts = copy;
-  }
-  if (draft.customPriorityId) {
-    next.priorites = { ...(next.priorites ?? {}), customPriorityId: draft.customPriorityId };
-  } else if (isPlainRecord(next.priorites) && 'customPriorityId' in next.priorites) {
-    const copy = { ...next.priorites };
-    delete copy.customPriorityId;
-    if (Object.keys(copy).length === 0) delete next.priorites;
-    else next.priorites = copy;
-  }
-  if (draft.customFieldValues && Object.keys(draft.customFieldValues).length > 0) {
-    next.custom = { ...(next.custom ?? {}), ...draft.customFieldValues };
-  }
-  return next;
-}

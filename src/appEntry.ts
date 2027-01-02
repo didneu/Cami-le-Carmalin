@@ -225,7 +225,12 @@ export function mountShell(targetDoc?: Document, options?: MountShellOptions): M
   const unsubDataErr = dataWorkerClient.onWorkerError((e) => { void crashGuard.handleWorkerFailure('data_worker', e.code); });
   const unsubCompErr = computeWorkerClient.onWorkerError((e) => { void crashGuard.handleWorkerFailure('compute_worker', e.code); });
   const rendererDataPort: ShellModalsDataPort = {
-    getDeviceKv: (k) => dataWorkerClient.getDeviceKv(k), setDeviceKv: (k, v) => dataWorkerClient.setDeviceKv(k, v),
+    getDeviceKv: (k) => dataWorkerClient.getDeviceKv(k),
+    setDeviceKv: (k, v) => dataWorkerClient.setDeviceKv(k, v),
+    saveFormDraft: (p) => dataWorkerClient.saveFormDraft(p),
+    loadFormDraft: (p) => dataWorkerClient.loadFormDraft(p),
+    clearFormDraft: (p) => dataWorkerClient.clearFormDraft(p),
+    purgeVaultDrafts: (carnetId) => dataWorkerClient.purgeVaultDrafts(carnetId),
     exportBackupZip: (p) => dataWorkerClient.exportBackupZip(p),
     inspectBackupZip: (zipBytes) => dataWorkerClient.inspectBackupZip(zipBytes),
     importBackupZip: (p) => dataWorkerClient.importBackupZip(p),

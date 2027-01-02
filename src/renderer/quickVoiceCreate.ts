@@ -1,6 +1,8 @@
 /**
  * @file src/renderer/quickVoiceCreate.ts
- * @description Dictée vocale rapide « Nouveau » (`4.1e`, `import()` paresseux au clic).
+ * @description Dictée vocale rapide « Nouveau » (`4.1e`, `Q6`, `C3-5`, `import()` paresseux) :
+ *   - ouvre `voiceQuickCreateModal` si `SpeechRecognition` absent (`unsupported`) ou sur Stop / 2ᵉ clic micro (pré-rempli du texte intermédiaire) ;
+ *   - bouton « Relancer le micro » + notification de toute erreur.
  */
 
 import type { SupportedLocale } from '../contracts/core.ts';
@@ -10,6 +12,7 @@ import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
   openVoiceListeningBanner,
   openVoiceQuickCreateModal,
+  resolveVoiceFallbackReasonKey,
   type VoiceFallbackReason,
   type VoiceListeningBannerController,
   type VoiceQuickCreateModalOptions,
@@ -93,6 +96,7 @@ export interface QuickVoiceCreateOptions {
   readonly triggerEl?: HTMLElement | null;
   readonly onCreateNouveau: (title: string) => Promise<boolean | void> | boolean | void;
   readonly onStatusChange?: (state: QuickVoiceSessionState) => void;
+  readonly onNotifyError?: (reasonKey: string) => void;
   readonly onOpenFallback?: (opts: VoiceQuickCreateModalOptions) => Promise<boolean>;
 }
 
@@ -106,6 +110,7 @@ const BCP47_BY_LOCALE: Readonly<Record<SupportedLocale, string>> = {
 };
 
 let activeSessionAbort: AbortController | null = null;
+let activeStopToFallback: (() => void) | null = null;
 
 function resolveSpeechCtor(win?: Window | SpeechWindowLike | null): SpeechRecognitionCtorLike | null {
   const target = (win ?? (typeof window !== 'undefined' ? window : null)) as SpeechWindowLike | null;
@@ -126,6 +131,7 @@ export function isQuickVoiceSessionActive(): boolean {
 
 /** Annule proprement l'éventuelle session vocale active. */
 export function cancelActiveQuickVoiceSession(): void {
+  activeStopToFallback = null;
   activeSessionAbort?.abort();
 }
 
@@ -180,9 +186,23 @@ function stopRecognitionSafely(rec: SpeechRecognitionInstanceLike): void {
   }
 }
 
+const NOTIFIABLE_ERROR_REASONS: ReadonlySet<VoiceFallbackReason> = new Set([
+  'not-allowed',
+  'service-not-allowed',
+  'network',
+  'no-speech',
+  'audio-capture',
+  'offline',
+  'timeout',
+  'start-error',
+  'unknown',
+]);
+
 /**
- * Démarre une session unique de dictée vocale rapide « Nouveau » avec garde
- * anti-concurrence, nettoyage garanti (`finally`), timeout `12 s` et modale de repli.
+ * Démarre une session unique de dictée vocale rapide « Nouveau » :
+ * - repli saisie manuelle si `SpeechRecognition` absent (`Q6`) ;
+ * - Stop ou 2ᵉ clic micro bascule vers la modale de repli pré-remplie (`C3-5`) ;
+ * - bouton « Relancer le micro » + notification de toute erreur.
  */
 export async function startQuickVoiceCreate(
   options: QuickVoiceCreateOptions
@@ -191,6 +211,9 @@ export async function startQuickVoiceCreate(
     return { outcome: 'cancelled', transcript: null };
   }
   if (isQuickVoiceSessionActive()) {
+    if (activeStopToFallback) {
+      activeStopToFallback();
+    }
     return { outcome: 'busy', transcript: null };
   }
 
@@ -210,35 +233,6 @@ export async function startQuickVoiceCreate(
   };
   options.signal?.addEventListener('abort', onExternalAbort, { once: true });
 
-  const openFallbackFlow = async (
-    reason: VoiceFallbackReason,
-    initialText?: string
-  ): Promise<QuickVoiceCreateResult> => {
-    if (sessionAbort.signal.aborted) {
-      return { outcome: 'cancelled', transcript: null };
-    }
-    options.onStatusChange?.('fallback');
-    let savedTitle: string | null = null;
-    const created = await openFallback({
-      reason,
-      initialText,
-      doc: options.doc,
-      stack: options.stack,
-      i18nService: i18nSvc,
-      signal: sessionAbort.signal,
-      onCreate: async (title: string) => {
-        const res = await options.onCreateNouveau(title);
-        if (res === false) return false;
-        savedTitle = title;
-        return true;
-      },
-    });
-    if (created) {
-      return { outcome: 'fallback_created', transcript: savedTitle, fallbackReason: reason };
-    }
-    return { outcome: 'cancelled', transcript: null, fallbackReason: reason };
-  };
-
   let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
   let banner: VoiceListeningBannerController | null = null;
   let rec: SpeechRecognitionInstanceLike | null = null;
@@ -256,38 +250,83 @@ export async function startQuickVoiceCreate(
     active?.dispose();
   };
 
-  try {
-    if (win?.navigator?.onLine === false) {
-      return await openFallbackFlow('offline');
+  const openFallbackFlow = async (
+    reason: VoiceFallbackReason,
+    initialText: string | undefined,
+    allowRetryMic: boolean
+  ): Promise<{ readonly retry: boolean; readonly result: QuickVoiceCreateResult }> => {
+    if (sessionAbort.signal.aborted) {
+      return { retry: false, result: { outcome: 'cancelled', transcript: null } };
     }
-
-    const SpeechRec = resolveSpeechCtor(win);
-    if (!SpeechRec) {
-      return { outcome: 'unsupported', transcript: null };
+    if (NOTIFIABLE_ERROR_REASONS.has(reason)) {
+      options.onNotifyError?.(resolveVoiceFallbackReasonKey(reason));
     }
+    options.onStatusChange?.('fallback');
+    let savedTitle: string | null = null;
+    let retryRequested = false;
+    const created = await openFallback({
+      reason,
+      initialText,
+      doc: options.doc,
+      stack: options.stack,
+      i18nService: i18nSvc,
+      signal: sessionAbort.signal,
+      ...(allowRetryMic
+        ? {
+            onRetryMic: () => {
+              retryRequested = true;
+            },
+          }
+        : {}),
+      onCreate: async (title: string) => {
+        const res = await options.onCreateNouveau(title);
+        if (res === false) return false;
+        savedTitle = title;
+        return true;
+      },
+    });
+    if (retryRequested && !sessionAbort.signal.aborted) {
+      return { retry: true, result: { outcome: 'cancelled', transcript: null } };
+    }
+    if (created) {
+      return {
+        retry: false,
+        result: { outcome: 'fallback_created', transcript: savedTitle, fallbackReason: reason },
+      };
+    }
+    return {
+      retry: false,
+      result: { outcome: 'cancelled', transcript: null, fallbackReason: reason },
+    };
+  };
 
-    let interimText = '';
-    let sessionCommitted = false;
-    let settled = false;
+  const runSpeechCapture = (
+    SpeechRec: SpeechRecognitionCtorLike
+  ): Promise<
+    | { readonly kind: 'commit'; readonly text: string }
+    | { readonly kind: 'fallback'; readonly reason: VoiceFallbackReason; readonly initialText: string }
+    | { readonly kind: 'cancelled' }
+  > =>
+    new Promise((resolveCapture) => {
+      let interimText = '';
+      let sessionCommitted = false;
+      let settled = false;
 
-    const captureOutcome = await new Promise<
-      | { kind: 'commit'; text: string }
-      | { kind: 'fallback'; reason: VoiceFallbackReason; initialText: string }
-      | { kind: 'cancelled' }
-    >((resolveCapture) => {
       const resolveOnce = (
         val:
-          | { kind: 'commit'; text: string }
-          | { kind: 'fallback'; reason: VoiceFallbackReason; initialText: string }
-          | { kind: 'cancelled' }
+          | { readonly kind: 'commit'; readonly text: string }
+          | { readonly kind: 'fallback'; readonly reason: VoiceFallbackReason; readonly initialText: string }
+          | { readonly kind: 'cancelled' }
       ): void => {
         if (settled) return;
         settled = true;
+        activeStopToFallback = null;
         clearInactivityTimer();
         sessionAbort.signal.removeEventListener('abort', onSessionAbort);
         if (rec) {
           detachRecognitionHandlers(rec);
           stopRecognitionSafely(rec);
+          rec = null;
         }
         disposeBanner();
         resolveCapture(val);
@@ -299,6 +338,11 @@ export async function startQuickVoiceCreate(
         sessionCommitted = true;
         resolveOnce({ kind: 'commit', text: clean });
         return true;
+      };
+
+      const stopToFallback = (): void => {
+        if (settled || sessionCommitted) return;
+        resolveOnce({ kind: 'fallback', reason: 'stopped', initialText: interimText });
       };
 
       const resetInactivityTimer = (): void => {
@@ -330,15 +374,15 @@ export async function startQuickVoiceCreate(
         return;
       }
 
+      activeStopToFallback = stopToFallback;
+
       if (options.doc) {
         banner = openVoiceListeningBanner({
           doc: options.doc,
           i18nService: i18nSvc,
           signal: sessionAbort.signal,
           triggerEl: options.triggerEl,
-          onStop: () => {
-            sessionAbort.abort();
-          },
+          onStop: stopToFallback,
         });
       } else {
         options.triggerEl?.classList.add('cami-voice-btn--listening');
@@ -366,11 +410,8 @@ export async function startQuickVoiceCreate(
           const item = results[i];
           const text = item?.[0]?.transcript ?? '';
           if (!text) continue;
-          if (item?.isFinal) {
-            finalBuf += `${text} `;
-          } else {
-            interimBuf += `${text} `;
-          }
+          if (item?.isFinal) finalBuf += `${text} `;
+          else interimBuf += `${text} `;
         }
 
         const cleanFinal = normalizeVoiceTranscript(finalBuf);
@@ -410,25 +451,49 @@ export async function startQuickVoiceCreate(
       }
     });
 
-    if (captureOutcome.kind === 'cancelled') {
-      return { outcome: 'cancelled', transcript: null };
+  try {
+    const SpeechRec = resolveSpeechCtor(win);
+    if (!SpeechRec) {
+      const fb = await openFallbackFlow('unsupported', '', false);
+      return fb.result;
     }
 
-    if (captureOutcome.kind === 'fallback') {
-      return await openFallbackFlow(captureOutcome.reason, captureOutcome.initialText);
+    if (win?.navigator?.onLine === false) {
+      const fb = await openFallbackFlow('offline', '', false);
+      return fb.result;
     }
 
-    options.onStatusChange?.('committing');
-    const created = await options.onCreateNouveau(captureOutcome.text);
-    if (created === false) {
-      return { outcome: 'error', transcript: captureOutcome.text };
+    const MAX_RETRY_CYCLES = 8;
+    for (let attempt = 0; attempt < MAX_RETRY_CYCLES; attempt += 1) {
+      if (sessionAbort.signal.aborted) {
+        return { outcome: 'cancelled', transcript: null };
+      }
+      const captureOutcome = await runSpeechCapture(SpeechRec);
+      if (captureOutcome.kind === 'cancelled') {
+        return { outcome: 'cancelled', transcript: null };
+      }
+      if (captureOutcome.kind === 'fallback') {
+        const fb = await openFallbackFlow(captureOutcome.reason, captureOutcome.initialText, true);
+        if (fb.retry) continue;
+        return fb.result;
+      }
+
+      options.onStatusChange?.('committing');
+      const created = await options.onCreateNouveau(captureOutcome.text);
+      if (created === false) {
+        options.onNotifyError?.('voice.fallback_error_save');
+        return { outcome: 'error', transcript: captureOutcome.text };
+      }
+      return { outcome: 'created', transcript: captureOutcome.text };
     }
-    return { outcome: 'created', transcript: captureOutcome.text };
+    return { outcome: 'cancelled', transcript: null };
   } finally {
+    activeStopToFallback = null;
     clearInactivityTimer();
     options.signal?.removeEventListener('abort', onExternalAbort);
     if (rec) {
       detachRecognitionHandlers(rec);
+      rec = null;
     }
     disposeBanner();
     options.triggerEl?.classList.remove('cami-voice-btn--listening');

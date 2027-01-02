@@ -38,6 +38,7 @@ import {
   type SpeechRecognitionEventLike,
   type SpeechRecognitionInstanceLike,
 } from '../renderer/quickVoiceCreate.ts';
+import { buildQuickCreateCanonicalRecord } from '../renderer/carnetEditorToolsHelpers.ts';
 import { createBlankCanonicalRecord } from '../renderer/rendererHelpers.ts';
 import { buildListViewDataPayload } from '../renderer/rendererWorkspaceCycleHelpers.ts';
 import { createListViewController } from '../views/list/index.ts';
@@ -365,12 +366,8 @@ test('quickVoiceCreate — session nominale intermédiaire + finale, anti-doublo
     assert.ok(doc.querySelector('[data-voice-listening-bar="true"]'));
     assert.equal(triggerBtn.classList.contains('cami-voice-btn--listening'), true);
 
-    // Garde anti-sessions concurrentes
-    const busyRes = await startQuickVoiceCreate({
-      win: { SpeechRecognition: FakeSpeechRecognition, navigator: { onLine: true } },
-      onCreateNouveau: () => true,
-    });
-    assert.equal(busyRes.outcome, 'busy');
+    // 2ᵉ clic micro pendant l'écoute -> bascule vers modale de repli pré-remplie (C3-5)
+    assert.equal(isQuickVoiceSessionActive(), true);
 
     // Résultat intermédiaire visible dans le bandeau
     recInst.emitResult('Appeler le', false);
@@ -585,7 +582,7 @@ test('quickVoiceCreate — timeout d’inactivité borné (B1) et cycle ouvrir /
     assert.equal(doc.querySelector('[data-voice-listening-bar="true"]'), null);
     assert.equal(isQuickVoiceSessionActive(), false);
 
-    // 2. Réouverture immédiate -> bouton « Arrêter » annule proprement
+    // 2. Réouverture immédiate -> bouton « Arrêter » ouvre le repli pré-rempli du texte intermédiaire (C3-5)
     const p2 = startQuickVoiceCreate({
       win: { SpeechRecognition: FakeSpeechRecognition, navigator: { onLine: true } },
       doc,
@@ -593,11 +590,21 @@ test('quickVoiceCreate — timeout d’inactivité borné (B1) et cycle ouvrir /
       onCreateNouveau: () => true,
     });
     assert.equal(isQuickVoiceSessionActive(), true);
+    FakeSpeechRecognition.instances[1]!.emitResult('Note intermédiaire', false);
     const stopBtn = doc.querySelector('[data-voice-stop="true"]') as HTMLElement;
     assert.ok(stopBtn);
     stopBtn.click();
+    await flushAsync();
+    const stoppedModal = doc.querySelector('[data-voice-fallback-modal="true"]');
+    assert.equal(stoppedModal?.getAttribute('data-voice-fallback-reason'), 'stopped');
+    assert.equal(
+      (doc.querySelector('[data-voice-fallback-input="true"]') as HTMLInputElement)?.value,
+      'Note intermédiaire'
+    );
+    (doc.querySelector('[data-voice-fallback-cancel="true"]') as HTMLElement).click();
     const r2 = await p2;
     assert.equal(r2.outcome, 'cancelled');
+    assert.equal(r2.fallbackReason, 'stopped');
     assert.equal(isQuickVoiceSessionActive(), false);
 
     // 3. Réouverture -> timeout d’inactivité -> modale de repli motif 'timeout'
@@ -620,6 +627,124 @@ test('quickVoiceCreate — timeout d’inactivité borné (B1) et cycle ouvrir /
     assert.equal(doc.querySelector('[data-voice-listening-bar="true"]'), null);
   } finally {
     cancelActiveQuickVoiceSession();
+    harness.cleanup();
+  }
+});
+
+test('quickVoiceCreate — Prompt 13 (Q6, C3-5, Q10) : repli manuel si SpeechRecognition absent, Relancer le micro, onNotifyError & pré-remplissage', async () => {
+  FakeSpeechRecognition.instances = [];
+  FakeSpeechRecognition.throwOnStart = false;
+  const harness = installDomHarness();
+  const doc = harness.document as unknown as Document;
+  const stack = createNavigationOverlayStack({ doc, win: harness.window as unknown as Window });
+
+  try {
+    // 1. Q6 : SpeechRecognition absent -> ouvre la modale manuelle ('unsupported') et permet de créer
+    const createdManual: string[] = [];
+    const pUnsupported = startQuickVoiceCreate({
+      win: { navigator: { onLine: true } },
+      doc,
+      stack,
+      onCreateNouveau: (title) => {
+        createdManual.push(title);
+        return true;
+      },
+    });
+    await flushAsync();
+    const unsupModal = doc.querySelector('[data-voice-fallback-modal="true"]');
+    assert.ok(unsupModal, 'Q6 : modale manuelle requise si SpeechRecognition absent');
+    assert.equal(unsupModal.getAttribute('data-voice-fallback-reason'), 'unsupported');
+    assert.equal(doc.querySelector('[data-voice-fallback-retry="true"]'), null, 'Pas de bouton Relancer si API absente');
+    const unsupInp = doc.querySelector('[data-voice-fallback-input="true"]') as HTMLInputElement;
+    unsupInp.value = 'Note manuelle sans micro';
+    (doc.querySelector('[data-voice-fallback-submit="true"]') as HTMLElement).click();
+    const resUnsup = await pUnsupported;
+    assert.equal(resUnsup.outcome, 'fallback_created');
+    assert.equal(resUnsup.fallbackReason, 'unsupported');
+    assert.deepEqual(createdManual, ['Note manuelle sans micro']);
+
+    // 2. Erreur micro -> onNotifyError notifié + clic « Relancer le micro » relance une capture -> création vocale
+    const notifiedErrors: string[] = [];
+    const createdAfterRetry: string[] = [];
+    const pRetry = startQuickVoiceCreate({
+      win: { SpeechRecognition: FakeSpeechRecognition, navigator: { onLine: true } },
+      doc,
+      stack,
+      onNotifyError: (key) => notifiedErrors.push(key),
+      onCreateNouveau: (title) => {
+        createdAfterRetry.push(title);
+        return true;
+      },
+    });
+    FakeSpeechRecognition.instances[0]!.emitError('no-speech');
+    await flushAsync();
+    assert.equal(notifiedErrors.length, 1);
+    const retryBtn = doc.querySelector('[data-voice-fallback-retry="true"]') as HTMLElement | null;
+    assert.ok(retryBtn, 'Bouton Relancer le micro requis dans la modale de repli');
+    retryBtn.click();
+    await flushAsync();
+    assert.equal(FakeSpeechRecognition.instances.length, 2, 'Le micro doit redémarrer une 2e instance');
+    FakeSpeechRecognition.instances[1]!.emitResult('Acheter du pain', true);
+    const resRetry = await pRetry;
+    assert.equal(resRetry.outcome, 'created');
+    assert.deepEqual(createdAfterRetry, ['Acheter du pain']);
+
+    // 3. 2ᵉ clic micro pendant l'écoute -> bascule vers repli pré-rempli ('stopped')
+    const pSecondClick = startQuickVoiceCreate({
+      win: { SpeechRecognition: FakeSpeechRecognition, navigator: { onLine: true } },
+      doc,
+      stack,
+      onCreateNouveau: () => true,
+    });
+    FakeSpeechRecognition.instances[2]!.emitResult('Début dictée', false);
+    const secondCallRes = await startQuickVoiceCreate({
+      win: { SpeechRecognition: FakeSpeechRecognition, navigator: { onLine: true } },
+      doc,
+      stack,
+      onCreateNouveau: () => true,
+    });
+    assert.equal(secondCallRes.outcome, 'busy');
+    await flushAsync();
+    assert.equal(
+      doc.querySelector('[data-voice-fallback-modal="true"]')?.getAttribute('data-voice-fallback-reason'),
+      'stopped'
+    );
+    assert.equal(
+      (doc.querySelector('[data-voice-fallback-input="true"]') as HTMLInputElement)?.value,
+      'Début dictée'
+    );
+    (doc.querySelector('[data-voice-fallback-cancel="true"]') as HTMLElement).click();
+    await pSecondClick;
+
+    // 4. Q10 + C3-5 + C3-11 : buildQuickCreateCanonicalRecord applique prefillPrimaryDateOnCreate + filtre catégorie + Zéro Trace
+    const voiceSpace: CanonicalSpace = {
+      ...makeSpace(),
+      payload: {
+        enabledModules: ['categories:01950000-0000-7000-8000-000000000099'],
+        prefillPrimaryDateOnCreate: true,
+        primaryDateField: 'due',
+        defaultPriority: 'urgent',
+      },
+    };
+    const voiceRec = buildQuickCreateCanonicalRecord({
+      space: voiceSpace,
+      activeTableId: null,
+      title: 'Tâche vocale',
+      statusCode: 'nouveau',
+      actorId: null,
+      timestampMs: Date.UTC(2026, 7, 20, 12, 0, 0),
+      categoryFilter: 'cat-perso',
+      applyPrefillAndFilter: true,
+    });
+    assert.equal(voiceRec.priorityCode, null, 'C3-11 : priorityCode null si priorites inactive');
+    assert.equal(voiceRec.dueLocal, '2026-08-20', 'Q10 : date principale pré-remplie');
+    assert.deepEqual(
+      (voiceRec.facets['categories:01950000-0000-7000-8000-000000000099'] as { categoryIds?: string[] })?.categoryIds,
+      ['cat-perso']
+    );
+  } finally {
+    cancelActiveQuickVoiceSession();
+    stack.dispose();
     harness.cleanup();
   }
 });
