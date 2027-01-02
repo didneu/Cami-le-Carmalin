@@ -34,6 +34,7 @@ import {
 import {
   buildSpaceWithDismissedPair,
   computeMergedSurvivorLocal,
+  countActiveDescendants,
   isPlainObject,
   keepBothDuplicatePair,
   keepOnlyOneDuplicate,
@@ -47,6 +48,7 @@ import {
 export {
   buildMergeDuplicateBatch,
   buildSpaceWithDismissedPair,
+  countActiveDescendants,
   findNearDuplicateCandidates,
   keepBothDuplicatePair,
   keepOnlyOneDuplicate,
@@ -57,6 +59,7 @@ export {
 export type {
   DedupActionOptions,
   FindNearDuplicatesOptions,
+  KeepOnlyOneDuplicateOptions,
   MergeDuplicatePairInput,
   NearDuplicateCandidate,
 } from './dedupMergeHelpers.ts';
@@ -67,10 +70,12 @@ export {
   renderDedupComparePanel,
 } from './dedupComparePanel.ts';
 export type {
+  ComputeRecordComparisonRowsOptions,
   DedupCompareFieldRow,
   DedupComparePanelCallbacks,
   DedupComparePanelOptions,
   DedupPairAction,
+  DedupPairActionOutcome,
 } from './dedupComparePanel.ts';
 
 export interface DeduplicationMountContext extends BriqueMountContext<HTMLElement> {
@@ -79,6 +84,12 @@ export interface DeduplicationMountContext extends BriqueMountContext<HTMLElemen
   readonly computeWorkerClient?: Pick<ComputeWorkerClient, 'analyzeDeduplication'>;
   readonly lockedVaultScopes?: readonly string[];
   readonly includeDismissed?: boolean;
+  readonly prioritiesEnabled?: boolean;
+  readonly fieldLabels?: Readonly<Record<string, string>>;
+  readonly onConfirmCascadeChildren?: (
+    record: CanonicalRecord,
+    activeChildrenCount: number
+  ) => Promise<boolean>;
   readonly doc?: Document;
   readonly i18n?: I18nContract;
   readonly onAnalysisComplete?: (duplicates: readonly DuplicateAnalysisResult[]) => void;
@@ -265,6 +276,16 @@ async function mountDedup(ctx: DeduplicationMountContext): Promise<void> {
     );
   };
 
+  const isPrioritiesActive = (): boolean => {
+    if (typeof ctx.prioritiesEnabled === 'boolean') return ctx.prioritiesEnabled;
+    const mods = Array.isArray(ctx.enabledModules)
+      ? ctx.enabledModules
+      : Array.isArray(currentSpace.payload?.enabledModules)
+        ? (currentSpace.payload.enabledModules as readonly unknown[])
+        : [];
+    return mods.some((m) => typeof m === 'string' && (m === 'priorites' || m.startsWith('priorites:')));
+  };
+
   const render = (analyzing: boolean): void => {
     if (abortController.signal.aborted) return;
     session.cleanupPanel();
@@ -275,6 +296,8 @@ async function mountDedup(ctx: DeduplicationMountContext): Promise<void> {
       isVaultScoped,
       includeDismissed,
       dismissedCount: duplicates.filter((d) => d.dismissed === true).length,
+      prioritiesEnabled: isPrioritiesActive(),
+      fieldLabels: ctx.fieldLabels,
       analyzing,
       doc,
       i18n: i18nSvc,
@@ -300,17 +323,33 @@ async function mountDedup(ctx: DeduplicationMountContext): Promise<void> {
               );
               render(false);
             }
-          } else if (action === 'keep_a') {
-            res = await keepOnlyOneDuplicate(ctx.commandBus, ctx.carnetId, recB.id);
-            if (res.ok) {
-              removeResolvedRecordIds(new Set([recB.id]));
-              render(false);
+          } else if (action === 'keep_a' || action === 'keep_b') {
+            const dropRec = action === 'keep_a' ? recB : recA;
+            const childCount = countActiveDescendants(dropRec.id, currentRecords);
+            let confirmedCascade = false;
+            if (childCount > 0 && ctx.onConfirmCascadeChildren) {
+              confirmedCascade = await ctx.onConfirmCascadeChildren(dropRec, childCount);
+              if (!confirmedCascade) {
+                const blocked: CommandExecutionResult = {
+                  ok: false,
+                  code: 'VALIDATION_ERROR',
+                  whyKey: 'dedup.keep_one_children_why',
+                  howToUnblockKey: 'dedup.keep_one_children_how',
+                };
+                ctx.onActionComplete?.(blocked, action);
+                return { ok: false, statusKey: blocked.whyKey };
+              }
             }
-          } else if (action === 'keep_b') {
-            res = await keepOnlyOneDuplicate(ctx.commandBus, ctx.carnetId, recA.id);
+            res = await keepOnlyOneDuplicate(ctx.commandBus, ctx.carnetId, dropRec.id, {
+              allRecords: currentRecords,
+              confirmCascadeChildren: confirmedCascade,
+            });
             if (res.ok) {
-              removeResolvedRecordIds(new Set([recA.id]));
+              removeResolvedRecordIds(new Set([dropRec.id]));
               render(false);
+            } else if (res.whyKey) {
+              ctx.onActionComplete?.(res, action);
+              return { ok: false, statusKey: res.whyKey };
             }
           } else if (action === 'merge_a') {
             await loadLinksForRecordIds([recA.id, recB.id]);

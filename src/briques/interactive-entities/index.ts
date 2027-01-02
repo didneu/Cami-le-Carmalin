@@ -112,6 +112,8 @@ export interface InteractiveEntitiesBriquePlugin extends BriquePlugin<HTMLElemen
   readonly briqueId: 'interactive-entities';
   mount(ctx: InteractiveEntitiesMountContext): void;
   unmount(container?: HTMLElement): void;
+  /** Point d'entrée préparé pour le futur hook de verrouillage coffre (`E.6`). */
+  clearClipboardOnVaultLock: typeof clearClipboardOnVaultLock;
 }
 
 interface MountedSession {
@@ -362,6 +364,7 @@ export const interactiveEntitiesBriquePlugin: InteractiveEntitiesBriquePlugin = 
   allowMultipleInstances: false,
   mount: mountEntities,
   unmount: unmountEntities,
+  clearClipboardOnVaultLock,
   detecterUsageDansDonnees(): BriqueUsageReport | null {
     return null;
   },

@@ -614,8 +614,37 @@ test('interactive-entities : anti-doublon Annuaire via QueryBus et création Com
   assert.ok(annuaireFacet, 'La fiche créée doit écrire dans la facette canonique facets.annuaire');
   assert.equal(annuaireFacet.firstName, 'Marc');
   assert.equal(annuaireFacet.lastName, 'Leroy');
-  assert.equal(annuaireFacet.email, 'marc@example.com');
-  assert.equal(annuaireFacet.phone, '+33699887766');
+  assert.equal(annuaireFacet.primaryEmail, 'marc@example.com');
+  assert.equal(annuaireFacet.primaryMobile, '+33699887766');
+  assert.equal(createdRec.hlcUpdated, '');
+  assert.deepEqual(createdRec.fieldHlc, {});
+  assert.equal(createdRec.schemaVersion, 1);
+  assert.equal(interactiveEntitiesBriquePlugin.clearClipboardOnVaultLock, clearClipboardOnVaultLock);
+
+  // Personne morale -> genericEmail / switchboardPhone + hlcUpdated vide + schemaVersion 1
+  const legalRes = await addContactToDirectory({
+    queryBus,
+    commandBus,
+    readOnly: false,
+    isVaultScoped: false,
+    candidate: {
+      kind: 'person_legal',
+      fullName: 'Atelier Lumière',
+      email: 'contact@atelier-lumiere.fr',
+      phone: '+33140506070',
+      website: 'https://atelier-lumiere.fr',
+    },
+  });
+  assert.equal(legalRes.ok, true);
+  const legalRec = dispatched[1].record as CanonicalRecord;
+  const legalFacet = legalRec.facets.annuaire as Record<string, unknown>;
+  assert.equal(legalFacet.legalName, 'Atelier Lumière');
+  assert.equal(legalFacet.genericEmail, 'contact@atelier-lumiere.fr');
+  assert.equal(legalFacet.switchboardPhone, '+33140506070');
+  assert.equal(legalFacet.website, 'https://atelier-lumiere.fr');
+  assert.equal(legalRec.hlcUpdated, '');
+  assert.deepEqual(legalRec.fieldHlc, {});
+  assert.equal(legalRec.schemaVersion, 1);
 
   // Couture Modale 4 (facets.annuaire) -> anti-doublon par e-mail et téléphone
   const modale4Contact: CanonicalRecord = {
@@ -626,8 +655,8 @@ test('interactive-entities : anti-doublon Annuaire via QueryBus et création Com
       annuaire: {
         firstName: 'Claire',
         lastName: 'Martin',
-        email: 'claire.modale4@example.fr',
-        phone: '+33 6 55 44 33 22',
+        primaryEmail: 'claire.modale4@example.fr',
+        primaryMobile: '+33 6 55 44 33 22',
       },
     },
   };

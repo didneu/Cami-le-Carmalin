@@ -10,7 +10,6 @@
 import type { QueryBusContract } from '../../contracts/aiPilot.ts';
 import type { CommandBusContract, CommandExecutionResult } from '../../contracts/commands.ts';
 import type { CanonicalRecord } from '../../contracts/store.ts';
-import { createHlcClock } from '../../compute/hlc.ts';
 import { generateRankKeyBetween } from '../../compute/rankKey.ts';
 import { generateUuidV7 } from '../../compute/uuidv7.ts';
 import type { ClipboardApiLike } from './entityActionChips.ts';
@@ -258,15 +257,24 @@ export async function addContactToDirectory(params: {
 
   const nowMs = params.nowMs ?? Date.now();
   const kind = c.kind ?? 'person_physical';
-  const hlc = createHlcClock('entities-dir', () => nowMs).tick();
   const nameParts = kind === 'person_physical' ? splitPersonName(fullName) : {};
-  const facetData = {
-    ...(kind === 'person_legal' ? { legalName: fullName } : nameParts),
-    ...(c.email ? { email: c.email.trim() } : {}),
-    ...(c.phone ? { phone: c.phone.trim() } : {}),
-    ...(kind === 'person_legal' && c.website ? { website: c.website.trim() } : {}),
-    ...(c.address ? { address: c.address.trim() } : {}),
-  };
+  const emailVal = c.email?.trim();
+  const phoneVal = c.phone?.trim();
+  const facetData =
+    kind === 'person_legal'
+      ? {
+          legalName: fullName,
+          ...(emailVal ? { genericEmail: emailVal } : {}),
+          ...(phoneVal ? { switchboardPhone: phoneVal } : {}),
+          ...(c.website ? { website: c.website.trim() } : {}),
+          ...(c.address ? { address: c.address.trim() } : {}),
+        }
+      : {
+          ...nameParts,
+          ...(emailVal ? { primaryEmail: emailVal } : {}),
+          ...(phoneVal ? { primaryMobile: phoneVal } : {}),
+          ...(c.address ? { address: c.address.trim() } : {}),
+        };
 
   const record: CanonicalRecord = {
     id: generateUuidV7(nowMs),
@@ -288,18 +296,15 @@ export async function addContactToDirectory(params: {
     statusCode: 'nouveau',
     priorityCode: null,
     facets: { annuaire: facetData },
-    fieldHlc: {
-      title: hlc,
-      'facets.annuaire': hlc,
-    },
+    fieldHlc: {},
     vaultScope: null,
     encryptedPayload: null,
-    schemaVersion: 2,
+    schemaVersion: 1,
     createdBy: null,
     updatedBy: null,
     createdAtMs: nowMs,
     updatedAtMs: nowMs,
-    hlcUpdated: hlc,
+    hlcUpdated: '',
     archivedAtMs: null,
     archivePackId: null,
     sealedHash: null,

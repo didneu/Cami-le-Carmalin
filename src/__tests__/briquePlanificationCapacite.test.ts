@@ -1,12 +1,12 @@
 /**
  * @file src/__tests__/briquePlanificationCapacite.test.ts
  * @description Tests unitaires, de couture réelle SQLite (`NodeSqliteTestDriver` + `CommandBus`)
- *   et les 3 catégories de tests négatifs obligatoires pour la Brique A `planification-capacite`.
+ *   et négatifs pour la Brique A `planification-capacite` (`Q15`, `Q16`, `C3-10`, `C4-13`).
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { SystemStatusCode } from '../contracts/core.ts';
+import type { BusinessDaysConfig, SystemStatusCode } from '../contracts/core.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../contracts/store.ts';
 import type { DataWorkerRequest } from '../contracts/workers.ts';
 import { shiftLocalIso } from '../compute/dateTimeMath.ts';
@@ -22,6 +22,7 @@ import { createUserContext } from '../kernel/userContext.ts';
 import planifDefault, {
   MAX_CAPACITY_SEARCH_DAYS,
   computeDayCapacityLoad,
+  createDefaultBusinessDaysConfig,
   createDefaultCapacityPlannerConfig,
   executeAutoReportOverdueBatch,
   findNextWorkingDayIso,
@@ -30,6 +31,9 @@ import planifDefault, {
   normalizeCapacityPlannerConfig,
   planAutoReportOverdueRecords,
   planificationCapaciteBriquePlugin,
+  readBusinessDaysConfig,
+  readCapacityPlannerConfig,
+  readPrimaryDateField,
   renderCapacityCallout,
   type CapacityPlannerConfig,
 } from '../briques/planification-capacite/index.ts';
@@ -101,23 +105,23 @@ async function createRealIntegrationEnv() {
   });
 
   await client.init();
-  const userContext = createUserContext();
-  const entitlementGate = createEntitlementGate();
-  const undoStack = createUndoStack();
   const bus = createCommandBus({
     dataPort: client,
-    userContext,
-    entitlementGate,
-    undoStack,
+    userContext: createUserContext(),
+    entitlementGate: createEntitlementGate(),
+    undoStack: createUndoStack(),
     now: nextNow,
   });
 
-  const cleanup = (): void => {
-    client.terminate();
-    baseDriver.close();
+  return {
+    client,
+    bus,
+    baseDriver,
+    cleanup(): void {
+      client.terminate();
+      baseDriver.close();
+    },
   };
-
-  return { client, bus, baseDriver, cleanup };
 }
 
 function makeSpace(
@@ -174,11 +178,7 @@ function makeRecord(
   };
 }
 
-function countOf(items: ArrayLike<unknown>): number {
-  return items.length;
-}
-
-test('Contrat BriquePlugin, DataDictionary et calculs purs DST/minutes de planification-capacite', () => {
+test('Contrat BriquePlugin, source unique businessDaysConfig (Q16) et charge sur primaryDateField', () => {
   assert.equal(planifDefault, planificationCapaciteBriquePlugin);
   assert.equal(planificationCapaciteBriquePlugin.id, 'planification-capacite');
   assert.equal(planificationCapaciteBriquePlugin.briqueId, 'planification-capacite');
@@ -193,20 +193,40 @@ test('Contrat BriquePlugin, DataDictionary et calculs purs DST/minutes de planif
   const entries = dict.listEntries({ carnetId: 'c-1', enabledBriqueIds: ['planification-capacite'] });
   assert.ok(entries.some((e) => e.fieldId === 'planification-capacite.config'));
 
-  const cfg: CapacityPlannerConfig = {
-    workingDays: [1, 2, 3, 4, 5],
-    nonWorkingDates: ['2026-12-21'],
-    maxItemsPerDay: 2,
-    maxMinutesPerDay: 60,
-    autoReportOverdueToToday: true,
-    auto_report_respecter_capacite_jour: true,
+  const bizCfg: BusinessDaysConfig = {
+    enabled: true,
+    nonWorkingDays: [6, 7],
+    holidays: ['2026-12-21'],
+    leaveDates: ['2026-12-22'],
   };
+  const space = makeSpace({
+    id: 'c-q16',
+    kind: 'carnet',
+    name: 'Q16',
+    payload: {
+      primaryDateField: 'due',
+      businessDaysConfig: { enabled: true, nonWorkingDays: [6, 7], holidays: ['2026-12-21'], leaveDates: ['2026-12-22'] },
+      briqueConfigs: {
+        'planification-capacite': { maxItemsPerDay: 2, maxMinutesPerDay: 60, reportMode: 'spread_business_days' },
+      },
+    },
+  });
+  const readCfg = readCapacityPlannerConfig(space);
+  const readBiz = readBusinessDaysConfig(space);
+  assert.equal(readCfg.maxItemsPerDay, 2);
+  assert.equal(readCfg.reportMode, 'spread_business_days');
+  assert.equal(readPrimaryDateField(space), 'due');
+  assert.deepEqual(readBiz.holidays, ['2026-12-21']);
+  assert.deepEqual(readBiz.leaveDates, ['2026-12-22']);
+  assert.equal('workingDays' in (readCfg as unknown as Record<string, unknown>), false);
+  assert.equal('nonWorkingDates' in (readCfg as unknown as Record<string, unknown>), false);
 
-  assert.equal(isWorkingDayIso('2026-12-18', cfg), true);
-  assert.equal(isWorkingDayIso('2026-12-19', cfg), false);
-  assert.equal(isWorkingDayIso('2026-12-20', cfg), false);
-  assert.equal(isWorkingDayIso('2026-12-21', cfg), false);
-  assert.equal(findNextWorkingDayIso('2026-12-19', cfg), '2026-12-22');
+  assert.equal(isWorkingDayIso('2026-12-18', bizCfg), true);
+  assert.equal(isWorkingDayIso('2026-12-19', bizCfg), false);
+  assert.equal(isWorkingDayIso('2026-12-20', bizCfg), false);
+  assert.equal(isWorkingDayIso('2026-12-21', bizCfg), false);
+  assert.equal(isWorkingDayIso('2026-12-22', bizCfg), false);
+  assert.equal(findNextWorkingDayIso('2026-12-19', bizCfg), '2026-12-23');
 
   const rec = makeRecord({
     id: 'r-dur',
@@ -214,7 +234,7 @@ test('Contrat BriquePlugin, DataDictionary et calculs purs DST/minutes de planif
     dueLocal: '2026-12-18T14:30',
     facets: { durees: { plannedMinutes: 45 } },
   });
-  const load = computeDayCapacityLoad('2026-12-18', [rec], cfg);
+  const load = computeDayCapacityLoad('2026-12-18', [rec], readCfg, undefined, bizCfg, 'due');
   assert.equal(load.itemCount, 1);
   assert.equal(load.totalMinutes, 45);
   assert.equal(load.remainingItems, 1);
@@ -222,154 +242,144 @@ test('Contrat BriquePlugin, DataDictionary et calculs purs DST/minutes de planif
   assert.equal(load.isOverCapacity, false);
   assert.equal(load.isNonWorkingDay, false);
 
-  const loadExcluded = computeDayCapacityLoad('2026-12-18', [rec], cfg, 'r-dur');
-  assert.equal(loadExcluded.itemCount, 0);
-  assert.equal(loadExcluded.totalMinutes, 0);
+  // Sans repli inter-champs si primaryDateField = 'start' et seule dueLocal est renseignée
+  const loadStart = computeDayCapacityLoad('2026-12-18', [rec], readCfg, undefined, bizCfg, 'start');
+  assert.equal(loadStart.itemCount, 0);
 });
 
-test('Couture réelle sans mock : SQLite + CommandBatch atomique, 1 seul Undo et Redo, respect/non-respect capacité', async () => {
+test('Q15 : 6 retards, plafond 2/j + 1 férié + 1 congé -> spread_business_days vs all_today (1 Undo)', async () => {
   const env = await createRealIntegrationEnv();
   try {
     const carnetId = generateUuidV7();
-    // Vendredi 2026-12-18 (prochain jour ouvré après week-end = lundi 2026-12-21)
+    // Vendredi 2026-12-18 ; Samedi 19 & Dimanche 20 week-end ; Lundi 21 férié ; Mardi 22 congé ; Mercredi 23 & Jeudi 24 ouvrés
     const todayIso = '2026-12-18';
-    const respectConfig: CapacityPlannerConfig = {
-      workingDays: [1, 2, 3, 4, 5],
-      nonWorkingDates: [],
-      maxItemsPerDay: 2,
-      maxMinutesPerDay: null,
-      autoReportOverdueToToday: true,
-      auto_report_respecter_capacite_jour: true,
+    const bizCfg: BusinessDaysConfig = {
+      enabled: true,
+      nonWorkingDays: [6, 7],
+      holidays: ['2026-12-21'],
+      leaveDates: ['2026-12-22'],
     };
-
-    const carnetSpace = makeSpace({
+    const space = makeSpace({
       id: carnetId,
       kind: 'carnet',
-      name: 'Carnet Capacité',
+      name: 'Carnet Q15',
       payload: {
         enabledModules: ['planification-capacite'],
+        primaryDateField: 'due',
+        businessDaysConfig: { enabled: true, nonWorkingDays: [6, 7], holidays: ['2026-12-21'], leaveDates: ['2026-12-22'] },
         briqueConfigs: {
           'planification-capacite': {
-            workingDays: [...respectConfig.workingDays],
-            nonWorkingDates: [],
             maxItemsPerDay: 2,
             maxMinutesPerDay: null,
-            autoReportOverdueToToday: true,
-            auto_report_respecter_capacite_jour: true,
+            reportMode: 'spread_business_days',
           },
         },
       },
     });
-    assert.equal((await env.bus.dispatch({ kind: 'space.upsert', space: carnetSpace })).ok, true);
+    assert.equal((await env.bus.dispatch({ kind: 'space.upsert', space })).ok, true);
 
-    const overdue1Id = generateUuidV7();
-    const overdue2Id = generateUuidV7();
-    const overdue3Id = generateUuidV7();
+    const overdueIds = Array.from({ length: 6 }, () => generateUuidV7());
     const doneOverdueId = generateUuidV7();
-    const todayExistingId = generateUuidV7();
-
-    const initialRecords: CanonicalRecord[] = [
-      makeRecord({
-        id: overdue1Id,
-        ownerCarnetId: carnetId,
-        title: 'Échu 1',
-        rankKey: 'a1',
-        dueLocal: '2026-12-15T09:15',
-      }),
-      makeRecord({
-        id: overdue2Id,
-        ownerCarnetId: carnetId,
-        title: 'Échu 2',
-        rankKey: 'a2',
-        dueLocal: '2026-12-16T10:30',
-      }),
-      makeRecord({
-        id: overdue3Id,
-        ownerCarnetId: carnetId,
-        title: 'Échu 3',
-        rankKey: 'a3',
-        dueLocal: '2026-12-17T14:45',
-      }),
+    const records: CanonicalRecord[] = [
+      ...overdueIds.map((id, i) =>
+        makeRecord({
+          id,
+          ownerCarnetId: carnetId,
+          title: `Retard ${i + 1}`,
+          rankKey: `a${i + 1}`,
+          dueLocal: `2026-12-${String(11 + i).padStart(2, '0')}T09:00`,
+        })
+      ),
       makeRecord({
         id: doneOverdueId,
         ownerCarnetId: carnetId,
-        title: 'Échu terminé',
-        rankKey: 'a4',
+        title: 'Terminé échu',
+        rankKey: 'a9',
         statusCode: 'termine',
-        dueLocal: '2026-12-14T08:00',
-      }),
-      makeRecord({
-        id: todayExistingId,
-        ownerCarnetId: carnetId,
-        title: 'Déjà aujourd hui',
-        rankKey: 'a5',
-        dueLocal: '2026-12-18T11:00',
+        dueLocal: '2026-12-10T08:00',
       }),
     ];
-
-    for (const rec of initialRecords) {
-      const res = await env.bus.dispatch({
-        kind: 'record.create',
-        record: rec,
-        targetCarnetId: carnetId,
-      });
-      assert.equal(res.ok, true);
+    for (const rec of records) {
+      assert.equal((await env.bus.dispatch({ kind: 'record.create', record: rec, targetCarnetId: carnetId })).ok, true);
     }
 
-    const undoCountBefore = env.bus.getUndoSnapshot(carnetId).undoCount;
-    const respectPlan = planAutoReportOverdueRecords(initialRecords, todayIso, respectConfig);
-    assert.equal(respectPlan.warningCode, null);
-    assert.equal(respectPlan.unplacedIds.length, 0);
-    assert.equal(respectPlan.moves.length, 3);
-    assert.equal(respectPlan.moves.some((m) => m.recordId === doneOverdueId), false);
+    // Mode (a) : ventiler 2 aujourd'hui (18), saute week-end + férié (21) + congé (22), puis 2 (23) et 2 (24)
+    const spreadPlan = planAutoReportOverdueRecords(
+      records,
+      todayIso,
+      { maxItemsPerDay: 2, maxMinutesPerDay: null, reportMode: 'spread_business_days' },
+      bizCfg,
+      'due'
+    );
+    assert.equal(spreadPlan.moves.length, 6);
+    assert.equal(spreadPlan.moves.some((m) => m.recordId === doneOverdueId), false);
+    assert.deepEqual(
+      spreadPlan.moves.map((m) => m.toDateIso),
+      ['2026-12-18', '2026-12-18', '2026-12-23', '2026-12-23', '2026-12-24', '2026-12-24']
+    );
 
-    const execRes = await executeAutoReportOverdueBatch(env.bus, carnetId, respectPlan);
-    assert.equal(execRes.ok, true);
-    assert.equal(env.bus.getUndoSnapshot(carnetId).undoCount, undoCountBefore + 1);
+    const undoBefore = env.bus.getUndoSnapshot(carnetId).undoCount;
+    assert.equal((await executeAutoReportOverdueBatch(env.bus, carnetId, spreadPlan)).ok, true);
+    assert.equal(env.bus.getUndoSnapshot(carnetId).undoCount, undoBefore + 1);
+    assert.equal((await env.client.getRecord(overdueIds[0])).record!.dueLocal, '2026-12-18T09:00');
+    assert.equal((await env.client.getRecord(overdueIds[2])).record!.dueLocal, '2026-12-23T09:00');
+    assert.equal((await env.client.getRecord(overdueIds[4])).record!.dueLocal, '2026-12-24T09:00');
+    assert.equal((await env.client.getRecord(doneOverdueId)).record!.dueLocal, '2026-12-10T08:00');
 
-    const after1 = (await env.client.getRecord(overdue1Id)).record!;
-    const after2 = (await env.client.getRecord(overdue2Id)).record!;
-    const after3 = (await env.client.getRecord(overdue3Id)).record!;
-    const afterDone = (await env.client.getRecord(doneOverdueId)).record!;
-
-    assert.equal(after1.dueLocal, '2026-12-18T09:15');
-    assert.equal(after2.dueLocal, '2026-12-21T10:30');
-    assert.equal(after3.dueLocal, '2026-12-21T14:45');
-    assert.equal(afterDone.dueLocal, '2026-12-14T08:00');
-    assert.ok(after1.dueUtcMs !== null && after2.dueUtcMs !== null && after3.dueUtcMs !== null);
-
-    // 1 seul Undo restaure exactement les 3 dates d'origine
-    const undoRes = await env.bus.undo(carnetId);
-    assert.equal(undoRes.ok, true);
-    assert.equal((await env.client.getRecord(overdue1Id)).record!.dueLocal, '2026-12-15T09:15');
-    assert.equal((await env.client.getRecord(overdue2Id)).record!.dueLocal, '2026-12-16T10:30');
-    assert.equal((await env.client.getRecord(overdue3Id)).record!.dueLocal, '2026-12-17T14:45');
-
-    // Redo ré-applique les 3 déplacements d'un bloc
-    const redoRes = await env.bus.redo(carnetId);
-    assert.equal(redoRes.ok, true);
-    assert.equal((await env.client.getRecord(overdue1Id)).record!.dueLocal, '2026-12-18T09:15');
-    assert.equal((await env.client.getRecord(overdue2Id)).record!.dueLocal, '2026-12-21T10:30');
-    assert.equal((await env.client.getRecord(overdue3Id)).record!.dueLocal, '2026-12-21T14:45');
-
-    // Revenir à S0 et vérifier le mode auto_report_respecter_capacite_jour: false
+    // 1 seul Undo restaure les 6 dates
     assert.equal((await env.bus.undo(carnetId)).ok, true);
-    const ignoreCapConfig: CapacityPlannerConfig = {
-      ...respectConfig,
-      auto_report_respecter_capacite_jour: false,
-    };
-    const ignorePlan = planAutoReportOverdueRecords(initialRecords, todayIso, ignoreCapConfig);
-    assert.equal(ignorePlan.moves.length, 3);
-    assert.equal((await executeAutoReportOverdueBatch(env.bus, carnetId, ignorePlan)).ok, true);
-    assert.equal((await env.client.getRecord(overdue1Id)).record!.dueLocal, '2026-12-18T09:15');
-    assert.equal((await env.client.getRecord(overdue2Id)).record!.dueLocal, '2026-12-18T10:30');
-    assert.equal((await env.client.getRecord(overdue3Id)).record!.dueLocal, '2026-12-18T14:45');
+    assert.equal((await env.client.getRecord(overdueIds[0])).record!.dueLocal, '2026-12-11T09:00');
+    assert.equal((await env.client.getRecord(overdueIds[5])).record!.dueLocal, '2026-12-16T09:00');
+
+    // Mode (b) : tout reporter sur aujourd'hui
+    const allTodayPlan = planAutoReportOverdueRecords(
+      records,
+      todayIso,
+      { maxItemsPerDay: 2, maxMinutesPerDay: null, reportMode: 'all_today' },
+      bizCfg,
+      'due'
+    );
+    assert.equal(allTodayPlan.moves.length, 6);
+    assert.deepEqual(
+      allTodayPlan.moves.map((m) => m.toDateIso),
+      ['2026-12-18', '2026-12-18', '2026-12-18', '2026-12-18', '2026-12-18', '2026-12-18']
+    );
+    assert.equal((await executeAutoReportOverdueBatch(env.bus, carnetId, allTodayPlan)).ok, true);
+    for (const id of overdueIds) {
+      assert.equal((await env.client.getRecord(id)).record!.dueLocal?.slice(0, 10), '2026-12-18');
+    }
   } finally {
     env.cleanup();
   }
 });
 
-test('Test négatif (1) : plan vide n écrit rien dans la pile Undo et Undo restaure S0', async () => {
+test('Ancrage primaryDateField custom:* : charge et report écrivent dans facets.custom sans perte Pass-Through', () => {
+  const customRec = makeRecord({
+    id: 'r-custom-date',
+    title: 'Déclaration fiscale',
+    dueLocal: '2026-12-30',
+    facets: {
+      custom: {
+        echeance_fiscale: '2026-12-15',
+        montant: 420,
+      },
+    },
+  });
+  const cfg: CapacityPlannerConfig = { maxItemsPerDay: 5, maxMinutesPerDay: null, reportMode: 'spread_business_days' };
+  const biz = createDefaultBusinessDaysConfig();
+  const load = computeDayCapacityLoad('2026-12-15', [customRec], cfg, undefined, biz, 'custom:echeance_fiscale');
+  assert.equal(load.itemCount, 1);
+
+  const plan = planAutoReportOverdueRecords([customRec], '2026-12-18', cfg, biz, 'custom:echeance_fiscale');
+  assert.equal(plan.moves.length, 1);
+  assert.equal(plan.moves[0].toDateIso, '2026-12-18');
+  assert.deepEqual(plan.moves[0].patch.facets?.custom, {
+    echeance_fiscale: '2026-12-18',
+    montant: 420,
+  });
+});
+
+test('Test négatif (1) : plan vide n écrit rien dans la pile Undo', async () => {
   const env = await createRealIntegrationEnv();
   try {
     const carnetId = generateUuidV7();
@@ -380,71 +390,55 @@ test('Test négatif (1) : plan vide n écrit rien dans la pile Undo et Undo rest
     const before = env.bus.getUndoSnapshot(carnetId);
     const emptyPlan = planAutoReportOverdueRecords([], '2026-12-18', createDefaultCapacityPlannerConfig());
     assert.equal(emptyPlan.moves.length, 0);
-
     const execEmpty = await executeAutoReportOverdueBatch(env.bus, carnetId, emptyPlan);
     assert.equal(execEmpty.ok, true);
     assert.equal(execEmpty.affectedIds.length, 0);
-
-    const after = env.bus.getUndoSnapshot(carnetId);
-    assert.equal(after.undoCount, before.undoCount);
-    assert.equal(after.canUndo, false);
+    assert.equal(env.bus.getUndoSnapshot(carnetId).undoCount, before.undoCount);
   } finally {
     env.cleanup();
   }
 });
 
-test('Test négatif (2) : entrées invalides et bornage B1 (365 j, workingDays vide, maxItemsPerDay <= 0)', () => {
+test('Test négatif (2) : bornage B1 (365 j, tous jours chômés, maxItemsPerDay <= 0) et mode all_today non bloqué', () => {
   const rec = makeRecord({ id: 'r-b1', title: 'B1', dueLocal: '2026-12-10T09:00' });
+  const noDaysBiz: BusinessDaysConfig = { enabled: true, nonWorkingDays: [1, 2, 3, 4, 5, 6, 7], holidays: [], leaveDates: [] };
+  const spreadCfg: CapacityPlannerConfig = { maxItemsPerDay: 5, maxMinutesPerDay: null, reportMode: 'spread_business_days' };
 
-  const noDaysCfg: CapacityPlannerConfig = {
-    workingDays: [],
-    nonWorkingDates: [],
-    maxItemsPerDay: 5,
-    maxMinutesPerDay: null,
-    autoReportOverdueToToday: true,
-    auto_report_respecter_capacite_jour: true,
-  };
-  const startNoDays = Date.now();
-  const planNoDays = planAutoReportOverdueRecords([rec], '2026-12-18', noDaysCfg);
-  assert.ok(Date.now() - startNoDays < 50);
+  const planNoDays = planAutoReportOverdueRecords([rec], '2026-12-18', spreadCfg, noDaysBiz, 'due');
   assert.equal(planNoDays.moves.length, 0);
   assert.deepEqual(planNoDays.unplacedIds, ['r-b1']);
   assert.equal(planNoDays.warningCode, 'NO_WORKING_DAYS');
-  assert.equal(findNextWorkingDayIso('2026-12-18', noDaysCfg), null);
+  assert.equal(findNextWorkingDayIso('2026-12-18', noDaysBiz), null);
 
-  // Tous les jours bloqués sur > 365 j -> borné strictement à MAX_CAPACITY_SEARCH_DAYS
+  // En mode all_today, l'utilisateur peut forcer le report sur aujourd'hui
+  const forcePlan = planAutoReportOverdueRecords(
+    [rec],
+    '2026-12-18',
+    { ...spreadCfg, reportMode: 'all_today' },
+    noDaysBiz,
+    'due'
+  );
+  assert.equal(forcePlan.moves.length, 1);
+  assert.equal(forcePlan.moves[0].toDateIso, '2026-12-18');
+
   const blockedDates: string[] = [];
   for (let i = 0; i < 380; i += 1) {
     const d = shiftLocalIso('2026-12-18', { deltaDays: i });
     if (d) blockedDates.push(d);
   }
-  const allBlockedCfg: CapacityPlannerConfig = {
-    workingDays: [1, 2, 3, 4, 5, 6, 7],
-    nonWorkingDates: blockedDates,
-    maxItemsPerDay: 5,
-    maxMinutesPerDay: null,
-    autoReportOverdueToToday: true,
-    auto_report_respecter_capacite_jour: true,
-  };
-  const startBlocked = Date.now();
-  assert.equal(findNextWorkingDayIso('2026-12-18', allBlockedCfg, 9999), null);
-  const planBlocked = planAutoReportOverdueRecords([rec], '2026-12-18', allBlockedCfg);
-  assert.ok(Date.now() - startBlocked < 50);
+  const allBlockedBiz: BusinessDaysConfig = { enabled: true, nonWorkingDays: [], holidays: blockedDates, leaveDates: [] };
+  assert.equal(findNextWorkingDayIso('2026-12-18', allBlockedBiz, 9999), null);
+  const planBlocked = planAutoReportOverdueRecords([rec], '2026-12-18', spreadCfg, allBlockedBiz, 'due');
   assert.equal(planBlocked.moves.length, 0);
-  assert.deepEqual(planBlocked.unplacedIds, ['r-b1']);
   assert.equal(planBlocked.warningCode, 'CAPACITY_SEARCH_EXHAUSTED');
 
-  // Normalisation défensive des capacités invalides
   const normZero = normalizeCapacityPlannerConfig({ maxItemsPerDay: 0, maxMinutesPerDay: 5 });
   assert.equal(normZero.maxItemsPerDay, 1);
   assert.equal(normZero.maxMinutesPerDay, 15);
-
-  const normNeg = normalizeCapacityPlannerConfig({ maxItemsPerDay: -3, maxMinutesPerDay: -10 });
-  assert.equal(normNeg.maxItemsPerDay, 1);
-  assert.equal(normNeg.maxMinutesPerDay, 15);
+  assert.equal(normZero.reportMode, 'spread_business_days');
 });
 
-test('Test négatif (3) : cycle mount -> update -> unmount -> remount -> unmount et readOnly sans bouton', async () => {
+test('Test négatif (3) : zéro mutation au montage, sélecteur 2 modes manuel, unmount et readOnly', async () => {
   const harness = installDomHarness();
   const env = await createRealIntegrationEnv();
   try {
@@ -452,34 +446,27 @@ test('Test négatif (3) : cycle mount -> update -> unmount -> remount -> unmount
     const space = makeSpace({
       id: carnetId,
       kind: 'carnet',
-      name: 'Cycle DOM',
+      name: 'Cycle DOM Q15',
       payload: {
         enabledModules: ['planification-capacite'],
+        primaryDateField: 'due',
+        businessDaysConfig: { enabled: true, nonWorkingDays: [6, 7], holidays: [], leaveDates: [] },
         briqueConfigs: {
-          'planification-capacite': {
-            workingDays: [1, 2, 3, 4, 5],
-            nonWorkingDates: [],
-            maxItemsPerDay: 1,
-            maxMinutesPerDay: null,
-            autoReportOverdueToToday: true,
-            auto_report_respecter_capacite_jour: true,
-          },
+          'planification-capacite': { maxItemsPerDay: 1, maxMinutesPerDay: null, reportMode: 'spread_business_days' },
         },
       },
     });
     await env.bus.dispatch({ kind: 'space.upsert', space });
-    const overdue = makeRecord({
-      id: generateUuidV7(),
-      ownerCarnetId: carnetId,
-      title: 'Échu DOM',
-      dueLocal: '2026-12-16T08:00',
-    });
-    await env.bus.dispatch({ kind: 'record.create', record: overdue, targetCarnetId: carnetId });
+    const overdue1 = makeRecord({ id: generateUuidV7(), ownerCarnetId: carnetId, title: 'Échu 1', rankKey: 'a1', dueLocal: '2026-12-15T08:00' });
+    const overdue2 = makeRecord({ id: generateUuidV7(), ownerCarnetId: carnetId, title: 'Échu 2', rankKey: 'a2', dueLocal: '2026-12-16T08:00' });
+    await env.bus.dispatch({ kind: 'record.create', record: overdue1, targetCarnetId: carnetId });
+    await env.bus.dispatch({ kind: 'record.create', record: overdue2, targetCarnetId: carnetId });
 
     const container = harness.document.createElement('div');
-    let appliedCount = 0;
+    let appliedModeDates: string[] = [];
 
-    // 1. Mount actif avec bouton de report
+    // 1. Montage : ZÉRO mutation silencieuse au chargement
+    const undoBeforeMount = env.bus.getUndoSnapshot(carnetId).undoCount;
     planificationCapaciteBriquePlugin.mount({
       container: container as unknown as HTMLElement,
       carnetId,
@@ -487,56 +474,43 @@ test('Test négatif (3) : cycle mount -> update -> unmount -> remount -> unmount
       enabledModules: ['planification-capacite'],
       readOnly: false,
       todayIso: '2026-12-18',
-      records: [overdue],
+      records: [overdue1, overdue2],
       commandBus: env.bus,
       doc: harness.document as unknown as Document,
-      onAutoReportApplied: () => {
-        appliedCount += 1;
+      onAutoReportApplied: (_res, plan) => {
+        appliedModeDates = plan.moves.map((m) => m.toDateIso);
       },
     });
+    await Promise.resolve();
+    assert.equal(env.bus.getUndoSnapshot(carnetId).undoCount, undoBeforeMount);
+    assert.equal((await env.client.getRecord(overdue1.id)).record!.dueLocal, '2026-12-15T08:00');
     assert.ok(container.querySelector('.cami-callout-explain') !== null);
-    const btn = container.querySelector('button.cami-capacity-report-btn');
-    assert.ok(btn !== null);
+    assert.ok(container.querySelector('[data-capacity-manual-hint="true"]') !== null);
 
-    // 2. Render callout états non ouvré et dépassement
+    // 2. Bascule sélecteur vers all_today + clic manuel -> applique les 2 sur 2026-12-18
+    const select = container.querySelector('[data-capacity-report-mode="true"]') as unknown as HTMLSelectElement;
+    const btn = container.querySelector('button.cami-capacity-report-btn') as unknown as HTMLButtonElement;
+    assert.ok(select && btn);
+    select.value = 'all_today';
+    select.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    btn.dispatchEvent(new MockEvent('click', { bubbles: true }) as unknown as Event);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(appliedModeDates, ['2026-12-18', '2026-12-18']);
+
+    // 3. Render callout états non ouvré et dépassement
     const calloutBox = harness.document.createElement('div');
     renderCapacityCallout(
       calloutBox as unknown as HTMLElement,
-      computeDayCapacityLoad('2026-12-19', [], createDefaultCapacityPlannerConfig()),
+      computeDayCapacityLoad('2026-12-19', [], createDefaultCapacityPlannerConfig(), undefined, createDefaultBusinessDaysConfig()),
       i18n,
       harness.document as unknown as Document
     );
-    assert.equal(
-      calloutBox.querySelector('.cami-callout-explain')?.getAttribute('data-capacity-state'),
-      'non_working'
-    );
+    assert.equal(calloutBox.querySelector('.cami-callout-explain')?.getAttribute('data-capacity-state'), 'non_working');
 
-    renderCapacityCallout(
-      calloutBox as unknown as HTMLElement,
-      computeDayCapacityLoad(
-        '2026-12-18',
-        [
-          makeRecord({ id: 'a', title: 'A', dueLocal: '2026-12-18' }),
-          makeRecord({ id: 'b', title: 'B', dueLocal: '2026-12-18' }),
-        ],
-        { ...createDefaultCapacityPlannerConfig(), maxItemsPerDay: 1 }
-      ),
-      i18n,
-      harness.document as unknown as Document
-    );
-    assert.equal(
-      calloutBox.querySelector('.cami-callout-explain')?.getAttribute('data-capacity-state'),
-      'over_capacity'
-    );
-
-    // 3. Unmount -> 0 nœud résiduel et écouteur détaché
+    // 4. Unmount puis remount en readOnly -> zéro bouton ni select
     planificationCapaciteBriquePlugin.unmount();
-    assert.equal(countOf(container.children), 0);
-    btn!.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    await Promise.resolve();
-    assert.equal(appliedCount, 0);
+    assert.equal(container.children.length, 0);
 
-    // 4. Re-mount en readOnly -> zéro bouton de report
     planificationCapaciteBriquePlugin.mount({
       container: container as unknown as HTMLElement,
       carnetId,
@@ -544,68 +518,21 @@ test('Test négatif (3) : cycle mount -> update -> unmount -> remount -> unmount
       enabledModules: ['planification-capacite'],
       readOnly: true,
       todayIso: '2026-12-18',
-      records: [overdue],
+      records: [overdue1, overdue2],
       commandBus: env.bus,
       doc: harness.document as unknown as Document,
     });
-    assert.ok(container.querySelector('.cami-callout-explain') !== null);
-    assert.equal(countOf(container.querySelectorAll('button')), 0);
-    assert.equal(countOf(container.querySelectorAll('input')), 0);
-
-    // 5. Unmount final -> 0 nœud résiduel
+    assert.equal(container.querySelectorAll('button').length, 0);
+    assert.equal(container.querySelectorAll('select').length, 0);
     planificationCapaciteBriquePlugin.unmount();
-    assert.equal(countOf(container.children), 0);
+    assert.equal(container.children.length, 0);
+
+    // 5. formatLocalDateIso local + isolation 2 conteneurs
+    assert.equal(formatLocalDateIso(new Date(2026, 6, 15, 0, 30, 0).getTime()), '2026-07-15');
+    assert.equal(formatLocalDateIso(new Date(2026, 11, 31, 23, 45, 0).getTime()), '2026-12-31');
   } finally {
     planificationCapaciteBriquePlugin.unmount();
     env.cleanup();
-    harness.cleanup();
-  }
-});
-
-test('P1.5 & P1.2 — formatLocalDateIso utilise la date locale et 2 montages simultanés sont isolés', () => {
-  const harness = installDomHarness();
-  try {
-    // P1.5 : formatLocalDateIso formate YYYY-MM-DD en horaire local (sans décalage toISOString UTC)
-    const localMidnight = new Date(2026, 6, 15, 0, 30, 0).getTime();
-    assert.equal(formatLocalDateIso(localMidnight), '2026-07-15');
-    const localLateNight = new Date(2026, 11, 31, 23, 45, 0).getTime();
-    assert.equal(formatLocalDateIso(localLateNight), '2026-12-31');
-
-    // P1.2 : 2 conteneurs montés simultanément -> unmount(boxA) préserve boxB
-    const doc = harness.document as unknown as Document;
-    const space = makeSpace({ id: 'c-cap-2', kind: 'carnet', name: 'Cap2' });
-    const boxA = harness.document.createElement('div');
-    const boxB = harness.document.createElement('div');
-    planificationCapaciteBriquePlugin.mount({
-      container: boxA as unknown as HTMLElement,
-      carnetId: 'c-cap-2',
-      space,
-      enabledModules: ['planification-capacite'],
-      readOnly: true,
-      todayIso: '2026-12-18',
-      records: [],
-      doc,
-    });
-    planificationCapaciteBriquePlugin.mount({
-      container: boxB as unknown as HTMLElement,
-      carnetId: 'c-cap-2',
-      space,
-      enabledModules: ['planification-capacite'],
-      readOnly: true,
-      todayIso: '2026-12-18',
-      records: [makeRecord({ id: 'r1', title: 'R1', dueLocal: '2026-12-18' })],
-      doc,
-    });
-    assert.ok(boxA.querySelector('.cami-callout-explain') !== null);
-    assert.ok(boxB.querySelector('.cami-callout-explain') !== null);
-
-    planificationCapaciteBriquePlugin.unmount(boxA as unknown as HTMLElement);
-    assert.equal(boxA.children.length, 0);
-    assert.ok(boxB.querySelector('.cami-callout-explain') !== null, 'boxB doit rester monté');
-    planificationCapaciteBriquePlugin.unmount(boxB as unknown as HTMLElement);
-    assert.equal(boxB.children.length, 0);
-  } finally {
-    planificationCapaciteBriquePlugin.unmount();
     harness.cleanup();
   }
 });

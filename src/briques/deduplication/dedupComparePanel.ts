@@ -18,13 +18,27 @@ export type DedupPairAction = 'keep_both' | 'keep_a' | 'keep_b' | 'merge_a' | 'l
 export interface DedupCompareFieldRow {
   readonly key: string;
   readonly labelKey: string;
+  readonly label?: string;
   readonly valueA: string;
   readonly valueB: string;
   readonly isDifferent: boolean;
 }
 
+export interface ComputeRecordComparisonRowsOptions {
+  readonly prioritiesEnabled?: boolean;
+  readonly fieldLabels?: Readonly<Record<string, string>>;
+}
+
+export interface DedupPairActionOutcome {
+  readonly ok: boolean;
+  readonly statusKey?: string;
+}
+
 export interface DedupComparePanelCallbacks {
-  readonly onPairAction: (pair: DuplicateAnalysisResult, action: DedupPairAction) => Promise<boolean>;
+  readonly onPairAction: (
+    pair: DuplicateAnalysisResult,
+    action: DedupPairAction
+  ) => Promise<boolean | DedupPairActionOutcome>;
   readonly onBatchMerge: (pairs: readonly DuplicateAnalysisResult[]) => Promise<boolean>;
   readonly onToggleIncludeDismissed?: (includeDismissed: boolean) => void;
 }
@@ -36,6 +50,8 @@ export interface DedupComparePanelOptions {
   readonly isVaultScoped: boolean;
   readonly includeDismissed: boolean;
   readonly dismissedCount: number;
+  readonly prioritiesEnabled?: boolean;
+  readonly fieldLabels?: Readonly<Record<string, string>>;
   readonly analyzing?: boolean;
   readonly callbacks: DedupComparePanelCallbacks;
   readonly signal?: AbortSignal;
@@ -63,16 +79,40 @@ const ACTION_DEFS: readonly {
   readonly variant: string;
 }[] = [
   { action: 'keep_both', labelKey: 'dedup.action_keep_both', doneKey: 'dedup.dismiss_done', variant: 'cami-btn--ghost' },
-  { action: 'keep_a', labelKey: 'dedup.action_keep_a', doneKey: 'dedup.dismiss_done', variant: 'cami-btn--ghost' },
-  { action: 'keep_b', labelKey: 'dedup.action_keep_b', doneKey: 'dedup.dismiss_done', variant: 'cami-btn--ghost' },
+  { action: 'keep_a', labelKey: 'dedup.action_keep_a', doneKey: 'dedup.keep_done', variant: 'cami-btn--ghost' },
+  { action: 'keep_b', labelKey: 'dedup.action_keep_b', doneKey: 'dedup.keep_done', variant: 'cami-btn--ghost' },
   { action: 'merge_a', labelKey: 'dedup.action_merge', doneKey: 'dedup.merge_done', variant: 'cami-btn--primary' },
   { action: 'link', labelKey: 'dedup.action_link', doneKey: 'dedup.link_done', variant: 'cami-btn--ghost' },
 ];
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
 
 function coreText(rec: CanonicalRecord, key: 'description' | 'notes'): string {
   const core = rec.facets?.core;
   const raw = core && typeof core === 'object' ? core[key] : undefined;
   return typeof raw === 'string' && raw.trim() ? raw.trim() : '—';
+}
+
+function formatCustomValue(raw: unknown): string {
+  if (raw === null || raw === undefined) return '—';
+  if (typeof raw === 'string') return raw.trim() || '—';
+  if (typeof raw === 'number' || typeof raw === 'boolean') return String(raw);
+  if (Array.isArray(raw)) {
+    const joined = raw.map((item) => formatCustomValue(item)).filter((s) => s !== '—').join(', ');
+    return joined || '—';
+  }
+  if (isObj(raw)) {
+    const scalar = raw.value ?? raw.date ?? raw.local ?? raw.label;
+    if (scalar !== undefined) return formatCustomValue(scalar);
+    try {
+      return JSON.stringify(raw);
+    } catch {
+      return '—';
+    }
+  }
+  return '—';
 }
 
 function fmtLookup(prefix: string, code: string | null, i18nSvc: I18nContract): string {
@@ -82,35 +122,66 @@ function fmtLookup(prefix: string, code: string | null, i18nSvc: I18nContract): 
   return label === key ? code : label;
 }
 
+function resolveRowLabel(row: DedupCompareFieldRow, i18nSvc: I18nContract): string {
+  return row.label ?? i18nSvc.t(row.labelKey);
+}
+
 const dash = (v: string | null | undefined): string => (typeof v === 'string' && v.trim() ? v.trim() : '—');
 
 export function buildDuplicatePairKey(recordIdA: UUIDv7, recordIdB: UUIDv7): string {
   return buildPairKey(recordIdA, recordIdB);
 }
 
-/** Retourne les champs comparés entre `A` et `B` avec indicateur `isDifferent`. */
+/** Retourne les champs comparés entre `A` et `B` (générique 58 Templates : `facets.custom` + `priorityCode` conditionnel). */
 export function computeRecordComparisonRows(
   a: CanonicalRecord,
   b: CanonicalRecord,
-  i18nSvc: I18nContract = defaultI18n
+  i18nSvc: I18nContract = defaultI18n,
+  options?: ComputeRecordComparisonRowsOptions
 ): readonly DedupCompareFieldRow[] {
-  const raw: readonly [string, string, string, string][] = [
-    ['title', 'editor.field_title', dash(a.title), dash(b.title)],
-    ['startLocal', 'editor.field_start_local', dash(a.startLocal), dash(b.startLocal)],
-    ['endLocal', 'editor.field_end_local', dash(a.endLocal), dash(b.endLocal)],
-    ['dueLocal', 'editor.field_due_local', dash(a.dueLocal), dash(b.dueLocal)],
-    ['statusCode', 'editor.field_status', fmtLookup('status', a.statusCode, i18nSvc), fmtLookup('status', b.statusCode, i18nSvc)],
-    ['priorityCode', 'editor.field_priority', fmtLookup('priority', a.priorityCode, i18nSvc), fmtLookup('priority', b.priorityCode, i18nSvc)],
-    ['description', 'editor.field_description', coreText(a, 'description'), coreText(b, 'description')],
-    ['notes', 'editor.field_notes', coreText(a, 'notes'), coreText(b, 'notes')],
+  const showPriority = options?.prioritiesEnabled !== false;
+  const rows: DedupCompareFieldRow[] = [
+    { key: 'title', labelKey: 'editor.field_title', valueA: dash(a.title), valueB: dash(b.title), isDifferent: dash(a.title) !== dash(b.title) },
+    { key: 'startLocal', labelKey: 'editor.field_start_local', valueA: dash(a.startLocal), valueB: dash(b.startLocal), isDifferent: dash(a.startLocal) !== dash(b.startLocal) },
+    { key: 'endLocal', labelKey: 'editor.field_end_local', valueA: dash(a.endLocal), valueB: dash(b.endLocal), isDifferent: dash(a.endLocal) !== dash(b.endLocal) },
+    { key: 'dueLocal', labelKey: 'editor.field_due_local', valueA: dash(a.dueLocal), valueB: dash(b.dueLocal), isDifferent: dash(a.dueLocal) !== dash(b.dueLocal) },
   ];
-  return raw.map(([key, labelKey, valueA, valueB]) => ({
-    key,
-    labelKey,
-    valueA,
-    valueB,
-    isDifferent: valueA !== valueB,
-  }));
+  const stA = fmtLookup('status', a.statusCode, i18nSvc);
+  const stB = fmtLookup('status', b.statusCode, i18nSvc);
+  rows.push({ key: 'statusCode', labelKey: 'editor.field_status', valueA: stA, valueB: stB, isDifferent: stA !== stB });
+
+  if (showPriority) {
+    const prA = fmtLookup('priority', a.priorityCode, i18nSvc);
+    const prB = fmtLookup('priority', b.priorityCode, i18nSvc);
+    rows.push({ key: 'priorityCode', labelKey: 'editor.field_priority', valueA: prA, valueB: prB, isDifferent: prA !== prB });
+  }
+
+  const descA = coreText(a, 'description');
+  const descB = coreText(b, 'description');
+  const notesA = coreText(a, 'notes');
+  const notesB = coreText(b, 'notes');
+  rows.push({ key: 'description', labelKey: 'editor.field_description', valueA: descA, valueB: descB, isDifferent: descA !== descB });
+  rows.push({ key: 'notes', labelKey: 'editor.field_notes', valueA: notesA, valueB: notesB, isDifferent: notesA !== notesB });
+
+  const customA = isObj(a.facets?.custom) ? a.facets.custom : null;
+  const customB = isObj(b.facets?.custom) ? b.facets.custom : null;
+  const customKeys = Array.from(
+    new Set([...(customA ? Object.keys(customA) : []), ...(customB ? Object.keys(customB) : [])])
+  ).sort();
+  for (const customKey of customKeys) {
+    const valA = formatCustomValue(customA?.[customKey]);
+    const valB = formatCustomValue(customB?.[customKey]);
+    rows.push({
+      key: `custom:${customKey}`,
+      labelKey: 'dedup.custom_field_label',
+      label: options?.fieldLabels?.[customKey] ?? customKey,
+      valueA: valA,
+      valueB: valB,
+      isDifferent: valA !== valB,
+    });
+  }
+
+  return rows;
 }
 
 /** *Vrais* non ignorés pré-cochés ; *Suspects* et *Faux valides* jamais pré-cochés. */
@@ -133,7 +204,7 @@ function renderColumn(
   for (const row of rows) {
     if (!row.isDifferent || row.key === 'title') continue;
     const val = side === 'A' ? row.valueA : row.valueB;
-    const line = mkEl(doc, 'div', 'cami-dedup-diff-row', `${i18nSvc.t(row.labelKey)} : ${val}`);
+    const line = mkEl(doc, 'div', 'cami-dedup-diff-row', `${resolveRowLabel(row, i18nSvc)} : ${val}`);
     line.setAttribute('data-field-key', row.key);
     col.appendChild(line);
   }
@@ -150,10 +221,13 @@ function buildPairCard(
   signal: AbortSignal,
   selectedPairs: Map<string, DuplicateAnalysisResult>,
   onSelectionChange: () => void,
-  runGuarded: (fn: () => Promise<boolean>, doneKey: string) => void
+  runGuarded: (fn: () => Promise<boolean | DedupPairActionOutcome>, doneKey: string) => void
 ): HTMLElement {
   const pairKey = buildPairKey(pair.recordIdA, pair.recordIdB);
-  const rows = computeRecordComparisonRows(recA, recB, i18nSvc);
+  const rows = computeRecordComparisonRows(recA, recB, i18nSvc, {
+    prioritiesEnabled: opts.prioritiesEnabled,
+    fieldLabels: opts.fieldLabels,
+  });
   const diffRows = rows.filter((r) => r.isDifferent);
   const identicalRows = rows.filter((r) => !r.isDifferent);
 
@@ -197,7 +271,7 @@ function buildPairCard(
     diffBox.appendChild(mkEl(doc, 'strong', undefined, i18nSvc.t('dedup.diff_section')));
     for (const row of diffRows) {
       diffBox.appendChild(
-        mkEl(doc, 'div', 'cami-dedup-diff-row', `${i18nSvc.t(row.labelKey)} : ${row.valueA} ↔ ${row.valueB}`)
+        mkEl(doc, 'div', 'cami-dedup-diff-row', `${resolveRowLabel(row, i18nSvc)} : ${row.valueA} ↔ ${row.valueB}`)
       );
     }
     card.appendChild(diffBox);
@@ -211,7 +285,7 @@ function buildPairCard(
     );
     const list = mkEl(doc, 'ul', 'cami-dedup-identical-list');
     for (const row of identicalRows) {
-      list.appendChild(mkEl(doc, 'li', undefined, `${i18nSvc.t(row.labelKey)} : ${row.valueA}`));
+      list.appendChild(mkEl(doc, 'li', undefined, `${resolveRowLabel(row, i18nSvc)} : ${row.valueA}`));
     }
     details.appendChild(list);
     card.appendChild(details);
@@ -291,14 +365,21 @@ export function renderDedupComparePanel(
     batchBtn.hidden = selectedPairs.size === 0;
   };
 
-  const runGuarded = (fn: () => Promise<boolean>, doneKey: string): void => {
+  const runGuarded = (fn: () => Promise<boolean | DedupPairActionOutcome>, doneKey: string): void => {
     if (inFlight || signal.aborted) return;
     inFlight = true;
     syncBatch();
     void (async () => {
       try {
-        const ok = await fn();
-        if (!signal.aborted) showStatus(ok ? doneKey : 'dedup.error_action', ok ? 'ok' : 'error');
+        const outcome = await fn();
+        const ok = typeof outcome === 'boolean' ? outcome : outcome.ok;
+        const msgKey =
+          typeof outcome === 'object' && outcome.statusKey
+            ? outcome.statusKey
+            : ok
+              ? doneKey
+              : 'dedup.error_action';
+        if (!signal.aborted) showStatus(msgKey, ok ? 'ok' : 'error');
       } catch {
         if (!signal.aborted) showStatus('dedup.error_action', 'error');
       } finally {

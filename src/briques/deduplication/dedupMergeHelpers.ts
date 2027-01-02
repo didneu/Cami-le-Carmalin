@@ -34,6 +34,11 @@ export interface DedupActionOptions {
   readonly nowMs?: number;
 }
 
+export interface KeepOnlyOneDuplicateOptions extends DedupActionOptions {
+  readonly allRecords?: readonly CanonicalRecord[];
+  readonly confirmCascadeChildren?: boolean;
+}
+
 export interface MergeDuplicatePairInput extends DedupActionOptions {
   readonly carnetId: UUIDv7;
   readonly survivor: CanonicalRecord;
@@ -364,18 +369,57 @@ export async function keepBothDuplicatePair(
   });
 }
 
-/** Action 2 (`Garder A` / `Garder B`) : place l'élément écarté à la Corbeille (`record.trash`). */
+/** Compte de manière bornée (`B1`) les descendants actifs (non supprimés / non corbeille) d'un élément WBS. */
+export function countActiveDescendants(
+  parentId: UUIDv7,
+  allRecords: readonly CanonicalRecord[]
+): number {
+  if (!parentId || allRecords.length === 0) return 0;
+  const childrenByParent = new Map<UUIDv7, UUIDv7[]>();
+  for (const rec of allRecords) {
+    if (rec.parentId === null || rec.deletedAt !== null || rec.trashedAtMs !== null || rec.statusCode === 'supprime') {
+      continue;
+    }
+    const list = childrenByParent.get(rec.parentId);
+    if (list) list.push(rec.id);
+    else childrenByParent.set(rec.parentId, [rec.id]);
+  }
+  const visited = new Set<UUIDv7>([parentId]);
+  const queue: UUIDv7[] = [parentId];
+  let count = 0;
+  for (let steps = 0; queue.length > 0 && steps < MAX_WBS_DEPTH * 8; steps += 1) {
+    const cur = queue.shift()!;
+    for (const childId of childrenByParent.get(cur) ?? []) {
+      if (visited.has(childId)) continue;
+      visited.add(childId);
+      count += 1;
+      queue.push(childId);
+    }
+  }
+  return count;
+}
+
+/** Action 2 (`Garder A` / `Garder B`) : garde WBS anti-cascade silencieuse avant `record.trash`. */
 export async function keepOnlyOneDuplicate(
   commandBus: CommandBusContract,
   carnetId: UUIDv7,
   dropRecordId: UUIDv7,
-  opts: DedupActionOptions = {}
+  opts: KeepOnlyOneDuplicateOptions = {}
 ): Promise<CommandExecutionResult> {
   if (!dropRecordId) return errorResult();
+  const activeChildren = opts.allRecords ? countActiveDescendants(dropRecordId, opts.allRecords) : 0;
+  if (activeChildren > 0 && opts.confirmCascadeChildren !== true) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      whyKey: 'dedup.keep_one_children_why',
+      howToUnblockKey: 'dedup.keep_one_children_how',
+    };
+  }
   return commandBus.dispatch({
     kind: 'record.trash',
     recordIds: [dropRecordId],
-    cascadeActiveChildren: true,
+    cascadeActiveChildren: activeChildren > 0 && opts.confirmCascadeChildren === true,
     targetCarnetId: carnetId,
     actorKind: opts.actorKind,
     actorUserId: opts.actorUserId,

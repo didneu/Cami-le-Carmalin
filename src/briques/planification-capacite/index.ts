@@ -1,11 +1,12 @@
 /**
  * @file src/briques/planification-capacite/index.ts
- * @description Brique optionnelle A « Planification & Capacité » (`planification-capacite`, `C.3`) :
- * transaction atomique `CommandBatch` (`1` `Undo`), indicateur calme `.cami-callout-explain`,
- * cycle DOM pur `mount()` / `unmount()` à `0 ms` strictement Zéro Trace (`readOnly` sûr).
+ * @description Brique optionnelle A « Planification & Capacité » (`planification-capacite`, `Q15`, `Q16`, `C3-10`, `C4-13`) :
+ *   - Source unique : `space.payload.briqueConfigs['planification-capacite']` + `space.payload.businessDaysConfig` + `space.payload.primaryDateField`.
+ *   - Report strictement manuel (zéro mutation au montage) avec sélecteur 2 modes (`spread_business_days` | `all_today`).
+ *   - Transaction atomique `CommandBatch` (`1` `Undo`), indicateur calme `.cami-callout-explain`, cycle `mount`/`unmount` `0 ms`.
  */
 
-import type { UUIDv7 } from '../../contracts/core.ts';
+import type { BusinessDaysConfig, RecurrenceAnchorKey, UUIDv7 } from '../../contracts/core.ts';
 import type {
   AiActorKind,
   AppCommand,
@@ -22,36 +23,48 @@ import type {
 } from '../../contracts/plugins.ts';
 import type { CanonicalRecord, CanonicalSpace } from '../../contracts/store.ts';
 import type { I18nContract } from '../../contracts/workers.ts';
+import { resolveLocalTodayIso } from '../../compute/primaryDateMath.ts';
 import { generateUuidV7 } from '../../compute/uuidv7.ts';
 import { i18n as defaultI18n } from '../../i18n/i18n.ts';
 import { mkEl, resolveDoc } from '../../ui-kit/domUtils.ts';
 import {
   computeDayCapacityLoad,
+  normalizeBusinessDaysConfig,
   normalizeCapacityPlannerConfig,
+  normalizeReportMode,
   planAutoReportOverdueRecords,
+  readBusinessDaysConfig,
   readCapacityPlannerConfig,
+  readPrimaryDateField,
   type AutoReportPlan,
   type CapacityPlannerConfig,
+  type CapacityReportMode,
   type DayCapacityStatus,
 } from './capacityPlannerMath.ts';
 
 export {
   DEFAULT_MAX_ITEMS_PER_DAY,
-  DEFAULT_WORKING_DAYS,
+  DEFAULT_REPORT_MODE,
   MAX_CAPACITY_SEARCH_DAYS,
   MIN_MAX_MINUTES_PER_DAY,
   computeDayCapacityLoad,
+  createDefaultBusinessDaysConfig,
   createDefaultCapacityPlannerConfig,
   findNextWorkingDayIso,
   isWorkingDayIso,
+  normalizeBusinessDaysConfig,
   normalizeCapacityPlannerConfig,
+  normalizeReportMode,
   planAutoReportOverdueRecords,
+  readBusinessDaysConfig,
   readCapacityPlannerConfig,
+  readPrimaryDateField,
 } from './capacityPlannerMath.ts';
 export type {
   AutoReportPlan,
   AutoReportWarningCode,
   CapacityPlannerConfig,
+  CapacityReportMode,
   DayCapacityStatus,
   PlannedRecordMove,
 } from './capacityPlannerMath.ts';
@@ -69,6 +82,8 @@ export interface PlanificationCapaciteMountContext extends BriqueMountContext<HT
   readonly nowMs?: number;
   readonly records?: readonly CanonicalRecord[];
   readonly config?: CapacityPlannerConfig;
+  readonly businessDaysConfig?: BusinessDaysConfig;
+  readonly primaryDateField?: RecurrenceAnchorKey | string;
   readonly doc?: Document;
   readonly i18n?: I18nContract;
   readonly onAutoReportApplied?: (result: CommandExecutionResult, plan: AutoReportPlan) => void;
@@ -91,11 +106,7 @@ const activeSessions = new Map<HTMLElement, MountedCapacitySession>();
 
 /** Formate un instant en date locale `YYYY-MM-DD` (sans dérive UTC entre 00:00 et 01:59 Europe/Paris). */
 export function formatLocalDateIso(nowMs?: number): string {
-  const dt = typeof nowMs === 'number' && Number.isFinite(nowMs) ? new Date(nowMs) : new Date();
-  const y = String(dt.getFullYear()).padStart(4, '0');
-  const m = String(dt.getMonth() + 1).padStart(2, '0');
-  const d = String(dt.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return resolveLocalTodayIso(typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now());
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -221,6 +232,21 @@ function unmountCapacity(container?: HTMLElement): void {
   }
 }
 
+function formatSummaryText(
+  i18nSvc: I18nContract,
+  config: CapacityPlannerConfig,
+  plan: AutoReportPlan
+): string {
+  const unlimitedLabel = i18nSvc.t('capacity.summary_unlimited');
+  if (plan.warningCode === 'NO_WORKING_DAYS') {
+    return i18nSvc.t('capacity.warning_no_working_days');
+  }
+  return i18nSvc.t('capacity.summary_limits', {
+    maxItems: config.maxItemsPerDay !== null ? String(config.maxItemsPerDay) : unlimitedLabel,
+    maxMinutes: config.maxMinutesPerDay !== null ? `${config.maxMinutesPerDay} min` : unlimitedLabel,
+  });
+}
+
 function mountCapacity(ctx: PlanificationCapaciteMountContext): void {
   const container = ctx.container;
   unmountCapacity(container);
@@ -247,13 +273,36 @@ function mountCapacity(ctx: PlanificationCapaciteMountContext): void {
   };
   activeSessions.set(container, session);
 
-  const config = ctx.config
+  const baseConfig = ctx.config
     ? normalizeCapacityPlannerConfig(ctx.config)
     : readCapacityPlannerConfig(ctx.space);
+  const businessDays = ctx.businessDaysConfig
+    ? normalizeBusinessDaysConfig(ctx.businessDaysConfig)
+    : readBusinessDaysConfig(ctx.space);
+  const primaryDateField = ctx.primaryDateField ?? readPrimaryDateField(ctx.space);
   const todayIso = ctx.todayIso ?? formatLocalDateIso(ctx.nowMs);
   const records = ctx.records ?? [];
-  const dayStatus = computeDayCapacityLoad(todayIso, records, config);
-  const overduePlan = planAutoReportOverdueRecords(records, todayIso, config);
+
+  let selectedMode: CapacityReportMode = baseConfig.reportMode;
+  const buildPlan = (): AutoReportPlan =>
+    planAutoReportOverdueRecords(
+      records,
+      todayIso,
+      { ...baseConfig, reportMode: selectedMode },
+      businessDays,
+      primaryDateField
+    );
+
+  const dayStatus = computeDayCapacityLoad(
+    todayIso,
+    records,
+    baseConfig,
+    undefined,
+    businessDays,
+    primaryDateField
+  );
+  let overduePlan = buildPlan();
+  const hasOverdue = overduePlan.moves.length > 0 || overduePlan.unplacedIds.length > 0;
 
   const rootEl = mkEl(doc, 'div', 'cami-capacity-root');
   rootEl.setAttribute('data-brique-id', 'planification-capacite');
@@ -262,19 +311,23 @@ function mountCapacity(ctx: PlanificationCapaciteMountContext): void {
   renderCapacityCallout(calloutSlot, dayStatus, i18nSvc, doc);
   rootEl.appendChild(calloutSlot);
 
-  const unlimitedLabel = i18nSvc.t('capacity.summary_unlimited');
-  const summaryText =
-    overduePlan.warningCode === 'NO_WORKING_DAYS'
-      ? i18nSvc.t('capacity.warning_no_working_days')
-      : i18nSvc.t('capacity.summary_limits', {
-          maxItems: config.maxItemsPerDay !== null ? String(config.maxItemsPerDay) : unlimitedLabel,
-          maxMinutes: config.maxMinutesPerDay !== null ? `${config.maxMinutesPerDay} min` : unlimitedLabel,
-        });
-  const summaryEl = mkEl(doc, 'div', 'cami-capacity-summary', summaryText);
+  const summaryEl = mkEl(doc, 'div', 'cami-capacity-summary', formatSummaryText(i18nSvc, baseConfig, overduePlan));
   rootEl.appendChild(summaryEl);
 
-  if (!ctx.readOnly && ctx.commandBus && overduePlan.moves.length > 0) {
+  if (!ctx.readOnly && ctx.commandBus && hasOverdue) {
     const actionsEl = mkEl(doc, 'div', 'cami-capacity-actions');
+
+    const modeSelect = mkEl(doc, 'select', 'cami-field-input') as HTMLSelectElement;
+    modeSelect.setAttribute('aria-label', i18nSvc.t('capacity.report_mode_label'));
+    modeSelect.setAttribute('data-capacity-report-mode', 'true');
+    const optSmooth = mkEl(doc, 'option', undefined, i18nSvc.t('capacity.report_mode_smooth')) as HTMLOptionElement;
+    optSmooth.setAttribute('value', 'spread_business_days');
+    const optAllToday = mkEl(doc, 'option', undefined, i18nSvc.t('capacity.report_mode_all_today')) as HTMLOptionElement;
+    optAllToday.setAttribute('value', 'all_today');
+    modeSelect.appendChild(optSmooth);
+    modeSelect.appendChild(optAllToday);
+    modeSelect.value = selectedMode;
+
     const reportBtn = mkEl(
       doc,
       'button',
@@ -283,25 +336,45 @@ function mountCapacity(ctx: PlanificationCapaciteMountContext): void {
     ) as HTMLButtonElement;
     reportBtn.setAttribute('type', 'button');
 
+    const syncActionsUi = (): void => {
+      overduePlan = buildPlan();
+      summaryEl.textContent = formatSummaryText(i18nSvc, baseConfig, overduePlan);
+      reportBtn.textContent = i18nSvc.t('capacity.report_overdue_btn', { count: overduePlan.moves.length });
+      if (overduePlan.moves.length === 0) {
+        reportBtn.setAttribute('disabled', '');
+      } else {
+        reportBtn.removeAttribute('disabled');
+      }
+    };
+
+    const onModeChange = (): void => {
+      if (abortController.signal.aborted) return;
+      selectedMode = normalizeReportMode(modeSelect.value);
+      syncActionsUi();
+    };
+    modeSelect.addEventListener('change', onModeChange, { signal: abortController.signal });
+
     let inFlight = false;
     const onReportClick = (): void => {
       if (inFlight || abortController.signal.aborted || !ctx.commandBus) return;
+      const planToApply = buildPlan();
+      if (planToApply.moves.length === 0) return;
       inFlight = true;
       void (async () => {
         try {
-          const result = await executeAutoReportOverdueBatch(ctx.commandBus!, ctx.carnetId, overduePlan);
+          const result = await executeAutoReportOverdueBatch(ctx.commandBus!, ctx.carnetId, planToApply);
           if (abortController.signal.aborted) return;
           if (result.ok) {
             summaryEl.textContent =
-              overduePlan.unplacedIds.length > 0
+              planToApply.unplacedIds.length > 0
                 ? i18nSvc.t('capacity.report_overdue_partial', {
-                    moved: overduePlan.moves.length,
-                    unplaced: overduePlan.unplacedIds.length,
+                    moved: planToApply.moves.length,
+                    unplaced: planToApply.unplacedIds.length,
                   })
-                : i18nSvc.t('capacity.report_overdue_done', { count: overduePlan.moves.length });
+                : i18nSvc.t('capacity.report_overdue_done', { count: planToApply.moves.length });
             reportBtn.setAttribute('disabled', '');
           }
-          ctx.onAutoReportApplied?.(result, overduePlan);
+          ctx.onAutoReportApplied?.(result, planToApply);
         } finally {
           inFlight = false;
         }
@@ -312,12 +385,20 @@ function mountCapacity(ctx: PlanificationCapaciteMountContext): void {
     abortController.signal.addEventListener(
       'abort',
       () => {
+        modeSelect.removeEventListener('change', onModeChange);
         reportBtn.removeEventListener('click', onReportClick);
       },
       { once: true }
     );
+
+    const hintEl = mkEl(doc, 'p', 'cami-capacity-summary', i18nSvc.t('capacity.manual_only_hint'));
+    hintEl.setAttribute('data-capacity-manual-hint', 'true');
+
+    actionsEl.appendChild(modeSelect);
     actionsEl.appendChild(reportBtn);
+    actionsEl.appendChild(hintEl);
     rootEl.appendChild(actionsEl);
+    syncActionsUi();
   }
 
   container.appendChild(rootEl);

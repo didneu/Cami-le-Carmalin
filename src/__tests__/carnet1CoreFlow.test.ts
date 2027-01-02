@@ -560,13 +560,15 @@ test('Scénario C — Récurrences O(1) (#cami-ico-recurrence) & Brique A Report
       ...env.userContext.getActiveUser()!,
       dismissedTemplateNotices: ['01-carnet-echeances'],
     });
-    const carnet = makeCarnetSpaceFromBlueprint(ownerId, 'Carnet Récurrences & Capacité');
+    const carnet = makeCarnetSpaceFromBlueprint(ownerId, 'Carnet Récurrences & Capacité', {
+      primaryDateField: 'due',
+    });
     await env.commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: carnet.id, space: carnet });
 
     const seriesId = generateUuidV7(3000);
     const rec1 = makeElementRecord(carnet.id, 'Relevé compteur mensuel', 3010, {
       dueLocal: '2026-04-06',
-      recurrenceOriginKey: `${seriesId}:2026-04-06`,
+      recurrenceOriginKey: null,
       facets: {
         recurrences: {
           seriesId,
@@ -581,23 +583,51 @@ test('Scénario C — Récurrences O(1) (#cami-ico-recurrence) & Brique A Report
     });
     await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: rec1 });
 
-    // Compléter l'occurrence 1 -> création O(1) de la 2e occurrence
-    const occKey = { seriesId: rec1.id, originDate: '2026-04-07', occIdx: 2 };
+    // Q9 Option 2 : compléter l'occurrence maître (occIdx: 0) crée le clone historique ponctuel et avance le maître au 2026-04-07
     const compRes = await env.commandBus.dispatch({
       kind: 'record.complete_recurrence',
       targetCarnetId: carnet.id,
       seriesRecordId: rec1.id,
-      idempotencyKey: occKey,
+      idempotencyKey: { seriesId: rec1.id, originDate: '2026-04-06', occIdx: 0 },
       completedAtMs: 1_760_020_000_000,
     });
     assert.equal(compRes.ok, true);
 
-    const occ2Res = await env.client.getRecordByRecurrenceOriginKey(
-      carnet.id,
-      `${rec1.id}|2026-04-07|2`
+    const masterAfter = await env.queryBus.getRecord(rec1.id);
+    assert.equal(masterAfter?.dueLocal, '2026-04-07', 'Le maître récurrent doit avancer à la prochaine échéance');
+    assert.equal(masterAfter?.recurrenceOriginKey, null);
+    const afterCompletePage = await env.queryBus.queryRecords({
+      ownerCarnetId: carnet.id,
+      includeArchived: false,
+      includeTrashed: false,
+      limit: 20,
+      offset: 0,
+    });
+    const historyClone = afterCompletePage.page.items.find(
+      (r) => r.id !== rec1.id && r.statusCode === 'termine' && r.dueLocal === '2026-04-06'
     );
-    assert.ok(occ2Res.record !== null, 'La 2e occurrence doit exister via lookup O(1) recurrence_origin_key');
-    assert.equal(occ2Res.record.ownerCarnetId, carnet.id);
+    assert.ok(historyClone !== undefined, 'Un clone historique ponctuel pur doit être créé à la complétion maître');
+    assert.equal(historyClone.recurrenceOriginKey, null);
+    assert.equal(historyClone.facets.recurrences, undefined);
+
+    // Détachement d'exception future -> lookup O(1) via recurrence_origin_key sans interférer avec les échus < 2026-04-10
+    const detachKey = { seriesId: rec1.id, originDate: '2026-04-15', occIdx: 1 };
+    const detachRes = await env.commandBus.dispatch({
+      kind: 'record.detach_recurrence',
+      targetCarnetId: carnet.id,
+      seriesRecordId: rec1.id,
+      idempotencyKey: detachKey,
+      overridePatch: { title: 'Relevé compteur exceptionnel' },
+    });
+    assert.equal(detachRes.ok, true);
+
+    const detachedRes = await env.client.getRecordByRecurrenceOriginKey(
+      carnet.id,
+      `${rec1.id}|2026-04-15|1`
+    );
+    assert.ok(detachedRes.record !== null, 'L’exception détachée doit exister via lookup O(1) recurrence_origin_key');
+    assert.equal(detachedRes.record.ownerCarnetId, carnet.id);
+    assert.equal(detachedRes.record.dueLocal, '2026-04-15');
 
     renderer = createRendererForEnv(env);
     await renderer.mount(env.root);
@@ -613,12 +643,9 @@ test('Scénario C — Récurrences O(1) (#cami-ico-recurrence) & Brique A Report
     await env.commandBus.dispatch({ kind: 'record.create', targetCarnetId: carnet.id, record: late2 });
 
     const capConfig: CapacityPlannerConfig = {
-      workingDays: [1, 2, 3, 4, 5],
-      nonWorkingDates: [],
       maxItemsPerDay: 1,
       maxMinutesPerDay: null,
-      autoReportOverdueToToday: true,
-      auto_report_respecter_capacite_jour: true,
+      reportMode: 'spread_business_days',
     };
     const allActive = (await env.queryBus.queryRecords({
       ownerCarnetId: carnet.id,
@@ -629,7 +656,13 @@ test('Scénario C — Récurrences O(1) (#cami-ico-recurrence) & Brique A Report
     })).page.items;
 
     // 2026-04-10 = vendredi -> 1er échu vendredi 10, 2e décalé lundi 13 (saut week-end 11-12), 3e mardi 14
-    const plan = planAutoReportOverdueRecords(allActive, '2026-04-10', capConfig);
+    const plan = planAutoReportOverdueRecords(
+      allActive,
+      '2026-04-10',
+      capConfig,
+      { enabled: true, nonWorkingDays: [6, 7], holidays: [], leaveDates: [] },
+      'due'
+    );
     assert.equal(plan.moves.length, 3);
     const batchRes = await executeAutoReportOverdueBatch(env.commandBus, carnet.id, plan);
     assert.equal(batchRes.ok, true);

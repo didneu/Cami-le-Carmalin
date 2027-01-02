@@ -692,3 +692,79 @@ test('P1.2 — keep_both séquentiels sans écrasement, re-rendu UI et fusion pa
     harness.cleanup();
   }
 });
+
+test('C5-16 : computeRecordComparisonRows générique (sans priorites + facets.custom) et garde WBS anti-cascade sur keepOnlyOneDuplicate', async () => {
+  const env = await createRealEnv();
+  try {
+    const cid = 'carnet-c516-generic';
+    await env.client.upsertSpace(
+      makeSpace({
+        id: cid,
+        name: 'Carnet Recettes',
+        templateId: '12-recettes-cuisine',
+        payload: { enabledModules: [] },
+      })
+    );
+
+    const recA = makeRecord({
+      id: 'c516-a',
+      ownerCarnetId: cid,
+      title: 'Tarte aux pommes',
+      priorityCode: 'urgent',
+      facets: { custom: { portions: 6, origine: 'Normandie', note_chef: 'Beurre demi-sel' } },
+    });
+    const recB = makeRecord({
+      id: 'c516-b',
+      ownerCarnetId: cid,
+      title: 'Tarte aux pommes',
+      priorityCode: 'faible',
+      facets: { custom: { portions: 8, origine: 'Normandie' } },
+    });
+    const childB = makeRecord({
+      id: 'c516-child',
+      ownerCarnetId: cid,
+      title: 'Pâte brisée',
+      parentId: recB.id,
+    });
+    await env.client.upsertRecord(recA);
+    await env.client.upsertRecord(recB);
+    await env.client.upsertRecord(childB);
+
+    // 1. Comparaison hors #1 sans brique priorites : priorityCode masqué, facets.custom comparés
+    const rows = computeRecordComparisonRows(recA, recB, undefined, {
+      prioritiesEnabled: false,
+      fieldLabels: { portions: 'Portions' },
+    });
+    assert.equal(rows.some((r) => r.key === 'priorityCode'), false, 'priorityCode doit être masqué sans priorites');
+    const portionsRow = rows.find((r) => r.key === 'custom:portions');
+    assert.ok(portionsRow);
+    assert.equal(portionsRow.label, 'Portions');
+    assert.equal(portionsRow.valueA, '6');
+    assert.equal(portionsRow.valueB, '8');
+    assert.equal(portionsRow.isDifferent, true);
+    const origineRow = rows.find((r) => r.key === 'custom:origine');
+    assert.ok(origineRow && !origineRow.isDifferent && origineRow.valueA === 'Normandie');
+    const noteRow = rows.find((r) => r.key === 'custom:note_chef');
+    assert.ok(noteRow && noteRow.isDifferent && noteRow.valueB === '—');
+
+    // 2. Garde WBS anti-cascade silencieuse dans keepOnlyOneDuplicate
+    const blocked = await keepOnlyOneDuplicate(env.bus, cid, recB.id, {
+      allRecords: [recA, recB, childB],
+    });
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.whyKey, 'dedup.keep_one_children_why');
+    assert.equal((await env.client.getRecord(recB.id)).record!.statusCode, 'active');
+    assert.equal((await env.client.getRecord(childB.id)).record!.statusCode, 'active');
+
+    // 3. Confirmation explicite -> cascade autorisée vers la Corbeille
+    const confirmed = await keepOnlyOneDuplicate(env.bus, cid, recB.id, {
+      allRecords: [recA, recB, childB],
+      confirmCascadeChildren: true,
+    });
+    assert.equal(confirmed.ok, true);
+    assert.equal((await env.client.getRecord(recB.id, true)).record!.statusCode, 'supprime');
+    assert.equal((await env.client.getRecord(childB.id, true)).record!.statusCode, 'supprime');
+  } finally {
+    env.cleanup();
+  }
+});
