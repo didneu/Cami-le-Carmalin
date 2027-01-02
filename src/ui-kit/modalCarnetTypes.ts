@@ -6,6 +6,7 @@
 
 import type {
   CarnetToneId,
+  HolidayPresetCountryCode,
   PriorityCode,
   ReminderAnchor,
   ReminderRelativeUnit,
@@ -32,6 +33,12 @@ export interface OptionalModuleOption {
   readonly id: string;
   readonly label: string;
   readonly enabled: boolean;
+  readonly allowMultipleInstances?: boolean;
+}
+
+export interface ViewOptionDescriptor {
+  readonly id: string;
+  readonly label: string;
 }
 
 export interface CustomStatusOption {
@@ -52,6 +59,8 @@ export interface CarnetBusinessDaysConfig {
   readonly enabled?: boolean;
   readonly nonWorkingDays: readonly number[];
   readonly holidays: readonly string[];
+  readonly leaveDates?: readonly string[];
+  readonly holidayPresetCountry?: HolidayPresetCountryCode | null;
 }
 
 export interface CarnetCapacityConfig {
@@ -137,11 +146,15 @@ export function resolveAvailablePrimaryDateField(
   return exists ? normalized : 'start';
 }
 
+export type ComputeNationalHolidaysFn = (country: HolidayPresetCountryCode, year: number) => readonly string[];
+
 export interface CarnetDraftAccess {
   readonly doc: Document;
   readonly t: I18nContract;
   readonly getDraft: () => CarnetSettingsData;
   readonly updateDraft: (patch: Partial<CarnetSettingsData>) => void;
+  readonly generateId?: () => UUIDv7;
+  readonly computeNationalHolidays?: ComputeNationalHolidaysFn;
 }
 
 export const SYSTEM_STATUSES: readonly SystemStatusCode[] = [
@@ -154,11 +167,14 @@ export const TONE_IDS: readonly CarnetToneId[] = [
   '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12',
 ];
 
-let localIdSeq = 0;
+let fallbackConfigIdSeq = 0;
 
-export function nextConfigId(prefix: string): UUIDv7 {
-  localIdSeq += 1;
-  return `${prefix}-${Date.now().toString(36)}-${localIdSeq}`;
+export function nextConfigId(prefix = 'id', customGen?: () => UUIDv7): UUIDv7 {
+  if (customGen) return customGen();
+  const rnd = globalThis.crypto?.randomUUID?.();
+  if (typeof rnd === 'string' && rnd.length > 0) return rnd;
+  fallbackConfigIdSeq += 1;
+  return `${prefix}-${Date.now().toString(36)}-${fallbackConfigIdSeq}`;
 }
 
 export function mountKitField(host: HTMLElement, list: FieldController[], opts: FieldOpts): FieldController {

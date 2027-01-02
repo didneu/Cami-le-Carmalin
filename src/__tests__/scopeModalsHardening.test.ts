@@ -13,9 +13,20 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { UserProfile } from '../contracts/extensibility.ts';
-import type { DeviceProfileEntry, LocalDeviceSettings } from '../contracts/store.ts';
+import type { CarnetBlueprint } from '../contracts/plugins.ts';
+import type { CanonicalSpace, DeviceProfileEntry, LocalDeviceSettings } from '../contracts/store.ts';
 import type { AnonymizedDiagnosticReport } from '../contracts/workers.ts';
+import { computeNationalHolidaysForYear } from '../compute/businessDaysHolidays.ts';
+import { i18n } from '../i18n/i18n.ts';
+import { clearTemplateRegistry, registerTemplateBlueprint } from '../renderer/templateRegistry.ts';
+import {
+  buildQuickCarnetSpace,
+  buildUpdatedCarnetPayload,
+  spaceToCarnetSettings,
+} from '../renderer/shellCarnetSettingsMapper.ts';
 import { installDomHarness, MockEvent } from './helpers/domTestHarness.ts';
 import { createNavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import {
@@ -26,7 +37,9 @@ import {
   type MenuActionDescriptor,
 } from '../ui-kit/modalsGlobalAndDevice.ts';
 import {
+  openCarnetSettingsModal,
   openSharedCatalogsModal,
+  type CarnetSettingsData,
   type SharedCatalogListsPayload,
 } from '../ui-kit/modalsCarnetAndShared.ts';
 
@@ -485,6 +498,231 @@ test('Prompt 11 Modale 4 — CRUD 4 onglets, multi-affiliations N-à-N, user_rel
     assert.deepEqual((lastLists as SharedCatalogListsPayload | null)?.places, ['Paris', 'Lyon']);
 
     await modal.close('programmatic');
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+function sampleCarnetSettings(): CarnetSettingsData {
+  return {
+    id: '01950000-0000-7000-8000-000000000500',
+    name: 'Carnet Test',
+    categoryId: null,
+    iconId: '1B',
+    toneId: '1',
+    defaultViewId: 'list',
+    primaryDateField: 'start',
+    hideCompletedByDefault: true,
+    hideArchivableByDefault: true,
+    hideRecurrencesByDefault: true,
+    defaultPriority: 'normale',
+    defaultStatus: 'active',
+    defaultDurationMinutes: 60,
+    maxMediaPerElement: 5,
+    maxMediaFileSizeMb: 10,
+    dayStartHour: '08:00',
+    dayEndHour: '20:00',
+    slotStepMinutes: 30,
+    printPaperFormat: 'A4',
+    printOrientation: 'portrait',
+    printMarginsMm: 12,
+    defaultSpreadsheetFormat: 'csv',
+    currencySymbol: '€',
+    currencyPosition: 'after',
+    enabledModuleIds: ['priorites', 'categories:01950000-0000-7000-8000-000000000501'],
+    customStatuses: [],
+    customPriorities: [],
+    capacityConfig: {
+      workingDays: [1, 2, 3, 4, 5],
+      nonWorkingDates: ['2026-07-14'],
+      maxItemsPerDay: 5,
+      maxMinutesPerDay: 480,
+      autoReportOverdueToToday: false,
+      auto_report_respecter_capacite_jour: false,
+    },
+    businessDaysConfig: { nonWorkingDays: [6, 7], holidays: [] },
+  };
+}
+
+test('Prompt 12 Modale 3 — Q16 fériés FR/congés, Q19 Pass-Through, Tab 5 callbacks, C4-6 lazy-load & A4', async () => {
+  const baseTabsSrc = fs.readFileSync(path.join(process.cwd(), 'src/ui-kit/modalCarnetBaseTabs.ts'), 'utf8');
+  assert.equal(/from\s+['"][^'"]*clay3dSymbols\.ts['"]/.test(baseTabsSrc), false, 'Zéro import statique vers clay3dSymbols.ts (C4-6)');
+
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+
+    let trashCalls = 0;
+    let exportCalls = 0;
+    let noticeCalls = 0;
+    let saved: CarnetSettingsData | null = null;
+    const modal = openCarnetSettingsModal({
+      carnet: sampleCarnetSettings(),
+      categories: [],
+      hasTemplateNotice: true,
+      computeNationalHolidays: computeNationalHolidaysForYear,
+      doc,
+      stack,
+      onOpenTrash: () => { trashCalls += 1; },
+      onExportCarnet: () => { exportCalls += 1; },
+      onReopenTemplateNotice: () => { noticeCalls += 1; },
+      onSave: (next) => { saved = next; },
+    });
+
+    // Q19 masquage strict & default_view restreint à list
+    for (const masked of ['day_start', 'day_end', 'slot_step', 'print_paper', 'print_orientation', 'print_margins', 'currency_symbol', 'currency_position']) {
+      assert.equal(modal.element.querySelector(`[name="${masked}"]`), null, `${masked} masqué (Q19)`);
+    }
+    assert.equal(modal.element.querySelector('[data-working-day="6"]'), null, 'Doublon workingDays retiré de Onglet 4 (Q16/C4-13)');
+    const viewOpts = Array.from(modal.element.querySelectorAll('select[name="default_view"] option')).map((o) => o.getAttribute('value'));
+    assert.deepEqual(viewOpts, ['list']);
+
+    // Tab 5 callbacks réels (C4-1)
+    (modal.element.querySelector('[data-action="carnet-trash"]') as HTMLElement).click();
+    (modal.element.querySelector('[data-action="export-carnet"]') as HTMLElement).click();
+    (modal.element.querySelector('[data-action="reopen-template-notice"]') as HTMLElement).click();
+    assert.equal(trashCalls, 1);
+    assert.equal(exportCalls, 1);
+    assert.equal(noticeCalls, 1);
+
+    // Q16 : clés Socle date.wd_short_1..7 + import 1 clic fériés FR + ajout/retrait jour de congé
+    const wdText = modal.element.querySelector('[data-carnet-non-working-days="true"]')?.textContent ?? '';
+    assert.ok(wdText.includes(i18n.t('date.wd_short_1')) && wdText.includes(i18n.t('date.wd_short_7')));
+    const countrySel = modal.element.querySelector('select[name="holiday_preset_country"]') as HTMLSelectElement;
+    countrySel.value = 'FR';
+    countrySel.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    const yearInp = modal.element.querySelector('input[name="holiday_preset_year"]') as HTMLInputElement;
+    yearInp.value = '2026';
+    (modal.element.querySelector('[data-action="import-national-holidays"]') as HTMLElement).click();
+
+    const leaveInp = modal.element.querySelector('input[name="new_leave_date"]') as HTMLInputElement;
+    leaveInp.value = '2026-08-10';
+    (modal.element.querySelector('[data-action="add-leave"]') as HTMLElement).click();
+    leaveInp.value = '2026-08-11';
+    (modal.element.querySelector('[data-action="add-leave"]') as HTMLElement).click();
+    (modal.element.querySelector('[data-remove-leave="2026-08-10"]') as HTMLElement).click();
+
+    (modal.element.querySelector('[data-action="save-carnet-settings"]') as HTMLElement).click();
+    await flushMicrotasks();
+    assert.equal(modal.isOpen(), false);
+    const out = saved as CarnetSettingsData | null;
+    assert.ok(out);
+    assert.equal(out.dayStartHour, '08:00', 'Pass-Through dayStartHour');
+    assert.equal(out.currencySymbol, '€', 'Pass-Through currencySymbol');
+    assert.deepEqual(out.capacityConfig?.nonWorkingDates, ['2026-07-14'], 'Pass-Through nonWorkingDates');
+    assert.deepEqual(out.businessDaysConfig?.holidays, computeNationalHolidaysForYear('FR', 2026));
+    assert.deepEqual(out.businessDaysConfig?.leaveDates, ['2026-08-11']);
+    assert.equal(out.businessDaysConfig?.holidayPresetCountry, 'FR');
+
+    // A4 : refus onSave garde Modale 3 ouverte avec alerte inline (C4-3)
+    const mErr = openCarnetSettingsModal({
+      carnet: sampleCarnetSettings(),
+      categories: [],
+      doc,
+      stack,
+      onSave: async () => { throw new Error('Refus CommandBus'); },
+    });
+    (mErr.element.querySelector('[data-action="save-carnet-settings"]') as HTMLElement).click();
+    await flushMicrotasks();
+    await flushMicrotasks();
+    assert.equal(mErr.isOpen(), true);
+    const errEl = mErr.element.querySelector('[data-carnet-modal-error="true"]') as HTMLElement;
+    assert.equal(errEl.hasAttribute('hidden'), false);
+    assert.equal(errEl.textContent, 'Refus CommandBus');
+    await mErr.close('programmatic');
+
+    stack.dispose();
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('Prompt 12 Option B & M1 + fabrique Carnet générique (C3-14, C4-1, C4-14, C4-15)', async () => {
+  const harness = installDomHarness();
+  try {
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ win: harness.window as unknown as Window, doc });
+    const purgedKeys: string[] = [];
+    let savedM1: CarnetSettingsData | null = null;
+
+    const modal = openCarnetSettingsModal({
+      carnet: sampleCarnetSettings(),
+      categories: [],
+      optionalModules: [
+        { id: 'priorites', label: 'Priorités', enabled: true },
+        { id: 'categories', label: 'Catégories', enabled: true, allowMultipleInstances: true },
+      ],
+      doc,
+      stack,
+      onInspectModuleUsage: async (_cid, key) => (
+        key === 'priorites'
+          ? { briqueId: 'priorites', affectedRecordsCount: 3, affectedFields: ['priority'], labelsCount: 0, summaryKey: 'brique.priorites.usage' }
+          : { briqueId: key, affectedRecordsCount: 0, affectedFields: [], labelsCount: 0, summaryKey: 'brique.none' }
+      ),
+      onPurgeModuleData: async (_cid, key, confirmed) => {
+        assert.equal(confirmed, true, 'Double confirmation transmise à onPurgeModuleData');
+        purgedKeys.push(key);
+      },
+      onSave: (next) => { savedM1 = next; },
+    });
+
+    // Multi-instance M1 : ajouter une 2e instance categories:<uuidv7>
+    (modal.element.querySelector('[data-action="add-module-instance"][data-add-instance="categories"]') as HTMLElement).click();
+    const instRows = modal.element.querySelectorAll('[data-module-instances="categories"] [data-module-instance-key]');
+    assert.equal(instRows.length, 2, '2 instances categories coexistent (Option M1 C3-14)');
+
+    // Option B : décocher priorites -> choix -> double confirmation purge
+    const prioSw = modal.element.querySelector('input[data-optional-module="priorites"]') as HTMLInputElement;
+    prioSw.checked = false;
+    prioSw.dispatchEvent(new MockEvent('change', { bubbles: true }) as unknown as Event);
+    await flushMicrotasks();
+    await flushMicrotasks();
+    const choiceDlg = harness.document.querySelector('[data-confirm-dialog="true"]') as unknown as HTMLElement;
+    assert.ok(choiceDlg, 'Dialogue de choix Option B ouvert');
+    (choiceDlg.querySelector('[data-confirm-action="confirm"]') as unknown as HTMLElement).click();
+    await flushMicrotasks();
+    await flushMicrotasks();
+    // Double confirmation (étape 1 : continue, étape 2 : confirm-final)
+    (harness.document.querySelector('[data-confirm-action="continue"]') as unknown as HTMLElement).click();
+    await flushMicrotasks();
+    (harness.document.querySelector('[data-confirm-action="confirm-final"]') as unknown as HTMLElement).click();
+    await flushMicrotasks();
+    await flushMicrotasks();
+    assert.deepEqual(purgedKeys, ['priorites']);
+
+    (modal.element.querySelector('[data-action="save-carnet-settings"]') as HTMLElement).click();
+    await flushMicrotasks();
+    const out = savedM1 as CarnetSettingsData | null;
+    assert.ok(out);
+    const catKeys = out.enabledModuleIds.filter((k) => k.startsWith('categories:'));
+    assert.equal(catKeys.length, 2);
+
+    // Round-trip spaceToCarnetSettings / buildUpdatedCarnetPayload préserve Option M1
+    const space: CanonicalSpace = {
+      id: out.id, kind: 'carnet', name: out.name, templateId: null, schemaVersion: 1,
+      payload: { enabledModules: [...catKeys], toneId: '1', iconId: '1B' },
+      hlcUpdated: '', fieldHlc: {}, deletedAt: null,
+    };
+    const mapped = spaceToCarnetSettings(space, false);
+    assert.deepEqual(mapped.enabledModuleIds, catKeys);
+    const updatedPayload = buildUpdatedCarnetPayload(space, mapped, () => 1700000000000);
+    assert.deepEqual(updatedPayload.enabledModules, catKeys);
+    assert.equal('defaultPriority' in updatedPayload, false, 'defaultPriority non écrit si priorites absent (C4-15)');
+
+    // Fabrique générique buildQuickCarnetSpace sans codage en dur #1
+    const tpl1 = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'src/templates/01-carnet-echeances.json'), 'utf8')) as CarnetBlueprint;
+    clearTemplateRegistry();
+    registerTemplateBlueprint({ ...tpl1, templateId: '77-custom', defaultEnabledModules: ['durees'] });
+    const customSpace = await buildQuickCarnetSpace({ rawName: 'Custom', ownerUserId: null, i18n, nowFn: () => 1700000000000 });
+    assert.equal(customSpace.templateId, '77-custom');
+    assert.equal('defaultPriority' in (customSpace.payload ?? {}), false);
+    const blankSpace = await buildQuickCarnetSpace({ rawName: 'Vierge', templateId: null, ownerUserId: null, i18n, nowFn: () => 1700000000000 });
+    assert.equal(blankSpace.templateId, null);
+    assert.deepEqual(blankSpace.payload?.enabledModules, []);
+    clearTemplateRegistry();
+
     stack.dispose();
   } finally {
     harness.cleanup();

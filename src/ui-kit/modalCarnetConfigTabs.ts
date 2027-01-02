@@ -6,6 +6,7 @@
  */
 
 import type { CarnetToneId, PriorityCode } from '../contracts/core.ts';
+import type { BriqueConfigTabDescriptor, BriqueMountContext } from '../contracts/plugins.ts';
 import { createBadge, type BadgeController } from './badge.ts';
 import type { ButtonController } from './button.ts';
 import { clampInt, mkEl } from './domUtils.ts';
@@ -27,8 +28,12 @@ export interface StatusAndCapacityHandle {
   dispose(): void;
 }
 
+export interface StatusAndCapacityParams extends CarnetDraftAccess {
+  readonly briqueConfigDescriptors?: readonly BriqueConfigTabDescriptor<HTMLElement>[];
+  readonly createMountContext?: (container: HTMLElement) => BriqueMountContext<HTMLElement>;
+}
+
 const ALL_PRIORITY_CODES: readonly PriorityCode[] = [...LOCKED_PRIORITIES, 'critique'];
-const WEEKDAYS: readonly number[] = [1, 2, 3, 4, 5, 6, 7];
 
 function defaultCapacity(raw?: CarnetCapacityConfig): CarnetCapacityConfig {
   return {
@@ -47,12 +52,13 @@ function unmountGroup(fs: FieldController[], bs: ButtonController[], bgs: BadgeC
   for (const bg of bgs.splice(0)) bg.unmount();
 }
 
-export function createStatusAndCapacityController(params: CarnetDraftAccess): StatusAndCapacityHandle {
+export function createStatusAndCapacityController(params: StatusAndCapacityParams): StatusAndCapacityHandle {
   const { doc, t, getDraft, updateDraft } = params;
   const cleanups: Array<() => void> = [];
   let p4Host: HTMLElement | null = null;
   let prioState: { el: HTMLElement; dispose: () => void } | null = null;
   let capState: { el: HTMLElement; dispose: () => void } | null = null;
+  const dynamicSections = new Map<string, HTMLElement>();
 
   const buildBadgeCatalogSection = (spec: {
     readonly attr: string;
@@ -192,28 +198,8 @@ export function createStatusAndCapacityController(params: CarnetDraftAccess): St
     const patchCap = (next: Partial<CarnetCapacityConfig>): void => {
       updateDraft({ capacityConfig: { ...defaultCapacity(getDraft().capacityConfig), ...next } });
     };
-    sec.appendChild(mkEl(doc, 'span', 'cami-field-label', t.t('modal3.capacity_working_days')));
-    const daysRow = mkEl(doc, 'div', 'cami-config-weekdays');
-    daysRow.setAttribute('data-capacity-working-days', 'true');
-    const cbs: HTMLInputElement[] = [];
-    const dayHandlers: Array<() => void> = [];
-    for (const day of WEEKDAYS) {
-      const lbl = mkEl(doc, 'label', 'cami-config-weekday-item');
-      const cb = doc.createElement('input') as HTMLInputElement;
-      cb.type = 'checkbox';
-      cb.setAttribute('data-working-day', String(day));
-      cb.checked = cap.workingDays.includes(day);
-      const onDayChange = (): void => {
-        patchCap({ workingDays: cbs.map((el, idx) => (el.checked ? WEEKDAYS[idx] : -1)).filter((d) => d > 0) });
-      };
-      cb.addEventListener('change', onDayChange);
-      cbs.push(cb);
-      dayHandlers.push(() => cb.removeEventListener('change', onDayChange));
-      lbl.appendChild(cb);
-      lbl.appendChild(mkEl(doc, 'span', undefined, t.t(`brique.recurrences.wd_${day}`)));
-      daysRow.appendChild(lbl);
-    }
-    sec.appendChild(daysRow);
+    // Q16 / C4-13 : les jours chômés, fériés et congés résident exclusivement en Onglet 2 (businessDaysConfig).
+    // workingDays / nonWorkingDates existants restent préservés en Pass-Through via defaultCapacity().
     const capFields: FieldController[] = [];
     const row = mkEl(doc, 'div', 'cami-config-inline-form');
     mountKitField(row, capFields, {
@@ -252,7 +238,6 @@ export function createStatusAndCapacityController(params: CarnetDraftAccess): St
     return {
       el: sec,
       dispose: () => {
-        for (const h of dayHandlers) h();
         unmountGroup(capFields, [], []);
       },
     };
@@ -289,7 +274,7 @@ export function createStatusAndCapacityController(params: CarnetDraftAccess): St
           ...(getDraft().customPriorities ?? []).map((x) => x.label.trim().toLowerCase()),
         ]),
         onAdd: (label, toneId, baseCode) => updateDraft({
-          customPriorities: [...(getDraft().customPriorities ?? []), { id: nextConfigId('cp'), label, baseCode, toneId }],
+          customPriorities: [...(getDraft().customPriorities ?? []), { id: nextConfigId('cp', params.generateId), label, baseCode, toneId }],
         }),
         onRemove: (id) => updateDraft({ customPriorities: (getDraft().customPriorities ?? []).filter((x) => x.id !== id) }),
       });
@@ -306,6 +291,30 @@ export function createStatusAndCapacityController(params: CarnetDraftAccess): St
       capState.el.remove();
       capState.dispose();
       capState = null;
+    }
+    // Sections dynamiques déclarées par BriquePlugin.getConfigTabDescriptor() (C4-18 / C3-15)
+    const activeTab4Descriptors = (params.briqueConfigDescriptors ?? [])
+      .filter((d) => d.targetTabId === 'statuses_modules')
+      .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
+    const wantedIds = new Set(activeTab4Descriptors.map((d) => d.id));
+    for (const [id, el] of dynamicSections.entries()) {
+      if (!wantedIds.has(id)) {
+        el.remove();
+        dynamicSections.delete(id);
+      }
+    }
+    for (const desc of activeTab4Descriptors) {
+      if (dynamicSections.has(desc.id)) continue;
+      const sec = mkEl(doc, 'section', 'cami-config-block');
+      sec.setAttribute('data-brique-config-descriptor', desc.id);
+      sec.appendChild(mkEl(doc, 'h4', 'cami-config-block-title', t.t(desc.labelKey)));
+      if (desc.mountSection && params.createMountContext) {
+        const body = mkEl(doc, 'div', 'cami-config-descriptor-body');
+        sec.appendChild(body);
+        void Promise.resolve(desc.mountSection(params.createMountContext(body))).catch(() => undefined);
+      }
+      p4Host.appendChild(sec);
+      dynamicSections.set(desc.id, sec);
     }
   };
 
@@ -334,7 +343,7 @@ export function createStatusAndCapacityController(params: CarnetDraftAccess): St
         ...(getDraft().customStatuses ?? []).map((x) => x.label.trim().toLowerCase()),
       ]),
       onAdd: (label, toneId) => updateDraft({
-        customStatuses: [...(getDraft().customStatuses ?? []), { id: nextConfigId('cs'), label, toneId, statusCode: 'active' }],
+        customStatuses: [...(getDraft().customStatuses ?? []), { id: nextConfigId('cs', params.generateId), label, toneId, statusCode: 'active' }],
       }),
       onRemove: (id) => updateDraft({ customStatuses: (getDraft().customStatuses ?? []).filter((x) => x.id !== id) }),
     });
@@ -349,6 +358,8 @@ export function createStatusAndCapacityController(params: CarnetDraftAccess): St
     capState?.dispose();
     prioState = null;
     capState = null;
+    for (const el of dynamicSections.values()) el.remove();
+    dynamicSections.clear();
     p4Host = null;
     for (const fn of cleanups.splice(0)) fn();
   };

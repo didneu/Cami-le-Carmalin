@@ -12,6 +12,18 @@ import type { BriquePlugin, FieldRegistryContract, ViewMountContext, ViewPlugin 
 import type { CanonicalRecord, CanonicalSpace, DeviceZoomPrefs } from '../contracts/store.ts';
 import type { I18nContract } from '../contracts/workers.ts';
 import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
+import {
+  clearRegisteredBriquePlugins,
+  clearRegisteredViewPlugins,
+  getRegisteredBriquePluginLoader,
+  getRegisteredViewPluginLoader,
+  listRegisteredBriqueIds,
+  listRegisteredViewIds,
+  registerBriquePlugin,
+  registerViewPlugin,
+  type BriquePluginLoader,
+  type ViewPluginLoader,
+} from './rendererPluginRegistry.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { ProgressBus } from '../kernel/progressBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
@@ -47,38 +59,19 @@ import {
 export { extractEnabledModules, normalizeViewId, validateWorkspaceSearchQuery } from './rendererHelpers.ts';
 export type { CarnetEditorOpenParams } from './carnetEditorAndNotice.ts';
 
-export type ViewPluginLoader = () => Promise<ViewPlugin<HTMLElement>>;
-export type BriquePluginLoader = () => Promise<BriquePlugin<HTMLElement>>;
-
-const globalViewLoaders = new Map<string, ViewPluginLoader>();
-const globalBriqueLoaders = new Map<string, BriquePluginLoader>();
+export {
+  clearRegisteredBriquePlugins,
+  clearRegisteredViewPlugins,
+  getRegisteredBriquePluginLoader,
+  getRegisteredViewPluginLoader,
+  listRegisteredBriqueIds,
+  listRegisteredViewIds,
+  registerBriquePlugin,
+  registerViewPlugin,
+  type BriquePluginLoader,
+  type ViewPluginLoader,
+};
 const WORKSPACE_SCOPED_BRIQUES: ReadonlySet<string> = new Set(['planification-capacite']);
-
-export function registerViewPlugin(viewId: string, loader: ViewPluginLoader): void {
-  if (viewId.trim().length > 0) globalViewLoaders.set(normalizeViewId(viewId), loader);
-}
-
-export function clearRegisteredViewPlugins(): void {
-  globalViewLoaders.clear();
-}
-
-export function registerBriquePlugin(briqueId: string, loader: BriquePluginLoader): void {
-  const parsed = parseBriqueModuleKey(briqueId.trim());
-  if (parsed.isValid) globalBriqueLoaders.set(parsed.briqueId, loader);
-}
-
-export function clearRegisteredBriquePlugins(): void {
-  globalBriqueLoaders.clear();
-}
-
-export function getRegisteredViewPluginLoader(viewId: string): ViewPluginLoader | undefined {
-  return globalViewLoaders.get(normalizeViewId(viewId));
-}
-
-export function getRegisteredBriquePluginLoader(briqueId: string): BriquePluginLoader | undefined {
-  const parsed = parseBriqueModuleKey(briqueId.trim());
-  return parsed.isValid ? globalBriqueLoaders.get(parsed.briqueId) : undefined;
-}
 
 export interface CarnetViewHostOptions {
   readonly dataPort: ShellModalsDataPort;
@@ -372,7 +365,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
       if (!parsed.isValid || !WORKSPACE_SCOPED_BRIQUES.has(parsed.briqueId) || seen.has(parsed.fullKey)) {
         continue;
       }
-      const loader = globalBriqueLoaders.get(parsed.briqueId);
+      const loader = getRegisteredBriquePluginLoader(parsed.briqueId);
       if (!loader) continue;
       seen.add(parsed.fullKey);
       const slot = mkEl(params.doc, 'div', 'cami-workspace-brique-slot');
@@ -517,7 +510,7 @@ export function createCarnetViewHost(options: CarnetViewHostOptions): CarnetView
     i18nSvc,
     nowFn: options.nowFn,
     isDisposed: () => hostDisposed,
-    getBriqueLoader: (id) => globalBriqueLoaders.get(id),
+    getBriqueLoader: (id) => getRegisteredBriquePluginLoader(id),
     mountSingleBrique,
     safeUnmount,
     onBlockedResult: options.onBlockedResult,

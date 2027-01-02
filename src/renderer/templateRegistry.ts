@@ -1,23 +1,41 @@
 /**
  * @file src/renderer/templateRegistry.ts
- * @description Registre déclaratif et constructeur de Carnets à partir de manifestes d'archétypes
- *   conforme F.1–F.4, Option M1 et ARCHITECTURE_TECHNIQUE §12.2.
- *   Découplé de tout import statique vers src/templates/ pour respecter le graphe DAG v2.
+ * @description Registre déclaratif et fabrique générique de Carnets à partir de blueprints JSON :
+ *   - `listRegisteredTemplates()` (`C4-14`, zéro référence `#1` en dur) ;
+ *   - isolation Zéro Trace `defaultPriority` (`C4-15`), `access` objet `CarnetAccessRule` valide,
+ *     `trashPolicy`/`archivePolicy` alignés (`C4-2`/`C4-15`), `DEFAULT_HIDE_RECURRENCES_BY_DEFAULT` (`C6-3`) ;
+ *   - modale de notice utilisant `blueprint.i18nPrefix` (`C4-14`) et `createButton()` avec démontage (`C4-12`).
  */
 
 import type {
   CarnetToneId, JsonObject, JsonValue, TimeMode, UUIDv7,
 } from '../contracts/core.ts';
-import type { CarnetAccessRule, FieldDefinition } from '../contracts/extensibility.ts';
 import type { CarnetBlueprint } from '../contracts/plugins.ts';
+import type { CarnetAccessRule, FieldDefinition } from '../contracts/extensibility.ts';
+import {
+  buildBriqueInstanceKey,
+  DEFAULT_HIDE_RECURRENCES_BY_DEFAULT,
+  hasEnabledModulePrefix,
+  isMultiInstanceBrique,
+} from '../compute/moduleKeyUtils.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
-import { isMultiInstanceBrique, buildBriqueInstanceKey } from '../compute/moduleKeyUtils.ts';
 import { i18n } from '../i18n/i18n.ts';
-import { createModal, type ModalController } from '../ui-kit/modal.ts';
+import { createButton } from '../ui-kit/button.ts';
 import { resolveDoc } from '../ui-kit/domUtils.ts';
+import { createModal, type ModalController } from '../ui-kit/modal.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 
 export type TemplateBlueprintLoader = () => Promise<CarnetBlueprint>;
+
+export interface RegisteredTemplateDescriptor {
+  readonly templateId: string;
+  readonly titleKey?: string;
+  readonly descriptionKey?: string;
+  readonly iconId?: string;
+  readonly defaultToneId?: CarnetToneId;
+  readonly i18nPrefix?: string;
+  readonly loaded: boolean;
+}
 
 export interface CreateCarnetFromBlueprintOptions {
   readonly name?: string;
@@ -44,6 +62,7 @@ export interface OpenTemplateNoticeModalOptions {
   readonly userProfile?: {
     readonly dismissedTemplateNotices?: readonly string[];
   } | null;
+  readonly ignoreDismissed?: boolean;
   readonly onDismissTemplateNotice?: (templateId: string) => void | Promise<void>;
   readonly currentTheme?: string;
   readonly doc?: Document;
@@ -56,9 +75,7 @@ const cachedBlueprints = new Map<string, CarnetBlueprint>();
 const NOTICE_HTML_ID_REGEX = /^[a-z0-9-]+$/;
 const ALLOWED_THEMES: ReadonlySet<string> = new Set(['dark', 'forest', 'light', 'leger']);
 
-/**
- * Enregistre un chargeur paresseux pour un manifeste de template donné.
- */
+/** Enregistre un chargeur paresseux pour un manifeste de template donné. */
 export function registerTemplateLoader(
   templateId: string,
   loader: TemplateBlueprintLoader
@@ -66,27 +83,19 @@ export function registerTemplateLoader(
   templateLoaders.set(templateId, loader);
 }
 
-/**
- * Enregistre directement un blueprint en mémoire (synchrone / préchargé).
- */
+/** Enregistre directement un blueprint en mémoire (synchrone / préchargé). */
 export function registerTemplateBlueprint(blueprint: CarnetBlueprint): void {
   cachedBlueprints.set(blueprint.templateId, blueprint);
 }
 
-/**
- * Charge un blueprint par son identifiant (cache mémoire ou chargeur paresseux).
- */
+/** Charge un blueprint par son identifiant (cache mémoire ou chargeur paresseux). */
 export async function loadTemplateBlueprint(
   templateId: string
 ): Promise<CarnetBlueprint | null> {
   const cached = cachedBlueprints.get(templateId);
-  if (cached) {
-    return cached;
-  }
+  if (cached) return cached;
   const loader = templateLoaders.get(templateId);
-  if (!loader) {
-    return null;
-  }
+  if (!loader) return null;
   try {
     const raw = await loader();
     const hasDefault = raw && typeof raw === 'object' && 'default' in raw;
@@ -98,9 +107,7 @@ export async function loadTemplateBlueprint(
   }
 }
 
-/**
- * Liste l'ensemble des identifiants de modèles enregistrés (statiques et paresseux).
- */
+/** Liste l'ensemble des identifiants de modèles enregistrés (statiques et paresseux). */
 export function listRegisteredTemplateIds(): string[] {
   const allIds = new Set<string>([
     ...cachedBlueprints.keys(),
@@ -109,17 +116,36 @@ export function listRegisteredTemplateIds(): string[] {
   return Array.from(allIds).sort();
 }
 
-/**
- * Réinitialise le registre des templates (utile pour l'isolation des tests unitaires).
- */
+/** Liste les descripteurs de tous les modèles enregistrés sans précharger leurs JSON (`C4-14`). */
+export function listRegisteredTemplates(): RegisteredTemplateDescriptor[] {
+  return listRegisteredTemplateIds().map((templateId) => {
+    const bp = cachedBlueprints.get(templateId);
+    if (!bp) {
+      return { templateId, loaded: false };
+    }
+    return {
+      templateId,
+      titleKey: bp.titleKey,
+      descriptionKey: bp.descriptionKey,
+      iconId: bp.iconId,
+      defaultToneId: bp.defaultToneId,
+      ...(bp.i18nPrefix ? { i18nPrefix: bp.i18nPrefix } : {}),
+      loaded: true,
+    };
+  });
+}
+
+/** Réinitialise le registre des templates (utile pour l'isolation des tests unitaires). */
 export function clearTemplateRegistry(): void {
   templateLoaders.clear();
   cachedBlueprints.clear();
 }
 
 /**
- * Fonction pure instanciant un Carnet prêt pour `spaces` à partir d'un blueprint.
- * Convertit automatiquement toute brique multi-instance en clé Option M1 (`<id>:<uuid>`).
+ * Instancie un Carnet prêt pour `spaces` à partir d'un blueprint (`Option M1`, `C4-2`, `C4-15`).
+ * - N'écrit `defaultPriority` que si `'priorites'` est actif (Zéro Trace `C4-15`).
+ * - Initialise `access` en objet `CarnetAccessRule` valide (`visibility: 'private'`).
+ * - Aligne `trashPolicy` et `archivePolicy` sur les contrats canoniques (`C4-2`, `C4-15`).
  */
 export function createCarnetFromBlueprint(
   blueprint: CarnetBlueprint,
@@ -135,14 +161,19 @@ export function createCarnetFromBlueprint(
   const instanceKeys: string[] = [];
   for (const moduleKey of blueprint.defaultEnabledModules) {
     if (isMultiInstanceBrique(moduleKey) && !moduleKey.includes(':')) {
-      const instanceKey = buildBriqueInstanceKey(moduleKey, uuidGen());
-      instanceKeys.push(instanceKey);
+      instanceKeys.push(buildBriqueInstanceKey(moduleKey, uuidGen()));
     } else {
       instanceKeys.push(moduleKey);
     }
   }
 
   const customFields = opts.customFields ?? blueprint.defaultFields ?? [];
+  const hasPriorites = hasEnabledModulePrefix(instanceKeys, 'priorites');
+  const accessRule: CarnetAccessRule = opts.access ?? {
+    visibility: 'private',
+    ownerUserId: null,
+    acl: {},
+  };
 
   const payload: JsonObject = {
     templateId: blueprint.templateId,
@@ -155,18 +186,27 @@ export function createCarnetFromBlueprint(
     defaultVisibleFieldIds: blueprint.defaultVisibleFieldIds ? Array.from(blueprint.defaultVisibleFieldIds) : [],
     enabledModules: Array.from(instanceKeys),
     defaultStatus: blueprint.defaultStatus ?? 'active',
-    defaultPriority: blueprint.defaultPriority ?? 'normale',
+    ...(hasPriorites ? { defaultPriority: blueprint.defaultPriority ?? 'normale' } : {}),
     hideCompletedByDefault: blueprint.hideCompletedByDefault ?? true,
     hideArchivableByDefault: blueprint.hideArchivableByDefault ?? true,
-    hideRecurrencesByDefault: blueprint.hideRecurrencesByDefault ?? true,
+    hideRecurrencesByDefault: blueprint.hideRecurrencesByDefault ?? DEFAULT_HIDE_RECURRENCES_BY_DEFAULT,
     noticeHtmlId: blueprint.noticeHtmlId,
     schemaVersion: blueprint.schemaVersion ?? 1,
-    access: (opts.access ?? 'local_private') as unknown as JsonValue,
+    access: accessRule as unknown as JsonObject,
     customFields: customFields as unknown as JsonValue[],
     tables: blueprint.tables ? Array.from(blueprint.tables) as unknown as JsonValue[] : [],
     savedViews: [],
-    trashPolicy: { retentionDays: 30, autoPurge: true },
-    archivePolicy: { autoArchiveAfterDays: 90, includeInGlobalSearch: true },
+    trashPolicy: {
+      autoPurgeDays: null,
+      warnMediaThresholdMb: 50,
+      warnItemsThreshold: 200,
+    },
+    archivePolicy: {
+      includeArchivesInSearchByDefault: false,
+      autoSuggestAfterDays: null,
+      coldMediaOffloadEnabled: false,
+      requireSealForProbativeRecords: false,
+    },
     settings: {},
   };
 
@@ -180,23 +220,25 @@ export function createCarnetFromBlueprint(
 }
 
 /**
- * Modale DOM pur de 1re ouverture affichant la notice du modèle si non masquée.
+ * Alias explicite aligné sur la terminologie d'audit (`C4-15`).
+ */
+export const instantiateSpaceFromBlueprint = createCarnetFromBlueprint;
+
+/**
+ * Modale DOM pur de notice particulière du modèle (`C4-12` / `C4-14`).
  */
 export function openTemplateFirstOpenNoticeModal(
   opts: OpenTemplateNoticeModalOptions
 ): ModalController | null {
   const { blueprint, userProfile } = opts;
-
-  if (userProfile?.dismissedTemplateNotices?.includes(blueprint.templateId)) {
+  if (opts.ignoreDismissed !== true && userProfile?.dismissedTemplateNotices?.includes(blueprint.templateId)) {
     return null;
   }
-
   if (!NOTICE_HTML_ID_REGEX.test(blueprint.noticeHtmlId)) {
     return null;
   }
 
   const activeDoc = resolveDoc(opts.doc, 'openTemplateFirstOpenNoticeModal');
-
   const safeTheme = opts.currentTheme && ALLOWED_THEMES.has(opts.currentTheme) ? opts.currentTheme : 'light';
 
   const container = activeDoc.createElement('div');
@@ -210,7 +252,7 @@ export function openTemplateFirstOpenNoticeModal(
   const linkWrap = activeDoc.createElement('div');
   linkWrap.className = 'cami-template-notice-link-wrap';
 
-  const tplPrefix = `template.${blueprint.templateId.slice(0, 2)}`;
+  const tplPrefix = blueprint.i18nPrefix?.trim() || `template.${blueprint.templateId}`;
   const openFullKey = `${tplPrefix}.notice_open_full`;
   const openFullTxt = i18n.t(openFullKey);
   const noticeLink = activeDoc.createElement('a');
@@ -246,17 +288,20 @@ export function openTemplateFirstOpenNoticeModal(
   const footer = activeDoc.createElement('div');
   footer.className = 'cami-template-notice-footer';
 
-  const confirmBtn = activeDoc.createElement('button');
-  confirmBtn.type = 'button';
-  confirmBtn.className = 'cami-btn cami-btn--primary';
-  confirmBtn.textContent = i18n.t('action.close');
-  footer.appendChild(confirmBtn);
-
   const titleKey = `${tplPrefix}.notice_title`;
   const translatedTitle = i18n.t(titleKey);
   const title = translatedTitle !== titleKey ? translatedTitle : i18n.t(blueprint.titleKey);
 
-  const modal = createModal({
+  let modal!: ModalController;
+  const confirmBtn = createButton({
+    doc: activeDoc,
+    label: i18n.t('action.close'),
+    variant: 'primary',
+    onClick: () => void modal.close('programmatic'),
+  });
+  confirmBtn.mount(footer);
+
+  modal = createModal({
     title,
     content: container,
     footer,
@@ -264,14 +309,11 @@ export function openTemplateFirstOpenNoticeModal(
     stack: opts.stack,
     toneId: blueprint.defaultToneId,
     onClose: () => {
+      confirmBtn.unmount();
       if (checkbox.checked) {
         void opts.onDismissTemplateNotice?.(blueprint.templateId);
       }
     },
-  });
-
-  confirmBtn.addEventListener('click', () => {
-    void modal.close('programmatic');
   });
 
   modal.open();

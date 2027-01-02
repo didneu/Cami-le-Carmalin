@@ -1,13 +1,14 @@
 /**
  * @file src/renderer/shellModalsBridge.ts
- * @description Pont des 4 Modales de portée, backup `.zip` et création rapide Carnet `#1`.
- *   Délègue la synchro `DeltaSync` et les profils `Solution 2` à `shellSyncAndProfileBridge.ts`.
+ * @description Pont des 4 Modales de portée (`C4-1`, `C4-3`, `C4-4`, `C4-14`, `C4-18`, `Q22`),
+ *   backup `.zip` et création générique de Carnet via `listRegisteredTemplates()`.
  */
 
-import type { JsonObject, JsonValue, UUIDv7 } from '../contracts/core.ts';
-import type { CommandExecutionResult, ProgressEvent } from '../contracts/commands.ts';
-import type { BackupZipInspectionSummary, CanonicalLink, CanonicalSpace, LocalDeviceSettings } from '../contracts/store.ts';
-import type { AnonymizedDiagnosticReport, DataWorkerRequest, DiagnosticRuntimeInfo, I18nContract } from '../contracts/workers.ts';
+import type { JsonObject, UUIDv7 } from '../contracts/core.ts';
+import type { CommandExecutionResult } from '../contracts/commands.ts';
+import type { CanonicalSpace, LocalDeviceSettings } from '../contracts/store.ts';
+import type { I18nContract } from '../contracts/workers.ts';
+import { parseBriqueModuleKey } from '../compute/moduleKeyUtils.ts';
 import { generateUuidV7 } from '../compute/uuidv7.ts';
 import type { CommandBus } from '../kernel/commandBus.ts';
 import type { CrashGuardController } from '../kernel/crashGuard.ts';
@@ -16,18 +17,16 @@ import type { ProgressBus } from '../kernel/progressBus.ts';
 import type { QueryBus, UiActionBus } from '../kernel/queryAndUiBus.ts';
 import { createDefaultSoloAdminProfile, normalizeUserProfile, type UserContext } from '../kernel/userContext.ts';
 import { i18n as defaultI18n } from '../i18n/i18n.ts';
-import { applyDensity, applyTheme, applyZoomPrefs } from '../theme/themeController.ts';
+import { applyDensity, applyTheme, applyZoomPrefs, getActiveTheme } from '../theme/themeController.ts';
 import { writeVisualBootCache } from '../theme/visualBootCache.ts';
 import type { ModalController } from '../ui-kit/modal.ts';
 import { navigationOverlayStack, type NavigationOverlayStack } from '../ui-kit/modalStack.ts';
 import type { LegalEntityRecord, PhysicalPersonRecord } from '../ui-kit/modalsCarnetAndShared.ts';
+import type { PwaUpdateCheckResult } from '../ui-kit/modalDeviceSettings.ts';
 import type { MainMenuDrawerController } from '../ui-kit/mainMenuDrawer.ts';
 import type { NotificationStackController } from '../ui-kit/notifications.ts';
 import type {
-  BackupExportRequestParams,
-  BackupUrlApiLike,
-  PendingBlobCleanupRegistry,
-  RestoredBackupCounts,
+  BackupExportRequestParams, BackupUrlApiLike, PendingBlobCleanupRegistry, RestoredBackupCounts,
 } from './shellBackupHelpers.ts';
 import {
   buildQuickCarnetSpace, buildUpdatedCarnetPayload, createDefaultDeviceSettings,
@@ -36,30 +35,15 @@ import {
   mergeRecentDiagnosticErrors, normalizeDeviceSettings, normalizeGlobalPrefs,
   reconcileDeviceZoomPrefs, SHARED_CATALOG_LISTS_ID, spaceToCarnetSettings,
 } from './shellCarnetSettingsMapper.ts';
+import type { ShellModalsDataPort } from './shellModalsBridgeHelpers.ts';
 import type { DeltaSyncRpcDataPort, ShellSyncAndProfileBridgeController } from './shellSyncAndProfileBridge.ts';
+import { loadTemplateBlueprint, openTemplateFirstOpenNoticeModal } from './templateRegistry.ts';
 
 export {
   createDefaultDeviceSettings, DEFAULT_GLOBAL_PREFS, DEVICE_SETTINGS_KV_KEY,
   extractCarnetAccessRule, isCarnetSpaceReadOnly, SHARED_CATALOG_LISTS_ID,
 };
-export type { DeltaSyncRpcDataPort, RestoredBackupCounts };
-
-export interface ShellModalsDataPort extends Partial<DeltaSyncRpcDataPort> {
-  getDeviceKv<T extends JsonValue = JsonValue>(key: string): Promise<T | undefined>;
-  setDeviceKv(key: string, value: JsonValue): Promise<void>;
-  getDiagnosticReport(runtimeInfo?: DiagnosticRuntimeInfo): Promise<{ readonly report: AnonymizedDiagnosticReport }>;
-  exportBackupZip(
-    params?: Omit<Extract<DataWorkerRequest, { kind: 'export_backup_zip' }>, 'requestId' | 'kind'>
-  ): Promise<{ readonly zipBytes: Uint8Array; readonly fileName: string }>;
-  inspectBackupZip?(
-    zipBytes: Uint8Array
-  ): Promise<{ readonly report: BackupZipInspectionSummary }>;
-  importBackupZip(
-    params: Omit<Extract<DataWorkerRequest, { kind: 'import_backup_zip' }>, 'requestId' | 'kind'>
-  ): Promise<{ readonly restoredCounts: RestoredBackupCounts }>;
-  restorePreMigrationBackup(fromVersion?: number): Promise<unknown>;
-  onProgress?(listener: (event: ProgressEvent) => void): () => void;
-}
+export type { DeltaSyncRpcDataPort, RestoredBackupCounts, ShellModalsDataPort };
 
 export type UrlObjectApiLike = BackupUrlApiLike;
 
@@ -83,6 +67,11 @@ export interface ShellModalsBridgeOptions {
   readonly onReloadView?: () => void | Promise<void>;
   readonly onCarnetDeleted?: (deletedCarnetId: UUIDv7) => void | Promise<void>;
   readonly onCheckDuplicates?: (carnetId: UUIDv7) => void;
+  readonly onOpenTrash?: (carnetId: UUIDv7) => void;
+  readonly onExportCarnet?: (carnetId: UUIDv7) => void;
+  readonly onReopenTemplateNotice?: (carnetId: UUIDv7) => void | Promise<void>;
+  readonly onCheckPwaUpdate?: () => PwaUpdateCheckResult | Promise<PwaUpdateCheckResult>;
+  readonly onClearAppCache?: () => void | boolean | Promise<void | boolean>;
   readonly appVersion?: string;
   readonly schemaVersion?: number;
   readonly doc?: Document;
@@ -96,6 +85,7 @@ export interface ShellModalsBridgeOptions {
 export interface QuickCarnetOptions {
   readonly direct?: boolean;
   readonly name?: string;
+  readonly templateId?: string | null;
 }
 
 export interface ShellModalsBridgeController {
@@ -143,47 +133,36 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     });
     return true;
   };
+  const assertCmdOk = (res: CommandExecutionResult): void => {
+    if (pushBlocked(res)) throw new Error(res.ok ? 'BLOCKED' : res.code);
+  };
   const readDeviceSettings = async (): Promise<LocalDeviceSettings> =>
     normalizeDeviceSettings(await dataPort.getDeviceKv<JsonObject>(DEVICE_SETTINGS_KV_KEY), userContext.getActiveUser()?.userId ?? null);
 
   async function openGlobalModal(): Promise<ModalController> {
-    const [{ openGlobalSettingsModal }, prefsSpace, profileSpaces] = await Promise.all([
+    const [{ openGlobalSettingsModal }, { buildDynamicMenuActions }, prefsSpace, profileSpaces] = await Promise.all([
       import('../ui-kit/modalsGlobalAndDevice.ts'),
+      import('./shellModalsBridgeHelpers.ts'),
       queryBus.getSpace('app_global_preferences'),
       queryBus.listSpaces('user_profile'),
     ]);
+    const availableMenuActions = await buildDynamicMenuActions(queryBus, options.getActiveCarnetId?.() ?? null, i18nSvc);
     const active = userContext.getActiveUser();
     const matched = (active ? profileSpaces.find((s) => s.id === active.userId || s.payload?.userId === active.userId) : undefined) ?? profileSpaces[0];
     const profile = matched ? normalizeUserProfile(matched.payload, active ?? undefined) : (active ?? createDefaultSoloAdminProfile());
     const modal = openGlobalSettingsModal({
-      profile,
-      globalPrefs: normalizeGlobalPrefs(prefsSpace?.payload),
+      profile, globalPrefs: normalizeGlobalPrefs(prefsSpace?.payload), availableMenuActions,
       syncConnection: syncBridge?.getGlobalSyncConnectionOptions(),
       getSyncConnection: syncBridge ? () => syncBridge.getGlobalSyncConnectionOptions() : undefined,
-      doc: getDoc(),
-      stack,
-      i18n: i18nSvc,
-      onThemePreview: (theme) => applyTheme(theme, getDoc(), false),
+      doc: getDoc(), stack, i18n: i18nSvc,
       onOpenDeviceLabelsSettings: () => { void openDeviceModal(); },
       onOpenBackupZip: () => { void openBackupModal(); },
       onClose: () => untrack(modal),
       onSave: async (next) => {
-        const mergedPrefs: JsonObject = {
-          ...(isPlainObj(prefsSpace?.payload) ? prefsSpace.payload : {}),
-          ...(next.globalPrefs as unknown as JsonObject),
-        };
-        if (pushBlocked(await commandBus.dispatch({
-          kind: 'space.upsert',
-          space: createSpaceShell('app_global_preferences', 'app_global_preferences', 'App Global Preferences', mergedPrefs),
-        }))) return false;
-        const mergedProfile: JsonObject = {
-          ...(isPlainObj(matched?.payload) ? matched.payload : {}),
-          ...(next.profile as unknown as JsonObject),
-        };
-        if (pushBlocked(await commandBus.dispatch({
-          kind: 'space.upsert',
-          space: createSpaceShell(next.profile.userId, 'user_profile', next.profile.displayName, mergedProfile),
-        }))) return false;
+        const mergedPrefs: JsonObject = { ...(isPlainObj(prefsSpace?.payload) ? prefsSpace.payload : {}), ...(next.globalPrefs as unknown as JsonObject) };
+        assertCmdOk(await commandBus.dispatch({ kind: 'space.upsert', space: createSpaceShell('app_global_preferences', 'app_global_preferences', 'App Global Preferences', mergedPrefs) }));
+        const mergedProfile: JsonObject = { ...(isPlainObj(matched?.payload) ? matched.payload : {}), ...(next.profile as unknown as JsonObject) };
+        assertCmdOk(await commandBus.dispatch({ kind: 'space.upsert', space: createSpaceShell(next.profile.userId, 'user_profile', next.profile.displayName, mergedProfile) }));
         userContext.upsertUser(next.profile);
         await syncBridge?.hydrate();
         pushInfo('notify.saved');
@@ -195,28 +174,24 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
 
   async function openDeviceModal(): Promise<ModalController> {
     const doc = getDoc();
-    const [{ openDeviceSettingsModal }, persisted, prefsSpace, deviceProfiles] = await Promise.all([
+    const [{ openDeviceSettingsModal }, { defaultCheckPwaUpdate, defaultClearAppCache }, persisted, prefsSpace, deviceProfiles] = await Promise.all([
       import('../ui-kit/modalsGlobalAndDevice.ts'),
+      import('./shellModalsBridgeHelpers.ts'),
       readDeviceSettings(),
       queryBus.getSpace('app_global_preferences'),
       syncBridge ? syncBridge.loadDeviceProfilesModalOptions() : Promise.resolve(undefined),
     ]);
     const diagRes = await dataPort.getDiagnosticReport({
-      appVersion,
-      syncTransportType: normalizeGlobalPrefs(prefsSpace?.payload).syncTransport,
+      appVersion, syncTransportType: normalizeGlobalPrefs(prefsSpace?.payload).syncTransport,
     });
     const modal = openDeviceSettingsModal({
       settings: reconcileDeviceZoomPrefs(persisted, doc),
-      diagnosticReport: {
-        ...diagRes.report,
-        recentErrors: mergeRecentDiagnosticErrors(diagRes.report.recentErrors, crashGuard.getRecentErrors()),
-      },
+      diagnosticReport: { ...diagRes.report, recentErrors: mergeRecentDiagnosticErrors(diagRes.report.recentErrors, crashGuard.getRecentErrors()) },
       schemaVersion: options.schemaVersion ?? diagRes.report.dbSchemaVersion,
-      deviceProfiles,
-      doc,
-      stack,
-      i18n: i18nSvc,
+      deviceProfiles, doc, stack, i18n: i18nSvc,
       onClose: () => untrack(modal),
+      onCheckPwaUpdate: options.onCheckPwaUpdate ?? defaultCheckPwaUpdate,
+      onClearAppCache: options.onClearAppCache ?? defaultClearAppCache,
       onToggleDevMode: (enabled) => {
         options.getMenuDrawer?.()?.setDevMode(enabled);
         pushInfo(enabled ? 'menu.dev_mode_enabled' : 'menu.dev_mode_disabled');
@@ -225,13 +200,10 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
       onRestoreOpfsBackup: () => void (async () => {
         const { confirmAndRestoreOpfsBackup } = await import('./shellBackupHelpers.ts');
         await confirmAndRestoreOpfsBackup({
-          doc: getDoc(),
-          stack,
-          i18n: i18nSvc,
+          doc: getDoc(), stack, i18n: i18nSvc,
           restorePreMigrationBackup: () => dataPort.restorePreMigrationBackup(),
           onAfterRestore: async () => { await (options.onAfterRestore ? options.onAfterRestore() : options.onReloadView?.()); },
-          pushInfo,
-          pushCriticalError: pushCrit,
+          pushInfo, pushCriticalError: pushCrit,
         });
       })(),
       onSave: async (next) => {
@@ -261,153 +233,157 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
     ]);
     if (!space || space.kind !== 'carnet') return null;
     const readOnly = isCarnetSpaceReadOnly(space, userContext, entitlementGate);
-    const { extractNonEmptyStrList } = await import('./shellQuickModalHelpers.ts');
+    const [
+      { extractNonEmptyStrList },
+      { buildAvailableViewsForCarnet, buildCarnetModulesAndDescriptors, detectBriqueUsageForCarnet },
+      { computeNationalHolidaysForYear },
+    ] = await Promise.all([
+      import('./shellQuickModalHelpers.ts'),
+      import('./shellModalsBridgeHelpers.ts'),
+      import('../compute/businessDaysHolidays.ts'),
+    ]);
+    const [modInfo, availableViews] = await Promise.all([
+      buildCarnetModulesAndDescriptors(space, i18nSvc),
+      buildAvailableViewsForCarnet(i18nSvc),
+    ]);
     const categories = extractNonEmptyStrList(sharedLists?.payload?.carnetCategories).map((c) => ({ id: c, label: c }));
+    const reopenNotice = options.onReopenTemplateNotice
+      ? (id: string) => options.onReopenTemplateNotice!(id)
+      : (space.templateId ? async () => {
+        const bp = await loadTemplateBlueprint(space.templateId!);
+        if (!bp) return;
+        const noticeModal = openTemplateFirstOpenNoticeModal({
+          blueprint: bp, ignoreDismissed: true, currentTheme: getActiveTheme(getDoc()),
+          doc: getDoc(), stack,
+        });
+        if (noticeModal) track(noticeModal);
+      } : undefined);
     const modal = openCarnetSettingsModal({
       carnet: spaceToCarnetSettings(space, readOnly), readOnly, devMode: settings.devMode, categories,
+      optionalModules: modInfo.optionalModules,
+      availableViews,
+      briqueConfigDescriptors: modInfo.configDescriptors,
+      generateId: generateUuidV7,
+      computeNationalHolidays: computeNationalHolidaysForYear,
+      hasTemplateNotice: Boolean(space.templateId || options.onReopenTemplateNotice),
       doc: getDoc(), stack, i18n: i18nSvc, onClose: () => untrack(modal),
+      onOpenTrash: options.onOpenTrash
+        ? (id) => options.onOpenTrash!(id)
+        : () => { void uiActionBus.dispatchUiAction({ kind: 'apply_filters', includeTrashed: true }); },
       onCheckDuplicates: options.onCheckDuplicates,
+      onExportCarnet: options.onExportCarnet
+        ? (id) => options.onExportCarnet!(id)
+        : (id) => { void exportBackupZip({ carnetIds: [id] }).catch(() => pushCrit('rescue.export_error', 'backup-export')); },
+      onReopenTemplateNotice: reopenNotice,
+      onInspectModuleUsage: (_cid, moduleKey) => detectBriqueUsageForCarnet(queryBus, space, moduleKey),
+      onPurgeModuleData: async (cid, moduleKey, confirmedDoubleCheck) => {
+        const parsed = parseBriqueModuleKey(moduleKey);
+        const res = await commandBus.dispatch({
+          kind: 'brique.purge_zero_trace',
+          targetCarnetId: cid,
+          carnetId: cid,
+          briqueId: parsed.briqueId || moduleKey,
+          ...(parsed.instanceId ? { instanceId: parsed.instanceId } : {}),
+          confirmedDoubleCheck,
+        });
+        assertCmdOk(res);
+      },
       onSave: async (next) => {
         const res = await commandBus.dispatch({
           kind: 'space.upsert', targetCarnetId: space.id,
           space: { ...space, name: next.name, payload: buildUpdatedCarnetPayload(space, next, nowFn) },
         });
-        if (!pushBlocked(res)) {
-          pushInfo('notify.saved');
-          await options.onReloadView?.();
-        }
+        assertCmdOk(res);
+        pushInfo('notify.saved');
+        await options.onReloadView?.();
       },
       onDeleteCarnet: async (targetId) => {
         const res = await commandBus.dispatch({ kind: 'space.delete', spaceId: targetId, confirmedDoubleCheck: true });
-        if (!pushBlocked(res)) await options.onCarnetDeleted?.(targetId);
+        assertCmdOk(res);
+        await options.onCarnetDeleted?.(targetId);
       },
     });
     return track(modal);
   }
 
   async function openSharedModal(): Promise<ModalController> {
-    const [{ openSharedCatalogsModal }, { loadSharedCatalogsSnapshot }, listsSpace] = await Promise.all([
+    const [
+      { openSharedCatalogsModal },
+      { loadSharedCatalogsSnapshot, extractNonEmptyStrList },
+      { buildSharedModalHandlers, queryAllRecordsUnbounded },
+      listsSpace,
+    ] = await Promise.all([
       import('../ui-kit/modalsCarnetAndShared.ts'),
       import('./shellQuickModalHelpers.ts'),
+      import('./shellModalsBridgeHelpers.ts'),
       queryBus.getSpace(SHARED_CATALOG_LISTS_ID),
     ]);
     const catalogs = await loadSharedCatalogsSnapshot({
-      listRecords: async (kind) => (await queryBus.queryRecords({ ownerCarnetId: null, kind, limit: 80, offset: 0 })).page.items,
+      listRecords: (kind) => queryAllRecordsUnbounded(queryBus, { ownerCarnetId: null, kind }),
       queryAffiliations: (recordId) => queryBus.queryLinks({ recordId, direction: 'outgoing', relationType: 'affiliation', scopeCarnetId: null }),
       getListsPayload: async () => (isPlainObj(listsSpace?.payload) ? listsSpace.payload : undefined),
     });
-    const actorId = userContext.getActiveUser()?.userId ?? null;
+    const listObj = isPlainObj(listsSpace?.payload) ? listsSpace.payload : {};
+    const handlers = buildSharedModalHandlers({
+      commandBus, queryBus, pushBlocked, i18nSvc,
+      actorId: userContext.getActiveUser()?.userId ?? null,
+      nowFn, listsSpace, sharedCatalogListsId: SHARED_CATALOG_LISTS_ID,
+      createSharedPersonRecord, createSpaceShell, isPlainObj, generateUuidV7,
+    });
     const modal = openSharedCatalogsModal({
       catalogs: {
         physicalPersons: catalogs.physicalPersons as PhysicalPersonRecord[],
         legalEntities: catalogs.legalEntities as LegalEntityRecord[],
-        carnetCategories: catalogs.carnetCategories,
-        icsRecipients: catalogs.icsRecipients,
+        carnetCategories: catalogs.carnetCategories, icsRecipients: catalogs.icsRecipients,
+        actorRoleTypes: extractNonEmptyStrList(listObj.actorRoleTypes),
+        userRoles: extractNonEmptyStrList(listObj.userRoles),
+        places: extractNonEmptyStrList(listObj.places),
       },
       doc: getDoc(), stack, i18n: i18nSvc, onClose: () => untrack(modal),
-      onAddPhysicalPerson: async (facet, affiliatedIds) => {
-        const title = `${facet.firstName ?? ''} ${facet.lastName ?? ''}`.trim() || i18nSvc.t('modal4.unnamed');
-        const rec = createSharedPersonRecord('person_physical', title, { ...facet } as unknown as JsonObject, actorId, nowFn());
-        const res = await commandBus.dispatch({ kind: 'record.create', targetCarnetId: null, record: rec });
-        if (pushBlocked(res) || !res.ok || res.affectedIds.length === 0) return;
-        const persistedId = res.affectedIds[0] || rec.id;
-        for (const targetId of affiliatedIds) {
-          const link: CanonicalLink = {
-            id: generateUuidV7(nowFn()), scopeCarnetId: null, sourceId: persistedId, targetId,
-            relationType: 'affiliation', meta: { roles: [] }, schemaVersion: 1, hlcUpdated: '', deletedAt: null,
-          };
-          await commandBus.dispatch({ kind: 'link.upsert', targetCarnetId: null, link });
-        }
-        return persistedId;
-      },
-      onAddLegalEntity: async (facet) => {
-        const title = facet.legalName?.trim() || i18nSvc.t('modal4.default_entity');
-        const rec = createSharedPersonRecord('person_legal', title, { ...facet } as unknown as JsonObject, actorId, nowFn());
-        const res = await commandBus.dispatch({ kind: 'record.create', targetCarnetId: null, record: rec });
-        return !pushBlocked(res) && res.ok && res.affectedIds.length > 0 ? (res.affectedIds[0] || rec.id) : undefined;
-      },
-      onUpdateSharedLists: async (next) => {
-        const prev = isPlainObj(listsSpace?.payload) ? listsSpace.payload : {};
-        const payload: JsonObject = { ...prev, carnetCategories: next.carnetCategories, icsRecipients: next.icsRecipients };
-        const space = createSpaceShell(SHARED_CATALOG_LISTS_ID, 'shared_catalog', 'Shared Catalog Lists', payload);
-        pushBlocked(await commandBus.dispatch({ kind: 'space.upsert', space }));
-      },
+      ...handlers,
     });
     return track(modal);
   }
 
-  async function exportBackupZip(
-    params?: BackupExportRequestParams
-  ): Promise<{ readonly fileName: string; readonly byteLength: number }> {
-    const rawUrl = options.urlApi ?? (options.win as { URL?: Partial<BackupUrlApiLike> } | undefined)?.URL ?? globalThis.URL;
-    const handle = progressBus.start({
-      source: 'data_worker', presentation: 'panel', phaseMode: 'indeterminate',
-      labelKey: 'progress.backup_export_start', cancellable: false,
+  const exportBackupZip = async (params?: BackupExportRequestParams) => {
+    const { runExportBackupZipBridge } = await import('./shellModalsBridgeHelpers.ts');
+    return runExportBackupZipBridge({
+      dataPort, progressBus, doc: getDoc(), appVersion, params,
+      rawUrl: options.urlApi ?? (options.win as { URL?: Partial<BackupUrlApiLike> } | undefined)?.URL ?? globalThis.URL,
+      onBeforeExportBackup: options.onBeforeExportBackup,
+      getRegistry: () => pendingBlobCleanups,
+      setRegistry: (r) => { pendingBlobCleanups = r; },
+      pushInfo,
     });
-    try {
-      await options.onBeforeExportBackup?.();
-      const { createPendingBlobCleanups, runExportBackupZipHelper } = await import('./shellBackupHelpers.ts');
-      if (!pendingBlobCleanups) pendingBlobCleanups = createPendingBlobCleanups();
-      return await runExportBackupZipHelper({
-        doc: getDoc(), rawUrl, appVersion, pendingBlobCleanups,
-        exportZip: () => dataPort.exportBackupZip({
-          includeHumanCsv: true, includeDictionaryCsv: true, appVersion,
-          ...(params?.carnetIds && params.carnetIds.length > 0 ? { carnetIds: params.carnetIds } : {}),
-          includeNotes: params?.includeNotes === true,
-        }),
-        pushInfo,
-      });
-    } finally {
-      progressBus.complete(handle.operationId);
-    }
-  }
+  };
 
-  async function importBackupZip(zipBytes: Uint8Array, mode: 'smart_merge' | 'full_replace' = 'smart_merge', restoreDeletedItems = false) {
-    const handle = progressBus.start({
-      source: 'data_worker', presentation: 'panel', phaseMode: 'indeterminate',
-      labelKey: 'progress.backup_import_start', cancellable: false,
+  const importBackupZip = async (zipBytes: Uint8Array, mode: 'smart_merge' | 'full_replace' = 'smart_merge', restoreDeletedItems = false) => {
+    const { runImportBackupZipBridge } = await import('./shellModalsBridgeHelpers.ts');
+    return runImportBackupZipBridge({
+      dataPort, progressBus, nowFn, zipBytes, mode, restoreDeletedItems,
+      invalidateAllUndo: () => commandBus.invalidateAllUndo(),
+      notificationStack: options.notificationStack,
+      onAfterRestore: options.onAfterRestore,
+      onReloadView: options.onReloadView,
+      pushCrit,
     });
-    try {
-      const [{ buildBackupRestoreToast }, { restoredCounts }] = await Promise.all([
-        import('./shellBackupHelpers.ts'),
-        dataPort.importBackupZip({ zipBytes, mode, restoreDeletedItems }),
-      ]);
-      commandBus.invalidateAllUndo();
-      const summary = buildBackupRestoreToast(mode, restoredCounts);
-      options.notificationStack?.push({
-        id: `backup-restore-${nowFn()}`, level: 'info', titleKey: summary.titleKey,
-        whyKey: summary.whyKey, howToUnblockKey: summary.howToUnblockKey,
-        params: summary.params, persistent: false, autoDismissMs: summary.autoDismissMs,
-      });
-      await (options.onAfterRestore ? options.onAfterRestore() : options.onReloadView?.());
-      return restoredCounts;
-    } catch (err) {
-      pushCrit('workspace.backup_import_error', 'backup-import');
-      throw err;
-    } finally {
-      progressBus.complete(handle.operationId);
-    }
-  }
+  };
 
   const openBackupModal = async (): Promise<ModalController | null> => {
     if (disposed) return null;
     const { openBackupZipModal } = await import('./shellBackupHelpers.ts');
     if (disposed) return null;
     return track(openBackupZipModal({
-      doc: getDoc(), stack, i18n: i18nSvc,
-      activeCarnetId: options.getActiveCarnetId?.() ?? null,
+      doc: getDoc(), stack, i18n: i18nSvc, activeCarnetId: options.getActiveCarnetId?.() ?? null,
       onExportZip: exportBackupZip,
-      onInspectZip: dataPort.inspectBackupZip
-        ? async (zipBytes) => (await dataPort.inspectBackupZip!(zipBytes)).report
-        : undefined,
-      onImportZip: importBackupZip,
-      pushInfo, pushCriticalError: pushCrit, onModalClosed: (m) => untrack(m),
+      onInspectZip: dataPort.inspectBackupZip ? async (zipBytes) => (await dataPort.inspectBackupZip!(zipBytes)).report : undefined,
+      onImportZip: importBackupZip, pushInfo, pushCriticalError: pushCrit, onModalClosed: (m) => untrack(m),
     }));
   };
 
-  async function createQuickCarnetDirect(rawName?: string): Promise<CanonicalSpace | null> {
+  async function createQuickCarnetDirect(rawName?: string, templateId?: string | null): Promise<CanonicalSpace | null> {
     if (disposed || (rawName !== undefined && rawName.trim().length === 0)) return null;
-    const space = await buildQuickCarnetSpace({ rawName, ownerUserId: userContext.getActiveUser()?.userId ?? null, i18n: i18nSvc, nowFn });
+    const space = await buildQuickCarnetSpace({ rawName, templateId, ownerUserId: userContext.getActiveUser()?.userId ?? null, i18n: i18nSvc, nowFn });
     if (disposed || pushBlocked(await commandBus.dispatch({ kind: 'space.upsert', targetCarnetId: space.id, space }))) return null;
     await uiActionBus.dispatchUiAction({ kind: 'open_carnet', carnetId: space.id });
     return space;
@@ -415,11 +391,12 @@ export function createShellModalsBridge(options: ShellModalsBridgeOptions): Shel
 
   async function createQuickCarnet(opts: QuickCarnetOptions = {}): Promise<CanonicalSpace | null> {
     if (opts.name !== undefined && opts.name.trim().length === 0) return null;
-    if (opts.direct === true || typeof opts.name === 'string') return createQuickCarnetDirect(opts.name);
+    if (opts.direct === true || typeof opts.name === 'string') return createQuickCarnetDirect(opts.name, opts.templateId);
     const { openQuickCarnetPrompt } = await import('./shellQuickModalHelpers.ts');
     if (disposed) return null;
     return openQuickCarnetPrompt({
-      doc: getDoc(), stack, i18n: i18nSvc, onSubmit: createQuickCarnetDirect,
+      doc: getDoc(), stack, i18n: i18nSvc,
+      onSubmit: (name, tplId) => createQuickCarnetDirect(name, tplId !== undefined ? tplId : opts.templateId),
       onTrack: (m) => { activeModals.add(m); }, onUntrack: untrack,
     });
   }

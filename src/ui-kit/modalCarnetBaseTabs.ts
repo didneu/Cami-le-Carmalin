@@ -12,8 +12,11 @@ import type {
   SystemStatusCode,
 } from '../contracts/core.ts';
 import type { FieldDefinition, FieldType } from '../contracts/extensibility.ts';
-import { CLAY3D_ICON_IDS } from '../theme/clay3dSymbols.ts';
-import { createIconSvg } from '../theme/icons.ts';
+import {
+  ALL_CLAY3D_ICON_IDS,
+  createIconSvg,
+  ensureExtendedIconsMounted,
+} from '../theme/icons.ts';
 import type { ButtonController } from './button.ts';
 import { clampInt, mkEl } from './domUtils.ts';
 import { createField, type FieldController } from './field.ts';
@@ -29,6 +32,7 @@ import {
   TONE_IDS,
   type CarnetDefaultReminderConfig,
   type CarnetDraftAccess,
+  type ViewOptionDescriptor,
 } from './modalCarnetTypes.ts';
 
 const PRIORITY_SELECT_CODES: readonly ('none' | PriorityCode)[] = ['none', ...LOCKED_PRIORITIES];
@@ -53,6 +57,7 @@ function mountBeforeAnchor(
 
 export interface CarnetBaseTabsParams extends CarnetDraftAccess {
   readonly categories?: readonly { readonly id: string; readonly label: string }[];
+  readonly availableViews?: readonly ViewOptionDescriptor[];
   readonly onTonePreview: (toneId: CarnetToneId) => void;
 }
 
@@ -80,6 +85,7 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
   const fields: FieldController[] = [];
   const btns: ButtonController[] = [];
   const cfBtns: ButtonController[] = [];
+  void ensureExtendedIconsMounted(doc).catch(() => false);
 
   // Onglet 1 : Identité & Accueil
   const p1 = mkEl(doc, 'div');
@@ -114,7 +120,7 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
     control: 'select',
     value: draft.iconId,
     doc,
-    options: CLAY3D_ICON_IDS.map((id) => ({ value: id, label: t.t('modal3.icon_option', { id }) })),
+    options: ALL_CLAY3D_ICON_IDS.map((id) => ({ value: id, label: t.t('modal3.icon_option', { id }) })),
     onChange: (v) => {
       const iconId = String(v);
       updateDraft({ iconId });
@@ -148,18 +154,20 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
   }
   syncTones();
   p1.appendChild(toneWrap);
+  const visibleViews: readonly ViewOptionDescriptor[] =
+    params.availableViews && params.availableViews.length > 0
+      ? params.availableViews
+      : [{ id: 'list', label: t.t('nav.list') }];
+  const selectedViewValue = visibleViews.some((v) => v.id === draft.defaultViewId)
+    ? draft.defaultViewId
+    : visibleViews[0].id;
   mountKitField(p1, fields, {
     name: 'default_view',
     label: t.t('modal3.default_view'),
     control: 'select',
-    value: draft.defaultViewId,
+    value: selectedViewValue,
     doc,
-    options: [
-      { value: 'list', label: t.t('nav.list') },
-      { value: 'calendrier', label: t.t('nav.calendars') },
-      { value: 'kanban', label: t.t('modal3.view_kanban') },
-      { value: 'tableau', label: t.t('nav.table') },
-    ],
+    options: visibleViews.map((v) => ({ value: v.id, label: v.label })),
     onChange: (v) => updateDraft({ defaultViewId: String(v) }),
   });
   const buildPrimaryDateOpts = (customFields?: readonly FieldDefinition[]): Array<{ value: string; label: string }> => {
@@ -311,19 +319,7 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
     name: 'max_media_mb', label: t.t('modal3.max_media_mb'), control: 'number', value: draft.maxMediaFileSizeMb,
     min: 1, max: 200, doc, onChange: (v) => updateDraft({ maxMediaFileSizeMb: clampInt(String(v), 1, 200, 10) }),
   });
-  mountKitField(p2, fields, {
-    name: 'day_start', label: t.t('modal3.day_start'), control: 'time', value: draft.dayStartHour,
-    doc, onChange: (v) => updateDraft({ dayStartHour: String(v) || '08:00' }),
-  });
-  mountKitField(p2, fields, {
-    name: 'day_end', label: t.t('modal3.day_end'), control: 'time', value: draft.dayEndHour,
-    doc, onChange: (v) => updateDraft({ dayEndHour: String(v) || '20:00' }),
-  });
-  mountKitField(p2, fields, {
-    name: 'slot_step', label: t.t('modal3.slot_step'), control: 'select', value: String(draft.slotStepMinutes), doc,
-    options: [{ value: '15', label: '15 min' }, { value: '30', label: '30 min' }, { value: '60', label: '60 min' }],
-    onChange: (v) => updateDraft({ slotStepMinutes: clampInt(String(v), 15, 60, 30) }),
-  });
+  // Q19 / C4-5 : dayStartHour / dayEndHour / slotStepMinutes masqués en Pass-Through (Calendriers non livrés).
 
   const rem = defaultReminder(draft.defaultReminder);
   const remSec = mkEl(doc, 'section', 'cami-config-block');
@@ -354,7 +350,14 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
   remSec.appendChild(remRow);
   p2.appendChild(remSec);
 
-  const bizSec = createCarnetBusinessDaysSection({ doc, t, getDraft, updateDraft });
+  const bizSec = createCarnetBusinessDaysSection({
+    doc,
+    t,
+    getDraft,
+    updateDraft,
+    generateId: params.generateId,
+    computeNationalHolidays: params.computeNationalHolidays,
+  });
   p2.appendChild(bizSec.element);
 
   const cfSec = mkEl(doc, 'section', 'cami-config-block');
@@ -418,7 +421,7 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
         return;
       }
       const added: FieldDefinition = {
-        fieldId: nextConfigId('cf'), type: String(cfType.getValue()) as FieldType, customLabel: raw,
+        fieldId: nextConfigId('cf', params.generateId), type: String(cfType.getValue()) as FieldType, customLabel: raw,
         required: Boolean(cfReq.getValue()), showInList: true, filterable: true, sortable: true, order: existing.length,
       };
       updateDraft({ customFields: [...existing, added] });
@@ -432,35 +435,12 @@ export function buildCarnetBaseTabs(params: CarnetBaseTabsParams): CarnetBaseTab
   cfSec.appendChild(cfForm);
   p2.appendChild(cfSec);
 
-  // Onglet 3 : Impression, Exports & Métier
+  // Onglet 3 : Exports (Q19 / C4-5 : print_* et currency_* masqués en Pass-Through tant que non consommés).
   const p3 = mkEl(doc, 'div');
-  mountKitField(p3, fields, {
-    name: 'print_paper', label: t.t('modal3.print_paper'), control: 'select', value: draft.printPaperFormat, doc,
-    options: [{ value: 'A4', label: 'A4' }, { value: 'Letter', label: 'Letter' }],
-    onChange: (v) => updateDraft({ printPaperFormat: String(v) as 'A4' | 'Letter' }),
-  });
-  mountKitField(p3, fields, {
-    name: 'print_orientation', label: t.t('modal3.print_orientation'), control: 'select', value: draft.printOrientation, doc,
-    options: [{ value: 'portrait', label: t.t('modal3.print_portrait') }, { value: 'landscape', label: t.t('modal3.print_landscape') }],
-    onChange: (v) => updateDraft({ printOrientation: String(v) as 'portrait' | 'landscape' }),
-  });
-  mountKitField(p3, fields, {
-    name: 'print_margins', label: t.t('modal3.print_margins'), control: 'number', value: draft.printMarginsMm,
-    min: 5, max: 40, doc, onChange: (v) => updateDraft({ printMarginsMm: clampInt(String(v), 5, 40, 12) }),
-  });
   mountKitField(p3, fields, {
     name: 'spreadsheet_fmt', label: t.t('modal3.spreadsheet_format'), control: 'select', value: draft.defaultSpreadsheetFormat, doc,
     options: [{ value: 'xlsx', label: t.t('modal3.spreadsheet_xlsx') }, { value: 'csv', label: t.t('modal3.spreadsheet_csv') }],
     onChange: (v) => updateDraft({ defaultSpreadsheetFormat: String(v) as 'xlsx' | 'csv' }),
-  });
-  mountKitField(p3, fields, {
-    name: 'currency_symbol', label: t.t('modal3.currency_symbol'), value: draft.currencySymbol,
-    doc, onChange: (v) => updateDraft({ currencySymbol: String(v).trim() || '€' }),
-  });
-  mountKitField(p3, fields, {
-    name: 'currency_pos', label: t.t('modal3.currency_position'), control: 'select', value: draft.currencyPosition, doc,
-    options: [{ value: 'after', label: t.t('modal3.currency_after') }, { value: 'before', label: t.t('modal3.currency_before') }],
-    onChange: (v) => updateDraft({ currencyPosition: String(v) as 'after' | 'before' }),
   });
 
   return {

@@ -23,8 +23,10 @@ import {
   registerTemplateBlueprint,
   loadTemplateBlueprint,
   listRegisteredTemplateIds,
+  listRegisteredTemplates,
   clearTemplateRegistry,
   createCarnetFromBlueprint,
+  instantiateSpaceFromBlueprint,
   openTemplateFirstOpenNoticeModal,
 } from '../renderer/templateRegistry.ts';
 
@@ -142,7 +144,18 @@ test('Carnet #1 — createCarnetFromBlueprint(), conversion Option M1 & Parité 
   assert.equal(payload.hideArchivableByDefault, true);
   assert.equal(payload.hideRecurrencesByDefault, true);
   assert.equal(payload.noticeHtmlId, '01-carnet-echeances');
-  assert.equal(payload.access, 'local_private');
+  assert.deepEqual(payload.access, { visibility: 'private', ownerUserId: null, acl: {} });
+  assert.deepEqual(payload.trashPolicy, {
+    autoPurgeDays: null,
+    warnMediaThresholdMb: 50,
+    warnItemsThreshold: 200,
+  });
+  assert.deepEqual(payload.archivePolicy, {
+    includeArchivesInSearchByDefault: false,
+    autoSuggestAfterDays: null,
+    coldMediaOffloadEnabled: false,
+    requireSealForProbativeRecords: false,
+  });
   assert.deepEqual(payload.enabledModules, created.instanceKeys);
 
   const gate = createEntitlementGate();
@@ -300,6 +313,59 @@ test('Carnet #1 — Tests négatifs : annulation notice, entrées invalides & cy
       i18nPrefix: '',
     });
     assert.equal(badPrefillIssues.length, 2, 'Doit rejeter prefillPrimaryDateOnCreate non booléen et i18nPrefix vide');
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('Prompt 12 templateRegistry — Zéro fuite priorites (C4-15), listRegisteredTemplates & i18nPrefix (C4-14/C4-12)', async () => {
+  const harness = installDomHarness();
+  try {
+    const rawJson = JSON.parse(fs.readFileSync(templateJsonPath, 'utf8')) as CarnetBlueprint;
+    const minimalBlueprint: CarnetBlueprint = {
+      ...rawJson,
+      templateId: '99-carnet-minimal',
+      i18nPrefix: 'template.99',
+      defaultEnabledModules: ['durees'],
+      defaultPriority: 'urgent',
+    };
+    clearTemplateRegistry();
+    registerTemplateBlueprint(minimalBlueprint);
+    registerTemplateLoader('98-paresseux', async () => minimalBlueprint);
+
+    const descriptors = listRegisteredTemplates();
+    assert.deepEqual(descriptors.map((d) => d.templateId), ['98-paresseux', '99-carnet-minimal']);
+    assert.equal(descriptors[0]?.loaded, false);
+    assert.equal(descriptors[1]?.loaded, true);
+    assert.equal(descriptors[1]?.i18nPrefix, 'template.99');
+
+    const created = instantiateSpaceFromBlueprint(minimalBlueprint, {
+      name: 'Minimal',
+      generateUuid: () => '01950000-0000-7000-8000-0000000000aa',
+    });
+    assert.equal('defaultPriority' in created.payload, false, 'defaultPriority absent si priorites inactif (C4-15)');
+    assert.deepEqual(created.payload.access, { visibility: 'private', ownerUserId: null, acl: {} });
+    assert.equal(created.payload.hideRecurrencesByDefault, true);
+
+    const doc = harness.document as unknown as Document;
+    const stack = createNavigationOverlayStack({ doc });
+    const modal = openTemplateFirstOpenNoticeModal({
+      blueprint: minimalBlueprint,
+      userProfile: { dismissedTemplateNotices: ['99-carnet-minimal'] },
+      ignoreDismissed: true,
+      doc,
+      stack,
+    });
+    assert.ok(modal, 'ignoreDismissed: true permet de rouvrir la notice particulière');
+    const closeBtn = modal.element.querySelector('.cami-template-notice-footer button.cami-btn') as HTMLElement | null;
+    assert.ok(closeBtn, 'Bouton de fermeture instancié via createButton()');
+    closeBtn.click();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(modal.isOpen(), false);
+    assert.equal(harness.document.body.childNodes.length, 0, 'Zéro nœud résiduel après démontage');
+
+    clearTemplateRegistry();
+    stack.dispose();
   } finally {
     harness.cleanup();
   }

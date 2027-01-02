@@ -6,20 +6,21 @@
 
 import type { I18nContract } from '../contracts/workers.ts';
 import { createButton, type ButtonController } from '../ui-kit/button.ts';
-import { createField } from '../ui-kit/field.ts';
+import { createField, type FieldController } from '../ui-kit/field.ts';
 import { createModal, type ModalController } from '../ui-kit/modal.ts';
 import type { NavigationOverlayStack } from '../ui-kit/modalStack.ts';
+import { listRegisteredTemplates } from './templateRegistry.ts';
 
 export interface OpenQuickCarnetPromptOptions<T> {
   readonly doc: Document;
   readonly stack: NavigationOverlayStack;
   readonly i18n: I18nContract;
-  readonly onSubmit: (name: string) => Promise<T | null>;
+  readonly onSubmit: (name: string, templateId?: string | null) => Promise<T | null>;
   readonly onTrack: (modal: ModalController) => void;
   readonly onUntrack: (modal: ModalController) => void;
 }
 
-/** Ouvre la modale rapide de nomination d'un nouveau Carnet `#1`. */
+/** Ouvre la modale rapide de nomination et choix du modèle d'un nouveau Carnet (`C4-14`). */
 export function openQuickCarnetPrompt<T>(opts: OpenQuickCarnetPromptOptions<T>): Promise<T | null> {
   const { doc, stack, i18n: i18nSvc } = opts;
   return new Promise<T | null>((resolve) => {
@@ -44,13 +45,33 @@ export function openQuickCarnetPrompt<T>(opts: OpenQuickCarnetPromptOptions<T>):
       onChange: () => nameField.setError(null),
     });
     nameField.mount(content);
+    const templates = listRegisteredTemplates();
+    let templateField: FieldController | null = null;
+    if (templates.length > 0) {
+      templateField = createField({
+        name: 'quick_carnet_template',
+        label: i18nSvc.t('modal3.template_selector_label'),
+        control: 'select',
+        value: templates[0].templateId,
+        doc,
+        options: [
+          ...templates.map((tpl) => ({
+            value: tpl.templateId,
+            label: tpl.titleKey ? i18nSvc.t(tpl.titleKey) : tpl.templateId,
+          })),
+          { value: '', label: i18nSvc.t('modal3.template_blank_option') },
+        ],
+      });
+      templateField.mount(content);
+    }
     const submit = async (): Promise<void> => {
       const val = String(nameField.getValue()).trim();
       if (!val) {
         nameField.setError(i18nSvc.t('field.required_error'));
         return;
       }
-      const created = await opts.onSubmit(val);
+      const chosenTpl = templateField ? (String(templateField.getValue()).trim() || null) : undefined;
+      const created = await opts.onSubmit(val, chosenTpl);
       await modal.close('programmatic');
       done(created);
     };
@@ -82,6 +103,7 @@ export function openQuickCarnetPrompt<T>(opts: OpenQuickCarnetPromptOptions<T>):
       onClose: () => {
         opts.onUntrack(modal);
         nameField.unmount();
+        templateField?.unmount();
         cancelBtn.unmount();
         saveBtn.unmount();
         done(null);
